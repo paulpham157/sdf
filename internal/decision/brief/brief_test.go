@@ -523,18 +523,19 @@ func TestTrimTenThousandDecisions(t *testing.T) {
 		largeN = 10000
 		// Per decision, a linear trim costs about the same at both sizes,
 		// so an equal amount of work at smallN and largeN has a ratio
-		// near 1. Re-encoding a growing prefix costs about largeN/smallN
-		// (10) times more at largeN. A nested scan of the decisions
-		// lands above 2. The limit is 2: twice the linear ratio, and
-		// under those quadratic ratios.
-		maxScale = 2
+		// near 1. Re-encoding a growing prefix is about largeN/smallN
+		// (10). A nested scan is about 2, and an n²/2 triangle is just
+		// over 1.5. Loaded medians of the linear trim stay near 1.2.
+		// The limit is 1.5.
+		maxScale = 1.5
 	)
 	render := func(r brief.Result) []byte { return brief.JSONBytes(r) }
 	large := lockedConstraints(largeN)
-	// A single trim over this budget is a backstop for a quadratic trim,
-	// which spends minutes re-encoding a growing prefix. The check runs
-	// after Trim returns. It is a CI guard, not a product SLA. The race
-	// detector is allowed 10x.
+	// Past this budget the trim is not the linear algorithm. Trim cannot
+	// be cancelled, so the call runs in another goroutine and the test
+	// fails when the budget elapses instead of waiting for it to return.
+	// A timed-out call may keep running until the process exits. The race
+	// detector is allowed 10x. This is a CI guard, not a product SLA.
 	budget := 5 * time.Second
 	if raceEnabled {
 		budget *= 10
@@ -562,42 +563,49 @@ func TestTrimTenThousandDecisions(t *testing.T) {
 		t.Fatalf("baseline allocs %d", smallAllocs)
 	}
 	// Allocations per decision, large against small.
-	if largeAllocs*smallN > maxScale*smallAllocs*largeN {
-		per := float64(largeAllocs) * float64(smallN) / float64(smallAllocs*largeN)
-		t.Fatalf("%d decisions allocated %d, %d allocated %d (%.1fx per decision, limit %dx)",
-			smallN, smallAllocs, largeN, largeAllocs, per, maxScale)
+	perAlloc := float64(largeAllocs) * float64(smallN) / float64(smallAllocs*largeN)
+	if perAlloc > maxScale {
+		t.Fatalf("%d decisions allocated %d, %d allocated %d (%.2fx per decision, limit %.1f)",
+			smallN, smallAllocs, largeN, largeAllocs, perAlloc, maxScale)
 	}
 
+	// -short still compares 1k and 10k, with one large pass per trial and
+	// three trials, so a super-linear trim fails without the five-trial
+	// sample. The limit stays 1.5: loaded medians of this shorter sample
+	// stayed under 1.2.
+	repsLarge, trials := 2, 5
 	if testing.Short() {
-		t.Log("trim scaling check skipped (-short)")
-		return
+		repsLarge, trials = 1, 3
 	}
+	assertTrimScales(t, small, large, render, budget, repsLarge, trials, maxScale)
+}
 
-	// Each trial trims the same number of decisions on both sides
-	// (repsSmall×smallN == repsLarge×largeN). Linear work takes about
-	// the same time (ratio near 1). The median ignores a single stall.
-	const (
-		repsLarge = 2
-		trials    = 5
-	)
-	repsSmall := repsLarge * (largeN / smallN)
+// assertTrimScales trims the same number of decisions on both sides
+// (repsSmall×len(small) == repsLarge×len(large)). Linear work has a ratio
+// near 1. The median ignores a single stall.
+func assertTrimScales(t *testing.T, small, large []brief.Item, render func(brief.Result) []byte, budget time.Duration, repsLarge, trials int, limit float64) {
+	t.Helper()
+	if len(small) == 0 || len(large)%len(small) != 0 {
+		t.Fatalf("sizes %d and %d", len(small), len(large))
+	}
+	repsSmall := repsLarge * (len(large) / len(small))
 	trimBatch(t, small, repsSmall, render, budget)
 	trimBatch(t, large, repsLarge, render, budget)
 	ratios := make([]float64, trials)
 	for i := range ratios {
 		base := trimBatch(t, small, repsSmall, render, budget)
 		if base <= 0 {
-			t.Fatalf("baseline trim of %d decisions took %s", smallN, base)
+			t.Fatalf("baseline trim of %d decisions took %s", len(small), base)
 		}
 		ratios[i] = float64(trimBatch(t, large, repsLarge, render, budget)) / float64(base)
 	}
 	sort.Float64s(ratios)
 	median := ratios[len(ratios)/2]
-	if median > maxScale {
-		t.Fatalf("equal-work trim ratio %.2f (median of %v); linear is about 1, quadratic is about %d",
-			median, ratios, largeN/smallN)
+	if median > limit {
+		t.Fatalf("equal-work trim ratio %.2f (median of %v); linear is about 1, quadratic is about %d, limit %.1f",
+			median, ratios, len(large)/len(small), limit)
 	}
-	t.Logf("equal-work trim ratio %.2f (median of %d)", median, trials)
+	t.Logf("equal-work trim ratio %.2f (median of %d, limit %.1f)", median, trials, limit)
 }
 
 func lockedConstraints(n int) []brief.Item {
@@ -623,16 +631,33 @@ func trimBatch(t *testing.T, items []brief.Item, reps int, render func(brief.Res
 
 func trimOnce(t *testing.T, items []brief.Item, render func(brief.Result) []byte, budget time.Duration) time.Duration {
 	t.Helper()
-	start := time.Now()
-	got := brief.Trim(items, len(items), 1<<30, render)
-	elapsed := time.Since(start)
-	if got.Omitted != 0 || len(got.Items) != len(items) {
-		t.Fatalf("omitted %d kept %d", got.Omitted, len(got.Items))
+	type outcome struct {
+		got     brief.Result
+		elapsed time.Duration
 	}
-	if elapsed > budget {
-		t.Fatalf("trim of %d decisions took %s, budget %s", len(items), elapsed, budget)
+	// Buffered so a call that finishes after the budget does not block
+	// forever trying to deliver a result nobody is reading.
+	ch := make(chan outcome, 1)
+	go func() {
+		start := time.Now()
+		got := brief.Trim(items, len(items), 1<<30, render)
+		ch <- outcome{got: got, elapsed: time.Since(start)}
+	}()
+	timer := time.NewTimer(budget)
+	defer timer.Stop()
+	select {
+	case o := <-ch:
+		if o.got.Omitted != 0 || len(o.got.Items) != len(items) {
+			t.Fatalf("omitted %d kept %d", o.got.Omitted, len(o.got.Items))
+		}
+		if o.elapsed > budget {
+			t.Fatalf("trim of %d decisions took %s, budget %s", len(items), o.elapsed, budget)
+		}
+		return o.elapsed
+	case <-timer.C:
+		t.Fatalf("trim of %d decisions exceeded %s", len(items), budget)
+		return 0
 	}
-	return elapsed
 }
 
 func TestJSONItemCostMatchesTheDocument(t *testing.T) {
