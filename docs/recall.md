@@ -264,10 +264,31 @@ the process proxy and CA settings. OpenCode is the exception: `@opencode/cli` ru
 places the platform binary. Without that script the `opencode` file is
 the wrong format and exec fails. Every other adapter keeps
 `--ignore-scripts`, and its install commands also set
-`NPM_CONFIG_IGNORE_SCRIPTS=true`, including `pi install`. Pi's extension
-is installed under that prefix and copied into each run's home, which is
-where Pi loads it. Claude Code and Grok are located on `PATH` and are not
-installed. `--no-install` or `SDF_RECALL_NO_INSTALL=1` keeps installation
+`NPM_CONFIG_IGNORE_SCRIPTS=true`, including `pi install`. `pi` is taken
+from that prefix's `bin` when the file is there. The installer otherwise
+looks the name up on the parent `PATH` and misses the binary this run
+just installed. Pi's extension is installed under that prefix and copied
+into each run's home, which is where Pi loads it. A failed install is a
+warning on that agent when the CLI is still usable, and it is included
+in the reason when the binary is still missing. `git` and `go build` run
+with a temporary home that is removed when the command finishes,
+`GIT_CONFIG_NOSYSTEM=1`, and an empty `GIT_CONFIG_GLOBAL`, so they do not
+read `~/.gitconfig`, credential helpers, or hooks. `GOCACHE`,
+`GOMODCACHE`, and `GOPATH` stay on the persistent cache. The build passes
+`-buildvcs=false`. `GOENV` stays the parent's resolved path, and the
+build sets `GOAUTH=off` and a `GOPROXY` with userinfo removed, so a
+`go env -w` file cannot put those credentials back. `GOAUTH=off` means a
+private module that needs authentication is not fetched. When `go env
+GOPROXY` fails, the build uses `https://proxy.golang.org,direct`.
+`HTTP_PROXY`, `HTTPS_PROXY`, and `ALL_PROXY`, in either letter case, on
+the build and on the npm install have userinfo removed, so an
+authenticated proxy can respond 407. A proxy value written without a
+scheme stays without one. A schemeless `GOPROXY` entry is given
+`https://`, which `go` requires.
+A file in the prefix `bin` is used only when it is executable; otherwise
+the name is taken from `PATH`. Claude Code and
+Grok are located on `PATH` and are not installed. `--no-install` or
+`SDF_RECALL_NO_INSTALL=1` keeps installation
 off. An agent that is supported but has no binary is `unavailable`.
 Codex and Gemini are `unsupported` and are not looked up.
 

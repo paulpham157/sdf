@@ -658,7 +658,8 @@ func TestInstallEnvAllowlistAndPiHome(t *testing.T) {
 	if !sawOpen || !sawPi {
 		t.Fatal(sawOpen, sawPi)
 	}
-	b := strings.Join(buildEnv("provider-key"), "\n")
+	toolHome := t.TempDir()
+	b := strings.Join(buildEnv("provider-key", toolHome, filepath.Join(toolHome, "gitconfig")), "\n")
 	if strings.Contains(b, "npm-secret-token") || strings.Contains(b, "aws-secret-value") {
 		t.Fatal(b)
 	}
