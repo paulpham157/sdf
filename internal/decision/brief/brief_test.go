@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"runtime/debug"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -525,17 +527,20 @@ func TestTrimTenThousandDecisions(t *testing.T) {
 		// so an equal amount of work at smallN and largeN has a ratio
 		// near 1. Re-encoding a growing prefix is about largeN/smallN
 		// (10). A nested scan is about 2, and an n²/2 triangle is just
-		// over 1.5. Loaded medians of the linear trim stay near 1.2.
+		// over 1.5. Under load the median is usually 0.7-1.3.
 		// The limit is 1.5.
 		maxScale = 1.5
 	)
 	render := func(r brief.Result) []byte { return brief.JSONBytes(r) }
 	large := lockedConstraints(largeN)
-	// Past this budget the trim is not the linear algorithm. Trim cannot
-	// be cancelled, so the call runs in another goroutine and the test
-	// fails when the budget elapses instead of waiting for it to return.
-	// A timed-out call may keep running until the process exits. The race
-	// detector is allowed 10x. This is a CI guard, not a product SLA.
+	// Past this budget the trim is not the linear algorithm. Trim takes
+	// no context and cannot be cancelled, so the call runs in another
+	// goroutine and this test fails when the budget elapses. The
+	// goroutine may still be inside Trim afterward. It does not call t.
+	// A render call already in progress runs to completion; a later call
+	// is not made. The only write after that is a send on a buffered
+	// channel. The race detector is
+	// allowed 10x. This is a CI guard, not a product SLA.
 	budget := 5 * time.Second
 	if raceEnabled {
 		budget *= 10
@@ -571,8 +576,7 @@ func TestTrimTenThousandDecisions(t *testing.T) {
 
 	// -short still compares 1k and 10k, with one large pass per trial and
 	// three trials, so a super-linear trim fails without the five-trial
-	// sample. The limit stays 1.5: loaded medians of this shorter sample
-	// stayed under 1.2.
+	// sample. Under load the median is usually 0.7-1.3. The limit stays 1.5.
 	repsLarge, trials := 2, 5
 	if testing.Short() {
 		repsLarge, trials = 1, 3
@@ -629,34 +633,102 @@ func trimBatch(t *testing.T, items []brief.Item, reps int, render func(brief.Res
 	return total
 }
 
+func TestTrimPanicIsReportedToTheCaller(t *testing.T) {
+	o := runTrim(lockedConstraints(2), func(brief.Result) []byte {
+		panic("trim boom")
+	}, time.Second)
+	if !o.panicked {
+		t.Fatal("panic was not returned")
+	}
+	if fmt.Sprint(o.panicVal) != "trim boom" {
+		t.Fatalf("panic %v", o.panicVal)
+	}
+	if !bytes.Contains(o.stack, []byte("TestTrimPanicIsReportedToTheCaller")) {
+		t.Fatalf("stack %s", o.stack)
+	}
+	if o.timedOut {
+		t.Fatal("timed out")
+	}
+}
+
+func TestTrimTimeoutReturnsWhileRenderIsBlocked(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	started := time.Now()
+	o := runTrim(lockedConstraints(2), func(brief.Result) []byte {
+		<-release
+		return []byte("{}\n")
+	}, 100*time.Millisecond)
+	elapsed := time.Since(started)
+	if !o.timedOut || o.panicked {
+		t.Fatalf("timedOut %v panicked %v %v", o.timedOut, o.panicked, o.panicVal)
+	}
+	if elapsed > 5*time.Second {
+		t.Fatalf("waited %s for a 100ms budget", elapsed)
+	}
+}
+
 func trimOnce(t *testing.T, items []brief.Item, render func(brief.Result) []byte, budget time.Duration) time.Duration {
 	t.Helper()
-	type outcome struct {
-		got     brief.Result
-		elapsed time.Duration
+	o := runTrim(items, render, budget)
+	if o.panicked {
+		t.Fatalf("trim panicked: %v\n%s", o.panicVal, o.stack)
 	}
+	if o.timedOut {
+		t.Fatalf("trim of %d decisions exceeded %s", len(items), budget)
+	}
+	if o.got.Omitted != 0 || len(o.got.Items) != len(items) {
+		t.Fatalf("omitted %d kept %d", o.got.Omitted, len(o.got.Items))
+	}
+	if o.elapsed > budget {
+		t.Fatalf("trim of %d decisions took %s, budget %s", len(items), o.elapsed, budget)
+	}
+	return o.elapsed
+}
+
+// trimRun is the result of one Trim call watched from the test goroutine.
+// A panic in Trim is returned here; the Trim goroutine does not call t.
+type trimRun struct {
+	got      brief.Result
+	elapsed  time.Duration
+	panicked bool
+	panicVal any
+	stack    []byte
+	timedOut bool
+}
+
+// runTrim runs Trim in another goroutine. Trim takes no context, so a call
+// that misses the budget cannot be stopped. A render call already in
+// progress runs to completion; a later call is not made. The goroutine
+// does not touch t. Its only write after that is a send on a buffered channel.
+func runTrim(items []brief.Item, render func(brief.Result) []byte, budget time.Duration) trimRun {
+	var closed atomic.Bool
 	// Buffered so a call that finishes after the budget does not block
 	// forever trying to deliver a result nobody is reading.
-	ch := make(chan outcome, 1)
+	ch := make(chan trimRun, 1)
 	go func() {
+		defer func() {
+			if p := recover(); p != nil {
+				ch <- trimRun{panicked: true, panicVal: p, stack: debug.Stack()}
+			}
+		}()
 		start := time.Now()
-		got := brief.Trim(items, len(items), 1<<30, render)
-		ch <- outcome{got: got, elapsed: time.Since(start)}
+		got := brief.Trim(items, len(items), 1<<30, func(r brief.Result) []byte {
+			if closed.Load() {
+				return []byte("{}\n")
+			}
+			return render(r)
+		})
+		ch <- trimRun{got: got, elapsed: time.Since(start)}
 	}()
 	timer := time.NewTimer(budget)
 	defer timer.Stop()
 	select {
 	case o := <-ch:
-		if o.got.Omitted != 0 || len(o.got.Items) != len(items) {
-			t.Fatalf("omitted %d kept %d", o.got.Omitted, len(o.got.Items))
-		}
-		if o.elapsed > budget {
-			t.Fatalf("trim of %d decisions took %s, budget %s", len(items), o.elapsed, budget)
-		}
-		return o.elapsed
+		return o
 	case <-timer.C:
-		t.Fatalf("trim of %d decisions exceeded %s", len(items), budget)
-		return 0
+		closed.Store(true)
+		return trimRun{timedOut: true}
 	}
 }
 
