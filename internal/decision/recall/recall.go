@@ -5,10 +5,11 @@
 // store.Insert, the same write the receiver uses after otlp.Decode.
 // It then calls a Recorder. SkillOnly, the default, writes no decision
 // and no edge: SDF does not infer a decision from telemetry, and this
-// package does not run the agent skill. decision.AutoLinkGitCommits
-// (pull request #323) can be wrapped in a Recorder and passed to
-// Measure. This package does not call it, so the CI gate stays
-// skill-only.
+// package does not run the agent skill. AutoLink runs that recorder and
+// then decision.AutoLinkGitCommits, the same commit-link path the
+// receiver uses. CI gates on both. The skill-only floors stay the
+// baseline. The auto-link floors are whatever that path scores on these
+// fixtures.
 //
 // Recorders used as a measurement must not read Fixture.Labels. Tests
 // may, to check the scorer.
@@ -43,7 +44,8 @@ type Recorder interface {
 	AfterIngest(s *store.Store, fx Fixture) error
 }
 
-// SkillOnly is the current pipeline. It records nothing.
+// SkillOnly is the pipeline that writes nothing. SDF does not infer a
+// decision from telemetry, and this package does not run the agent skill.
 type SkillOnly struct{}
 
 func (SkillOnly) Name() string { return "skill-only" }

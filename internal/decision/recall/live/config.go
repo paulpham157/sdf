@@ -81,6 +81,22 @@ type Options struct {
 	JudgeCases string
 	// Compare is baseline JSON and candidate JSON. It does not start an agent.
 	Compare []string
+	// Harness runs the labeled fixture pipeline and does not start an agent.
+	// skill-only or autolink.
+	Harness string
+	// ExportSessions writes recent sessions from DB. It does not call a model.
+	ExportSessions string
+	// DB is the store for --export-sessions. Empty is sdf-telemetry.sqlite.
+	DB string
+	// SessionLimit is how many recent sessions to export. 0 means 50.
+	SessionLimit int
+	// Content copies log bodies into the export. The default omits them.
+	Content bool
+	// ProposeSessions reads an export directory, asks the judge for labels,
+	// and writes review.json there.
+	ProposeSessions string
+	// ScoreReview scores a review file. It does not call a model.
+	ScoreReview string
 	// JudgeRunner labels one case. The command sets it. Tests set a fake.
 	JudgeRunner judge.Runner
 
@@ -191,7 +207,7 @@ func (o Options) withDefaults() Options {
 	if o.JudgeKeyEnv == "" {
 		o.JudgeKeyEnv = judge.DefaultKeyEnv
 	}
-	if o.Judge || o.JudgeCases != "" {
+	if o.Judge || o.JudgeCases != "" || o.ProposeSessions != "" {
 		if o.JudgeProvider == "" {
 			o.JudgeProvider = "openai"
 		}

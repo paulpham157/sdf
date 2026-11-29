@@ -12,7 +12,7 @@ import (
 )
 
 // UsageLine is the command synopsis.
-const UsageLine = "usage: sdf-recall [--agents id,id] [--scenarios name,name] [--k N] [--parallel N] [--out DIR] [--merge a.json,b.json] [--compare a.json,b.json] [--judge] [--judge-cases DIR] [--judge-provider openai|anthropic] [--judge-model MODEL] [--judge-base-url URL] [--judge-key-env NAME] [--judge-cache DIR] [--json] [--markdown] [--install] [--no-install]"
+const UsageLine = "usage: sdf-recall [--agents id,id] [--scenarios name,name] [--k N] [--parallel N] [--out DIR] [--merge a.json,b.json] [--compare a.json,b.json] [--harness skill-only|autolink] [--export-sessions DIR] [--db PATH] [--limit N] [--content] [--propose-sessions DIR] [--score-review FILE] [--judge] [--judge-cases DIR] [--judge-provider openai|anthropic] [--judge-model MODEL] [--judge-base-url URL] [--judge-key-env NAME] [--judge-cache DIR] [--json] [--markdown] [--install] [--no-install]"
 
 // runnerFromOpt builds the judge. Tests replace it with a fake.
 var runnerFromOpt = realRunnerFromOpt
@@ -29,7 +29,7 @@ func RunCLI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	opt = opt.withDefaults()
-	if opt.OutDir == "" && len(opt.Merge) == 0 && opt.JudgeCases == "" && len(opt.Compare) == 0 {
+	if opt.OutDir == "" && len(opt.Merge) == 0 && opt.JudgeCases == "" && len(opt.Compare) == 0 && opt.Harness == "" && opt.ExportSessions == "" && opt.ProposeSessions == "" && opt.ScoreReview == "" {
 		opt.OutDir = "sdf-recall-out"
 	}
 	if (opt.Judge || opt.JudgeCases != "") && opt.JudgeCache == "" {
@@ -47,6 +47,43 @@ func RunCLI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		return writeMode(stdout, stderr, mode, cmp.Markdown(), cmp.JSON)
+	case opt.Harness != "":
+		rep, err := measureHarness(opt.Harness)
+		if err != nil {
+			fmt.Fprintf(stderr, "sdf-recall: %s\n", err)
+			return 1
+		}
+		return writeMode(stdout, stderr, mode, rep.Markdown(), rep.JSON)
+	case opt.ExportSessions != "":
+		md, js, err := exportSessions(opt)
+		if err != nil {
+			fmt.Fprintf(stderr, "sdf-recall: %s\n", err)
+			return 1
+		}
+		return writeMode(stdout, stderr, mode, md, func() (string, error) { return js, nil })
+	case opt.ProposeSessions != "":
+		if err := requireJudgeKey(opt); err != nil {
+			fmt.Fprintf(stderr, "sdf-recall: %s\n", err)
+			return 2
+		}
+		client, err := proposeClientFromOpt(opt)
+		if err != nil {
+			fmt.Fprintf(stderr, "sdf-recall: %s\n", redact(err.Error(), os.Getenv(opt.JudgeKeyEnv)))
+			return 2
+		}
+		md, js, err := proposeSessions(ctx, opt, client)
+		if err != nil {
+			fmt.Fprintf(stderr, "sdf-recall: %s\n", redact(err.Error(), os.Getenv(opt.JudgeKeyEnv)))
+			return 1
+		}
+		return writeMode(stdout, stderr, mode, md, func() (string, error) { return js, nil })
+	case opt.ScoreReview != "":
+		md, js, err := scoreReview(opt.ScoreReview)
+		if err != nil {
+			fmt.Fprintf(stderr, "sdf-recall: %s\n", err)
+			return 1
+		}
+		return writeMode(stdout, stderr, mode, md, func() (string, error) { return js, nil })
 	case opt.JudgeCases != "":
 		if err := requireJudgeKey(opt); err != nil {
 			fmt.Fprintf(stderr, "sdf-recall: %s\n", err)

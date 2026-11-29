@@ -4,7 +4,10 @@
 //
 // --judge labels paraphrase matches the exact matcher missed and
 // classifies reject and many-to-many. Those scores are a second block.
-// --compare diffs two JSON reports. Neither path runs unless asked.
+// --compare diffs two JSON reports, including harness reports from
+// --harness. --export-sessions, --propose-sessions, and --score-review
+// label real sessions. None of those paths run unless asked, and the
+// tests do not call a provider.
 //
 // Each supported CLI is configured to export OTLP to a temporary sdf
 // serve, to load the shipped sdf-decisions skill, and to call a model

@@ -45,6 +45,13 @@ func ParseArgs(args []string, opt Options) (Options, Mode, error) {
 	judgeCache := fs.String("judge-cache", opt.JudgeCache, "directory of cached judge verdicts")
 	judgeCases := fs.String("judge-cases", opt.JudgeCases, "directory of saved cases to judge")
 	compare := fs.String("compare", "", "baseline.json,candidate.json")
+	harness := fs.String("harness", "", "skill-only or autolink")
+	exportSessions := fs.String("export-sessions", "", "directory for session cases")
+	dbPath := fs.String("db", "", "store for --export-sessions")
+	limit := fs.Int("limit", 0, "recent sessions to export")
+	content := fs.Bool("content", false, "include log bodies in the session export")
+	proposeSessions := fs.String("propose-sessions", "", "export directory to label")
+	scoreReview := fs.String("score-review", "", "review file to score")
 	if err := fs.Parse(args); err != nil {
 		return Options{}, 0, err
 	}
@@ -136,8 +143,66 @@ func ParseArgs(args []string, opt Options) (Options, Mode, error) {
 		}
 		opt.Compare = paths
 	}
+	opt.Harness = strings.TrimSpace(*harness)
+	if opt.Harness != "" && opt.Harness != "skill-only" && opt.Harness != "autolink" {
+		return Options{}, 0, fmt.Errorf("--harness must be skill-only or autolink")
+	}
+	opt.ExportSessions = strings.TrimSpace(*exportSessions)
+	opt.DB = strings.TrimSpace(*dbPath)
+	opt.Content = *content
+	opt.ProposeSessions = strings.TrimSpace(*proposeSessions)
+	opt.ScoreReview = strings.TrimSpace(*scoreReview)
+	limitSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "limit" {
+			limitSet = true
+		}
+	})
+	if limitSet && (*limit < 1 || *limit > 200) {
+		return Options{}, 0, fmt.Errorf("--limit must be from 1 to 200")
+	}
+	if limitSet {
+		opt.SessionLimit = *limit
+	}
+	if opt.DB != "" && opt.ExportSessions == "" {
+		return Options{}, 0, fmt.Errorf("--db is only for --export-sessions")
+	}
+	if opt.Content && opt.ExportSessions == "" {
+		return Options{}, 0, fmt.Errorf("--content is only for --export-sessions")
+	}
+	if limitSet && opt.ExportSessions == "" {
+		return Options{}, 0, fmt.Errorf("--limit is only for --export-sessions")
+	}
 	if len(opt.Compare) != 0 && len(opt.Compare) != 2 {
 		return Options{}, 0, fmt.Errorf("--compare requires two JSON reports")
+	}
+	modes := 0
+	if len(opt.Merge) > 0 {
+		modes++
+	}
+	if len(opt.Compare) > 0 {
+		modes++
+	}
+	if opt.JudgeCases != "" {
+		modes++
+	}
+	if opt.Harness != "" {
+		modes++
+	}
+	if opt.ExportSessions != "" {
+		modes++
+	}
+	if opt.ProposeSessions != "" {
+		modes++
+	}
+	if opt.ScoreReview != "" {
+		modes++
+	}
+	if modes > 1 {
+		return Options{}, 0, fmt.Errorf("choose one of --merge, --compare, --judge-cases, --harness, --export-sessions, --propose-sessions, --score-review")
+	}
+	if modes > 0 && opt.JudgeCases == "" && (opt.Judge || len(opt.Agents) > 0 || len(opt.FixtureNames) > 0) {
+		return Options{}, 0, fmt.Errorf("that mode does not take --judge, --agents, or --scenarios")
 	}
 	if len(opt.Merge) > 0 && (len(opt.Agents) > 0 || len(opt.FixtureNames) > 0) {
 		return Options{}, 0, fmt.Errorf("--merge does not take --agents or --scenarios")

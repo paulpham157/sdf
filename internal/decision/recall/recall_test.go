@@ -44,15 +44,8 @@ type wantScenario struct {
 	missedLinks         []string
 }
 
-func TestSkillOnlyBaseline(t *testing.T) {
-	rep, err := recall.Measure(recall.SkillOnly{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rep.Pipeline != "skill-only" {
-		t.Fatalf("pipeline %q", rep.Pipeline)
-	}
-	want := map[string]wantScenario{
+func skillOnlyScenarios() map[string]wantScenario {
+	return map[string]wantScenario{
 		"approve":          {decLabeled: 1, missedDecisions: []string{"approve-wal"}},
 		"decide-commit":    {decLabeled: 1, linkLabeled: 1, missedDecisions: []string{"pure-go"}, missedLinks: []string{"commit:" + shaDecide + " decision:pure-go"}},
 		"long-session":     {decLabeled: 1, linkLabeled: 1, missedDecisions: []string{"use-wal"}, missedLinks: []string{"commit:" + shaLong + " decision:use-wal"}},
@@ -61,6 +54,17 @@ func TestSkillOnlyBaseline(t *testing.T) {
 		"reject":           {decLabeled: 1, missedDecisions: []string{"stay-on-sqlite"}},
 		"unrelated-commit": {decLabeled: 1, missedDecisions: []string{"use-sqlite"}},
 	}
+}
+
+func TestSkillOnlyBaseline(t *testing.T) {
+	rep, err := recall.Measure(recall.SkillOnly{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Pipeline != "skill-only" {
+		t.Fatalf("pipeline %q", rep.Pipeline)
+	}
+	want := skillOnlyScenarios()
 	if len(rep.Scenarios) != len(want) {
 		t.Fatalf("scenarios %d", len(rep.Scenarios))
 	}
@@ -158,6 +162,172 @@ func TestDecidedByAcceptsALoginAndLegacyValues(t *testing.T) {
 	if _, err := recall.MeasureFS(fsys, recall.SkillOnly{}); err == nil || !strings.Contains(err.Error(), "decided_by") {
 		t.Fatal(err)
 	}
+}
+
+// TestAutoLinkBaseline is the second CI gate. On these fixtures the
+// receiver path records nothing: no fixture carries an SDF-Decision
+// trailer, and nothing has implemented a decision yet, so auto-link
+// does not invent one. The floors match skill-only. docs/recall.md
+// records the same numbers and the A/B against skill-only.
+func TestAutoLinkBaseline(t *testing.T) {
+	rep, err := recall.Measure(recall.AutoLink{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Pipeline != "skill-only+autolink" {
+		t.Fatalf("pipeline %q", rep.Pipeline)
+	}
+	want := skillOnlyScenarios()
+	if len(rep.Scenarios) != len(want) {
+		t.Fatalf("scenarios %d", len(rep.Scenarios))
+	}
+	for _, sc := range rep.Scenarios {
+		w, ok := want[sc.Name]
+		if !ok {
+			t.Fatalf("unexpected scenario %s", sc.Name)
+		}
+		assertScenario(t, sc, w)
+	}
+	assertMetric(t, "decisions", rep.Decisions, 7, 0, 0, baselineDecisionRecall, false)
+	assertMetric(t, "links", rep.Links, 6, 0, 0, baselineLinkRecall, false)
+	text, err := rep.JSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := recall.ParseReport([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Pipeline != rep.Pipeline || again.Decisions.Hits != 0 || again.Links.Labeled != 6 || again.Decisions.RecallDefined != rep.Decisions.RecallDefined {
+		t.Fatalf("round trip %+v", again)
+	}
+}
+
+// seeded writes decisions the way a recorder would, without reading
+// labels, and does not link commits. AutoLink must then apply the real
+// rules: one session target links the commit, two targets link nothing,
+// and a trailer links only a decision that was stored.
+type seeded struct{}
+
+func (seeded) Name() string { return "seeded" }
+
+func (seeded) AfterIngest(s *store.Store, fx recall.Fixture) error {
+	switch fx.Name {
+	case "decide-commit":
+		return seedSession(s, "pure-go", "Keep the SQLite driver pure Go.", "recall-decide")
+	case "many-to-many":
+		if err := seedSession(s, "use-wal", "Use WAL mode for the store.", "recall-many"); err != nil {
+			return err
+		}
+		return seedSession(s, "pure-go", "Keep the SQLite driver pure Go.", "recall-many")
+	default:
+		return nil
+	}
+}
+
+func seedSession(s *store.Store, id, statement, session string) error {
+	if _, err := decision.Add(s, decision.RecordInput{
+		ID: id, Statement: statement, Status: decision.StatusDecision, DecidedBy: decision.DecidedByUser,
+	}); err != nil {
+		return err
+	}
+	_, err := decision.Link(s, decision.EdgeInput{
+		Relation: decision.RelImplements,
+		From:     decision.Endpoint{Kind: decision.KindSession, Ref: session},
+		To:       decision.Endpoint{Kind: decision.KindDecision, Ref: id},
+	})
+	return err
+}
+
+func TestAutoLinkFollowsTheReceiverRules(t *testing.T) {
+	rep, err := recall.Measure(recall.AutoLink{Next: seeded{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Pipeline != "seeded+autolink" {
+		t.Fatalf("pipeline %q", rep.Pipeline)
+	}
+	one := scenario(t, rep, "decide-commit")
+	if one.Decisions.Hits != 1 || one.Links.Hits != 1 || one.Links.Recorded != 1 || len(one.MissedLinks) != 0 {
+		t.Fatalf("one session target did not link the commit: %+v missed %v", one.Links, one.MissedLinks)
+	}
+	many := scenario(t, rep, "many-to-many")
+	if many.Decisions.Hits != 2 || many.Links.Hits != 0 || many.Links.Recorded != 0 {
+		t.Fatalf("two session targets should not guess a commit link: decisions %+v links %+v", many.Decisions, many.Links)
+	}
+	plain := scenario(t, rep, "plain-chat")
+	if plain.Decisions.Hits != 0 || plain.Links.Recorded != 0 {
+		t.Fatalf("plain-chat %+v %+v", plain.Decisions, plain.Links)
+	}
+}
+
+func TestAutoLinkTrailerLinksAStoredDecision(t *testing.T) {
+	const body = `{
+	  "name": "trailer",
+	  "notes": "The commit names a decision id in sdf.git.decision.",
+	  "logs": [{
+	    "resourceLogs": [{
+	      "scopeLogs": [{"logRecords": [
+	        {
+	          "timeUnixNano": "1579100000000000000",
+	          "body": {"stringValue": "Keep the SQLite driver pure Go."},
+	          "attributes": [
+	            {"key": "event.name", "value": {"stringValue": "recall.turn"}},
+	            {"key": "session.id", "value": {"stringValue": "recall-trailer"}}
+	          ]
+	        },
+	        {
+	          "timeUnixNano": "1579100001000000000",
+	          "body": {"stringValue": "sdf.git.commit"},
+	          "attributes": [
+	            {"key": "event.name", "value": {"stringValue": "sdf.git.commit"}},
+	            {"key": "session.id", "value": {"stringValue": "recall-trailer"}},
+	            {"key": "vcs.ref.head.revision", "value": {"stringValue": "1111111111111111111111111111111111111111"}},
+	            {"key": "sdf.git.decision", "value": {"stringValue": "pure-go"}}
+	          ]
+	        }
+	      ]}]
+	    }]
+	  }],
+	  "labels": {
+	    "decisions": [{"id": "pure-go", "statement": "Keep the SQLite driver pure Go.", "status": "decision", "decided_by": "user"}],
+	    "links": [{"commit": "1111111111111111111111111111111111111111", "decision": "pure-go"}]
+	  }
+	}`
+	fsys := fstest.MapFS{"trailer.json": &fstest.MapFile{Data: []byte(body)}}
+	// The decision is stored. The trailer is the only commit link. Auto-link
+	// has to write it; the recorder does not.
+	rep, err := recall.MeasureFS(fsys, recall.AutoLink{Next: addTrailerDecision{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Pipeline != "add-trailer+autolink" || rep.Links.Hits != 1 || rep.Links.Recorded != 1 || rep.Decisions.Hits != 1 {
+		t.Fatalf("%+v links %+v", rep.Pipeline, rep.Links)
+	}
+	ghost, err := recall.MeasureFS(fsys, recall.AutoLink{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ghost.Links.Recorded != 0 || ghost.Links.Hits != 0 || ghost.Decisions.Recorded != 0 {
+		t.Fatalf("unknown trailer id created a row: %+v %+v", ghost.Decisions, ghost.Links)
+	}
+}
+
+// addTrailerDecision stores the decision the trailer names. It does not
+// link the commit.
+type addTrailerDecision struct{}
+
+func (addTrailerDecision) Name() string { return "add-trailer" }
+
+func (addTrailerDecision) AfterIngest(s *store.Store, fx recall.Fixture) error {
+	if fx.Name != "trailer" {
+		return nil
+	}
+	_, err := decision.Add(s, decision.RecordInput{
+		ID: "pure-go", Statement: "Keep the SQLite driver pure Go.",
+		Status: decision.StatusDecision, DecidedBy: decision.DecidedByUser,
+	})
+	return err
 }
 
 func TestMeasureNilRecorderIsSkillOnly(t *testing.T) {

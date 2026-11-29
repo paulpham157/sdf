@@ -9,6 +9,9 @@ dist/
 
 # Opt-in live recall logs (`go run ./cmd/sdf-recall`).
 /sdf-recall-out/
+
+# Real-session recall exports. They can hold session text. Do not commit.
+/sdf-recall-sessions/
 *.exe
 
 # Local MkDocs build and documentation virtualenv.

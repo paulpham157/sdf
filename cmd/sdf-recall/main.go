@@ -1,7 +1,8 @@
 // Command sdf-recall runs the opt-in live decision-recall measurement.
 // It is not the sdf collector. With no API key it exits 0 and does not
-// call a model. --judge and --judge-cases read the judge key only when
-// those flags are set.
+// call a model. --judge, --judge-cases, and --propose-sessions read the
+// judge key only when those flags are set. --harness, --export-sessions,
+// and --score-review do not.
 package main
 
 import (

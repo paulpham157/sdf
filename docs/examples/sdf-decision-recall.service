@@ -1,0 +1,14 @@
+# User unit. Install under ~/.config/systemd/user/.
+# Replace ExecStart if sdf is not on the default PATH, and set
+# WorkingDirectory to the directory that holds sdf-telemetry.sqlite
+# or pass --db. The command reads the local store and does not use
+# the network. PrivateNetwork makes that explicit.
+[Unit]
+Description=SDF decision link recall for the last 24 hours
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/src/my-project
+ExecStart=/usr/bin/env sdf decision recall --since 24h --json
+PrivateNetwork=true
+NoNewPrivileges=true

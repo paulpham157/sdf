@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/paulpham157/sdf/internal/decision"
+	"github.com/paulpham157/sdf/internal/decision/recall"
 )
 
 const (
@@ -82,20 +83,24 @@ func (p pool) add(o pool) pool {
 	return p
 }
 
-// CompareFiles reads two JSON reports written with --json.
+// CompareFiles reads two JSON reports. Each file is a live report
+// (sdf.decision.recall.live/v1) or a harness report
+// (sdf.decision.recall.harness/v1). A harness report is one pipeline,
+// scored once per fixture. Its pipeline name is the comparison's model,
+// and k is 1.
 func CompareFiles(basePath, candPath string) (Comparison, error) {
-	base, err := loadLiveReport(basePath)
+	base, err := loadReport(basePath)
 	if err != nil {
 		return Comparison{}, err
 	}
-	cand, err := loadLiveReport(candPath)
+	cand, err := loadReport(candPath)
 	if err != nil {
 		return Comparison{}, err
 	}
 	return Compare(filepath.Base(basePath), base, filepath.Base(candPath), cand), nil
 }
 
-func loadLiveReport(path string) (Report, error) {
+func loadReport(path string) (Report, error) {
 	body, err := os.ReadFile(path)
 	if err != nil {
 		return Report{}, err
@@ -104,6 +109,27 @@ func loadLiveReport(path string) (Report, error) {
 	if len(trim) == 0 || trim[0] != '{' {
 		return Report{}, fmt.Errorf("%s is not a JSON report; rerun with --json", path)
 	}
+	var head struct {
+		Schema string `json:"schema"`
+	}
+	if err := json.Unmarshal(trim, &head); err != nil {
+		return Report{}, fmt.Errorf("%s: %w", path, err)
+	}
+	switch head.Schema {
+	case schemaLive:
+		return decodeLive(path, trim)
+	case recall.Schema:
+		h, err := recall.ParseReport(trim)
+		if err != nil {
+			return Report{}, fmt.Errorf("%s: %w", path, err)
+		}
+		return reportFromHarness(h), nil
+	default:
+		return Report{}, fmt.Errorf("%s schema %q", path, head.Schema)
+	}
+}
+
+func decodeLive(path string, trim []byte) (Report, error) {
 	dec := json.NewDecoder(bytes.NewReader(trim))
 	dec.DisallowUnknownFields()
 	var rep Report
@@ -114,6 +140,43 @@ func loadLiveReport(path string) (Report, error) {
 		return Report{}, fmt.Errorf("%s schema %q", path, rep.Schema)
 	}
 	return rep, nil
+}
+
+// reportFromHarness maps a labeled harness run onto the live report
+// shape so Compare can score it. Both pipelines use the agent id
+// "harness", so a skill-only file against an auto-link file compares
+// in the overall and scenario rows rather than as two agents.
+func reportFromHarness(h recall.Report) Report {
+	scenarios := make([]ScenarioReport, 0, len(h.Scenarios))
+	for _, sc := range h.Scenarios {
+		scenarios = append(scenarios, ScenarioReport{
+			Name:      sc.Name,
+			Runs:      1,
+			Scored:    1,
+			Decisions: newRatio(sc.Decisions.Labeled, sc.Decisions.Recorded, sc.Decisions.Hits),
+			Links:     newRatio(sc.Links.Labeled, sc.Links.Recorded, sc.Links.Hits),
+		})
+	}
+	overall := RatioPair{
+		Decisions: newRatio(h.Decisions.Labeled, h.Decisions.Recorded, h.Decisions.Hits),
+		Links:     newRatio(h.Links.Labeled, h.Links.Recorded, h.Links.Hits),
+		Runs:      len(h.Scenarios),
+		Scored:    len(h.Scenarios),
+	}
+	return Report{
+		Schema: schemaLive,
+		Model:  h.Pipeline,
+		K:      1,
+		Agents: []AgentReport{{
+			ID:        "harness",
+			Name:      h.Pipeline,
+			Status:    statusMeasured,
+			Scenarios: scenarios,
+			Overall:   &overall,
+		}},
+		Overall: &overall,
+		Source:  "harness",
+	}
 }
 
 // Compare builds the delta table. baseName and candName are labels,
