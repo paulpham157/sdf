@@ -18,7 +18,7 @@ The WAL switch retry in
 already in the binary this harness built.
 
 On this machine the database is not what fails first. A realistic pace
-of two exports a second per agent is accepted through 64 agents, with
+of two exports a second per agent was accepted through 64 agents, with
 the server using a few hundredths of a core. That figure assumes the
 harness shape: one keep-alive connection per agent (`MaxConnsPerHost`
 1 on that agent's client). A real exporter may open several connections
@@ -28,6 +28,8 @@ posts were HTTP 429 because every local client shares `127.0.0.1` and
 the default cap was 64 connections from one address. Before the loopback
 exemption that cap could be raised with `--max-conns-per-ip` or
 `SDF_MAX_CONNS_PER_IP`. On a bind that is not loopback, it still can.
+An explicit `--max-conns-per-ip` also applies on a loopback bind, and
+it is clamped to `--max-conns`.
 When a bearer
 token is set, a separate cap applies:
 `netlimit.DefaultMaxConnsPerToken` (64) on authenticated requests in
