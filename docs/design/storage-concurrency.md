@@ -22,8 +22,8 @@ of two exports a second per agent is accepted through 64 agents, with
 the server using a few hundredths of a core. That figure assumes the
 harness shape: one keep-alive connection per agent (`MaxConnsPerHost`
 1 on that agent's client). A real exporter may open several connections
-and would reach the per-address cap with fewer agents. At 128 agents
-under that same one-connection shape, about half of those posts are
+and, in that run, would reach the per-address cap with fewer agents. At 128 agents
+under that same one-connection shape, about half of those posts in that run are
 HTTP 429 because every local client shares `127.0.0.1` and the default
 cap is 64 connections from one address. The cap can be raised today
 with `--max-conns-per-ip` or `SDF_MAX_CONNS_PER_IP`. When a bearer
@@ -143,7 +143,7 @@ Cells:
 
 | Cell | What it does |
 | --- | --- |
-| `otlp` | Agents post as fast as they can. Default caps: 128 connections, 64 from one address. |
+| `otlp` | Agents post as fast as they can. Default caps: 128 connections. The loopback bind does not apply the per-address cap of 64. |
 | `otlp-raised` | The same, with both caps set to 4096, so the cap is not the limit. |
 | `cli` | No server. Each agent loops `brief`, `decision add`, and `hook stop` as fast as it can. The processes are the writers. |
 | `mixed` | Saturated OTLP, and every agent runs one of each CLI command together at the start. |

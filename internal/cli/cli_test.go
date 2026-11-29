@@ -251,6 +251,21 @@ func TestServeWhitespacePerIPEnvStaysExempt(t *testing.T) {
 	}
 }
 
+func TestServeUIKeepsThePerAddressCap(t *testing.T) {
+	// Pins the UI listener in cmdServe: MaxConnsPerIP is lim.MaxConnsPerIP.
+	// Default flags, loopback. The UI still caps one address at 64, so
+	// dial 70 is a 429 past 64. Passing the total cap (128) or a larger
+	// per-address value admits all 70 and this test fails.
+	clearLimitEnv(t)
+	uiAddr := freeLoopback(t)
+	_, done := startServeWithUI(t, uiAddr)
+	defer stopServe(t, done)
+	admitted, rejected429, rejected503 := classifyDials(t, uiAddr, 70)
+	if admitted != 64 || rejected429 != 6 || rejected503 != 0 {
+		t.Fatalf("admitted %d 429 %d 503 %d", admitted, rejected429, rejected503)
+	}
+}
+
 func TestServeExplicitPerIP64KeepsTheCap(t *testing.T) {
 	clearLimitEnv(t)
 	base, done := startServeArgs(t, "--max-conns", "128", "--max-conns-per-ip", "64")
@@ -349,6 +364,11 @@ func clearLimitEnv(t *testing.T) {
 	}
 }
 
+func startServeWithUI(t *testing.T, uiAddr string) (string, <-chan int) {
+	t.Helper()
+	return startServeArgs(t, "--ui-addr", uiAddr)
+}
+
 func startServeArgs(t *testing.T, extra ...string) (string, <-chan int) {
 	t.Helper()
 	httpAddr := freeLoopback(t)
@@ -362,7 +382,19 @@ func startServeArgs(t *testing.T, extra ...string) (string, <-chan int) {
 		t.Fatal(err)
 	}
 	dbPath := filepath.Join(t.TempDir(), "telemetry.sqlite")
-	args := []string{"serve", "--no-ui", "--db", dbPath, "--port", httpPort, "--grpc-port", grpcPort}
+	// --no-ui is the default here. A later --ui-addr does not turn the UI
+	// back on, so a caller that passes --ui-addr drops --no-ui.
+	args := []string{"serve", "--db", dbPath, "--port", httpPort, "--grpc-port", grpcPort}
+	ui := false
+	for _, a := range extra {
+		if a == "--ui-addr" || strings.HasPrefix(a, "--ui-addr=") {
+			ui = true
+			break
+		}
+	}
+	if !ui {
+		args = append(args, "--no-ui")
+	}
 	args = append(args, extra...)
 	done := make(chan int, 1)
 	go func() {

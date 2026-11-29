@@ -89,7 +89,8 @@ cap. It does not count idle connections. `GET /health` does not take a
 token slot. When a token is set, a response that is not an authenticated
 write (`GET /health`, a 404, a 401, a 403) sends `Connection: close`, so
 an unauthenticated client cannot hold a slot by polling inside the idle
-timeout.
+timeout. A connection that sends nothing still holds its slot until the
+5s header timeout. That is one slot per silent connection.
 
 On a loopback `--host`, the OTLP/HTTP and OTLP/gRPC listeners do not
 apply the per-address cap unless `--max-conns-per-ip` or
