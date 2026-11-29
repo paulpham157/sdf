@@ -18,21 +18,35 @@ already in the binary this harness built.
 
 On this machine the database is not what fails first. A realistic pace
 of two exports a second per agent is accepted through 64 agents, with
-the server using a few hundredths of a core. At 128 agents, about half
-of those posts are HTTP 429 because every local client shares
-`127.0.0.1` and the default cap is 64 connections from one address.
-SQLite is idle in that cell: the write-lock probe's median wait is
-0.04ms, and the server's CPU time is 0.14s across a 3s window. No cell
-in the matrix returned `database is locked`, a client timeout, an HTTP
-5xx, or a brief that could not read the file.
+the server using a few hundredths of a core. That figure assumes the
+harness shape: one keep-alive connection per agent (`MaxConnsPerHost`
+1 on that agent's client). A real exporter may open several connections
+and would reach the per-address cap with fewer agents. At 128 agents
+under that same one-connection shape, about half of those posts are
+HTTP 429 because every local client shares `127.0.0.1` and the default
+cap is 64 connections from one address. The cap can be raised today
+with `--max-conns-per-ip` or `SDF_MAX_CONNS_PER_IP`. When a bearer
+token is set, a separate cap applies:
+`netlimit.DefaultMaxConnsPerToken` (64) on authenticated requests in
+flight. Idle connections do not hold a token slot. This run set no
+token, so that cap was not in the measurement. SQLite is idle in the
+128-agent paced cell: the write-lock probe's median wait is 0.04ms, and
+the server's CPU time is 0.14s across a 3s window. No cell in the
+matrix returned `database is locked`, a client timeout, an HTTP 5xx, or
+a brief that could not read the file.
 
 Saturated ingest, where every agent posts as fast as the server will
-take it, levels off near 5,600 exports a second (about 45,000 rows a
-second). That ceiling is the single writer plus the per-row insert, not
-a per-export fsync. `synchronous=FULL` on the same schema was about 15%
-slower than `NORMAL`, which `store.Open` already sets. Grouping 32
-exports into one commit raised raw row throughput by about 2.2×, not by
-32×.
+take it, accepted about 5.6k exports a second in this run (about
+45,000 rows a second). Repeats of the same harness moved headline rates
+by about 15–25%, so read that as roughly 4.5k–7k exports a second on
+this class of guest. The OTLP rows record accepted exports, latency,
+HTTP status, and server CPU time. They do not record a commit rate or
+how busy the writer was. Raw SQL on the same schema committed about
+8.1k batches a second, one export per commit. Grouping 32 exports into
+one commit raised that raw row throughput by about 2.2×. Group commit
+is not shown to be the limit on this disk. `synchronous=FULL` against `NORMAL` is about 15–35% and
+depends on the disk. This guest's single comparison was at the low end
+of that range.
 
 ## How the harness measures
 
@@ -48,10 +62,11 @@ the child environment so a token or a cap in the shell cannot change
 the run.
 
 Each OTLP request is one signal, eight records, `application/x-protobuf`,
-on a keep-alive connection owned by that agent. The bodies are a few
-kilobytes (traces 2560, logs 2976, metrics 999) and include prompt text
-so the receiver redacts before the insert. Agents rotate traces, logs,
-and metrics.
+on one keep-alive connection owned by that agent. The transport sets
+`MaxConnsPerHost` to 1. The bodies are one shape: traces 2560 bytes,
+logs 2976 bytes, metrics 999 bytes, with prompt text so the receiver
+redacts before the insert. Agents rotate traces, logs, and metrics.
+There is no sweep of batch size or connection count per agent.
 
 `decision add` passes `--decided-by benchuser`, so the gh and git lookup
 is not on that path. One extra sample omits the flag. `hook stop` is
@@ -84,10 +99,32 @@ The client waits 20ms after a 429 or 503. The receiver sends
 less so a 3s window still records repeated rejects. CLI and HTTP
 timeouts are 7s. The store's `busy_timeout` is 5s.
 
-This is one fresh file per cell, not a multi-gigabyte store. A
-saturated cell grew to about 60–80MB in 3s. The warm insert below
-starts after 10,000 rows and then writes tens of thousands more; it is
-not a year of telemetry.
+This is one fresh file per cell, seeded with 32 decisions and no
+telemetry rows, not a multi-gigabyte store. A saturated cell grew to
+about 60–80MB in 3s. The warm insert below starts after 10,000 rows and
+then writes tens of thousands more; it is not a year of telemetry.
+
+## Limits of this measurement
+
+These bounds are part of the result.
+
+- One guest. The filesystem under the database was local ext4
+  (`/dev/vdc`). NFS was not measured.
+- One `sdf serve` process. The CLI cells are separate processes. There
+  is no second receiver.
+- One payload shape: eight records per request, protobuf bodies of 999,
+  2560, and 2976 bytes. One keep-alive connection per agent.
+- A 3 second window. Each cell starts from a fresh database with 32
+  seeded decisions.
+- The tables are one run, on 2026-11-29. Repeats of the same harness
+  moved the headline rates by about 15–25%. The tables keep that run's
+  figures. Prose that states a ceiling uses the range.
+- In the paced cell each agent runs `brief`, `decision add`, and
+  `hook stop` once. The paced CLI p99 is the extreme of one sample per
+  agent. At four agents it is the maximum. It is not a tail estimated
+  from a long series.
+- No token was set, so `netlimit.DefaultMaxConnsPerToken` was not
+  applied. The harness also removes `SDF_*` from the child environment.
 
 ## Machine
 
@@ -141,15 +178,17 @@ In-process `store.Insert` of the same eight-row batch, no HTTP:
 | 1 goroutine, after 10,000 rows | 4738 | 37906 | 0.14 | 0.78 |
 | 16 goroutines, one Store | 6519 | 52149 | 1.41 | 11.06 |
 
-The HTTP ceiling (about 5,600 exports/s) sits next to the in-process
-insert rate. Decoding and the HTTP stack are not a large extra tax.
-Sixteen goroutines on one mutex beat one goroutine, which means a
-single caller does not fill the writer by itself: redact and JSON
-happen before the lock, and parallel callers overlap that work. The
-server already does that. Server CPU stays near 1.4–1.9 cores, which
-fits a pipeline with one committing connection and other cores
-preparing rows. It does not fit a stall on fsync, which would show
-low CPU and multi-millisecond commits.
+HTTP accepted about 5.6k exports a second. The raw one-export commit
+loop, which is not the HTTP path, committed about 8.1k batches a
+second. The OTLP rows do not say how much of the 5.6k was commit time
+or how saturated the writer was: they have no commit-rate counter and
+no writer-utilisation counter. In-process `store.Insert` on one
+goroutine was about 5.3k commits a second, and 16 goroutines on that
+same Store reached about 6.5k. Sixteen goroutines beat one because
+redact and JSON run before the lock. Server CPU in the saturated cells
+was about 1.4–1.9 cores. That is consistent with prepare work beside
+one committing connection. It is not a measurement that fsync was, or
+was not, the whole of the wait.
 
 The read probe stayed near 0.09ms p50 in every saturated cell, including
 128 agents. WAL readers are not waiting on the writer.
@@ -207,11 +246,12 @@ this cell is adding hundreds of them.
 | 128 | 168.80 | 418.83 | 160.74 | 559 | 0.04 |
 
 Under saturated OTLP (`mixed`), the one CLI burst per agent also all
-succeeded. At 128 agents, while the server was near its ceiling and
-returning 7775 of the 429s above, decision-add p50 was 140ms, brief p50
-was 145ms, and hook-stop p50 was 104ms. Lock-wait p50 was 1.8ms and p99
-was 532ms. That wait fits in the 5s `busy_timeout`. Nothing returned
-`database is locked`.
+succeeded. At 128 agents, in the mixed cell, the server returned 7775
+HTTP 429s while it was near its accepted-export ceiling. Decision-add
+p50 was 140ms, brief p50 was 145ms, and hook-stop p50 was 104ms.
+Lock-wait p50 was 1.8ms and p99 was 532ms. That wait fits in the 5s
+`busy_timeout`. Nothing returned `database is locked`. The 9148 figure
+in the saturated table is a different cell (`otlp`, default caps).
 
 ## Commit grouping and synchronous
 
@@ -226,12 +266,16 @@ and not HTTP. It isolates the commit.
 | NORMAL | 32 | 558 | 142892 | 1.32 | 11.13 |
 | FULL | 1 | 6881 | 55049 | 0.12 | 0.93 |
 
-`FULL` is about 15% fewer rows than `NORMAL` at one export per commit.
-Grouping 32 exports yields about 2.2× the rows and far fewer commits.
-The per-row insert dominates the fsync. Issue
+On this disk, in this run, `FULL` wrote about 15% fewer rows than
+`NORMAL` at one export per commit (55049 against 64986). Across disks
+that gap is about 15–35%. Grouping 32 exports yields about 2.2× the
+rows and far fewer commits. Group commit is not shown to be the limit
+on this disk. Issue
 [274](https://github.com/paulpham157/sdf/issues/274) says to group
 commits only after a measurement shows the per-export fsync is the
-bottleneck. On this disk, it is not.
+bottleneck. The OTLP rows still have no commit-rate or
+writer-utilisation counter, and HTTP's about 5.6k accepted exports a
+second sits under the about 8.1k raw commits a second.
 
 `NORMAL` is already what the writer sets under WAL. A reader connection
 keeps SQLite's default `FULL`. The pool is already one connection.
@@ -247,12 +291,15 @@ database, the fsync, `busy_timeout`, process startup, and the ingest
 handler are all inside budget at that pace. Process startup is the
 cost of a CLI command (about 4ms), and it does not fail.
 
-For a flood, the limit is the single writer's insert rate, around
-5,000–6,000 commits a second on this guest, using under two cores. The
-handler is in that path and is not a separate ceiling. fsync is a
-minority of it. `busy_timeout` waits show up as lock-probe tail latency
-under the flood (p99 hundreds of milliseconds) and do not become
-`database is locked` inside a 3s window.
+For a flood, accepted HTTP exports level off around 4.5k–7k a second
+on this guest (one run recorded about 5.6k), using under two cores.
+Raw commits on the same schema were about 8.1k a second, and grouping
+them raised row throughput about 2.2×. The OTLP rows do not record the
+commit rate or writer utilisation inside that HTTP ceiling. Group
+commit is not shown to be the limit on this disk.
+`busy_timeout` waits show up as lock-probe tail latency under the flood
+(p99 hundreds of milliseconds) and do not become `database is locked`
+inside a 3s window.
 
 ## Options
 
@@ -270,11 +317,13 @@ Expected gain from this data: little for the stated workload. Paced
 CLI commands already finish in about 5–7ms with a 0.04ms lock wait, and
 they all succeed while the server is up. Putting them behind the server
 would not remove process startup, which is most of that 5ms. Under a
-flood, a decision add still commits (p50 140ms at 128 agents) without a
-lock error. Grouping commits is worth about 2× rows on raw SQL here,
-which matters only if something is offering thousands of exports a
-second. Two exports a second times 128 agents is 256, about twenty
-times under the measured ceiling.
+flood, a decision add still commits (p50 140ms at 128 agents in the
+mixed cell) without a lock error. Grouping commits is worth about 2.2×
+rows on raw SQL here. That matters if something is offering thousands
+of exports a second and a later profile shows the commit itself
+waiting. Two exports a second times 128 agents is 256, well under the
+accepted HTTP rate of this run. The paced CLI p99 is one sample per
+agent.
 
 Migration: a loopback protocol, a fallback, and the ordering rules from
 issue 274. The file format stays. When serve is down, today's
@@ -293,14 +342,17 @@ Dependencies: none. `CGO_ENABLED=0` and modernc stay.
 ### (b) SQLite tuning
 
 `synchronous=NORMAL` under WAL is already set on the writer, including
-a connection the pool opens to replace it. On this disk, switching that
-connection to `FULL` would give back about 15% of raw row throughput.
-That gain is already taken. It remains true that a power loss can drop
-the last committed transactions and does not corrupt a WAL database.
-The ledger stays `FULL`.
+a connection the pool opens to replace it. Moving that connection to
+`FULL` costs about 15–35% of raw row throughput, depending on the disk.
+This guest's single comparison was at the low end. The `NORMAL` gain
+is already taken. It remains true that a power loss can drop the last
+committed transactions and does not corrupt a WAL database. The ledger
+stays `FULL`.
 
 Batching is option (a)'s group commit, measured above at about 2.2×
-rows for 32 exports per commit, not an order of magnitude.
+rows for 32 exports per commit on raw SQL. That is the measured
+grouping effect. It is not shown to be the saturated HTTP limit on
+this disk.
 
 The pool is one connection on purpose, so the prepared insert and
 `NORMAL` belong to that connection. More connections do not create more
@@ -313,9 +365,9 @@ file, to read-only opens, or to the static build.
 ### (c) Pluggable storage, with Postgres
 
 Postgres (or another server database) allows more than one writer.
-This run does not show a need for that on one machine. The local writer
-is idle at a realistic pace, and the flood's ceiling is a few thousand
-commits a second, which one SQLite writer already delivers. Several
+This run does not show a need for that on one machine. The local server
+is idle at a realistic pace, and the flood's accepted HTTP rate is a
+few thousand exports a second. Several
 users exporting into one central SDF is a different workload. This
 harness does not run it. Issue
 [275](https://github.com/paulpham157/sdf/issues/275) is where that
@@ -370,15 +422,26 @@ a read-only open of a file an older sdf wrote.
    stays one SQLite file, WAL, `synchronous=NORMAL`, one writer
    connection, modernc, `CGO_ENABLED=0`.
 2. Change the loopback admission limit, in a later change, and re-run
-   `paced` at 128 agents. The target is zero HTTP 429 while the
-   accepted rate matches the offered two exports a second. The smallest
-   change that matches the failure is to stop applying the per-address
-   cap to a loopback listener, or to raise that cap to the connection
-   cap for the local receiver. Do not weaken the cap on a non-loopback
-   bind. Re-run `otlp` as well: accepted throughput should stay near
-   the 5,600/s ceiling, because that ceiling is the writer.
+   `paced` at 128 agents with one connection per agent. The target is
+   zero HTTP 429 while the accepted rate matches the offered two
+   exports a second. Until that change, `--max-conns-per-ip` or
+   `SDF_MAX_CONNS_PER_IP` raises the per-address cap. The total
+   connection cap stays 128 (`netlimit.DefaultMaxConns`) on each
+   listener. An exemption for the local receiver has to key on the bind
+   host: loopback means `127.0.0.1`, `localhost`, or `::1`. It must not
+   key on the peer address. A non-loopback bind keeps the per-address
+   cap, including for a peer that happens to be loopback. The server
+   already takes the peer from `RemoteAddr` (`netlimit.RemoteIP`) and
+   does not read `X-Forwarded-For`. The exemption has to keep that: a
+   forwarded-for header must not decide the cap. When a token is set,
+   `netlimit.DefaultMaxConnsPerToken` (64 in-flight authenticated
+   requests, overridable with `--max-conns-per-token` or
+   `SDF_MAX_CONNS_PER_TOKEN`) still applies. Idle connections do not
+   hold a token slot. Re-run `otlp` as well. Accepted throughput should
+   stay in the same band as this run. This run did not record the
+   commit rate inside those HTTP rows.
 3. Leave group commit unscheduled. Issue 274's condition, a measured
-   per-export fsync bottleneck, was not met on this disk. Revisit it
+   per-export fsync bottleneck, is not shown on this disk. Revisit it
    only if a later profile, on a disk where fsync is expensive, shows
    commit time dominating. If it is implemented, it stays inside
    `sdf serve`, returns 200 only after commit, and does not try to put
