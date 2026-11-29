@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -448,7 +449,10 @@ func resolveSDF(ctx context.Context, opt Options) (string, bool, error) {
 	}
 	defer cleanup()
 	bin := filepath.Join(dir, "sdf")
-	out, err := runCommand(ctx, opt, "go", []string{"build", "-o", bin, "./cmd/sdf"}, root, buildEnv(opt.Key, home, gitconfig))
+	// -buildvcs=false: the binary is thrown away after the run, and git
+	// under the temp HOME does not see a global safe.directory, so VCS
+	// stamping would fail when the module is owned by another user.
+	out, err := runCommand(ctx, opt, "go", []string{"build", "-buildvcs=false", "-o", bin, "./cmd/sdf"}, root, buildEnv(opt.Key, home, gitconfig))
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return "", false, fmt.Errorf("build sdf: %s", truncate(redact(string(out), opt.Key), 400))
@@ -474,26 +478,29 @@ func readyAgent(ctx context.Context, opt Options, a agent) (bin string, ar Agent
 		installErr = installCLI(ctx, a, opt)
 		bin, lookErr = opt.look(a.Binary())
 	}
+	failure := installFailure(installErr, opt.Key)
 	if lookErr != nil {
 		ar.Status = statusUnavailable
 		ar.Reason = a.Binary() + " is not on PATH"
-		if hint := a.InstallHint(); hint != "" {
+		if failure != "" {
+			ar.Reason += ". Install failed: " + failure
+		} else if hint := a.InstallHint(); hint != "" {
 			ar.Reason += ". " + hint
-		}
-		if installErr != nil {
-			ar.Reason += ". " + installWarning(installErr, opt.Key)
 		}
 		return "", ar, false
 	}
-	if installErr != nil {
-		ar.Warning = installWarning(installErr, opt.Key)
+	if failure != "" {
+		ar.Warning = "warning: " + failure
 	}
 	ar.Status = statusMeasured
 	return bin, ar, true
 }
 
-func installWarning(err error, key string) string {
-	return "warning: " + redact(err.Error(), key)
+func installFailure(err error, key string) string {
+	if err == nil {
+		return ""
+	}
+	return redact(err.Error(), key)
 }
 
 func installCLI(ctx context.Context, a agent, opt Options) error {
@@ -513,7 +520,8 @@ func installCLI(ctx context.Context, a agent, opt Options) error {
 		if argv[0] == "pi" {
 			home = piInstallHome(prefix)
 			if err := os.MkdirAll(home, 0o700); err != nil {
-				return err
+				errs = append(errs, err)
+				return errors.Join(errs...)
 			}
 		}
 		argv = rewriteInstall(argv, prefix, ignore)
@@ -534,13 +542,36 @@ func installCLI(ctx context.Context, a agent, opt Options) error {
 
 func commandFailure(name string, out []byte, err error, key string) error {
 	msg := strings.TrimSpace(redact(string(out), key))
-	if msg == "" && err != nil {
-		msg = redact(err.Error(), key)
+	status := ""
+	if err != nil {
+		status = redact(err.Error(), key)
 	}
-	return fmt.Errorf("%s: %s", name, truncate(msg, 200))
+	const limit = 200
+	switch {
+	case msg == "" && status == "":
+		msg = "failed"
+	case msg == "":
+		msg = status
+	case status != "" && !strings.Contains(msg, status):
+		suffix := " (" + status + ")"
+		room := limit - len(suffix)
+		if room < 1 {
+			msg = truncate(status, limit)
+		} else {
+			msg = truncate(msg, room) + suffix
+		}
+	default:
+		msg = truncate(msg, limit)
+	}
+	return fmt.Errorf("%s: %s", name, msg)
 }
 
 func runCommand(ctx context.Context, opt Options, name string, args []string, dir string, env []string) ([]byte, error) {
+	// A nil env would make os/exec inherit os.Environ, including the real
+	// HOME and credentials. An empty slice is an explicit empty environment.
+	if env == nil {
+		env = []string{}
+	}
 	if opt.execCmd != nil {
 		return opt.execCmd(ctx, name, args, dir, env)
 	}
@@ -548,9 +579,7 @@ func runCommand(ctx context.Context, opt Options, name string, args []string, di
 	if dir != "" {
 		cmd.Dir = dir
 	}
-	if env != nil {
-		cmd.Env = env
-	}
+	cmd.Env = env
 	return cmd.CombinedOutput()
 }
 
@@ -578,6 +607,12 @@ func installEnv(ignoreScripts bool, home, prefix string) []string {
 		"SSL_CERT_FILE", "SSL_CERT_DIR",
 	} {
 		if v := os.Getenv(name); v != "" && !strings.ContainsAny(v, "\r\n") {
+			if httpProxyName(name) {
+				v = stripURLUserinfo(v)
+				if v == "" {
+					continue
+				}
+			}
 			env = append(env, name+"="+v)
 		}
 	}
@@ -747,7 +782,7 @@ func waitPort(ctx context.Context, port int, d time.Duration) error {
 func (o Options) look(name string) (string, error) {
 	if o.cliPrefix != "" {
 		p := filepath.Join(o.cliPrefix, "bin", name)
-		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+		if executableFile(p) {
 			return p, nil
 		}
 	}
@@ -755,6 +790,17 @@ func (o Options) look(name string) (string, error) {
 		return o.LookPath(name)
 	}
 	return exec.LookPath(name)
+}
+
+func executableFile(path string) bool {
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return true
+	}
+	return st.Mode()&0o111 != 0
 }
 
 func baseEnv(home, sdfDir, key string) []string {
@@ -787,7 +833,11 @@ func allowEnv(home, path string) []string {
 // does not read the operator's gitconfig. gitconfig is an empty file in
 // that home. GOCACHE, GOMODCACHE, and GOPATH stay on the persistent cache
 // when the parent set them, and otherwise point at the usual locations
-// under the real home, so a build is not cold on every run.
+// under the real home, so a build is not cold on every run. GOENV is
+// pinned to the parent's resolved path so `go env -w` settings such as
+// GOPRIVATE still apply. Process environment overrides that file, so
+// GOAUTH=off and a GOPROXY with userinfo removed are set explicitly:
+// the file can contain GOAUTH or a GOPROXY with credentials.
 func buildEnv(key, home, gitconfig string) []string {
 	env := allowEnv(home, os.Getenv("PATH"))
 	for _, e := range os.Environ() {
@@ -798,12 +848,126 @@ func buildEnv(key, home, gitconfig string) []string {
 		if key != "" && strings.Contains(val, key) {
 			continue
 		}
+		if httpProxyName(name) {
+			val = stripURLUserinfo(val)
+			if val == "" || (key != "" && strings.Contains(val, key)) {
+				continue
+			}
+			e = name + "=" + val
+		}
 		env = append(env, e)
 	}
 	env = append(env, "CGO_ENABLED=0")
 	env = pinGoCaches(env, key)
+	env = pinGoEnv(env, key)
+	// Explicit values win over the pinned GOENV file.
+	env = append(env, "GOAUTH=off", "GOPROXY="+effectiveGoProxy(key))
 	env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+gitconfig)
 	return env
+}
+
+// pinGoEnv points GOENV at the parent's resolved file when the child does
+// not already have one. The temp HOME would otherwise make go look for
+// go env -w settings under that home.
+func pinGoEnv(env []string, key string) []string {
+	return ensureNonEmpty(env, "GOENV", parentGoEnv(key))
+}
+
+func parentGoEnv(key string) string {
+	if v := envUnlessKey("GOENV", key); v != "" {
+		return v
+	}
+	if v := goEnvValue("GOENV"); v != "" && (key == "" || !strings.Contains(v, key)) {
+		return v
+	}
+	return defaultGoEnvFile()
+}
+
+func defaultGoEnvFile() string {
+	if runtime.GOOS == "windows" {
+		if dir, err := os.UserConfigDir(); err == nil && dir != "" {
+			return filepath.Join(dir, "Go", "env")
+		}
+	}
+	if dir, err := os.UserConfigDir(); err == nil && dir != "" {
+		return filepath.Join(dir, "go", "env")
+	}
+	return filepath.Join(realHomeDir(), ".config", "go", "env")
+}
+
+// effectiveGoProxy is the GOPROXY the build should use: the parent
+// environment when it set one, otherwise `go env GOPROXY` (which reads
+// the GOENV file). Userinfo is stripped. An entry that cannot be parsed
+// without leaving an '@' is dropped. If nothing remains, the value is
+// off so the GOENV file cannot put a credentialed list back.
+func effectiveGoProxy(key string) string {
+	raw := ""
+	if v := os.Getenv("GOPROXY"); v != "" && (key == "" || !strings.Contains(v, key)) {
+		raw = v
+	} else if v := goEnvValue("GOPROXY"); v != "" && (key == "" || !strings.Contains(v, key)) {
+		raw = v
+	}
+	if raw == "" {
+		return "off"
+	}
+	cleaned := sanitizeGOPROXY(raw)
+	if cleaned == "" || (key != "" && strings.Contains(cleaned, key)) {
+		return "off"
+	}
+	return cleaned
+}
+
+func goEnvValue(name string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "go", "env", name).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// sanitizeGOPROXY strips userinfo from a comma-separated list whose
+// elements may be pipe-separated alternatives. "off" and "direct" are
+// kept. The URL is kept without its userinfo; dropping the whole entry
+// is only for a value that still cannot be parsed.
+func sanitizeGOPROXY(raw string) string {
+	var groups []string
+	for _, group := range strings.Split(raw, ",") {
+		var alts []string
+		for _, alt := range strings.Split(group, "|") {
+			cleaned := stripURLUserinfo(strings.TrimSpace(alt))
+			if cleaned == "" {
+				continue
+			}
+			alts = append(alts, cleaned)
+		}
+		if len(alts) > 0 {
+			groups = append(groups, strings.Join(alts, "|"))
+		}
+	}
+	return strings.Join(groups, ",")
+}
+
+func stripURLUserinfo(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || !strings.Contains(raw, "@") {
+		return raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.User == nil {
+		return ""
+	}
+	u.User = nil
+	return u.String()
+}
+
+func httpProxyName(name string) bool {
+	switch strings.ToUpper(name) {
+	case "HTTP_PROXY", "HTTPS_PROXY":
+		return true
+	}
+	return false
 }
 
 // pinGoCaches fills GOCACHE, GOMODCACHE, and GOPATH when the child
@@ -876,7 +1040,11 @@ func ensureNonEmpty(env []string, name, value string) []string {
 
 func allowedBuildVar(name string) bool {
 	switch name {
-	case "PATH", "HOME", "TMPDIR", "TEMP", "TMP", "LANG", "TERM", "LC_ALL", "LC_CTYPE", "CGO_ENABLED":
+	// GOAUTH and GOPROXY are not copied. buildEnv sets GOAUTH=off and a
+	// GOPROXY with userinfo removed, so neither the environment nor the
+	// GOENV file can pass credentials to the build.
+	case "PATH", "HOME", "TMPDIR", "TEMP", "TMP", "LANG", "TERM", "LC_ALL", "LC_CTYPE", "CGO_ENABLED",
+		"GOAUTH", "GOPROXY":
 		return false
 	}
 	if strings.HasPrefix(name, "GO") {

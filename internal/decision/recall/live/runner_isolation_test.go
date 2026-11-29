@@ -137,11 +137,11 @@ func TestPiInstallFailureIsAWarning(t *testing.T) {
 		if run || ar.Status != statusUnavailable {
 			t.Fatalf("run %v %+v", run, ar)
 		}
-		if !strings.Contains(ar.Reason, "warning:") || !strings.Contains(ar.Reason, "registry down") {
+		if !strings.Contains(ar.Reason, "Install failed:") || !strings.Contains(ar.Reason, "registry down") || !strings.Contains(ar.Reason, "exit status 1") {
 			t.Fatal(ar.Reason)
 		}
 		text := Report{Agents: []AgentReport{ar}, Model: "m", K: 1}.Markdown()
-		if !strings.Contains(text, "warning:") || !strings.Contains(text, "registry down") {
+		if !strings.Contains(text, "Install failed:") || !strings.Contains(text, "registry down") || !strings.Contains(text, "exit status 1") {
 			t.Fatal(text)
 		}
 	})
@@ -196,7 +196,7 @@ func TestGitAndGoUseIsolatedHome(t *testing.T) {
 		var gitN, goN int
 		opt := Options{
 			Key: "provider-key-value",
-			execCmd: func(_ context.Context, name string, _ []string, _ string, env []string) ([]byte, error) {
+			execCmd: func(_ context.Context, name string, args []string, _ string, env []string) ([]byte, error) {
 				home := assertIsolatedToolEnv(t, name, realHome, poison, env)
 				homes = append(homes, home)
 				switch name {
@@ -204,6 +204,9 @@ func TestGitAndGoUseIsolatedHome(t *testing.T) {
 					gitN++
 				case "go":
 					goN++
+					if !containsString(args, "-buildvcs=false") {
+						t.Errorf("go args %v", args)
+					}
 					if envValue(env, "GOCACHE") != gocache || envValue(env, "GOMODCACHE") != gomod || envValue(env, "GOPATH") != gopath {
 						t.Errorf("caches GOCACHE=%s GOMODCACHE=%s GOPATH=%s", envValue(env, "GOCACHE"), envValue(env, "GOMODCACHE"), envValue(env, "GOPATH"))
 					}
@@ -364,4 +367,229 @@ func prefixPiOpt(t *testing.T, prefix string) (Options, string) {
 		},
 	}
 	return opt, piPath
+}
+
+func containsString(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestLookUsesPathWhenPrefixHasNoPi(t *testing.T) {
+	prefix := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(prefix, "bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(prefix, "bin", "npm"), []byte("n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(t.TempDir(), "pi")
+	if err := os.WriteFile(want, []byte("p"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	opt := Options{
+		cliPrefix: prefix,
+		LookPath: func(name string) (string, error) {
+			if name != "pi" {
+				return "", errors.New(name)
+			}
+			return want, nil
+		},
+	}
+	got, err := opt.look("pi")
+	if err != nil || got != want {
+		t.Fatalf("got %s err %v", got, err)
+	}
+}
+
+func TestLookSkipsNonExecutablePrefixFile(t *testing.T) {
+	prefix := t.TempDir()
+	bin := filepath.Join(prefix, "bin", "pi")
+	if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte("nope"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(t.TempDir(), "pi")
+	if err := os.WriteFile(want, []byte("p"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	opt := Options{cliPrefix: prefix, LookPath: func(string) (string, error) { return want, nil }}
+	got, err := opt.look("pi")
+	if err != nil || got != want {
+		t.Fatalf("non-executable: got %s err %v", got, err)
+	}
+	if err := os.Chmod(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err = opt.look("pi")
+	if err != nil || got != bin {
+		t.Fatalf("executable: got %s err %v", got, err)
+	}
+}
+
+func TestInstallKeepsEarlierErrorWhenPiHomeFails(t *testing.T) {
+	prefix := t.TempDir()
+	if err := os.WriteFile(filepath.Join(prefix, "pi-home"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	npm := filepath.Join(t.TempDir(), "npm")
+	if err := os.WriteFile(npm, []byte("n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	opt := Options{
+		cliPrefix: prefix,
+		LookPath: func(name string) (string, error) {
+			if name == "npm" {
+				return npm, nil
+			}
+			return "", errors.New("missing " + name)
+		},
+		execCmd: func(context.Context, string, []string, string, []string) ([]byte, error) {
+			return []byte("npm broke"), errors.New("exit status 3")
+		},
+	}
+	err := installCLI(context.Background(), piAgent{}, opt)
+	if err == nil || !strings.Contains(err.Error(), "npm broke") || !strings.Contains(err.Error(), "exit status 3") || !strings.Contains(err.Error(), "pi-home") {
+		t.Fatal(err)
+	}
+}
+
+func TestCommandFailureKeepsStatus(t *testing.T) {
+	err := commandFailure("pi", []byte("pi-otel missing"), errors.New("exit status 1"), "")
+	if !strings.Contains(err.Error(), "pi:") || !strings.Contains(err.Error(), "pi-otel missing") || !strings.Contains(err.Error(), "exit status 1") {
+		t.Fatal(err)
+	}
+	long := commandFailure("pi", []byte(strings.Repeat("x", 500)), errors.New("exit status 1"), "")
+	if !strings.Contains(long.Error(), "exit status 1") {
+		t.Fatal(long)
+	}
+}
+
+func TestRunCommandNilEnvDoesNotInherit(t *testing.T) {
+	t.Setenv("SDF_RECALL_INHERIT_SENTINEL", "should-not-pass")
+	var saw []string
+	out, err := runCommand(context.Background(), Options{
+		execCmd: func(_ context.Context, name string, _ []string, _ string, env []string) ([]byte, error) {
+			if env == nil {
+				t.Fatal("nil env")
+			}
+			saw = append([]string(nil), env...)
+			if name != "/bin/sh" {
+				t.Fatalf("name %s", name)
+			}
+			return nil, nil
+		},
+	}, "/bin/sh", []string{"-c", "printf %s \"$SDF_RECALL_INHERIT_SENTINEL\""}, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saw) != 0 || len(out) != 0 {
+		t.Fatalf("env %v out %q", saw, out)
+	}
+	out, err = runCommand(context.Background(), Options{}, "/bin/sh", []string{"-c", "printf %s \"$SDF_RECALL_INHERIT_SENTINEL\""}, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != "" {
+		t.Fatalf("inherited %q", out)
+	}
+}
+
+func TestBuildEnvStripsCredentials(t *testing.T) {
+	t.Setenv("GOAUTH", "netrc:secret-token")
+	t.Setenv("GOPROXY", "https://user:pass@proxy.example,https://alt.example|https://user:secret@pipe.example,direct")
+	t.Setenv("HTTPS_PROXY", "http://user:pass@127.0.0.1:9")
+	t.Setenv("https_proxy", "https://alice:bob@secure.example")
+	t.Setenv("HTTP_PROXY", "http://user:pw@corp.example:8080")
+	t.Setenv("http_proxy", "http://user:pw@10.0.0.1:3128")
+	home := t.TempDir()
+	env := buildEnv("provider-key", home, filepath.Join(home, "gitconfig"))
+	assertNoProxySecrets(t, env)
+	if envValue(env, "GOAUTH") != "off" {
+		t.Fatalf("GOAUTH %s", envValue(env, "GOAUTH"))
+	}
+	if envValue(env, "GOPROXY") != "https://proxy.example,https://alt.example|https://pipe.example,direct" {
+		t.Fatalf("GOPROXY %s", envValue(env, "GOPROXY"))
+	}
+	if envValue(env, "HTTPS_PROXY") != "http://127.0.0.1:9" || envValue(env, "https_proxy") != "https://secure.example" {
+		t.Fatalf("https %s %s", envValue(env, "HTTPS_PROXY"), envValue(env, "https_proxy"))
+	}
+	if envValue(env, "HTTP_PROXY") != "http://corp.example:8080" || envValue(env, "http_proxy") != "http://10.0.0.1:3128" {
+		t.Fatalf("http %s %s", envValue(env, "HTTP_PROXY"), envValue(env, "http_proxy"))
+	}
+
+	install := installEnv(true, home, t.TempDir())
+	assertNoProxySecrets(t, install)
+	if envValue(install, "HTTPS_PROXY") != "http://127.0.0.1:9" || envValue(install, "http_proxy") != "http://10.0.0.1:3128" {
+		t.Fatalf("install proxies %s", install)
+	}
+}
+
+func TestBuildEnvStripsGoEnvFileProxy(t *testing.T) {
+	unsetEnv(t, "GOPROXY")
+	unsetEnv(t, "GOAUTH")
+	file := filepath.Join(t.TempDir(), "goenv")
+	body := "GOAUTH=netrc:file-secret-token\nGOPROXY=https://user:file-secret-pw@from-file.example,direct\n"
+	if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOENV", file)
+	home := t.TempDir()
+	env := buildEnv("", home, filepath.Join(home, "gitconfig"))
+	assertNoProxySecrets(t, env)
+	if envValue(env, "GOENV") != file {
+		t.Fatalf("GOENV %s", envValue(env, "GOENV"))
+	}
+	if envValue(env, "GOAUTH") != "off" {
+		t.Fatalf("GOAUTH %s", envValue(env, "GOAUTH"))
+	}
+	if envValue(env, "GOPROXY") != "https://from-file.example,direct" {
+		t.Fatalf("GOPROXY %s", envValue(env, "GOPROXY"))
+	}
+	if strings.Contains(strings.Join(env, "\n"), home+"/.config") {
+		t.Fatal("GOENV resolved under the temp home")
+	}
+}
+
+func TestSanitizeGOPROXY(t *testing.T) {
+	got := sanitizeGOPROXY("https://user:pass@proxy.example,https://alt.example|https://user:secret@pipe.example,direct")
+	if got != "https://proxy.example,https://alt.example|https://pipe.example,direct" {
+		t.Fatal(got)
+	}
+	if sanitizeGOPROXY("off") != "off" || sanitizeGOPROXY("direct") != "direct" {
+		t.Fatal(sanitizeGOPROXY("off"))
+	}
+	if stripURLUserinfo("not a url user:pass@host") != "" {
+		t.Fatal("unparsed credentials kept")
+	}
+}
+
+func assertNoProxySecrets(t *testing.T, env []string) {
+	t.Helper()
+	blob := strings.Join(env, "\n")
+	for _, secret := range []string{"user:pass", "user:secret", "user:pw", "alice:bob", "secret-token", "file-secret-pw", "netrc:file-secret"} {
+		if strings.Contains(blob, secret) {
+			t.Fatalf("secret %s in %s", secret, blob)
+		}
+	}
+}
+
+func unsetEnv(t *testing.T, key string) {
+	t.Helper()
+	val, ok := os.LookupEnv(key)
+	if err := os.Unsetenv(key); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if ok {
+			os.Setenv(key, val)
+		} else {
+			os.Unsetenv(key)
+		}
+	})
 }

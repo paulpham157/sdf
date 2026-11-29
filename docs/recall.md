@@ -274,7 +274,13 @@ in the reason when the binary is still missing. `git` and `go build` run
 with a temporary home that is removed when the command finishes,
 `GIT_CONFIG_NOSYSTEM=1`, and an empty `GIT_CONFIG_GLOBAL`, so they do not
 read `~/.gitconfig`, credential helpers, or hooks. `GOCACHE`,
-`GOMODCACHE`, and `GOPATH` stay on the persistent cache. Claude Code and
+`GOMODCACHE`, and `GOPATH` stay on the persistent cache. The build passes
+`-buildvcs=false`. `GOENV` stays the parent's resolved path, and the
+build sets `GOAUTH=off` and a `GOPROXY` with userinfo removed, so a
+`go env -w` file cannot put those credentials back. `HTTP_PROXY` and
+`HTTPS_PROXY` on the build and on the npm install have userinfo removed.
+A file in the prefix `bin` is used only when it is executable; otherwise
+the name is taken from `PATH`. Claude Code and
 Grok are located on `PATH` and are not installed. `--no-install` or
 `SDF_RECALL_NO_INSTALL=1` keeps installation
 off. An agent that is supported but has no binary is `unavailable`.
