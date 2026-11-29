@@ -1,11 +1,14 @@
 package summary
 
 import (
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/paulpham157/sdf/internal/otlp"
 	"github.com/paulpham157/sdf/internal/record"
 	"github.com/paulpham157/sdf/internal/samplepath"
 )
@@ -287,6 +290,95 @@ func TestQwenEmptyHookNeedsAShortSpan(t *testing.T) {
 	}
 	if n := record.Number(record.Redact([]record.Record{longOther})[0].Attributes["error_bytes"]); n == nil || *n != 51 {
 		t.Fatalf("error_bytes %v", record.Redact([]record.Record{longOther})[0].Attributes["error_bytes"])
+	}
+}
+
+// After redaction a different 51-byte PreToolUse error that finishes within
+// the bound is indistinguishable from the sentinel, so the summary relabels
+// it. The stored row stays ERROR. --store-content keeps the sentence and
+// does not relabel it.
+func TestQwenRedactedShortNonSentinelIsRelabeled(t *testing.T) {
+	other := strings.Repeat("y", 51)
+	span := qwenHookSpan("qwen-code", "qwen-code.hook", "short", "", "ERROR", other, 1_000_000, map[string]any{
+		"hook_event": "PreToolUse", "error.type": "hook_error", "error": other,
+	})
+	stored := record.Redact([]record.Record{span})
+	if stored[0].StatusCode != "ERROR" || stored[0].Attributes["error_bytes"] != int64(51) {
+		t.Fatalf("stored %s %v", stored[0].StatusCode, stored[0].Attributes)
+	}
+	s := qwenSessionOf(t, Summarize(stored, false))
+	if len(s.Spans) != 1 || s.Spans[0].StatusCode != "UNSET" || deref(s.Spans[0].StatusMessage) != "hook returned no output" {
+		t.Fatalf("redacted short non-sentinel %+v", s.Spans)
+	}
+	kept := record.RedactWith([]record.Record{span}, func(record.Record) bool { return true })
+	text := Format(Summarize(kept, false))
+	if strings.Contains(text, "hook returned no output") || !strings.Contains(text, "status=ERROR") {
+		t.Fatalf("kept short non-sentinel relabeled\n%s", text)
+	}
+}
+
+func TestQwenEmptyHookDurationEdges(t *testing.T) {
+	sentinel := "hook runner returned no output without error detail"
+	attrs := map[string]any{"hook_event": "PostToolUse", "error.type": "hook_error", "error": sentinel}
+	bound := qwenHookSpan("qwen-code", "qwen-code.hook", "bound", "", "ERROR", sentinel, 5_000_000, attrs)
+	for _, rows := range [][]record.Record{record.Redact([]record.Record{bound}), record.RedactWith([]record.Record{bound}, func(record.Record) bool { return true })} {
+		s := qwenSessionOf(t, Summarize(rows, false))
+		if len(s.Spans) != 1 || s.Spans[0].StatusCode != "UNSET" || deref(s.Spans[0].StatusMessage) != "hook returned no output" {
+			t.Fatalf("5ms %+v", s.Spans)
+		}
+	}
+	base := qwenHookSpan("qwen-code", "qwen-code.hook", "edge", "", "ERROR", sentinel, 1_000_000, attrs)
+	missingStart := base
+	missingStart.StartUnixNano = nil
+	missingEnd := base
+	missingEnd.EndUnixNano = nil
+	negative := base
+	negative.EndUnixNano = record.Int64(*base.StartUnixNano - 1)
+	for _, span := range []record.Record{missingStart, missingEnd, negative} {
+		for _, rows := range [][]record.Record{record.Redact([]record.Record{span}), record.RedactWith([]record.Record{span}, func(record.Record) bool { return true })} {
+			text := Format(Summarize(rows, false))
+			if strings.Contains(text, "hook returned no output") || !strings.Contains(text, "status=ERROR") {
+				t.Fatalf("relabeled a span with no usable duration\n%s", text)
+			}
+		}
+	}
+}
+
+func TestQwenEmptyHookOverflowTimestampIsNotRelabeled(t *testing.T) {
+	sentinel := "hook runner returned no output without error detail"
+	start := uint64(math.MaxInt64) + 1
+	end := start + 1_000_000
+	body := fmt.Sprintf(`{
+		"resourceSpans": [{
+			"resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "qwen-code"}}]},
+			"scopeSpans": [{"spans": [{
+				"traceId": "9e110000000000000000000000000001",
+				"spanId": "9e1100000000000e",
+				"name": "qwen-code.hook",
+				"startTimeUnixNano": "%d",
+				"endTimeUnixNano": "%d",
+				"attributes": [
+					{"key": "session.id", "value": {"stringValue": %q}},
+					{"key": "hook_event", "value": {"stringValue": "PreToolUse"}},
+					{"key": "error.type", "value": {"stringValue": "hook_error"}},
+					{"key": "error", "value": {"stringValue": %q}}
+				],
+				"status": {"code": 2, "message": %q}
+			}]}]
+		}]
+	}`, start, end, qwenSession, sentinel, sentinel)
+	recs, err := otlp.Decode("traces", []byte(body), "application/json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != 1 || recs[0].StartUnixNano != nil || recs[0].EndUnixNano != nil {
+		t.Fatalf("overflow timestamps kept: %+v", recs)
+	}
+	for _, rows := range [][]record.Record{record.Redact(recs), record.RedactWith(recs, func(record.Record) bool { return true })} {
+		text := Format(Summarize(rows, false))
+		if strings.Contains(text, "hook returned no output") || !strings.Contains(text, "status=ERROR") {
+			t.Fatalf("overflow timestamp relabeled\n%s", text)
+		}
 	}
 }
 

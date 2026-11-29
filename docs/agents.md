@@ -732,11 +732,13 @@ error type, and records `function_args_bytes`, `error_bytes`, and
   `PostToolUse`, the span lasted at most 5ms, and the status message is that
   sentence. After the default redaction the sentence is gone and the same
   label is used when `error_bytes` is 51, the length of that sentence, and
-  the span is still at most 5ms. `--store-content` keeps the sentence and
-  uses the same duration bound. A longer span stays `status=ERROR`. The
-  label is not a tool failure. `--json` and the API show `UNSET` for a span
-  this rule relabels. The stored status, `error.type`, and status message
-  are left as ingested. A `Stop` event, any other event, and the same span name from
+  the span is still at most 5ms. With redaction that match is only the byte
+  length plus the duration, so a different 51-byte failure under 5ms is
+  labeled the same way: `--json` and the API show `UNSET`, and the stored
+  row stays `ERROR`. `--store-content` keeps the sentence, so that other
+  message stays `status=ERROR`. Use it when the exact hook error matters.
+  A longer span stays `status=ERROR`. The label is not a tool failure.
+  The stored status, `error.type`, and status message are left as ingested. A `Stop` event, any other event, and the same span name from
   another service stay `status=ERROR`. sdf does not read
   `sdf.hook.unconfigured`. The same empty-output sentence was also reported
   for an earlier release (spencerclark.dev, 2026-10-10).

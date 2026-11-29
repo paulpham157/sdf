@@ -805,8 +805,11 @@ const qwenEmptyHookMaxMS = 5
 // PreToolUse or PostToolUse, and the span is at most qwenEmptyHookMaxMS.
 // The status message is the sentinel, including when --store-content kept
 // it, or redaction has replaced that message and error_bytes is 51 (the
-// sentinel's length). A longer span stays an error. Stop and every other
-// event stay errors. sdf.hook.unconfigured is not read.
+// sentinel's length). After redaction that match is only the length: a
+// different 51-byte error that finishes within the bound is labeled the
+// same way. The stored row stays ERROR. A missing duration, or an end
+// before the start, stays an error. Stop and every other event stay
+// errors. sdf.hook.unconfigured is not read.
 func qwenEmptyHookOutput(rec record.Record) bool {
 	if rec.StatusCode != "ERROR" || !strings.EqualFold(deref(rec.ServiceName), "qwen-code") || deref(rec.Name) != "qwen-code.hook" {
 		return false
