@@ -208,6 +208,108 @@ func TestServeMaxConnsFromEnv(t *testing.T) {
 	}
 }
 
+func TestServeLoopbackDefaultAdmitsPastThePerAddressCap(t *testing.T) {
+	clearLimitEnv(t)
+	base, done := startServeArgs(t)
+	defer stopServe(t, done)
+	admitted, rejected429, rejected503 := classifyDials(t, strings.TrimPrefix(base, "http://"), 70)
+	if admitted != 70 || rejected429 != 0 || rejected503 != 0 {
+		t.Fatalf("admitted %d 429 %d 503 %d", admitted, rejected429, rejected503)
+	}
+}
+
+func TestServeLoopbackHonorsExplicitPerIPFlagAndEnv(t *testing.T) {
+	clearLimitEnv(t)
+	t.Run("flag", func(t *testing.T) {
+		base, done := startServeArgs(t, "--max-conns", "8", "--max-conns-per-ip", "2")
+		defer stopServe(t, done)
+		assertPerIPHeld(t, strings.TrimPrefix(base, "http://"), 2, 4)
+	})
+	t.Run("env", func(t *testing.T) {
+		t.Setenv("SDF_MAX_CONNS", "8")
+		t.Setenv("SDF_MAX_CONNS_PER_IP", "2")
+		base, done := startServeArgs(t)
+		defer stopServe(t, done)
+		assertPerIPHeld(t, strings.TrimPrefix(base, "http://"), 2, 4)
+	})
+	t.Run("flag overrides env", func(t *testing.T) {
+		t.Setenv("SDF_MAX_CONNS_PER_IP", "1")
+		base, done := startServeArgs(t, "--max-conns", "8", "--max-conns-per-ip", "4")
+		defer stopServe(t, done)
+		assertPerIPHeld(t, strings.TrimPrefix(base, "http://"), 4, 6)
+	})
+}
+
+func TestServeWildcardKeepsPerAddressCapForLoopbackPeer(t *testing.T) {
+	clearLimitEnv(t)
+	base, done := startServeArgs(t, "--host", "0.0.0.0")
+	defer stopServe(t, done)
+	admitted, rejected429, rejected503 := classifyDials(t, strings.TrimPrefix(base, "http://"), 70)
+	if rejected429 == 0 || rejected503 != 0 || admitted > 64 {
+		t.Fatalf("admitted %d 429 %d 503 %d", admitted, rejected429, rejected503)
+	}
+}
+
+// assertPerIPHeld dials n connections at a loopback listener whose
+// per-address cap is cap and whose total cap is higher. The idle health
+// connection from startup may already hold one slot. Every rejection is
+// 429, not the total cap's 503.
+func assertPerIPHeld(t *testing.T, addr string, cap, n int) {
+	t.Helper()
+	admitted, rejected429, rejected503 := classifyDials(t, addr, n)
+	if rejected503 != 0 || rejected429 == 0 || admitted > cap {
+		t.Fatalf("cap %d dials %d: admitted %d 429 %d 503 %d", cap, n, admitted, rejected429, rejected503)
+	}
+}
+
+func classifyDials(t *testing.T, addr string, n int) (admitted, rejected429, rejected503 int) {
+	t.Helper()
+	conns := make([]net.Conn, n)
+	for i := range conns {
+		c, err := net.DialTimeout("tcp", addr, time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conns[i] = c
+	}
+	t.Cleanup(func() {
+		for _, c := range conns {
+			_ = c.Close()
+		}
+	})
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, c := range conns {
+		wg.Add(1)
+		go func(c net.Conn) {
+			defer wg.Done()
+			_ = c.SetReadDeadline(time.Now().Add(time.Second))
+			resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				admitted++
+				return
+			}
+			body, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			switch resp.StatusCode {
+			case http.StatusTooManyRequests:
+				rejected429++
+				if string(body) != "too many connections from this address" || resp.Header.Get("Retry-After") != "1" {
+					t.Errorf("429 body %q retry %q", body, resp.Header.Get("Retry-After"))
+				}
+			case http.StatusServiceUnavailable:
+				rejected503++
+			default:
+				t.Errorf("status %d", resp.StatusCode)
+			}
+		}(c)
+	}
+	wg.Wait()
+	return admitted, rejected429, rejected503
+}
+
 func TestServeMaxConnsFlagOverridesEnv(t *testing.T) {
 	clearLimitEnv(t)
 	t.Setenv("SDF_MAX_CONNS", "1")

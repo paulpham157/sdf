@@ -1,8 +1,9 @@
 # Storage concurrency
 
-Status: measurement and design. The collector is unchanged. The numbers
-below are one run of `bench/concurrency` on 2026-11-29. Repeat the run
-before treating a later machine as the same.
+Status: the loopback per-address exemption in the follow-up is in the
+collector. SQLite is unchanged. The tables below are one run of
+`bench/concurrency` on 2026-11-29, from before that exemption. Repeat a
+run before treating a later machine as the same.
 
 The question is what to do when one person runs many coding agents at
 once (Claude Code, Codex, OpenCode, Qwen, Grok CLI, and the others),
@@ -47,6 +48,54 @@ one commit raised that raw row throughput by about 2.2×. Group commit
 is not shown to be the limit on this disk. `synchronous=FULL` against `NORMAL` is about 15–35% and
 depends on the disk. This guest's single comparison was at the low end
 of that range.
+
+## Follow-up: loopback per-address cap
+
+The per-address cap is no longer applied on a loopback bind
+(`127.0.0.1`, `localhost`, or `::1`) unless `--max-conns-per-ip` or
+`SDF_MAX_CONNS_PER_IP` is set. The bind host decides. A peer of
+`127.0.0.1` does not exempt `0.0.0.0`. The key is still `RemoteAddr`.
+`X-Forwarded-For` is not read. The per-token cap is unchanged. The UI
+listener still applies the per-address cap. The total cap stays 128
+(`netlimit.DefaultMaxConns`) on each OTLP listener.
+
+One re-run on the same class of guest (4 vCPU, local ext4, go1.26.11,
+3s, one keep-alive per agent, default flags, `--host 127.0.0.1`) after
+that change:
+
+| Agents | Offered/s | Accepted/s | p50 ms | p99 ms | HTTP 429 | HTTP 503 | Other | Server CPU s | Lock-wait p50 ms |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 128, before | 256 | 128.0 | 1.73 | 35.08 | 380 | 0 | 4 | 0.14 | 0.04 |
+| 128, after | 256 | 262.2 | 6.29 | 55.92 | 0 | 0 | 0 | 0.25 | 0.04 |
+| 160, after | 320 | 258.8 | 15.26 | 37.20 | 0 | 191 | 1 | 0.22 | 0.04 |
+
+The before row is this guest, not the table in Paced agents (that run
+had 383 HTTP 429). Its p50 of 1.73ms counts the 429s; success-only p50
+there was 6.02ms. After, at 128 agents, every post was accepted, so p50
+is the success latency (6.29ms). Accepted/s sits a little above the
+offered 256, the same kind of overshoot the 64-agent cell showed. This
+is one run. The earlier note that repeats move headline rates by about
+15–25% still applies. Server CPU in the 3s window went from 0.14s to
+0.25s with about twice as many accepted posts. Lock-wait p50 stayed
+0.04ms. No `database is locked` and no HTTP 5xx other than the total-cap
+503s.
+
+At 160 agents the accepted rate stays near 256/s, which is 128
+keep-alive slots at two exports a second. The extra agents got HTTP 503
+`too many connections` with `Retry-After: 1` (191 responses). One
+further failure was the client reporting that same 503, written at
+accept before the request, as a transport error. There were zero HTTP
+429s. SQLite was not the limit: lock-wait p50 was 0.04ms and server CPU
+was 0.22s.
+
+The total cap was not raised. A listener holding 128 keep-alives has no
+free slot, so the next connection is that same 503. `GET /health` is a
+connection on the HTTP listener, and it gets that 503 while the cap is
+full. The response is already retryable (`Retry-After: 1`). The
+128-agent paced cell itself does not open a 129th connection, and its
+posts returned no 503. An operator who wants a spare slot, or more than
+128 connections, sets `--max-conns`. Read deadlines and the in-flight
+byte cap are unchanged.
 
 ## How the harness measures
 
@@ -286,7 +335,8 @@ stays at `FULL` and was not part of this run.
 
 For the workload this was built to represent — many agents, a couple of
 exports a second, and the occasional CLI command — the limit that
-actually fires is the per-address connection cap on loopback. The
+fired in this run was the per-address connection cap on loopback. That
+cap is no longer applied on a loopback bind; see the follow-up. The
 database, the fsync, `busy_timeout`, process startup, and the ingest
 handler are all inside budget at that pace. Process startup is the
 cost of a CLI command (about 4ms), and it does not fail.
@@ -421,25 +471,23 @@ a read-only open of a file an older sdf wrote.
 1. Keep this harness, and keep the collector as it is. The local default
    stays one SQLite file, WAL, `synchronous=NORMAL`, one writer
    connection, modernc, `CGO_ENABLED=0`.
-2. Change the loopback admission limit, in a later change, and re-run
-   `paced` at 128 agents with one connection per agent. The target is
-   zero HTTP 429 while the accepted rate matches the offered two
-   exports a second. Until that change, `--max-conns-per-ip` or
-   `SDF_MAX_CONNS_PER_IP` raises the per-address cap. The total
+2. Done for the loopback per-address cap. The re-run of `paced` at 128
+   agents is in the follow-up: zero HTTP 429, and the accepted rate
+   matched the offered two exports a second on that one run. The total
    connection cap stays 128 (`netlimit.DefaultMaxConns`) on each
-   listener. An exemption for the local receiver has to key on the bind
-   host: loopback means `127.0.0.1`, `localhost`, or `::1`. It must not
-   key on the peer address. A non-loopback bind keeps the per-address
-   cap, including for a peer that happens to be loopback. The server
-   already takes the peer from `RemoteAddr` (`netlimit.RemoteIP`) and
-   does not read `X-Forwarded-For`. The exemption has to keep that: a
-   forwarded-for header must not decide the cap. When a token is set,
+   listener. 160 agents on the same run were held at that cap with HTTP
+   503, not by raising it. The exemption keys on the bind host:
+   `127.0.0.1`, `localhost`, or `::1`. It does not key on the peer
+   address. A non-loopback bind keeps the per-address cap, including
+   for a peer that is loopback. `--max-conns-per-ip` or
+   `SDF_MAX_CONNS_PER_IP` still sets the cap, including on loopback.
+   The server takes the peer from `RemoteAddr` (`netlimit.RemoteIP`)
+   and does not read `X-Forwarded-For`. When a token is set,
    `netlimit.DefaultMaxConnsPerToken` (64 in-flight authenticated
    requests, overridable with `--max-conns-per-token` or
    `SDF_MAX_CONNS_PER_TOKEN`) still applies. Idle connections do not
-   hold a token slot. Re-run `otlp` as well. Accepted throughput should
-   stay in the same band as this run. This run did not record the
-   commit rate inside those HTTP rows.
+   hold a token slot. `otlp` (saturated) was not re-run here. The
+   earlier run did not record the commit rate inside those HTTP rows.
 3. Leave group commit unscheduled. Issue 274's condition, a measured
    per-export fsync bottleneck, is not shown on this disk. Revisit it
    only if a later profile, on a disk where fsync is expensive, shows
@@ -456,8 +504,9 @@ a read-only open of a file an older sdf wrote.
    sits in front of it, as issue 277 says, and is not added to the
    local insert path.
 
-The recommendation is (b) as it already stands, plus a small admission
-change that is not a storage-engine change. (a) is a later, measured,
-optional optimization for a flood this workload does not produce. (c)
+The recommendation is (b) as it already stands. The small admission
+change, which is not a storage-engine change, is the follow-up above.
+(a) is a later, measured, optional optimization for a flood this
+workload does not produce. (c)
 and (d) do not fix the failure this run recorded, and they give up the
 single-file local tool to do it.

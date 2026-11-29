@@ -110,6 +110,16 @@ func (f limitFlags) resolve(getenv func(string) string) (netlimit.Limits, error)
 	return netlimit.Resolve(out)
 }
 
+// perIPExplicit reports whether the operator set the per-address cap.
+// A loopback bind skips that cap only when this is false. Whitespace in
+// the environment variable is unset, the same as pickPositive.
+func (f limitFlags) perIPExplicit(getenv func(string) string) bool {
+	if f.maxConnsPerIPSet {
+		return true
+	}
+	return strings.TrimSpace(getenv("SDF_MAX_CONNS_PER_IP")) != ""
+}
+
 func pickPositive(set bool, flag, flagName, envKey string, getenv func(string) string) (int, error) {
 	if set {
 		n, err := parsePositiveDecimal(flag)

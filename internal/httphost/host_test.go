@@ -56,6 +56,20 @@ func TestAllowedConfiguredHost(t *testing.T) {
 	}
 }
 
+func TestServeLoopbackIsTheServeHostSet(t *testing.T) {
+	for _, host := range []string{"127.0.0.1", "localhost", "::1"} {
+		if !ServeLoopback(host) {
+			t.Fatalf("ServeLoopback(%q) = false", host)
+		}
+	}
+	// 127.0.0.2 is loopback for Host checks and is not a serve bind name.
+	for _, host := range []string{"", "0.0.0.0", "::", "127.0.0.2", "[::1]", "localhost:4318", "192.0.2.10"} {
+		if ServeLoopback(host) {
+			t.Fatalf("ServeLoopback(%q) = true", host)
+		}
+	}
+}
+
 func TestLoopback(t *testing.T) {
 	for _, host := range []string{"127.0.0.1", "localhost", "::1", "127.0.0.2"} {
 		if !Loopback(host) {

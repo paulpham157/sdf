@@ -203,7 +203,7 @@ func parseAgents(s string) ([]int, error) {
 func assumptions() []string {
 	return []string{
 		"Each OTLP request is one signal (traces, logs, or metrics), " + strconv.Itoa(recordsPerExport) + " records, protobuf, keep-alive, one connection per agent.",
-		"otlp uses sdf serve defaults, including 128 connections and 64 from one address. Every agent is 127.0.0.1, so the per-address cap is the local cap. otlp-raised sets those caps to 4096.",
+		"otlp and paced use sdf serve defaults on --host 127.0.0.1. That loopback bind does not apply the per-address cap. The total cap stays 128, so a 129th keep-alive is HTTP 503. otlp-raised sets --max-conns and --max-conns-per-ip to 4096, which still applies the per-address cap because the flag is set.",
 		"The UI is off (--no-ui). gRPC listens and receives nothing.",
 		"decision add passes --decided-by benchuser. The decision-add-identity cell is the one run that omits it and pays for the gh and git lookup.",
 		"hook stop exits 0 when the store cannot be read, so a locked hook is not visible. Its latency is process start plus the open.",

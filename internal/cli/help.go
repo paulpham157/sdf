@@ -95,7 +95,7 @@ func limitsHelp() string {
 	return fmt.Sprintf(`Resource limits apply to OTLP/HTTP, OTLP/gRPC, and the UI. Each flag overrides the matching environment variable. Omitting both uses the default. 0 is rejected; it does not disable the limit.
 
   --max-conns N              concurrent connections on each listener (default %d; SDF_MAX_CONNS)
-  --max-conns-per-ip N       of those, from one remote address (default %d; SDF_MAX_CONNS_PER_IP)
+  --max-conns-per-ip N       of those, from one remote address (default %d; SDF_MAX_CONNS_PER_IP). Not applied on a loopback --host unless this flag or SDF_MAX_CONNS_PER_IP is set. The UI still applies it. 0.0.0.0 keeps it.
   --max-conns-per-token N    authenticated requests in flight, not idle connections (default %d; SDF_MAX_CONNS_PER_TOKEN)
   --max-body-bytes N         one request body, including after gzip (default %d; SDF_MAX_BODY_BYTES)
   --max-inflight-bytes N     bytes buffered at once (default %d; SDF_MAX_INFLIGHT_BYTES)
