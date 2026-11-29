@@ -240,6 +240,24 @@ func TestServeLoopbackHonorsExplicitPerIPFlagAndEnv(t *testing.T) {
 	})
 }
 
+func TestServeWhitespacePerIPEnvStaysExempt(t *testing.T) {
+	clearLimitEnv(t)
+	t.Setenv("SDF_MAX_CONNS_PER_IP", " \t ")
+	base, done := startServeArgs(t)
+	defer stopServe(t, done)
+	admitted, rejected429, rejected503 := classifyDials(t, strings.TrimPrefix(base, "http://"), 70)
+	if admitted != 70 || rejected429 != 0 || rejected503 != 0 {
+		t.Fatalf("admitted %d 429 %d 503 %d", admitted, rejected429, rejected503)
+	}
+}
+
+func TestServeExplicitPerIP64KeepsTheCap(t *testing.T) {
+	clearLimitEnv(t)
+	base, done := startServeArgs(t, "--max-conns", "128", "--max-conns-per-ip", "64")
+	defer stopServe(t, done)
+	assertPerIPHeld(t, strings.TrimPrefix(base, "http://"), 64, 70)
+}
+
 func TestServeWildcardKeepsPerAddressCapForLoopbackPeer(t *testing.T) {
 	clearLimitEnv(t)
 	base, done := startServeArgs(t, "--host", "0.0.0.0")

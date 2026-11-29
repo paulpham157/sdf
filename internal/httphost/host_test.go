@@ -56,16 +56,30 @@ func TestAllowedConfiguredHost(t *testing.T) {
 	}
 }
 
-func TestServeLoopbackIsTheServeHostSet(t *testing.T) {
-	for _, host := range []string{"127.0.0.1", "localhost", "::1"} {
-		if !ServeLoopback(host) {
-			t.Fatalf("ServeLoopback(%q) = false", host)
-		}
+func TestServeLoopbackExactStrings(t *testing.T) {
+	tests := []struct {
+		host string
+		want bool
+	}{
+		{host: "127.0.0.1", want: true},
+		{host: "localhost", want: true},
+		{host: "::1", want: true},
+		{host: "LOCALHOST", want: false},
+		{host: "localhost.", want: false},
+		{host: " 127.0.0.1", want: false},
+		{host: "127.1", want: false},
+		{host: "::ffff:127.0.0.1", want: false},
+		{host: "127.0.0.2", want: false},
+		{host: "[::1]", want: false},
+		{host: "0.0.0.0", want: false},
+		{host: "::", want: false},
+		{host: "", want: false},
+		{host: "localhost:4318", want: false},
+		{host: "192.0.2.10", want: false},
 	}
-	// 127.0.0.2 is loopback for Host checks and is not a serve bind name.
-	for _, host := range []string{"", "0.0.0.0", "::", "127.0.0.2", "[::1]", "localhost:4318", "192.0.2.10"} {
-		if ServeLoopback(host) {
-			t.Fatalf("ServeLoopback(%q) = true", host)
+	for _, tt := range tests {
+		if got := ServeLoopback(tt.host); got != tt.want {
+			t.Errorf("ServeLoopback(%q) = %v, want %v", tt.host, got, tt.want)
 		}
 	}
 }

@@ -51,13 +51,20 @@ of that range.
 
 ## Follow-up: loopback per-address cap
 
-The per-address cap is no longer applied on a loopback bind
-(`127.0.0.1`, `localhost`, or `::1`) unless `--max-conns-per-ip` or
-`SDF_MAX_CONNS_PER_IP` is set. The bind host decides. A peer of
-`127.0.0.1` does not exempt `0.0.0.0`. The key is still `RemoteAddr`.
-`X-Forwarded-For` is not read. The per-token cap is unchanged. The UI
-listener still applies the per-address cap. The total cap stays 128
-(`netlimit.DefaultMaxConns`) on each OTLP listener.
+The per-address cap is no longer applied on a loopback bind unless
+`--max-conns-per-ip` or `SDF_MAX_CONNS_PER_IP` is set. Only the exact
+bind strings `127.0.0.1`, `localhost`, and `::1` are exempt.
+`127.0.0.2`, `LOCALHOST`, `[::1]`, and `127.1` keep the cap. The bind
+host decides. A peer of `127.0.0.1` does not exempt `0.0.0.0`. The key
+is still `RemoteAddr`. `X-Forwarded-For` is not read. The per-token cap
+is unchanged. The UI listener still applies the per-address cap. The
+total cap stays 128 (`netlimit.DefaultMaxConns`) on each OTLP listener.
+On that bind any local process can hold all 128 slots. `/health` and
+exporters then get HTTP 503 with `Retry-After: 1`. This is not new. The
+old per-address cap of 64 was already one shared bucket for
+`127.0.0.1`, so a local process holding 64 already blocked every
+loopback client. A configured token still applies the per-token cap to
+authenticated requests.
 
 One re-run on the same class of guest (4 vCPU, local ext4, go1.26.11,
 3s, one keep-alive per agent, default flags, `--host 127.0.0.1`) after
