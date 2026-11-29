@@ -22,11 +22,13 @@ of two exports a second per agent is accepted through 64 agents, with
 the server using a few hundredths of a core. That figure assumes the
 harness shape: one keep-alive connection per agent (`MaxConnsPerHost`
 1 on that agent's client). A real exporter may open several connections
-and, in that run, would reach the per-address cap with fewer agents. At 128 agents
-under that same one-connection shape, about half of those posts in that run are
-HTTP 429 because every local client shares `127.0.0.1` and the default
-cap is 64 connections from one address. The cap can be raised today
-with `--max-conns-per-ip` or `SDF_MAX_CONNS_PER_IP`. When a bearer
+and would have reached the per-address cap with fewer agents in that run.
+At 128 agents under that same one-connection shape, about half of the
+posts were HTTP 429 because every local client shares `127.0.0.1` and
+the default cap was 64 connections from one address. Before the loopback
+exemption that cap could be raised with `--max-conns-per-ip` or
+`SDF_MAX_CONNS_PER_IP`. On a bind that is not loopback, it still can.
+When a bearer
 token is set, a separate cap applies:
 `netlimit.DefaultMaxConnsPerToken` (64) on authenticated requests in
 flight. Idle connections do not hold a token slot. This run set no
@@ -217,6 +219,8 @@ mean more than one core. There were no 503s, no 5xx, and no timeouts.
 | 32 | caps 4096 | 5015 | 5.25 | 12.09 | 14.30 | 0 | 0 | 5.50 |
 | 64 | caps 4096 | 5862 | 11.08 | 15.92 | 19.17 | 0 | 0 | 5.54 |
 | 128 | caps 4096 | 5788 | 21.66 | 31.31 | 37.32 | 0 | 0 | 5.08 |
+
+The "default caps" rows were measured before the loopback exemption.
 
 At 128 agents with the default cap, success-only p50 is 11.7ms and
 success-only p99 is 19.1ms. The all-attempt p50 is lower because a 429

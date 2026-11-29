@@ -260,6 +260,22 @@ func TestServeUIKeepsThePerAddressCap(t *testing.T) {
 	uiAddr := freeLoopback(t)
 	_, done := startServeWithUI(t, uiAddr)
 	defer stopServe(t, done)
+	// /health is the OTLP listener. The UI starts after it, so wait on
+	// the UI before counting. The probe reuses that keep-alive and closes
+	// it, so it does not hold one of the 64 slots.
+	uiURL := "http://" + uiAddr + "/"
+	waitForListener(t, uiURL)
+	req, err := http.NewRequest(http.MethodGet, uiURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Close = true
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
 	admitted, rejected429, rejected503 := classifyDials(t, uiAddr, 70)
 	if admitted != 64 || rejected429 != 6 || rejected503 != 0 {
 		t.Fatalf("admitted %d 429 %d 503 %d", admitted, rejected429, rejected503)
