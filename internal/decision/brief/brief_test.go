@@ -2,13 +2,14 @@ package brief_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"runtime/debug"
 	"sort"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -533,13 +534,9 @@ func TestTrimTenThousandDecisions(t *testing.T) {
 	)
 	render := func(r brief.Result) []byte { return brief.JSONBytes(r) }
 	large := lockedConstraints(largeN)
-	// Past this budget the trim is not the linear algorithm. Trim takes
-	// no context and cannot be cancelled, so the call runs in another
-	// goroutine and this test fails when the budget elapses. The
-	// goroutine may still be inside Trim afterward. It does not call t.
-	// A render call already in progress runs to completion; a later call
-	// is not made. The only write after that is a send on a buffered
-	// channel. The race detector is
+	// Past this budget the trim is not the linear algorithm. The call
+	// runs in another goroutine. When the budget elapses its context is
+	// cancelled and that goroutine must return. The race detector is
 	// allowed 10x. This is a CI guard, not a product SLA.
 	budget := 5 * time.Second
 	if raceEnabled {
@@ -547,7 +544,7 @@ func TestTrimTenThousandDecisions(t *testing.T) {
 	}
 
 	var probes int
-	trimOnce(t, large, func(r brief.Result) []byte {
+	trimOnce(t, large, func(_ context.Context, r brief.Result) []byte {
 		probes++
 		return render(r)
 	}, budget)
@@ -581,13 +578,14 @@ func TestTrimTenThousandDecisions(t *testing.T) {
 	if testing.Short() {
 		repsLarge, trials = 1, 3
 	}
-	assertTrimScales(t, small, large, render, budget, repsLarge, trials, maxScale)
+	ctxRender := func(_ context.Context, r brief.Result) []byte { return render(r) }
+	assertTrimScales(t, small, large, ctxRender, budget, repsLarge, trials, maxScale)
 }
 
 // assertTrimScales trims the same number of decisions on both sides
 // (repsSmall×len(small) == repsLarge×len(large)). Linear work has a ratio
 // near 1. The median ignores a single stall.
-func assertTrimScales(t *testing.T, small, large []brief.Item, render func(brief.Result) []byte, budget time.Duration, repsLarge, trials int, limit float64) {
+func assertTrimScales(t *testing.T, small, large []brief.Item, render func(context.Context, brief.Result) []byte, budget time.Duration, repsLarge, trials int, limit float64) {
 	t.Helper()
 	if len(small) == 0 || len(large)%len(small) != 0 {
 		t.Fatalf("sizes %d and %d", len(small), len(large))
@@ -624,7 +622,7 @@ func lockedConstraints(n int) []brief.Item {
 	return items
 }
 
-func trimBatch(t *testing.T, items []brief.Item, reps int, render func(brief.Result) []byte, budget time.Duration) time.Duration {
+func trimBatch(t *testing.T, items []brief.Item, reps int, render func(context.Context, brief.Result) []byte, budget time.Duration) time.Duration {
 	t.Helper()
 	var total time.Duration
 	for range reps {
@@ -634,7 +632,7 @@ func trimBatch(t *testing.T, items []brief.Item, reps int, render func(brief.Res
 }
 
 func TestTrimPanicIsReportedToTheCaller(t *testing.T) {
-	o := runTrim(lockedConstraints(2), func(brief.Result) []byte {
+	o := runTrim(t, lockedConstraints(2), func(context.Context, brief.Result) []byte {
 		panic("trim boom")
 	}, time.Second)
 	if !o.panicked {
@@ -652,11 +650,9 @@ func TestTrimPanicIsReportedToTheCaller(t *testing.T) {
 }
 
 func TestTrimTimeoutReturnsWhileRenderIsBlocked(t *testing.T) {
-	release := make(chan struct{})
-	defer close(release)
 	started := time.Now()
-	o := runTrim(lockedConstraints(2), func(brief.Result) []byte {
-		<-release
+	o := runTrim(t, lockedConstraints(2), func(ctx context.Context, _ brief.Result) []byte {
+		<-ctx.Done()
 		return []byte("{}\n")
 	}, 100*time.Millisecond)
 	elapsed := time.Since(started)
@@ -668,14 +664,205 @@ func TestTrimTimeoutReturnsWhileRenderIsBlocked(t *testing.T) {
 	}
 }
 
-func trimOnce(t *testing.T, items []brief.Item, render func(brief.Result) []byte, budget time.Duration) time.Duration {
+func TestTrimContextCancelBeforeStart(t *testing.T) {
+	items := lockedConstraints(3)
+	render := func(context.Context, brief.Result) []byte {
+		t.Fatal("render called")
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	got, err := brief.TrimContext(ctx, items, len(items), 1<<20, render)
+	if !errors.Is(err, context.Canceled) || !zeroResult(got) {
+		t.Fatalf("err %v result %+v", err, got)
+	}
+	deadline, stop := context.WithDeadline(context.Background(), time.Unix(0, 0))
+	defer stop()
+	got, err = brief.TrimContext(deadline, items, len(items), 1<<20, render)
+	if !errors.Is(err, context.DeadlineExceeded) || !zeroResult(got) {
+		t.Fatalf("err %v result %+v", err, got)
+	}
+}
+
+func TestTrimContextCancelMidTrim(t *testing.T) {
+	t.Run("locked", func(t *testing.T) {
+		cancelMidTrim(t, lockedConstraints(40), 20, 1<<30, true)
+	})
+	t.Run("unlocked", func(t *testing.T) {
+		items := lockedConstraints(40)
+		for i := range items {
+			items[i].Locked = false
+			items[i].Kind = brief.KindBlocked
+		}
+		cancelMidTrim(t, items, 8, 1<<30, true)
+	})
+	t.Run("item cap", func(t *testing.T) {
+		cancelMidTrim(t, lockedConstraints(40), 15, -1, false)
+	})
+}
+
+// cancelMidTrim arms a context that returns context.Canceled from Err after
+// limit polls. limit is below the item count, so a trim that walks the
+// items notices it before the result is built. armInRender is false when
+// the byte cap is off, because that path does not call render.
+func cancelMidTrim(t *testing.T, items []brief.Item, limit, maxBytes int, armInRender bool) {
 	t.Helper()
-	o := runTrim(items, render, budget)
+	parent, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stop := &stopAfter{Context: parent, cancel: cancel, limit: limit, arm: !armInRender}
+	before := append([]brief.Item(nil), items...)
+	renders := 0
+	got, err := brief.TrimContext(stop, items, len(items), maxBytes, func(context.Context, brief.Result) []byte {
+		renders++
+		stop.arm = true
+		return []byte("{}\n")
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err %v polls %d renders %d", err, stop.polls, renders)
+	}
+	if stop.polls <= 0 || stop.polls > limit {
+		t.Fatalf("polls %d limit %d", stop.polls, limit)
+	}
+	if (armInRender && renders != 1) || (!armInRender && renders != 0) {
+		t.Fatalf("renders %d", renders)
+	}
+	if !zeroResult(got) {
+		t.Fatalf("partial %+v", got)
+	}
+	if !reflect.DeepEqual(items, before) {
+		t.Fatal("items mutated")
+	}
+}
+
+func TestTrimContextCancelWhileRenderBlocked(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	entered := make(chan struct{})
+	type outcome struct {
+		err error
+	}
+	finished := make(chan outcome, 1)
+	go func() {
+		_, err := brief.TrimContext(ctx, lockedConstraints(2), 2, 1<<20, func(ctx context.Context, _ brief.Result) []byte {
+			close(entered)
+			<-ctx.Done()
+			return []byte("{}\n")
+		})
+		finished <- outcome{err: err}
+	}()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("render was not entered")
+	}
+	started := time.Now()
+	cancel()
+	select {
+	case got := <-finished:
+		if elapsed := time.Since(started); elapsed > time.Second {
+			t.Fatalf("trim goroutine ran %s after cancel", elapsed)
+		}
+		if !errors.Is(got.err, context.Canceled) {
+			t.Fatalf("err %v", got.err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("trim goroutine still running after cancel")
+	}
+}
+
+func TestTrimContextMatchesTrim(t *testing.T) {
+	items := make([]brief.Item, 8)
+	for i := range items {
+		items[i] = brief.Item{
+			ID: fmt.Sprintf("n%d", i), Kind: brief.KindConstraint,
+			Statement: strings.Repeat("x", 180), Status: "decision",
+			DecidedBy: "user", Locked: i%2 == 0,
+		}
+	}
+	text := func(r brief.Result) []byte { return []byte(brief.FormatText(r)) }
+	js := func(r brief.Result) []byte { return brief.JSONBytes(r) }
+	renders := []struct {
+		name string
+		fn   func(brief.Result) []byte
+	}{
+		{name: "text", fn: text},
+		{name: "json", fn: js},
+		{name: "nil"},
+	}
+	bounds := []struct{ items, bytes int }{
+		{15, -1},
+		{2, -1},
+		{0, -1},
+		{15, 2048},
+		{15, 120},
+		{15, 1},
+		{-1, 500},
+		{len(items), 1 << 30},
+	}
+	live, stop := context.WithCancel(context.Background())
+	defer stop()
+	contexts := []context.Context{nil, context.Background(), live}
+	for _, render := range renders {
+		for _, bound := range bounds {
+			for _, ctx := range contexts {
+				want := brief.Trim(items, bound.items, bound.bytes, render.fn)
+				var withCtx func(context.Context, brief.Result) []byte
+				if render.fn != nil {
+					withCtx = func(_ context.Context, r brief.Result) []byte { return render.fn(r) }
+				}
+				got, err := brief.TrimContext(ctx, items, bound.items, bound.bytes, withCtx)
+				if err != nil || !reflect.DeepEqual(got, want) {
+					t.Fatalf("render %s caps %d %d ctx %v err %v\ngot  %+v\nwant %+v", render.name, bound.items, bound.bytes, ctx, err, got, want)
+				}
+			}
+		}
+	}
+	empty, err := brief.TrimContext(context.Background(), nil, 15, -1, nil)
+	if err != nil || !reflect.DeepEqual(empty, brief.Trim(nil, 15, -1, nil)) {
+		t.Fatalf("empty err %v %+v", err, empty)
+	}
+}
+
+func zeroResult(r brief.Result) bool {
+	return r.Items == nil && r.Omitted == 0 && r.OmittedLocked == 0
+}
+
+// stopAfter returns context.Canceled from Err once arm is set and Err has
+// been called limit times. Trim polls Err while it walks items.
+type stopAfter struct {
+	context.Context
+	cancel context.CancelFunc
+	arm    bool
+	limit  int
+	polls  int
+}
+
+func (s *stopAfter) Err() error {
+	if err := s.Context.Err(); err != nil {
+		return err
+	}
+	if !s.arm {
+		return nil
+	}
+	s.polls++
+	if s.polls >= s.limit {
+		s.cancel()
+		return context.Canceled
+	}
+	return nil
+}
+
+func trimOnce(t *testing.T, items []brief.Item, render func(context.Context, brief.Result) []byte, budget time.Duration) time.Duration {
+	t.Helper()
+	o := runTrim(t, items, render, budget)
 	if o.panicked {
 		t.Fatalf("trim panicked: %v\n%s", o.panicVal, o.stack)
 	}
 	if o.timedOut {
 		t.Fatalf("trim of %d decisions exceeded %s", len(items), budget)
+	}
+	if o.err != nil {
+		t.Fatalf("trim: %v", o.err)
 	}
 	if o.got.Omitted != 0 || len(o.got.Items) != len(items) {
 		t.Fatalf("omitted %d kept %d", o.got.Omitted, len(o.got.Items))
@@ -691,44 +878,61 @@ func trimOnce(t *testing.T, items []brief.Item, render func(brief.Result) []byte
 type trimRun struct {
 	got      brief.Result
 	elapsed  time.Duration
+	err      error
 	panicked bool
 	panicVal any
 	stack    []byte
 	timedOut bool
 }
 
-// runTrim runs Trim in another goroutine. Trim takes no context, so a call
-// that misses the budget cannot be stopped. A render call already in
-// progress runs to completion; a later call is not made. The goroutine
-// does not touch t. Its only write after that is a send on a buffered channel.
-func runTrim(items []brief.Item, render func(brief.Result) []byte, budget time.Duration) trimRun {
-	var closed atomic.Bool
-	// Buffered so a call that finishes after the budget does not block
-	// forever trying to deliver a result nobody is reading.
+// trimExitGrace is how long runTrim waits for the Trim goroutine after the
+// call should have returned. Cancellation unblocks a render that waits on
+// the context, so this is a leak check rather than the trim budget.
+const trimExitGrace = 2 * time.Second
+
+// runTrim runs TrimContext in another goroutine. The context is cancelled
+// when budget elapses, and the goroutine must then return. The goroutine
+// does not call t. Its result is sent on ch.
+func runTrim(t *testing.T, items []brief.Item, render func(context.Context, brief.Result) []byte, budget time.Duration) trimRun {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	// Buffered so a call that finishes as the budget elapses does not
+	// block forever trying to deliver a result nobody is reading.
 	ch := make(chan trimRun, 1)
 	go func() {
+		defer close(done)
 		defer func() {
 			if p := recover(); p != nil {
 				ch <- trimRun{panicked: true, panicVal: p, stack: debug.Stack()}
 			}
 		}()
 		start := time.Now()
-		got := brief.Trim(items, len(items), 1<<30, func(r brief.Result) []byte {
-			if closed.Load() {
-				return []byte("{}\n")
-			}
-			return render(r)
-		})
-		ch <- trimRun{got: got, elapsed: time.Since(start)}
+		got, err := brief.TrimContext(ctx, items, len(items), 1<<30, render)
+		ch <- trimRun{got: got, elapsed: time.Since(start), err: err}
 	}()
 	timer := time.NewTimer(budget)
 	defer timer.Stop()
 	select {
 	case o := <-ch:
+		waitTrimExit(t, done)
 		return o
 	case <-timer.C:
-		closed.Store(true)
+		cancel()
+		waitTrimExit(t, done)
 		return trimRun{timedOut: true}
+	}
+}
+
+func waitTrimExit(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	timer := time.NewTimer(trimExitGrace)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		t.Fatalf("Trim goroutine still running %s after it should have returned", trimExitGrace)
 	}
 }
 
