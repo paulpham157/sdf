@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -517,34 +518,121 @@ func TestTrimSkipsAnItemThatDoesNotFit(t *testing.T) {
 }
 
 func TestTrimTenThousandDecisions(t *testing.T) {
-	items := make([]brief.Item, 10000)
+	const (
+		smallN = 1000
+		largeN = 10000
+		// Per decision, a linear trim costs about the same at both sizes,
+		// so an equal amount of work at smallN and largeN has a ratio
+		// near 1. Re-encoding a growing prefix costs about largeN/smallN
+		// (10) times more at largeN. A nested scan of the decisions
+		// lands above 2. The limit is 2: twice the linear ratio, and
+		// under those quadratic ratios.
+		maxScale = 2
+	)
+	render := func(r brief.Result) []byte { return brief.JSONBytes(r) }
+	large := lockedConstraints(largeN)
+	// A single trim over this budget is a backstop for a quadratic trim,
+	// which spends minutes re-encoding a growing prefix. The check runs
+	// after Trim returns. It is a CI guard, not a product SLA. The race
+	// detector is allowed 10x.
+	budget := 5 * time.Second
+	if raceEnabled {
+		budget *= 10
+	}
+
+	var probes int
+	trimOnce(t, large, func(r brief.Result) []byte {
+		probes++
+		return render(r)
+	}, budget)
+	// render tells text from JSON and runs a constant number of times.
+	// One call per decision would be thousands of probes.
+	if probes > 8 {
+		t.Fatalf("render called %d times; want a constant probe, not one per decision", probes)
+	}
+
+	small := lockedConstraints(smallN)
+	smallAllocs := int64(testing.AllocsPerRun(1, func() {
+		brief.Trim(small, len(small), 1<<30, render)
+	}))
+	largeAllocs := int64(testing.AllocsPerRun(1, func() {
+		brief.Trim(large, len(large), 1<<30, render)
+	}))
+	if smallAllocs < 1 {
+		t.Fatalf("baseline allocs %d", smallAllocs)
+	}
+	// Allocations per decision, large against small.
+	if largeAllocs*smallN > maxScale*smallAllocs*largeN {
+		per := float64(largeAllocs) * float64(smallN) / float64(smallAllocs*largeN)
+		t.Fatalf("%d decisions allocated %d, %d allocated %d (%.1fx per decision, limit %dx)",
+			smallN, smallAllocs, largeN, largeAllocs, per, maxScale)
+	}
+
+	if testing.Short() {
+		t.Log("trim scaling check skipped (-short)")
+		return
+	}
+
+	// Each trial trims the same number of decisions on both sides
+	// (repsSmall×smallN == repsLarge×largeN). Linear work takes about
+	// the same time (ratio near 1). The median ignores a single stall.
+	const (
+		repsLarge = 2
+		trials    = 5
+	)
+	repsSmall := repsLarge * (largeN / smallN)
+	trimBatch(t, small, repsSmall, render, budget)
+	trimBatch(t, large, repsLarge, render, budget)
+	ratios := make([]float64, trials)
+	for i := range ratios {
+		base := trimBatch(t, small, repsSmall, render, budget)
+		if base <= 0 {
+			t.Fatalf("baseline trim of %d decisions took %s", smallN, base)
+		}
+		ratios[i] = float64(trimBatch(t, large, repsLarge, render, budget)) / float64(base)
+	}
+	sort.Float64s(ratios)
+	median := ratios[len(ratios)/2]
+	if median > maxScale {
+		t.Fatalf("equal-work trim ratio %.2f (median of %v); linear is about 1, quadratic is about %d",
+			median, ratios, largeN/smallN)
+	}
+	t.Logf("equal-work trim ratio %.2f (median of %d)", median, trials)
+}
+
+func lockedConstraints(n int) []brief.Item {
+	statement := strings.Repeat("s", 80)
+	items := make([]brief.Item, n)
 	for i := range items {
 		items[i] = brief.Item{
 			ID: fmt.Sprintf("id-%d", i), Kind: brief.KindConstraint,
-			Statement: strings.Repeat("s", 80), Status: "decision", DecidedBy: "user", Locked: true,
+			Statement: statement, Status: "decision", DecidedBy: "user", Locked: true,
 		}
 	}
-	render := func(r brief.Result) []byte { return brief.JSONBytes(r) }
+	return items
+}
+
+func trimBatch(t *testing.T, items []brief.Item, reps int, render func(brief.Result) []byte, budget time.Duration) time.Duration {
+	t.Helper()
+	var total time.Duration
+	for range reps {
+		total += trimOnce(t, items, render, budget)
+	}
+	return total
+}
+
+func trimOnce(t *testing.T, items []brief.Item, render func(brief.Result) []byte, budget time.Duration) time.Duration {
+	t.Helper()
 	start := time.Now()
 	got := brief.Trim(items, len(items), 1<<30, render)
 	elapsed := time.Since(start)
 	if got.Omitted != 0 || len(got.Items) != len(items) {
 		t.Fatalf("omitted %d kept %d", got.Omitted, len(got.Items))
 	}
-	if testing.Short() {
-		t.Logf("trim of 10000 decisions: %s (timing skipped, short)", elapsed)
-		return
-	}
-	// 250ms is a CI timing guard for this in-memory Trim, not a runtime
-	// requirement or product SLA. The race detector is allowed 10x that.
-	budget := 250 * time.Millisecond
-	if raceEnabled {
-		budget *= 10
-	}
 	if elapsed > budget {
-		t.Fatalf("trim took %s, budget %s", elapsed, budget)
+		t.Fatalf("trim of %d decisions took %s, budget %s", len(items), elapsed, budget)
 	}
-	t.Logf("trim of 10000 decisions: %s", elapsed)
+	return elapsed
 }
 
 func TestJSONItemCostMatchesTheDocument(t *testing.T) {
