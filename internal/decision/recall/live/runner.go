@@ -112,30 +112,8 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 	}
 	prepared := make([]ready, len(agents))
 	for i, a := range agents {
-		sup := a.Support()
-		ar := AgentReport{ID: a.ID(), Name: a.Name(), Protocol: string(sup.Protocol)}
-		if !sup.OK {
-			ar.Status = statusUnsupported
-			ar.Reason = sup.Reason
-			prepared[i] = ready{a: a, ar: ar}
-			continue
-		}
-		bin, lookErr := opt.look(a.Binary())
-		if lookErr != nil && opt.Install && len(a.InstallCommands()) > 0 {
-			_ = installCLI(ctx, a, opt.Key, opt.cliPrefix)
-			bin, lookErr = opt.look(a.Binary())
-		}
-		if lookErr != nil {
-			ar.Status = statusUnavailable
-			ar.Reason = a.Binary() + " is not on PATH"
-			if hint := a.InstallHint(); hint != "" {
-				ar.Reason += ". " + hint
-			}
-			prepared[i] = ready{a: a, ar: ar}
-			continue
-		}
-		ar.Status = statusMeasured
-		prepared[i] = ready{a: a, bin: bin, ar: ar, run: true}
+		bin, ar, run := readyAgent(ctx, opt, a)
+		prepared[i] = ready{a: a, bin: bin, ar: ar, run: run}
 	}
 
 	type job struct {
@@ -270,7 +248,7 @@ func runOnce(ctx context.Context, opt Options, a agent, bin string, fx recall.Fi
 			return onceResult{}, err
 		}
 	}
-	if err := gitInit(ctx, repo, opt.Key); err != nil {
+	if err := gitInit(ctx, opt, repo); err != nil {
 		return onceResult{}, err
 	}
 	db := filepath.Join(repo, "sdf-telemetry.sqlite")
@@ -463,11 +441,14 @@ func resolveSDF(ctx context.Context, opt Options) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
+	home, gitconfig, cleanup, err := isolatedHome()
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return "", false, err
+	}
+	defer cleanup()
 	bin := filepath.Join(dir, "sdf")
-	cmd := exec.CommandContext(ctx, "go", "build", "-o", bin, "./cmd/sdf")
-	cmd.Dir = root
-	cmd.Env = buildEnv(opt.Key)
-	out, err := cmd.CombinedOutput()
+	out, err := runCommand(ctx, opt, "go", []string{"build", "-o", bin, "./cmd/sdf"}, root, buildEnv(opt.Key, home, gitconfig))
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return "", false, fmt.Errorf("build sdf: %s", truncate(redact(string(out), opt.Key), 400))
@@ -475,14 +456,55 @@ func resolveSDF(ctx context.Context, opt Options) (string, bool, error) {
 	return bin, true, nil
 }
 
-func installCLI(ctx context.Context, a agent, key, prefix string) error {
+// readyAgent looks up a CLI, installing it into the run prefix when it is
+// missing and --install is set. An install error is a warning when the
+// binary is usable: the telemetry extension is optional. It is also
+// included when the binary is still missing, so the failure is not discarded.
+func readyAgent(ctx context.Context, opt Options, a agent) (bin string, ar AgentReport, run bool) {
+	sup := a.Support()
+	ar = AgentReport{ID: a.ID(), Name: a.Name(), Protocol: string(sup.Protocol)}
+	if !sup.OK {
+		ar.Status = statusUnsupported
+		ar.Reason = sup.Reason
+		return "", ar, false
+	}
+	bin, lookErr := opt.look(a.Binary())
+	var installErr error
+	if lookErr != nil && opt.Install && len(a.InstallCommands()) > 0 {
+		installErr = installCLI(ctx, a, opt)
+		bin, lookErr = opt.look(a.Binary())
+	}
+	if lookErr != nil {
+		ar.Status = statusUnavailable
+		ar.Reason = a.Binary() + " is not on PATH"
+		if hint := a.InstallHint(); hint != "" {
+			ar.Reason += ". " + hint
+		}
+		if installErr != nil {
+			ar.Reason += ". " + installWarning(installErr, opt.Key)
+		}
+		return "", ar, false
+	}
+	if installErr != nil {
+		ar.Warning = installWarning(installErr, opt.Key)
+	}
+	ar.Status = statusMeasured
+	return bin, ar, true
+}
+
+func installWarning(err error, key string) string {
+	return "warning: " + redact(err.Error(), key)
+}
+
+func installCLI(ctx context.Context, a agent, opt Options) error {
+	prefix := opt.cliPrefix
 	if prefix == "" {
 		return errors.New("install prefix")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	ignore := a.IgnoreInstallScripts()
-	var last error
+	var errs []error
 	for _, argv := range a.InstallCommands() {
 		if len(argv) == 0 {
 			continue
@@ -495,14 +517,41 @@ func installCLI(ctx context.Context, a agent, key, prefix string) error {
 			}
 		}
 		argv = rewriteInstall(argv, prefix, ignore)
-		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-		cmd.Env = installEnv(ignore, home, prefix)
-		out, err := cmd.CombinedOutput()
+		// exec looks up a bare name on the parent PATH and ignores cmd.Env,
+		// so `pi` would miss the binary npm just placed in prefix/bin.
+		bin, err := opt.look(argv[0])
 		if err != nil {
-			last = fmt.Errorf("%s: %s", argv[0], truncate(redact(string(out), key), 200))
+			errs = append(errs, commandFailure(argv[0], nil, err, opt.Key))
+			continue
+		}
+		out, err := runCommand(ctx, opt, bin, argv[1:], "", installEnv(ignore, home, prefix))
+		if err != nil {
+			errs = append(errs, commandFailure(argv[0], out, err, opt.Key))
 		}
 	}
-	return last
+	return errors.Join(errs...)
+}
+
+func commandFailure(name string, out []byte, err error, key string) error {
+	msg := strings.TrimSpace(redact(string(out), key))
+	if msg == "" && err != nil {
+		msg = redact(err.Error(), key)
+	}
+	return fmt.Errorf("%s: %s", name, truncate(msg, 200))
+}
+
+func runCommand(ctx context.Context, opt Options, name string, args []string, dir string, env []string) ([]byte, error) {
+	if opt.execCmd != nil {
+		return opt.execCmd(ctx, name, args, dir, env)
+	}
+	cmd := exec.CommandContext(ctx, name, args...)
+	if dir != "" {
+		cmd.Dir = dir
+	}
+	if env != nil {
+		cmd.Env = env
+	}
+	return cmd.CombinedOutput()
 }
 
 // piInstallHome is where `pi install` writes ~/.pi. Each Pi run copies
@@ -582,7 +631,13 @@ func rewriteInstall(argv []string, prefix string, ignoreScripts bool) []string {
 	return out
 }
 
-func gitInit(ctx context.Context, repo, key string) error {
+func gitInit(ctx context.Context, opt Options, repo string) error {
+	home, gitconfig, cleanup, err := isolatedHome()
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	env := gitCommandEnv(home, gitconfig)
 	steps := [][]string{
 		{"init", "-b", "main"},
 		{"config", "user.email", "recall@example.invalid"},
@@ -590,20 +645,42 @@ func gitInit(ctx context.Context, repo, key string) error {
 		{"commit", "--allow-empty", "-m", "init"},
 	}
 	for _, args := range steps {
-		cmd := exec.CommandContext(ctx, "git", args...)
-		cmd.Dir = repo
-		cmd.Env = append(allowEnv(os.Getenv("HOME"), os.Getenv("PATH")),
-			"GIT_AUTHOR_NAME=sdf-recall",
-			"GIT_AUTHOR_EMAIL=recall@example.invalid",
-			"GIT_COMMITTER_NAME=sdf-recall",
-			"GIT_COMMITTER_EMAIL=recall@example.invalid",
-		)
-		out, err := cmd.CombinedOutput()
+		out, err := runCommand(ctx, opt, "git", args, repo, env)
 		if err != nil {
-			return fmt.Errorf("git %s: %s", args[0], truncate(redact(string(out), key), 200))
+			return fmt.Errorf("git %s: %s", args[0], truncate(redact(string(out), opt.Key), 200))
 		}
 	}
 	return nil
+}
+
+// isolatedHome is a HOME for git and go. Those tools read ~/.gitconfig,
+// credential helpers, and hooks from the real home, so each invocation
+// gets a directory this run created and an empty global gitconfig. The
+// caller removes it when the command finishes.
+func isolatedHome() (home, gitconfig string, cleanup func(), err error) {
+	home, err = os.MkdirTemp("", "sdf-recall-tool-home-")
+	if err != nil {
+		return "", "", nil, err
+	}
+	gitconfig = filepath.Join(home, "gitconfig")
+	if err = os.WriteFile(gitconfig, nil, 0o600); err != nil {
+		_ = os.RemoveAll(home)
+		return "", "", nil, err
+	}
+	return home, gitconfig, func() { _ = os.RemoveAll(home) }, nil
+}
+
+func gitCommandEnv(home, gitconfig string) []string {
+	env := allowEnv(home, os.Getenv("PATH"))
+	env = append(env,
+		"GIT_AUTHOR_NAME=sdf-recall",
+		"GIT_AUTHOR_EMAIL=recall@example.invalid",
+		"GIT_COMMITTER_NAME=sdf-recall",
+		"GIT_COMMITTER_EMAIL=recall@example.invalid",
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL="+gitconfig,
+	)
+	return env
 }
 
 // stopProcess asks sdf serve to shut down on SIGTERM and waits for it to
@@ -706,8 +783,13 @@ func allowEnv(home, path string) []string {
 // buildEnv is the allowlist for `go build`. Go toolchain variables and
 // the usual proxy and certificate variables are kept. Everything else
 // from the parent, including npm and cloud credentials, is dropped.
-func buildEnv(key string) []string {
-	env := allowEnv(os.Getenv("HOME"), os.Getenv("PATH"))
+// home is a directory this run created, so git started by the toolchain
+// does not read the operator's gitconfig. gitconfig is an empty file in
+// that home. GOCACHE, GOMODCACHE, and GOPATH stay on the persistent cache
+// when the parent set them, and otherwise point at the usual locations
+// under the real home, so a build is not cold on every run.
+func buildEnv(key, home, gitconfig string) []string {
+	env := allowEnv(home, os.Getenv("PATH"))
 	for _, e := range os.Environ() {
 		name, val, ok := strings.Cut(e, "=")
 		if !ok || !allowedBuildVar(name) {
@@ -719,7 +801,77 @@ func buildEnv(key string) []string {
 		env = append(env, e)
 	}
 	env = append(env, "CGO_ENABLED=0")
+	env = pinGoCaches(env, key)
+	env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+gitconfig)
 	return env
+}
+
+// pinGoCaches fills GOCACHE, GOMODCACHE, and GOPATH when the child
+// environment does not already have a non-empty value. Defaults come
+// from the parent process, whose HOME is still the real one.
+func pinGoCaches(env []string, key string) []string {
+	gopath, gocache, gomodcache := goCacheDefaults(key)
+	env = ensureNonEmpty(env, "GOPATH", gopath)
+	env = ensureNonEmpty(env, "GOCACHE", gocache)
+	env = ensureNonEmpty(env, "GOMODCACHE", gomodcache)
+	return env
+}
+
+func goCacheDefaults(key string) (gopath, gocache, gomodcache string) {
+	gopath = envUnlessKey("GOPATH", key)
+	if gopath == "" {
+		gopath = filepath.Join(realHomeDir(), "go")
+	}
+	gocache = envUnlessKey("GOCACHE", key)
+	if gocache == "" {
+		if dir, err := os.UserCacheDir(); err == nil && dir != "" {
+			gocache = filepath.Join(dir, "go-build")
+		} else {
+			gocache = filepath.Join(realHomeDir(), ".cache", "go-build")
+		}
+	}
+	gomodcache = envUnlessKey("GOMODCACHE", key)
+	if gomodcache == "" {
+		first := gopath
+		if i := strings.Index(gopath, string(os.PathListSeparator)); i >= 0 {
+			first = gopath[:i]
+		}
+		gomodcache = filepath.Join(first, "pkg", "mod")
+	}
+	return gopath, gocache, gomodcache
+}
+
+func envUnlessKey(name, key string) string {
+	v := os.Getenv(name)
+	if v == "" || (key != "" && strings.Contains(v, key)) {
+		return ""
+	}
+	return v
+}
+
+func realHomeDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return os.TempDir()
+	}
+	return home
+}
+
+func ensureNonEmpty(env []string, name, value string) []string {
+	if value == "" {
+		return env
+	}
+	prefix := name + "="
+	for i, e := range env {
+		if !strings.HasPrefix(e, prefix) {
+			continue
+		}
+		if strings.TrimPrefix(e, prefix) == "" {
+			env[i] = prefix + value
+		}
+		return env
+	}
+	return append(env, prefix+value)
 }
 
 func allowedBuildVar(name string) bool {

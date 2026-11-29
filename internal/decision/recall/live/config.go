@@ -1,6 +1,7 @@
 package live
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -61,6 +62,10 @@ type Options struct {
 	// HTTPClient is the proxy's upstream client. Nil uses a client that
 	// does not follow redirects.
 	HTTPClient *http.Client
+	// execCmd runs npm, git, and go. Nil uses os/exec. Tests set it so
+	// they do not run npm or use the network. A bare name is resolved
+	// before this is called when the prefix has that binary.
+	execCmd func(ctx context.Context, name string, args []string, dir string, env []string) ([]byte, error)
 
 	// Local proxy bases, set by Run after the proxy listens. Agent CLIs
 	// are pointed here. The report keeps the upstream bases.
