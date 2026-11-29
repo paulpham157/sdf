@@ -1048,8 +1048,10 @@ with `OpenReadOnly` and exits 0 when the report is written, including when
 there are misses (unlike `sdf decision audit`, which exits 1 on findings),
 2 on a usage error, and 3 when the store cannot be read. The overview
 chart's recall is the share of every recorded commit that has an
-`implements` edge. The labeled harness, the fixture format, and the
-measured baseline are in [Decision and link recall](recall.md).
+`implements` edge. The labeled harness, the live runner, the LLM judge,
+and the A/B comparison are in [Decision and link recall](recall.md).
+The judge is `go run ./cmd/sdf-recall --judge`. It is not a flag on
+`sdf decision recall`, and this command still does not call a model.
 
 ## Local budget
 

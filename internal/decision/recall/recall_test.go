@@ -248,6 +248,9 @@ func TestStatementMatchCountsAsAHit(t *testing.T) {
 	if len(sc.MissedDecisions) != 0 || len(sc.FalseDecisions) != 0 {
 		t.Fatalf("missed %v false %v", sc.MissedDecisions, sc.FalseDecisions)
 	}
+	if len(sc.Matched) != 1 || sc.Matched[0].LabelID != "approve-wal" || sc.Matched[0].RecordedID != "wal-approved" {
+		t.Fatalf("matched %+v", sc.Matched)
+	}
 	if rep.Decisions.Hits != 1 || rep.Decisions.Recorded != 1 {
 		t.Fatalf("aggregate %+v", rep.Decisions)
 	}

@@ -1,0 +1,18 @@
+```json
+{
+  "decision_matches": [
+    {
+      "label_id": "stay-on-sqlite",
+      "recorded_id": "stay-sqlite",
+      "relation": "paraphrase",
+      "reason": "Both statements keep the collector store on SQLite."
+    }
+  ],
+  "link_matches": [],
+  "classification": {
+    "kind": "reject",
+    "label": "rejection_recorded",
+    "reason": "The stored decision records the alternative the label kept."
+  }
+}
+```

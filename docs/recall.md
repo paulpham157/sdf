@@ -144,7 +144,7 @@ actually write with `sdf`. It is opt-in. CI does not run it, and
 baseline above.
 
 ```bash
-export SDF_RECALL_API_KEY=...   # or TOKENROUTER_API_KEY
+export TOKENROUTER_API_KEY=...   # or SDF_RECALL_API_KEY for the agent run
 go run ./cmd/sdf-recall
 go run ./cmd/sdf-recall --agents opencode,claude-code --scenarios decide-commit --k 1
 go run ./cmd/sdf-recall --parallel 4
@@ -271,12 +271,124 @@ installed. `--no-install` or `SDF_RECALL_NO_INSTALL=1` keeps installation
 off. An agent that is supported but has no binary is `unavailable`.
 Codex and Gemini are `unsupported` and are not looked up.
 
+## LLM judge
+
+The exact matcher misses a decision whose statement is a paraphrase, and
+it misses the commit link that hangs off that paraphrase. `sdf-recall
+--judge` asks a model to add those pairs and to classify `reject` and
+`many-to-many`. The deterministic scores stay in the report. Judge
+scores are a second block. A response that fails validation is counted
+as invalid and is not a hit.
+
+The judge runs only when `--judge` or `--judge-cases` is set. The API
+key is read from `--judge-key-env` (default `TOKENROUTER_API_KEY`). The
+command does not require that variable unless the judge is on. The key
+is not a flag value, and it is not written into the report, the cache,
+or a saved case. Tests use a fake client or `httptest`. Nothing in CI
+calls a model.
+
+```bash
+export TOKENROUTER_API_KEY=...
+go run ./cmd/sdf-recall --agents opencode --scenarios reject,many-to-many --k 1 --judge --judge-provider openai --judge-model deepseek/deepseek-v4.1-flash-1017-free --json
+go run ./cmd/sdf-recall --judge-cases sdf-recall-out/cases --json
+go run ./cmd/sdf-recall --judge-cases sdf-recall-out/cases --judge-provider anthropic
+```
+
+`--judge-provider` is `openai` (Chat Completions, default base
+`https://api.tokenrouter.com/v1`, `POST /v1/chat/completions`) or
+`anthropic` (Messages, default base `https://api.tokenrouter.com`,
+`POST /v1/messages`). `--judge-model` defaults to
+`deepseek/deepseek-v4.1-flash-1017-free`. `--judge-base-url` overrides
+the base for the selected provider. `--judge-cache` defaults to
+`<out>/judge-cache`.
+
+Each scored run is sent as one JSON case: fixture labels, the stored
+decisions and commit links, and the pairs the exact matcher already
+accepted. The rubric id is `judge-rubric-v1`
+(`internal/decision/recall/judge`). The model returns one JSON object
+and no other text. Temperature is 0. The OpenAI request also sets
+`seed` 284 and `response_format` `json_object`. Unknown fields, trailing
+text, a markdown fence that does not unwrap to that object, a repeated
+id, a commit SHA that is not the labeled SHA, and a class that does not
+belong to the scenario all reject the verdict.
+
+A decision match is allowed only when the recorded statement chooses the
+same alternative as the label. Paraphrase is allowed. The rejected
+alternative recorded as the decision is not a match. A link match is
+allowed only when the commit SHA is the labeled SHA and the stored
+decision is the one paired with that label. Hits are the exact-matcher
+hits plus those accepted pairs. Labeled and recorded denominators do
+not change.
+
+Classification depends on the fixture name:
+
+| Scenario | `kind` | `label` |
+| --- | --- | --- |
+| `reject` | `reject` | `rejection_recorded`, `rejected_option_recorded`, `missing`, `abstain` |
+| `many-to-many` | `many_to_many` | `complete`, `partial`, `crossed`, `none`, `abstain` |
+| every other fixture | `alignment` | `matched`, `paraphrase`, `partial`, `unrelated`, `abstain` |
+
+The report also stores the class implied by the counts
+(`counts_label`). The model's label is kept when the two differ.
+
+The cache key is a hash of the rubric text, the provider, the model,
+and the case JSON. A repeat of that case reads the file and does not
+call the model. An invalid response is not cached. A file that does not
+decode, or that no longer validates against the case, is a miss.
+
+`--judge` also writes each case to `--out/cases/<agent>/<scenario>/<n>.json`
+(schema `sdf.decision.recall.case/v1`). `--judge-cases` labels that
+directory again without starting an agent. The exact-matcher counts in
+that report come from the saved case. A failed agent run is not in the
+directory.
+
+`SDF_RECALL_JUDGE=1` turns the judge on for a live run. The same names
+exist as `SDF_RECALL_JUDGE_PROVIDER`, `SDF_RECALL_JUDGE_MODEL`,
+`SDF_RECALL_JUDGE_BASE_URL`, `SDF_RECALL_JUDGE_KEY_ENV`,
+`SDF_RECALL_JUDGE_CACHE`, and `SDF_RECALL_JUDGE_CASES`.
+
+## A/B comparison
+
+`--compare baseline.json,candidate.json` diffs two reports written with
+`--json`. It does not start an agent and it does not read an API key.
+Each file is one config: an agent, a model, a prompt, or a `--merge` of
+several k-runs. Delta is candidate minus baseline. A positive recall
+delta is a gain.
+
+The rows are decision recall, decision precision, link recall, and link
+precision, for `overall` and for each `scenario/<name>`. When either
+report has more than one measured agent, the same metrics are repeated
+for `agent/<id>`. When either report has a judge block, `judge_*` rows
+are added. They do not replace the deterministic rows. A judge row's
+scored count is the number of validated judge calls.
+
+For a rate with hits `h` and denominator `n`, the variance is
+`p(1-p)/n` with `p = h/n`. The standard error of the delta is the
+square root of the sum of the two variances. Significant at 95% means
+`|z| >= 1.959964` on that two-proportion z-test, or a nonzero delta
+whose standard error is 0 (both rates are 0 or 1 and they differ). A
+zero denominator leaves the rate undefined and the delta unset. The
+JSON also has both 95% Wilson intervals and whether they overlap.
+Schema `sdf.decision.recall.ab/v1`.
+
+```bash
+export TOKENROUTER_API_KEY=...
+go run ./cmd/sdf-recall --agents opencode --scenarios reject,many-to-many --k 1 --judge --judge-provider openai --judge-model deepseek/deepseek-v4.1-flash-1017-free --json > baseline.json
+go run ./cmd/sdf-recall --agents pi --scenarios reject,many-to-many --k 1 --judge --judge-provider openai --judge-model deepseek/deepseek-v4.1-flash-1017-free --json > candidate.json
+go run ./cmd/sdf-recall --compare baseline.json,candidate.json
+```
+
+A model change for the agent, rather than the judge, is `SDF_RECALL_MODEL` on one of those runs. A merged file from `--merge` is a valid side of `--compare` as well.
+
+Save with `--json`. A file that also contains the markdown table is
+rejected. `SDF_RECALL_COMPARE` is the same pair of paths.
+
 ## Out of scope
 
-Comparing the shipped skill with a new recorder, and labeling real
-sessions with an LLM judge, are still follow-ups. They are not this
-command. Gemini stays out until this provider has a working
-`generateContent` endpoint, or Gemini CLI can be pointed at an
-OpenAI-compatible base this runner can target. Codex stays out until
-this provider accepts Responses requests that include `tool_choice` and
-`reasoning`. The CI gate is the fixture harness only.
+A hand-reviewed corpus of real sessions is still not in this tree. The
+judge compares a recording with fixture labels; it does not invent
+ground truth for an unlabeled store. Gemini stays out until this
+provider has a working `generateContent` endpoint, or Gemini CLI can be
+pointed at an OpenAI-compatible base this runner can target. Codex stays
+out until this provider accepts Responses requests that include
+`tool_choice` and `reasoning`. The CI gate is the fixture harness only.

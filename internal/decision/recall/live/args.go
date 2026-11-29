@@ -37,6 +37,14 @@ func ParseArgs(args []string, opt Options) (Options, Mode, error) {
 	asMD := fs.Bool("markdown", false, "write markdown")
 	install := fs.Bool("install", opt.Install, "install missing CLIs this repo names")
 	noInstall := fs.Bool("no-install", false, "do not install CLIs")
+	judgeOn := fs.Bool("judge", opt.Judge, "label misses with an LLM judge")
+	judgeProvider := fs.String("judge-provider", opt.JudgeProvider, "openai or anthropic")
+	judgeModel := fs.String("judge-model", opt.JudgeModel, "judge model id")
+	judgeBase := fs.String("judge-base-url", opt.JudgeBaseURL, "judge provider base URL")
+	judgeKeyEnv := fs.String("judge-key-env", opt.JudgeKeyEnv, "env var that holds the judge API key")
+	judgeCache := fs.String("judge-cache", opt.JudgeCache, "directory of cached judge verdicts")
+	judgeCases := fs.String("judge-cases", opt.JudgeCases, "directory of saved cases to judge")
+	compare := fs.String("compare", "", "baseline.json,candidate.json")
 	if err := fs.Parse(args); err != nil {
 		return Options{}, 0, err
 	}
@@ -111,8 +119,37 @@ func ParseArgs(args []string, opt Options) (Options, Mode, error) {
 	if *noInstall || os.Getenv("SDF_RECALL_NO_INSTALL") == "1" {
 		opt.Install = false
 	}
+	opt.Judge = *judgeOn
+	opt.JudgeProvider = strings.TrimSpace(*judgeProvider)
+	opt.JudgeModel = strings.TrimSpace(*judgeModel)
+	opt.JudgeBaseURL = strings.TrimSpace(*judgeBase)
+	opt.JudgeKeyEnv = strings.TrimSpace(*judgeKeyEnv)
+	opt.JudgeCache = strings.TrimSpace(*judgeCache)
+	opt.JudgeCases = strings.TrimSpace(*judgeCases)
+	if opt.JudgeProvider != "" && opt.JudgeProvider != "openai" && opt.JudgeProvider != "anthropic" {
+		return Options{}, 0, fmt.Errorf("--judge-provider must be openai or anthropic")
+	}
+	if *compare != "" {
+		paths := splitList(*compare)
+		if len(paths) != 2 {
+			return Options{}, 0, fmt.Errorf("--compare requires two JSON reports")
+		}
+		opt.Compare = paths
+	}
+	if len(opt.Compare) != 0 && len(opt.Compare) != 2 {
+		return Options{}, 0, fmt.Errorf("--compare requires two JSON reports")
+	}
 	if len(opt.Merge) > 0 && (len(opt.Agents) > 0 || len(opt.FixtureNames) > 0) {
 		return Options{}, 0, fmt.Errorf("--merge does not take --agents or --scenarios")
+	}
+	if len(opt.Merge) > 0 && (opt.Judge || opt.JudgeCases != "" || len(opt.Compare) > 0) {
+		return Options{}, 0, fmt.Errorf("--merge does not take --judge, --judge-cases, or --compare")
+	}
+	if len(opt.Compare) > 0 && (opt.Judge || opt.JudgeCases != "" || len(opt.Agents) > 0 || len(opt.FixtureNames) > 0) {
+		return Options{}, 0, fmt.Errorf("--compare does not take --judge, --judge-cases, --agents, or --scenarios")
+	}
+	if opt.JudgeCases != "" && (opt.Judge || len(opt.Agents) > 0 || len(opt.FixtureNames) > 0) {
+		return Options{}, 0, fmt.Errorf("--judge-cases does not take --judge, --agents, or --scenarios")
 	}
 	mode := ModeBoth
 	switch {

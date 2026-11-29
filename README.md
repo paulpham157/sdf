@@ -154,6 +154,28 @@ Details are in [docs/outcomes.md](docs/outcomes.md).
 
 Authentication is off by default; keep the binds on localhost.
 
+## Decision recall
+
+`sdf decision recall` reports unlabeled link recall from the local store.
+It does not call a model. Live runs, the LLM judge, and A/B comparison
+are a separate command, `go run ./cmd/sdf-recall`. CI does not run it.
+With no API key it does not call a model. `--judge` and `--judge-cases`
+read `TOKENROUTER_API_KEY` (or `--judge-key-env`) only when the judge is
+on. The key is not a flag.
+
+```bash
+export TOKENROUTER_API_KEY=...
+go run ./cmd/sdf-recall --agents opencode --scenarios reject,many-to-many --k 1 --judge --judge-provider openai --judge-model deepseek/deepseek-v4.1-flash-1017-free --json
+go run ./cmd/sdf-recall --compare baseline.json,candidate.json
+```
+
+`--judge-provider` is `openai` (default `https://api.tokenrouter.com/v1`)
+or `anthropic` (default `https://api.tokenrouter.com`). `--judge-model`
+defaults to `deepseek/deepseek-v4.1-flash-1017-free`. Judge scores are a
+second block; they do not replace the exact-matcher scores. Flags,
+the rubric, and the A/B table are in
+[docs/recall.md](docs/recall.md).
+
 ## Configuration
 
 `sdf serve` writes `sdf-telemetry.sqlite` in the current directory

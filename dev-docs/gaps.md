@@ -247,8 +247,12 @@
   drop at most 5 points) is not this gate. Auto-link of `sdf.git.commit`
   is on main (`decision.AutoLinkGitCommits`,
   [#323](https://github.com/paulpham157/sdf/pull/323)); the harness does
-  not call it, so the measured baseline stays skill-only. Runs with k=5 on a
-  cheap model, and A/B tests, are periodic and are not in this tree. See
+  not call it, so the measured baseline stays skill-only. `go run
+  ./cmd/sdf-recall` can drive the agent CLIs, and `--judge` /
+  `--compare` add LLM labels and an A/B table. CI does not run either,
+  and a hand-reviewed corpus of real sessions is still not in this tree.
+  The judge compares a recording with fixture labels; it does not invent
+  ground truth for an unlabeled store. See
   [docs/recall.md](../docs/recall.md). `sdf decision recall` reports the unlabeled
   proxy (`commits_linked / commits_in_decision_sessions`) from the local
   store.
