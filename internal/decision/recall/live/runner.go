@@ -161,25 +161,30 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 				acc[key].fail(redact(runErr.Error(), opt.Key))
 				return
 			}
-			acc[key].add(result.scored, result.capped)
+			acc[key].add(result.scored, result.capped, result.judged)
 		}(j)
 	}
 	wg.Wait()
 
 	var grand counts
+	var grandJudge judgeAcc
 	measured := 0
 	for _, p := range prepared {
 		ar := p.ar
 		if p.run {
 			var agentCounts counts
+			var agentJudge judgeAcc
 			for _, fx := range fixtures {
 				key := p.a.ID() + "\x00" + fx.Name
 				sc := acc[key].snapshot(fx.Name)
 				ar.Scenarios = append(ar.Scenarios, sc)
 				agentCounts.merge(countsFromScenario(sc))
+				agentJudge.merge(acc[key].j)
 			}
 			pair := agentCounts.pair()
 			ar.Overall = &pair
+			ar.Judge = agentJudge.block()
+			grandJudge.merge(agentJudge)
 		}
 		rep.Agents = append(rep.Agents, ar)
 		if ar.Status == statusMeasured && ar.Overall != nil {
@@ -191,12 +196,19 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 		pair := grand.pair()
 		rep.Overall = &pair
 	}
+	if block := grandJudge.block(); block != nil {
+		block.Provider = opt.JudgeProvider
+		block.Model = opt.JudgeModel
+		block.Prompt = judgePrompt
+		rep.Judge = block
+	}
 	return rep, nil
 }
 
 type scenarioAcc struct {
 	mu   sync.Mutex
 	c    counts
+	j    judgeAcc
 	errs []string
 }
 
@@ -209,21 +221,27 @@ func (s *scenarioAcc) fail(msg string) {
 	}
 }
 
-func (s *scenarioAcc) add(sc recall.ScenarioResult, capped bool) {
+func (s *scenarioAcc) add(sc recall.ScenarioResult, capped bool, judged *judgedRun) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.c.add(sc, capped)
+	if judged != nil {
+		s.j.add(judged)
+	}
 }
 
 func (s *scenarioAcc) snapshot(name string) ScenarioReport {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	errs := append([]string(nil), s.errs...)
-	return s.c.scenario(name, errs)
+	sc := s.c.scenario(name, errs)
+	sc.Judge = s.j.block()
+	return sc
 }
 
 type onceResult struct {
 	scored recall.ScenarioResult
+	judged *judgedRun
 	capped bool
 }
 
@@ -364,7 +382,8 @@ func runOnce(ctx context.Context, opt Options, a agent, bin string, fx recall.Fi
 	if err != nil {
 		return onceResult{}, err
 	}
-	return onceResult{scored: scored, capped: capped}, nil
+	judged := attachJudge(ctx, opt, a.ID(), db, fx, scored, runIndex)
+	return onceResult{scored: scored, capped: capped, judged: judged}, nil
 }
 
 func ingest(db string, fx recall.Fixture) error {

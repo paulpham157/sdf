@@ -29,6 +29,10 @@ type Report struct {
 	AnthropicBase string        `json:"anthropic_base_url"`
 	Agents        []AgentReport `json:"agents,omitempty"`
 	Overall       *RatioPair    `json:"overall,omitempty"`
+	// Judge is the LLM labeling of the same runs. It is absent when the
+	// judge is off. It does not replace Overall.
+	Judge  *JudgeBlock `json:"judge,omitempty"`
+	Source string      `json:"source,omitempty"`
 }
 
 // AgentReport is one CLI. Status is measured, unsupported, or unavailable.
@@ -44,18 +48,20 @@ type AgentReport struct {
 	Warning   string           `json:"warning,omitempty"`
 	Scenarios []ScenarioReport `json:"scenarios,omitempty"`
 	Overall   *RatioPair       `json:"overall,omitempty"`
+	Judge     *JudgeBlock      `json:"judge,omitempty"`
 }
 
 // ScenarioReport is one fixture for one agent.
 type ScenarioReport struct {
-	Name      string   `json:"name"`
-	Runs      int      `json:"runs"`
-	Scored    int      `json:"scored"`
-	Failed    int      `json:"failed"`
-	Capped    int      `json:"capped"`
-	Decisions Ratio    `json:"decisions"`
-	Links     Ratio    `json:"links"`
-	Errors    []string `json:"errors,omitempty"`
+	Name      string      `json:"name"`
+	Runs      int         `json:"runs"`
+	Scored    int         `json:"scored"`
+	Failed    int         `json:"failed"`
+	Capped    int         `json:"capped"`
+	Decisions Ratio       `json:"decisions"`
+	Links     Ratio       `json:"links"`
+	Errors    []string    `json:"errors,omitempty"`
+	Judge     *JudgeBlock `json:"judge,omitempty"`
 }
 
 // RatioPair is decisions and links for a scenario rollup or an agent.
@@ -170,12 +176,20 @@ func (r Report) JSON() (string, error) {
 // column and are not inside the recall denominator.
 func (r Report) Markdown() string {
 	var b strings.Builder
-	b.WriteString("# Live decision recall\n\n")
+	if r.Source == "cases" {
+		b.WriteString("# Judged decision recall\n\n")
+	} else {
+		b.WriteString("# Live decision recall\n\n")
+	}
 	if r.Skipped {
 		b.WriteString("Skipped. No API key is set. Set SDF_RECALL_API_KEY or TOKENROUTER_API_KEY. Nothing was sent to a model.\n")
 		return b.String()
 	}
-	fmt.Fprintf(&b, "Model `%s`. k=%d. OpenAI base `%s`. Anthropic base `%s`.\n\n", r.Model, r.K, r.OpenAIBase, r.AnthropicBase)
+	if r.Source == "cases" && r.Judge != nil {
+		fmt.Fprintf(&b, "Judge model `%s`, provider `%s`, rubric `%s`. Deterministic scores are the exact matcher. The judge does not replace them.\n\n", r.Judge.Model, r.Judge.Provider, r.Judge.Prompt)
+	} else {
+		fmt.Fprintf(&b, "Model `%s`. k=%d. OpenAI base `%s`. Anthropic base `%s`.\n\n", r.Model, r.K, r.OpenAIBase, r.AnthropicBase)
+	}
 	b.WriteString("Recall and precision are pooled over scored runs. A failed run is not a miss. Wilson 95% is the interval of that pooled recall.\n\n")
 	measured := false
 	for _, a := range r.Agents {
@@ -233,6 +247,7 @@ func (r Report) Markdown() string {
 		}
 		b.WriteString("\n")
 	}
+	writeJudgeSection(&b, r)
 	return b.String()
 }
 
@@ -318,6 +333,7 @@ func mergeReports(parts []Report) (Report, error) {
 				cp := a
 				cp.Scenarios = append([]ScenarioReport(nil), a.Scenarios...)
 				cp.Overall = nil
+				cp.Judge = nil
 				agents[a.ID] = &cp
 				order = append(order, a.ID)
 				continue
@@ -335,22 +351,43 @@ func mergeReports(parts []Report) (Report, error) {
 	}
 	out.Model = model
 	var grand counts
+	var grandJudge judgeAcc
+	var judgeModel, judgeProvider, judgePromptID string
+	judgeMixed := false
 	measured := 0
 	maxRuns := 0
+	for _, p := range parts {
+		if p.Judge == nil {
+			continue
+		}
+		if judgeModel == "" {
+			judgeModel = p.Judge.Model
+			judgeProvider = p.Judge.Provider
+			judgePromptID = p.Judge.Prompt
+			continue
+		}
+		if p.Judge.Model != "" && p.Judge.Model != judgeModel {
+			judgeMixed = true
+		}
+	}
 	for _, id := range order {
 		a := agents[id]
 		if a.Status == statusMeasured {
 			sortScenarios(a.Scenarios)
 			var c counts
+			var j judgeAcc
 			for _, sc := range a.Scenarios {
 				c.merge(countsFromScenario(sc))
+				j.merge(judgeFromBlock(sc.Judge))
 				if sc.Runs > maxRuns {
 					maxRuns = sc.Runs
 				}
 			}
 			pair := c.pair()
 			a.Overall = &pair
+			a.Judge = j.block()
 			grand.merge(c)
+			grandJudge.merge(j)
 			measured++
 		}
 		out.Agents = append(out.Agents, *a)
@@ -358,6 +395,15 @@ func mergeReports(parts []Report) (Report, error) {
 	if measured > 0 {
 		pair := grand.pair()
 		out.Overall = &pair
+	}
+	if block := grandJudge.block(); block != nil {
+		if judgeMixed {
+			judgeModel = "mixed"
+		}
+		block.Model = judgeModel
+		block.Provider = judgeProvider
+		block.Prompt = judgePromptID
+		out.Judge = block
 	}
 	out.K = maxRuns
 	return out, nil
@@ -403,7 +449,11 @@ func mergeScenario(a, b ScenarioReport) ScenarioReport {
 	}
 	c := countsFromScenario(a)
 	c.merge(countsFromScenario(b))
-	return c.scenario(a.Name, errs)
+	out := c.scenario(a.Name, errs)
+	j := judgeFromBlock(a.Judge)
+	j.merge(judgeFromBlock(b.Judge))
+	out.Judge = j.block()
+	return out
 }
 
 func sortScenarios(sc []ScenarioReport) {

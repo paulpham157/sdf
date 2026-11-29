@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/paulpham157/sdf/internal/decision/recall/judge"
 )
 
 const (
@@ -67,6 +69,37 @@ type Options struct {
 	// before this is called when the prefix has that binary.
 	execCmd func(ctx context.Context, name string, args []string, dir string, env []string) ([]byte, error)
 
+	// Judge enables LLM labeling. The key is read from JudgeKeyEnv when
+	// the command runs. It is not stored on this struct.
+	Judge         bool
+	JudgeProvider string
+	JudgeModel    string
+	JudgeBaseURL  string
+	JudgeKeyEnv   string
+	JudgeCache    string
+	// JudgeCases reads saved case files and does not start an agent.
+	JudgeCases string
+	// Compare is baseline JSON and candidate JSON. It does not start an agent.
+	Compare []string
+	// Harness runs the labeled fixture pipeline and does not start an agent.
+	// skill-only or autolink.
+	Harness string
+	// ExportSessions writes recent sessions from DB. It does not call a model.
+	ExportSessions string
+	// DB is the store for --export-sessions. Empty is sdf-telemetry.sqlite.
+	DB string
+	// SessionLimit is how many recent sessions to export. 0 means 50.
+	SessionLimit int
+	// Content copies log bodies into the export. The default omits them.
+	Content bool
+	// ProposeSessions reads an export directory, asks the judge for labels,
+	// and writes review.json there.
+	ProposeSessions string
+	// ScoreReview scores a review file. It does not call a model.
+	ScoreReview string
+	// JudgeRunner labels one case. The command sets it. Tests set a fake.
+	JudgeRunner judge.Runner
+
 	// Local proxy bases, set by Run after the proxy listens. Agent CLIs
 	// are pointed here. The report keeps the upstream bases.
 	proxyOpenAI    string
@@ -119,6 +152,18 @@ func ConfigFromEnv() Options {
 	if os.Getenv("SDF_RECALL_NO_INSTALL") == "1" {
 		o.Install = false
 	}
+	if os.Getenv("SDF_RECALL_JUDGE") == "1" {
+		o.Judge = true
+	}
+	o.JudgeProvider = os.Getenv("SDF_RECALL_JUDGE_PROVIDER")
+	o.JudgeModel = os.Getenv("SDF_RECALL_JUDGE_MODEL")
+	o.JudgeBaseURL = os.Getenv("SDF_RECALL_JUDGE_BASE_URL")
+	o.JudgeKeyEnv = os.Getenv("SDF_RECALL_JUDGE_KEY_ENV")
+	o.JudgeCache = os.Getenv("SDF_RECALL_JUDGE_CACHE")
+	o.JudgeCases = os.Getenv("SDF_RECALL_JUDGE_CASES")
+	if paths := splitList(os.Getenv("SDF_RECALL_COMPARE")); len(paths) > 0 {
+		o.Compare = paths
+	}
 	return o
 }
 
@@ -159,6 +204,24 @@ func (o Options) withDefaults() Options {
 	o.OpenAIBase = strings.TrimRight(o.OpenAIBase, "/")
 	o.AnthropicBase = strings.TrimRight(o.AnthropicBase, "/")
 	o.Key = strings.TrimSpace(o.Key)
+	if o.JudgeKeyEnv == "" {
+		o.JudgeKeyEnv = judge.DefaultKeyEnv
+	}
+	if o.Judge || o.JudgeCases != "" || o.ProposeSessions != "" {
+		if o.JudgeProvider == "" {
+			o.JudgeProvider = "openai"
+		}
+		if o.JudgeModel == "" {
+			o.JudgeModel = judge.DefaultModel
+		}
+		if o.JudgeBaseURL == "" {
+			o.JudgeBaseURL = judge.DefaultOpenAIBase
+			if o.JudgeProvider == "anthropic" {
+				o.JudgeBaseURL = judge.DefaultAnthropicBase
+			}
+		}
+		o.JudgeBaseURL = strings.TrimRight(o.JudgeBaseURL, "/")
+	}
 	return o
 }
 

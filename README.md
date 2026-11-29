@@ -154,6 +154,33 @@ Details are in [docs/outcomes.md](docs/outcomes.md).
 
 Authentication is off by default; keep the binds on localhost.
 
+## Decision recall
+
+`sdf decision recall` reports unlabeled link recall from the local store.
+It does not call a model. `--since 24h` is the daily proxy; a sample cron
+line and a systemd user timer are in `docs/examples/`. Live runs, the LLM
+judge, harness A/B, and real-session review are `go run ./cmd/sdf-recall`.
+CI gates the fixture harness only. The weekly live workflow is opt-in and
+is not a pull-request check. With no API key a live run does not call a
+model. `--judge`, `--judge-cases`, and `--propose-sessions` read
+`TOKENROUTER_API_KEY` (or `--judge-key-env`) only when that mode is on.
+The key is not a flag.
+
+```bash
+export TOKENROUTER_API_KEY=...
+go run ./cmd/sdf-recall --harness skill-only --json > skill-only.json
+go run ./cmd/sdf-recall --harness autolink --json > autolink.json
+go run ./cmd/sdf-recall --compare skill-only.json,autolink.json
+go run ./cmd/sdf-recall --export-sessions sdf-recall-sessions --limit 50
+```
+
+`--judge-provider` is `openai` (default `https://api.tokenrouter.com/v1`)
+or `anthropic` (default `https://api.tokenrouter.com`). `--judge-model`
+defaults to `deepseek/deepseek-v4.1-flash-1017-free`. Judge scores are a
+second block; they do not replace the exact-matcher scores. Flags,
+the rubric, and the A/B table are in
+[docs/recall.md](docs/recall.md).
+
 ## Configuration
 
 `sdf serve` writes `sdf-telemetry.sqlite` in the current directory

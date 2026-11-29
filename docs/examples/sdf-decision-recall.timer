@@ -1,0 +1,12 @@
+# User timer. Install next to sdf-decision-recall.service.
+# systemctl --user enable --now sdf-decision-recall.timer
+[Unit]
+Description=Run SDF decision link recall once a day
+
+[Timer]
+OnCalendar=*-*-* 06:17:00 UTC
+Persistent=true
+Unit=sdf-decision-recall.service
+
+[Install]
+WantedBy=timers.target
