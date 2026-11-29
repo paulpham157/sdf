@@ -20,8 +20,9 @@ type serveProc struct {
 	stderr *strings.Builder
 }
 
-// startServe builds nothing. bin is the sdf binary. raised lifts the
-// connection caps so the run can pass the per-address limit of 64.
+// startServe builds nothing. bin is the sdf binary. raised sets an
+// explicit connection cap, per-address cap, per-token cap, and a larger
+// in-flight budget so a saturated run is not stopped by the defaults.
 func startServe(bin, dbPath string, raised bool) (*serveProc, error) {
 	var last error
 	for attempt := 0; attempt < 5; attempt++ {

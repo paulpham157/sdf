@@ -24,6 +24,16 @@ func TestResolveDefaultsClampsAndRejects(t *testing.T) {
 	if out.ReadHeaderTimeout != DefaultReadHeaderTimeout || out.ReadTimeout != DefaultReadTimeout || out.IdleTimeout != DefaultIdleTimeout {
 		t.Fatalf("%+v", out)
 	}
+	if out.ExemptPerIP {
+		t.Fatal("Resolve turned on the per-address exemption")
+	}
+	kept, err := Resolve(Limits{ExemptPerIP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !kept.ExemptPerIP || kept.MaxConnsPerIP != DefaultMaxConnsPerIP {
+		t.Fatalf("exemption was not preserved: %+v", kept)
+	}
 
 	clamped, err := Resolve(Limits{MaxConns: 4, MaxConnsPerIP: 100, MaxConnsPerToken: 9, MaxBodyBytes: 1000, MaxInFlightBytes: 1000})
 	if err != nil {
@@ -165,6 +175,30 @@ func TestListenerRejectsOneAddressThenAdmitsAgain(t *testing.T) {
 	again := recvConn(t, accepted)
 	_ = again.Close()
 	_ = third.Close()
+}
+
+func TestListenerExemptPerIPAdmitsUntilTheTotalCap(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// per-address cap of 1 would reject the second connection. Exemption
+	// admits one full total cap from the same address, then 503.
+	limited := Wrap(ln, DefaultMaxConns, 1)
+	limited.ExemptPerIP()
+	t.Cleanup(func() { _ = limited.Close() })
+	accepted := make(chan net.Conn, DefaultMaxConns)
+	go serveAccepted(limited, accepted)
+
+	for i := 0; i < DefaultMaxConns; i++ {
+		_ = dial(t, limited.Addr().String())
+		_ = recvConn(t, accepted)
+	}
+	over := dial(t, limited.Addr().String())
+	status, hdr, body := readHTTP(t, over)
+	if status != 503 || body != MsgTooManyConns || hdr.Get("Retry-After") != "1" {
+		t.Fatalf("past total cap: %d %q retry %q", status, body, hdr.Get("Retry-After"))
+	}
 }
 
 func TestListenerTotalIs503AndReleases(t *testing.T) {

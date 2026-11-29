@@ -44,6 +44,7 @@ import (
 	_ "google.golang.org/grpc/encoding/gzip"
 	"google.golang.org/grpc/keepalive"
 
+	"github.com/paulpham157/sdf/internal/httphost"
 	"github.com/paulpham157/sdf/internal/netlimit"
 	"github.com/paulpham157/sdf/internal/store"
 )
@@ -155,6 +156,13 @@ func (s *Server) Start() error {
 	}
 	s.httpLim = netlimit.Wrap(httpLn, lim.MaxConns, lim.MaxConnsPerIP)
 	s.grpcLim = netlimit.Wrap(grpcLn, lim.MaxConns, lim.MaxConnsPerIP)
+	// The exemption keys on the bind host the operator set, not on the
+	// peer and not on the address Listen resolved. 0.0.0.0 stays capped
+	// even when ExemptPerIP was set and the peer is 127.0.0.1.
+	if lim.ExemptPerIP && httphost.ServeLoopback(host) {
+		s.httpLim.ExemptPerIP()
+		s.grpcLim.ExemptPerIP()
+	}
 	// An over-limit gRPC connection is closed with no bytes. Writing an
 	// HTTP status here would block Accept on a client that does not read.
 	s.grpcLim.Silent = true

@@ -67,7 +67,7 @@ body, so one accepted request always fits when nothing else is in flight.
 | Limit | Flag | Environment | Default |
 | --- | --- | --- | --- |
 | Connections on one listener | `--max-conns` | `SDF_MAX_CONNS` | 128 |
-| Connections from one address | `--max-conns-per-ip` | `SDF_MAX_CONNS_PER_IP` | 64 |
+| Connections from one address | `--max-conns-per-ip` | `SDF_MAX_CONNS_PER_IP` | 64 (not applied on a loopback bind) |
 | Authenticated requests in flight | `--max-conns-per-token` | `SDF_MAX_CONNS_PER_TOKEN` | 64 |
 | One request body, including after gzip | `--max-body-bytes` | `SDF_MAX_BODY_BYTES` | 8000000 |
 | Bytes buffered at once | `--max-inflight-bytes` | `SDF_MAX_INFLIGHT_BYTES` | 67108864 |
@@ -89,13 +89,35 @@ cap. It does not count idle connections. `GET /health` does not take a
 token slot. When a token is set, a response that is not an authenticated
 write (`GET /health`, a 404, a 401, a 403) sends `Connection: close`, so
 an unauthenticated client cannot hold a slot by polling inside the idle
-timeout. On loopback every connection is the same address, so the
-per-address cap is the limit a local client can reach.
+timeout. A connection that sends nothing still holds its slot until the
+header timeout (default 5s, `--read-header-timeout`). That is one slot
+per silent connection.
 
-The per-address key is the full remote IP. An IPv6 client that changes
-address inside one /64 is counted as a new address. The receiver does
-not read `X-Forwarded-For`. Behind a reverse proxy every connection is
-the proxy's address.
+On a loopback `--host`, the OTLP/HTTP and OTLP/gRPC listeners do not
+apply the per-address cap unless `--max-conns-per-ip` or
+`SDF_MAX_CONNS_PER_IP` is set. A value that is only whitespace is unset.
+Only the exact bind strings `127.0.0.1`, `localhost`, and `::1` are
+exempt. `LOCALHOST`, `localhost.`, a leading space, `127.0.0.2`,
+`127.1`, `[::1]`, and `::ffff:127.0.0.1` keep the cap, as do `0.0.0.0`
+and `::`. The total cap of 128 still applies to each of those listeners.
+One keep-alive connection per agent fills it at 128 agents. Any local
+process can hold all 128 slots. `GET /health` and exporters then get
+HTTP 503 with `Retry-After: 1`. This is not new. The old per-address cap
+of 64 was already one shared bucket for `127.0.0.1`, so a local process
+that held 64 connections already blocked every loopback client. A token
+still applies the per-token cap to authenticated requests in flight.
+Idle connections do not hold a token slot. A non-loopback `--host`,
+including `0.0.0.0`, keeps the per-address cap of 64 even when the peer
+is `127.0.0.1`. The choice follows the bind host, not the peer. Setting
+the flag or the variable on loopback applies that cap too, including an
+explicit `64`, and a value above `--max-conns` is still lowered to
+`--max-conns`. The UI is its own listener and still applies the
+per-address cap.
+
+The per-address key is the full remote IP from the connection, not from
+a header. An IPv6 client that changes address inside one /64 is counted
+as a new address. The receiver does not read `X-Forwarded-For`. Behind a
+reverse proxy every connection is the proxy's address.
 
 What is rejected, and with which status:
 
@@ -147,10 +169,13 @@ call that never reaches the handler releases once its stream context has
 ended, and the next admission does not wait on that cleanup goroutine. A
 message larger than the body cap is `RESOURCE_EXHAUSTED` with no retry hint.
 Without a token, any local process can open these streams and hold a full
-body reservation on each one until that deadline. On loopback every client
-shares one address, so a per-address connection cap cannot separate them,
-and the gRPC share of the budget can stay full. Set a token. With a token,
-an unauthenticated client reserves nothing. On shutdown, gRPC gets about
+body reservation on each one until that deadline. On a loopback bind the
+per-address cap is not applied unless it was set. The total connection cap
+bounds how many connections the listener will hold. It does not separate
+one local process from another. The gRPC share of the budget bounds how
+many bytes those streams can reserve at once, and that share can stay full.
+Set a token. With a token, an unauthenticated client reserves nothing.
+On shutdown, gRPC gets about
 6 seconds: 2 seconds to finish, then streams still reading are cancelled
 and a commit already in progress gets another 2 seconds to write its
 status, and whatever is still open is closed.
@@ -379,11 +404,13 @@ When a token is set, these requests must send `Authorization: Bearer <token>`:
 A missing or wrong token is HTTP 401 or gRPC `Unauthenticated`. The comparison
 is constant-time. The token is not written to the request log. Without a
 token, any local process can open gRPC streams and hold a full body
-reservation on each one until `--read-timeout`. On loopback every client
-shares one address, so the per-address cap cannot separate them. That can
-fill the gRPC share of the in-flight budget so other gRPC exports wait.
-Set a token. With a token, an unauthenticated stream is rejected before it
-reserves bytes. `GET /health`
+reservation on each one until `--read-timeout`. On a loopback bind the
+per-address cap is not applied unless it was set. The total connection cap
+bounds how many connections the listener will hold. It does not separate
+one local process from another. The gRPC share of the in-flight budget
+can still fill, and other gRPC exports wait on it. Set a token. With a
+token, an unauthenticated stream is rejected before it reserves bytes.
+`GET /health`
 does not require the token, so `sdf init --check` still works. A valid token
 does not bypass the media-type, `Origin`, or loopback `Host` checks above.
 Those still return 415 or 403 and write nothing.
