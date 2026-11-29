@@ -168,7 +168,9 @@ The suggested targets are not met on these fixtures. Link recall is 0,
 not at least 95%. The decision-recall gain is 0 and is not significant.
 Precision is undefined on both sides, so there is no precision drop to
 compare with 5 points. Auto-link cannot raise decision recall here: the
-fixtures do not record a decision, and SDF does not infer one.
+fixtures do not record a decision, and SDF does not infer one. Issue
+#284 stays open: those targets are not met, and this tree has no
+human-reviewed real sessions.
 
 ## `sdf decision recall`
 
@@ -552,4 +554,5 @@ runner can target. Codex stays out until this provider accepts Responses
 requests that include `tool_choice` and `reasoning`. The CI gates are the
 two fixture harnesses. The weekly workflow is opt-in and does not gate a
 pull request. The suggested acceptance targets are not met on the
-fixtures, as [Auto-link pipeline](#auto-link-pipeline) records.
+fixtures, as [Auto-link pipeline](#auto-link-pipeline) records. Issue
+#284 stays open.

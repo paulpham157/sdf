@@ -261,7 +261,8 @@
   repository secret `TOKENROUTER_API_KEY` is set, and succeeds with a
   notice when it is not. That workflow is not part of PR CI. See
   [docs/recall.md](../docs/recall.md). `sdf decision recall --since 24h`
-  is the daily unlabeled proxy and does not use the network.
+  is the daily unlabeled proxy and does not use the network. Issue #284
+stays open.
 - With a receiver token, a hook authenticates only when `SDF_OTLP_TOKEN` or
   `SDF_OTLP_TOKEN_FILE` is in the environment of the agent or `git` that
   runs it; an agent started from a desktop launcher or a GUI git client may
