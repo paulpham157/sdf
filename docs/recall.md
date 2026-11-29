@@ -277,8 +277,14 @@ read `~/.gitconfig`, credential helpers, or hooks. `GOCACHE`,
 `GOMODCACHE`, and `GOPATH` stay on the persistent cache. The build passes
 `-buildvcs=false`. `GOENV` stays the parent's resolved path, and the
 build sets `GOAUTH=off` and a `GOPROXY` with userinfo removed, so a
-`go env -w` file cannot put those credentials back. `HTTP_PROXY` and
-`HTTPS_PROXY` on the build and on the npm install have userinfo removed.
+`go env -w` file cannot put those credentials back. `GOAUTH=off` means a
+private module that needs authentication is not fetched. When `go env
+GOPROXY` fails, the build uses `https://proxy.golang.org,direct`.
+`HTTP_PROXY`, `HTTPS_PROXY`, and `ALL_PROXY`, in either letter case, on
+the build and on the npm install have userinfo removed, so an
+authenticated proxy can respond 407. A proxy value written without a
+scheme stays without one. A schemeless `GOPROXY` entry is given
+`https://`, which `go` requires.
 A file in the prefix `bin` is used only when it is executable; otherwise
 the name is taken from `PATH`. Claude Code and
 Grok are located on `PATH` and are not installed. `--no-install` or

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPiInstallArgvResolvesPrefixBin(t *testing.T) {
@@ -507,6 +508,8 @@ func TestBuildEnvStripsCredentials(t *testing.T) {
 	t.Setenv("https_proxy", "https://alice:bob@secure.example")
 	t.Setenv("HTTP_PROXY", "http://user:pw@corp.example:8080")
 	t.Setenv("http_proxy", "http://user:pw@10.0.0.1:3128")
+	t.Setenv("ALL_PROXY", "user:pw@all.example:1080")
+	t.Setenv("all_proxy", "http://alice:bob@socks.example:1080")
 	home := t.TempDir()
 	env := buildEnv("provider-key", home, filepath.Join(home, "gitconfig"))
 	assertNoProxySecrets(t, env)
@@ -522,11 +525,17 @@ func TestBuildEnvStripsCredentials(t *testing.T) {
 	if envValue(env, "HTTP_PROXY") != "http://corp.example:8080" || envValue(env, "http_proxy") != "http://10.0.0.1:3128" {
 		t.Fatalf("http %s %s", envValue(env, "HTTP_PROXY"), envValue(env, "http_proxy"))
 	}
+	if envValue(env, "ALL_PROXY") != "all.example:1080" || envValue(env, "all_proxy") != "http://socks.example:1080" {
+		t.Fatalf("all %s %s", envValue(env, "ALL_PROXY"), envValue(env, "all_proxy"))
+	}
 
 	install := installEnv(true, home, t.TempDir())
 	assertNoProxySecrets(t, install)
 	if envValue(install, "HTTPS_PROXY") != "http://127.0.0.1:9" || envValue(install, "http_proxy") != "http://10.0.0.1:3128" {
 		t.Fatalf("install proxies %s", install)
+	}
+	if envValue(install, "ALL_PROXY") != "all.example:1080" || envValue(install, "all_proxy") != "http://socks.example:1080" {
+		t.Fatalf("install all %s %s", envValue(install, "ALL_PROXY"), envValue(install, "all_proxy"))
 	}
 }
 
@@ -564,8 +573,74 @@ func TestSanitizeGOPROXY(t *testing.T) {
 	if sanitizeGOPROXY("off") != "off" || sanitizeGOPROXY("direct") != "direct" {
 		t.Fatal(sanitizeGOPROXY("off"))
 	}
-	if stripURLUserinfo("not a url user:pass@host") != "" {
+	if stripURLUserinfo("not a url user:pass@host", "http") != "" {
 		t.Fatal("unparsed credentials kept")
+	}
+	if stripURLUserinfo("user:pass@host:3128", "http") != "host:3128" {
+		t.Fatal(stripURLUserinfo("user:pass@host:3128", "http"))
+	}
+	if stripURLUserinfo("user:pass@proxy.example", "https") != "https://proxy.example" {
+		t.Fatal(stripURLUserinfo("user:pass@proxy.example", "https"))
+	}
+	if got := sanitizeGOPROXY("user:secret@proxy.example,direct"); got != "https://proxy.example,direct" {
+		t.Fatal(got)
+	}
+}
+
+func TestEffectiveGoProxyDefaultsWhenGoEnvFails(t *testing.T) {
+	unsetEnv(t, "GOPROXY")
+	t.Setenv("GOENV", "off")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	if got := effectiveGoProxy(""); got != defaultGoProxy {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestEffectiveGoProxyDefaultsWhenGoEnvTimesOut(t *testing.T) {
+	unsetEnv(t, "GOPROXY")
+	t.Setenv("GOENV", "off")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go"), []byte("#!/bin/sh\nexec /bin/sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	prev := goEnvTimeout
+	goEnvTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { goEnvTimeout = prev })
+	if got := effectiveGoProxy(""); got != defaultGoProxy {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestGoEnvValueUsesAllowlist(t *testing.T) {
+	unsetEnv(t, "GOPROXY")
+	t.Setenv("GOENV", "off")
+	t.Setenv("GOAUTH", "netrc:secret-token")
+	t.Setenv("NPM_TOKEN", "npm-secret-value")
+	dir := t.TempDir()
+	dump := filepath.Join(dir, "env.txt")
+	script := "#!/bin/sh\n/usr/bin/env > '" + dump + "'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	if got := effectiveGoProxy("provider-key"); got != defaultGoProxy {
+		t.Fatalf("got %q", got)
+	}
+	body, err := os.ReadFile(dump)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(body)
+	if strings.Contains(text, "secret-token") || strings.Contains(text, "npm-secret-value") || strings.Contains(text, "provider-key") {
+		t.Fatalf("parent secret in go env:\n%s", text)
+	}
+	if !strings.Contains(text, "HOME=") || !strings.Contains(text, "PATH=") {
+		t.Fatalf("allowlist missing:\n%s", text)
 	}
 }
 

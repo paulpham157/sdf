@@ -608,7 +608,7 @@ func installEnv(ignoreScripts bool, home, prefix string) []string {
 	} {
 		if v := os.Getenv(name); v != "" && !strings.ContainsAny(v, "\r\n") {
 			if httpProxyName(name) {
-				v = stripURLUserinfo(v)
+				v = stripURLUserinfo(v, "http")
 				if v == "" {
 					continue
 				}
@@ -839,24 +839,7 @@ func allowEnv(home, path string) []string {
 // GOAUTH=off and a GOPROXY with userinfo removed are set explicitly:
 // the file can contain GOAUTH or a GOPROXY with credentials.
 func buildEnv(key, home, gitconfig string) []string {
-	env := allowEnv(home, os.Getenv("PATH"))
-	for _, e := range os.Environ() {
-		name, val, ok := strings.Cut(e, "=")
-		if !ok || !allowedBuildVar(name) {
-			continue
-		}
-		if key != "" && strings.Contains(val, key) {
-			continue
-		}
-		if httpProxyName(name) {
-			val = stripURLUserinfo(val)
-			if val == "" || (key != "" && strings.Contains(val, key)) {
-				continue
-			}
-			e = name + "=" + val
-		}
-		env = append(env, e)
-	}
+	env := appendAllowedParentEnv(allowEnv(home, os.Getenv("PATH")), key)
 	env = append(env, "CGO_ENABLED=0")
 	env = pinGoCaches(env, key)
 	env = pinGoEnv(env, key)
@@ -877,7 +860,7 @@ func parentGoEnv(key string) string {
 	if v := envUnlessKey("GOENV", key); v != "" {
 		return v
 	}
-	if v := goEnvValue("GOENV"); v != "" && (key == "" || !strings.Contains(v, key)) {
+	if v, err := goEnvValue("GOENV", key); err == nil && v != "" && (key == "" || !strings.Contains(v, key)) {
 		return v
 	}
 	return defaultGoEnvFile()
@@ -895,21 +878,34 @@ func defaultGoEnvFile() string {
 	return filepath.Join(realHomeDir(), ".config", "go", "env")
 }
 
+// defaultGoProxy is the GOPROXY the go command uses when GOPROXY is unset.
+const defaultGoProxy = "https://proxy.golang.org,direct"
+
+// goEnvTimeout bounds `go env`. A hang must not stall the live runner.
+var goEnvTimeout = 5 * time.Second
+
 // effectiveGoProxy is the GOPROXY the build should use: the parent
 // environment when it set one, otherwise `go env GOPROXY` (which reads
 // the GOENV file). Userinfo is stripped. An entry that cannot be parsed
 // without leaving an '@' is dropped. If nothing remains, the value is
-// off so the GOENV file cannot put a credentialed list back.
+// off so the GOENV file cannot put a credentialed list back. When `go env`
+// fails or times out, the value is the Go default so public modules
+// still fetch.
 func effectiveGoProxy(key string) string {
-	raw := ""
 	if v := os.Getenv("GOPROXY"); v != "" && (key == "" || !strings.Contains(v, key)) {
-		raw = v
-	} else if v := goEnvValue("GOPROXY"); v != "" && (key == "" || !strings.Contains(v, key)) {
-		raw = v
+		return cleanedGoProxy(v, key)
 	}
-	if raw == "" {
+	v, err := goEnvValue("GOPROXY", key)
+	if err != nil {
+		return defaultGoProxy
+	}
+	if v == "" || (key != "" && strings.Contains(v, key)) {
 		return "off"
 	}
+	return cleanedGoProxy(v, key)
+}
+
+func cleanedGoProxy(raw, key string) string {
 	cleaned := sanitizeGOPROXY(raw)
 	if cleaned == "" || (key != "" && strings.Contains(cleaned, key)) {
 		return "off"
@@ -917,14 +913,52 @@ func effectiveGoProxy(key string) string {
 	return cleaned
 }
 
-func goEnvValue(name string) string {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func goEnvValue(name, key string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), goEnvTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "go", "env", name).Output()
+	cmd := exec.CommandContext(ctx, "go", "env", name)
+	// The allowlist, not os.Environ. Lookup of the go binary still uses
+	// the parent PATH; the process itself does not see the parent env.
+	cmd.Env = goEnvQueryEnv(key)
+	out, err := cmd.Output()
 	if err != nil {
-		return ""
+		return "", err
 	}
-	return strings.TrimSpace(string(out))
+	return strings.TrimSpace(string(out)), nil
+}
+
+// goEnvQueryEnv is the environment for `go env`. HOME is the real home,
+// so the command resolves GOENV outside the temp home used for the build.
+func goEnvQueryEnv(key string) []string {
+	home := envUnlessKey("HOME", key)
+	if home == "" {
+		home = realHomeDir()
+	}
+	return appendAllowedParentEnv(allowEnv(home, os.Getenv("PATH")), key)
+}
+
+// appendAllowedParentEnv copies the parent's allowlisted variables.
+// HTTP_PROXY, HTTPS_PROXY, and ALL_PROXY, in either letter case, have
+// userinfo removed.
+func appendAllowedParentEnv(env []string, key string) []string {
+	for _, e := range os.Environ() {
+		name, val, ok := strings.Cut(e, "=")
+		if !ok || !allowedBuildVar(name) {
+			continue
+		}
+		if key != "" && strings.Contains(val, key) {
+			continue
+		}
+		if httpProxyName(name) {
+			val = stripURLUserinfo(val, "http")
+			if val == "" || (key != "" && strings.Contains(val, key)) {
+				continue
+			}
+			e = name + "=" + val
+		}
+		env = append(env, e)
+	}
+	return env
 }
 
 // sanitizeGOPROXY strips userinfo from a comma-separated list whose
@@ -936,7 +970,7 @@ func sanitizeGOPROXY(raw string) string {
 	for _, group := range strings.Split(raw, ",") {
 		var alts []string
 		for _, alt := range strings.Split(group, "|") {
-			cleaned := stripURLUserinfo(strings.TrimSpace(alt))
+			cleaned := stripURLUserinfo(strings.TrimSpace(alt), "https")
 			if cleaned == "" {
 				continue
 			}
@@ -949,22 +983,38 @@ func sanitizeGOPROXY(raw string) string {
 	return strings.Join(groups, ",")
 }
 
-func stripURLUserinfo(raw string) string {
+// stripURLUserinfo removes userinfo from one proxy or GOPROXY entry.
+// defaultScheme is "http" for HTTP_PROXY, HTTPS_PROXY, and ALL_PROXY, and
+// "https" for GOPROXY. An entry with no "://" is parsed with that scheme
+// so user:pass@host:port keeps the host. Proxy variables are written back
+// without a scheme: Go's proxy parser accepts host:port and prepends
+// http:// itself. A schemeless GOPROXY entry is written with https://,
+// because the go command rejects a proxy URL that has no scheme.
+func stripURLUserinfo(raw, defaultScheme string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || !strings.Contains(raw, "@") {
 		return raw
 	}
-	u, err := url.Parse(raw)
-	if err != nil || u.User == nil {
+	schemeless := !strings.Contains(raw, "://")
+	parse := raw
+	if schemeless {
+		parse = defaultScheme + "://" + raw
+	}
+	u, err := url.Parse(parse)
+	if err != nil || u.User == nil || u.Host == "" {
 		return ""
 	}
 	u.User = nil
+	if schemeless && defaultScheme == "http" {
+		u.Scheme = ""
+		return strings.TrimPrefix(u.String(), "//")
+	}
 	return u.String()
 }
 
 func httpProxyName(name string) bool {
 	switch strings.ToUpper(name) {
-	case "HTTP_PROXY", "HTTPS_PROXY":
+	case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY":
 		return true
 	}
 	return false
