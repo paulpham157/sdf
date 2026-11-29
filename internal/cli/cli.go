@@ -19,6 +19,7 @@ import (
 	"github.com/paulpham157/sdf/internal/check"
 	"github.com/paulpham157/sdf/internal/decision"
 	"github.com/paulpham157/sdf/internal/decisiongraph"
+	"github.com/paulpham157/sdf/internal/httphost"
 	"github.com/paulpham157/sdf/internal/outcome"
 	"github.com/paulpham157/sdf/internal/pricing"
 	"github.com/paulpham157/sdf/internal/server"
@@ -276,7 +277,14 @@ func cmdServe(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf serve: %s\n", err.Error())
 		return 2
 	}
-	if host != "127.0.0.1" && host != "localhost" && host != "::1" {
+	// Per-address exemption keys on this bind host. A peer of 127.0.0.1
+	// does not exempt a 0.0.0.0 listener. An explicit per-address flag or
+	// SDF_MAX_CONNS_PER_IP is kept, including on loopback. The UI keeps
+	// the resolved per-address number either way.
+	if httphost.ServeLoopback(host) && !limits.perIPExplicit(os.Getenv) {
+		lim.ExemptPerIP = true
+	}
+	if !httphost.ServeLoopback(host) {
 		if token == "" {
 			fmt.Fprintln(stderr, "warning: this receiver has no authentication; binding beyond localhost exposes telemetry that can include prompts and paths. The UI does not follow --host.")
 		} else {

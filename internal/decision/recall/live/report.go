@@ -36,12 +36,16 @@ type Report struct {
 }
 
 // AgentReport is one CLI. Status is measured, unsupported, or unavailable.
+// Warning is an install failure that did not stop the run. The telemetry
+// extension is optional, so a failed install is reported and the CLI is
+// still measured.
 type AgentReport struct {
 	ID        string           `json:"id"`
 	Name      string           `json:"name"`
 	Protocol  string           `json:"protocol,omitempty"`
 	Status    string           `json:"status"`
 	Reason    string           `json:"reason,omitempty"`
+	Warning   string           `json:"warning,omitempty"`
 	Scenarios []ScenarioReport `json:"scenarios,omitempty"`
 	Overall   *RatioPair       `json:"overall,omitempty"`
 	Judge     *JudgeBlock      `json:"judge,omitempty"`
@@ -230,6 +234,19 @@ func (r Report) Markdown() string {
 		}
 		b.WriteString("\n")
 	}
+	var warned []AgentReport
+	for _, a := range r.Agents {
+		if a.Warning != "" {
+			warned = append(warned, a)
+		}
+	}
+	if len(warned) > 0 {
+		b.WriteString("## Warnings\n\n")
+		for _, a := range warned {
+			fmt.Fprintf(&b, "- `%s`: %s\n", a.ID, escapeCell(a.Warning))
+		}
+		b.WriteString("\n")
+	}
 	writeJudgeSection(&b, r)
 	return b.String()
 }
@@ -406,6 +423,9 @@ func mergeAgent(a, b AgentReport) AgentReport {
 	}
 	if a.Protocol == "" {
 		a.Protocol = b.Protocol
+	}
+	if a.Warning == "" {
+		a.Warning = b.Warning
 	}
 	by := map[string]int{}
 	for i, sc := range a.Scenarios {

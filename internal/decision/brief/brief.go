@@ -34,6 +34,7 @@ package brief
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"strconv"
@@ -214,6 +215,42 @@ func Select(g decision.Graph, maxItems, maxBytes int, render func(Result) []byte
 	return Trim(Classify(g), maxItems, maxBytes, render)
 }
 
+// trimCtx polls ctx from the trim loops. canCancel is false when Done
+// returns nil, which is context.Background and context.TODO: those trims
+// do not call Err on each item. A poll does not allocate.
+type trimCtx struct {
+	ctx       context.Context
+	canCancel bool
+}
+
+func newTrimCtx(ctx context.Context) trimCtx {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return trimCtx{ctx: ctx, canCancel: ctx.Done() != nil}
+}
+
+func (c trimCtx) poll() error {
+	if !c.canCancel {
+		return nil
+	}
+	return c.ctx.Err()
+}
+
+// renderHook is the render Trim or TrimContext passed. At most one of the
+// funcs is set. call passes ctx only to the TrimContext func.
+type renderHook struct {
+	fn      func(Result) []byte
+	withCtx func(context.Context, Result) []byte
+}
+
+func (h renderHook) call(ctx context.Context, r Result) []byte {
+	if h.withCtx != nil {
+		return h.withCtx(ctx, r)
+	}
+	return h.fn(r)
+}
+
 // Trim keeps items in Classify's priority order. maxItems or maxBytes below
 // zero means that cap is off. Locked rules are exempt from maxItems:
 // every one is kept, newest first. Other tiers fill the item slots and the
@@ -225,22 +262,61 @@ func Select(g decision.Graph, maxItems, maxBytes int, render func(Result) []byte
 // skipped, and a later smaller one can still be kept. The byte check is one
 // pass over each tier plus a binary search on the locked budget. render is
 // only used to tell text from JSON. Nil means no byte cap.
+//
+// Trim cannot be cancelled. It runs with context.Background().
 func Trim(items []Item, maxItems, maxBytes int, render func(Result) []byte) Result {
-	locked, rest := splitLocked(items)
-	jsonOut := maxBytes >= 0 && jsonRender(render)
+	got, err := trim(newTrimCtx(context.Background()), items, maxItems, maxBytes, renderHook{fn: render})
+	if err != nil {
+		return Result{}
+	}
+	return got
+}
+
+// TrimContext is Trim bound to ctx. A nil ctx is context.Background().
+// When ctx is done, TrimContext returns ctx.Err() and a zero Result. It
+// polls ctx between items. render receives ctx and is still only the probe
+// that tells text from JSON; a nil render means no byte cap. A render that
+// blocks must return when ctx is done, or the trim waits inside that call.
+// A context whose Done channel is nil is not polled per item.
+func TrimContext(ctx context.Context, items []Item, maxItems, maxBytes int, render func(context.Context, Result) []byte) (Result, error) {
+	return trim(newTrimCtx(ctx), items, maxItems, maxBytes, renderHook{withCtx: render})
+}
+
+func trim(c trimCtx, items []Item, maxItems, maxBytes int, render renderHook) (Result, error) {
+	if err := c.poll(); err != nil {
+		return Result{}, err
+	}
+	locked, rest, err := splitLocked(c, items)
+	if err != nil {
+		return Result{}, err
+	}
 	if maxBytes < 0 {
 		keptRestN := keptRest(maxItems, len(locked), len(rest))
 		kept := append(append([]Item{}, locked...), takeRest(rest, keptRestN)...)
-		return resultOf(kept, len(rest)-keptRestN, 0)
+		return resultOf(kept, len(rest)-keptRestN, 0), nil
 	}
-	keptLocked, dropped := fitLocked(locked, len(rest), maxBytes, jsonOut)
+	jsonOut, err := jsonRender(c, render)
+	if err != nil {
+		return Result{}, err
+	}
+	keptLocked, dropped, err := fitLocked(c, locked, len(rest), maxBytes, jsonOut)
+	if err != nil {
+		return Result{}, err
+	}
 	slots := slotsLeft(maxItems, len(keptLocked))
 	frame := frameSize(len(items), dropped, jsonOut)
-	used := itemsCost(keptLocked, jsonOut) + frame
+	used, err := itemsCost(c, keptLocked, jsonOut)
+	if err != nil {
+		return Result{}, err
+	}
+	used += frame
 	kept := append([]Item{}, keptLocked...)
 	omittedRest := 0
 	keptRestN := 0
 	for _, item := range rest {
+		if err := c.poll(); err != nil {
+			return Result{}, err
+		}
 		if keptRestN >= slots {
 			omittedRest++
 			continue
@@ -254,7 +330,7 @@ func Trim(items []Item, maxItems, maxBytes int, render func(Result) []byte) Resu
 		used += cost
 		keptRestN++
 	}
-	return resultOf(kept, dropped+omittedRest, dropped)
+	return resultOf(kept, dropped+omittedRest, dropped), nil
 }
 
 // slotsLeft is how many non-locked items maxItems still allows after
@@ -294,24 +370,47 @@ func takeRest(rest []Item, slots int) []Item {
 // because the tier is newest-first. restN is how many non-locked items may
 // still be omitted, so the footer reserved beside the locked tier is wide
 // enough for them.
-func fitLocked(locked []Item, restN, maxBytes int, jsonOut bool) ([]Item, int) {
+func fitLocked(c trimCtx, locked []Item, restN, maxBytes int, jsonOut bool) ([]Item, int, error) {
+	if err := c.poll(); err != nil {
+		return nil, 0, err
+	}
 	if len(locked) == 0 {
-		return nil, 0
+		return nil, 0, nil
 	}
-	tryAll := func(budget int) ([]Item, bool) {
-		fitted := refit(locked, budget)
-		size := outputSize(fitted, restN, 0, jsonOut)
-		return fitted, size <= maxBytes
+	tryAll := func(budget int) ([]Item, bool, error) {
+		if err := c.poll(); err != nil {
+			return nil, false, err
+		}
+		fitted, err := refit(c, locked, budget)
+		if err != nil {
+			return nil, false, err
+		}
+		size, err := outputSize(c, fitted, restN, 0, jsonOut)
+		if err != nil {
+			return nil, false, err
+		}
+		return fitted, size <= maxBytes, nil
 	}
-	if fitted, ok := tryAll(statementBudget); ok {
-		return fitted, 0
+	fitted, ok, err := tryAll(statementBudget)
+	if err != nil {
+		return nil, 0, err
+	}
+	if ok {
+		return fitted, 0, nil
 	}
 	best := -1
 	var bestItems []Item
 	lo, hi := statementFloor, statementBudget-1
 	for lo <= hi {
+		if err := c.poll(); err != nil {
+			return nil, 0, err
+		}
 		mid := (lo + hi) / 2
-		if fitted, ok := tryAll(mid); ok {
+		fitted, ok, err := tryAll(mid)
+		if err != nil {
+			return nil, 0, err
+		}
+		if ok {
 			best = mid
 			bestItems = fitted
 			lo = mid + 1
@@ -320,15 +419,24 @@ func fitLocked(locked []Item, restN, maxBytes int, jsonOut bool) ([]Item, int) {
 		}
 	}
 	if best >= 0 {
-		return bestItems, 0
+		return bestItems, 0, nil
 	}
-	floorItems := refit(locked, statementFloor)
+	floorItems, err := refit(c, locked, statementFloor)
+	if err != nil {
+		return nil, 0, err
+	}
 	bestN := 0
 	lo, hi = 0, len(floorItems)
 	for lo <= hi {
+		if err := c.poll(); err != nil {
+			return nil, 0, err
+		}
 		mid := (lo + hi) / 2
 		dropped := len(locked) - mid
-		size := outputSize(floorItems[:mid], dropped+restN, dropped, jsonOut)
+		size, err := outputSize(c, floorItems[:mid], dropped+restN, dropped, jsonOut)
+		if err != nil {
+			return nil, 0, err
+		}
 		if size <= maxBytes {
 			bestN = mid
 			lo = mid + 1
@@ -336,42 +444,51 @@ func fitLocked(locked []Item, restN, maxBytes int, jsonOut bool) ([]Item, int) {
 			hi = mid - 1
 		}
 	}
-	return floorItems[:bestN], len(locked) - bestN
+	return floorItems[:bestN], len(locked) - bestN, nil
 }
 
-func refit(items []Item, budget int) []Item {
+func refit(c trimCtx, items []Item, budget int) ([]Item, error) {
 	out := make([]Item, len(items))
 	for i, item := range items {
+		if err := c.poll(); err != nil {
+			return nil, err
+		}
 		item.Statement = fitStatement(item.Statement, budget)
 		out[i] = item
 	}
-	return out
+	return out, nil
 }
 
-func splitLocked(items []Item) (locked, rest []Item) {
+func splitLocked(c trimCtx, items []Item) (locked, rest []Item, err error) {
 	for _, item := range items {
+		if err = c.poll(); err != nil {
+			return nil, nil, err
+		}
 		if item.Locked {
 			locked = append(locked, item)
 		} else {
 			rest = append(rest, item)
 		}
 	}
-	return locked, rest
+	return locked, rest, nil
 }
 
 // outputSize is the rendered size of kept with this omitted count. It
 // matches FormatText and JSONBytes, including the footer only when
 // omitted is greater than zero.
-func outputSize(kept []Item, omitted, omittedLocked int, jsonOut bool) int {
+func outputSize(c trimCtx, kept []Item, omitted, omittedLocked int, jsonOut bool) (int, error) {
 	if jsonOut {
-		return sizeJSON(kept, omitted, omittedLocked)
+		return sizeJSON(c, kept, omitted, omittedLocked)
 	}
 	n := 0
 	for _, item := range kept {
+		if err := c.poll(); err != nil {
+			return 0, err
+		}
 		n += len(textLine(item))
 	}
 	n += len(footerText(omitted, omittedLocked))
-	return n
+	return n, nil
 }
 
 func footerText(omitted, omittedLocked int) string {
@@ -384,13 +501,16 @@ func footerText(omitted, omittedLocked int) string {
 	return strconv.Itoa(omitted) + " more: run sdf decision list\n"
 }
 
-func sizeJSON(items []Item, omitted, omittedLocked int) int {
+func sizeJSON(c trimCtx, items []Item, omitted, omittedLocked int) (int, error) {
 	if len(items) == 0 {
 		return len("{\n  \"items\": [],\n  \"omitted\": ") + len(strconv.Itoa(omitted)) +
-			len(",\n  \"omitted_locked\": ") + len(strconv.Itoa(omittedLocked)) + len("\n}\n")
+			len(",\n  \"omitted_locked\": ") + len(strconv.Itoa(omittedLocked)) + len("\n}\n"), nil
 	}
 	n := len("{\n  \"items\": [\n")
 	for i, item := range items {
+		if err := c.poll(); err != nil {
+			return 0, err
+		}
 		if i > 0 {
 			n += len(",\n")
 		}
@@ -398,15 +518,18 @@ func sizeJSON(items []Item, omitted, omittedLocked int) int {
 	}
 	n += len("\n  ],\n  \"omitted\": ") + len(strconv.Itoa(omitted)) +
 		len(",\n  \"omitted_locked\": ") + len(strconv.Itoa(omittedLocked)) + len("\n}\n")
-	return n
+	return n, nil
 }
 
-func itemsCost(items []Item, jsonOut bool) int {
+func itemsCost(c trimCtx, items []Item, jsonOut bool) (int, error) {
 	n := 0
 	for i, item := range items {
+		if err := c.poll(); err != nil {
+			return 0, err
+		}
 		n += itemBytes(item, i > 0, jsonOut)
 	}
-	return n
+	return n, nil
 }
 
 // frameSize is the non-item bytes reserved for the widest footer or JSON
@@ -461,12 +584,18 @@ func jsonItem(item Item) []byte {
 	return out
 }
 
-func jsonRender(render func(Result) []byte) bool {
-	if render == nil {
-		return false
+func jsonRender(c trimCtx, render renderHook) (bool, error) {
+	if render.fn == nil && render.withCtx == nil {
+		return false, nil
 	}
-	b := render(Result{})
-	return len(b) > 0 && b[0] == '{'
+	if err := c.poll(); err != nil {
+		return false, err
+	}
+	b := render.call(c.ctx, Result{})
+	if err := c.poll(); err != nil {
+		return false, err
+	}
+	return len(b) > 0 && b[0] == '{', nil
 }
 
 func resultOf(items []Item, omitted, omittedLocked int) Result {

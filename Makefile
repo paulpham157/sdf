@@ -5,7 +5,7 @@ BINARY ?= sdf
 # this target runs the same release as a module.
 STATICCHECK_MODULE := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 
-.PHONY: build test vet vuln clean fmt-check staticcheck race e2e docs docs-serve
+.PHONY: build test vet vuln clean fmt-check staticcheck race e2e bench-concurrency docs docs-serve
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o $(BINARY) ./cmd/sdf
@@ -29,6 +29,11 @@ staticcheck:
 
 race:
 	go test -race ./...
+
+# Local concurrency measurement. Does not change the collector.
+# Default matrix: N=4,8,16,32,64,128 and the in-process commit section.
+bench-concurrency:
+	CGO_ENABLED=0 go run ./bench/concurrency -duration 3s
 
 # Post-merge check. Builds the static binary, then receives tests/samples.
 e2e: build

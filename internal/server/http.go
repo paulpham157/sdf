@@ -52,8 +52,8 @@ func (s *Server) serveHTTP(ln net.Listener) {
 
 // maxRequestsPerConn and maxConnAge bound a keep-alive connection.
 // A client that sends another request just inside the idle timeout would
-// otherwise hold a slot for as long as it wants. On loopback the
-// per-address cap is the whole listener, so that slot is the global cap.
+// otherwise hold a slot for as long as it wants. That slot counts toward
+// the listener's connection cap.
 const (
 	maxRequestsPerConn = 1000
 	maxConnAge         = 10 * time.Minute

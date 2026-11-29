@@ -13,6 +13,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -515,8 +516,10 @@ func temporality(v metricspb.AggregationTemporality) string {
 
 // nano treats 0 as missing. Proto3 scalar timestamps have no presence bit,
 // and MessageToDict omits the default, which the Python decoder reads as None.
+// A value above math.MaxInt64 does not fit the int64 column. Wrapping it to a
+// negative time would invent a duration, so it is missing too.
 func nano(v uint64) *int64 {
-	if v == 0 {
+	if v == 0 || v > math.MaxInt64 {
 		return nil
 	}
 	n := int64(v)

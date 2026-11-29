@@ -84,6 +84,140 @@ func TestTooManyConnectionsFromOneAddressIs429(t *testing.T) {
 	hold.Close()
 }
 
+func TestLoopbackBindExemptsPerAddressCapUntilTotal(t *testing.T) {
+	hosts := []string{"127.0.0.1", "localhost", ""}
+	if ln, err := net.Listen("tcp", "[::1]:0"); err == nil {
+		_ = ln.Close()
+		hosts = append(hosts, "::1")
+	}
+	for _, host := range hosts {
+		name := host
+		if name == "" {
+			name = "default"
+		}
+		t.Run(name, func(t *testing.T) {
+			srv := startHostLimited(t, host, netlimit.Limits{
+				MaxConns:      3,
+				MaxConnsPerIP: 1,
+				ExemptPerIP:   true,
+				ReadTimeout:   5 * time.Second,
+			})
+			addr := srv.HTTPAddress()
+			for i, forwarded := range []string{"", "203.0.113.10", "203.0.113.11"} {
+				var hdr map[string]string
+				if forwarded != "" {
+					hdr = map[string]string{"X-Forwarded-For": forwarded}
+				}
+				resp := exchange(t, addr, rawRequest("/health", addr, hdr, ""))
+				if resp.StatusCode != 200 {
+					t.Fatalf("health %d with X-Forwarded-For %q: %d %q", i+1, forwarded, resp.StatusCode, resp.body)
+				}
+			}
+			// The listener is at its total cap. A further probe, including
+			// GET /health, is 503. The per-address cap would have been 429
+			// on the second connection.
+			over := readOne(t, dial(t, addr, 3*time.Second))
+			if over.StatusCode != 503 || over.body != "too many connections" || over.Header.Get("Retry-After") != "1" {
+				t.Fatalf("past total cap: %d %q retry %q", over.StatusCode, over.body, over.Header.Get("Retry-After"))
+			}
+		})
+	}
+}
+
+func TestWildcardBindKeepsPerIPForALoopbackPeer(t *testing.T) {
+	srv := startHostLimited(t, "0.0.0.0", netlimit.Limits{
+		MaxConns:      4,
+		MaxConnsPerIP: 1,
+		ExemptPerIP:   true,
+		ReadTimeout:   5 * time.Second,
+	})
+	addr := srv.HTTPAddress()
+	first := exchange(t, addr, rawRequest("/health", addr, map[string]string{
+		"X-Forwarded-For": "203.0.113.10",
+	}, ""))
+	if first.StatusCode != 200 {
+		t.Fatalf("first %d %q", first.StatusCode, first.body)
+	}
+	c := dial(t, addr, 3*time.Second)
+	go func() {
+		_, _ = c.Write([]byte(rawRequest("/health", addr, map[string]string{
+			"X-Forwarded-For": "198.51.100.20",
+		}, "")))
+	}()
+	resp := readOne(t, c)
+	if resp.StatusCode != 429 || resp.body != "too many connections from this address" || resp.Header.Get("Retry-After") != "1" {
+		t.Fatalf("%d %q retry %q", resp.StatusCode, resp.body, resp.Header.Get("Retry-After"))
+	}
+}
+
+func TestGRPCPerIPFollowsTheBindHost(t *testing.T) {
+	lim := netlimit.Limits{
+		MaxConns:      4,
+		MaxConnsPerIP: 1,
+		ExemptPerIP:   true,
+		ReadTimeout:   5 * time.Second,
+	}
+	t.Run("loopback", func(t *testing.T) {
+		srv, _ := startOnHost(t, "127.0.0.1", lim)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := traceClient(t, srv.GRPCAddress()).Export(ctx, spanReq(0)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := traceClient(t, srv.GRPCAddress()).Export(ctx, spanReq(0)); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("wildcard", func(t *testing.T) {
+		srv, _ := startOnHost(t, "0.0.0.0", lim)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := traceClient(t, srv.GRPCAddress()).Export(ctx, spanReq(0)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := traceClient(t, srv.GRPCAddress()).Export(ctx, spanReq(0)); err == nil {
+			t.Fatal("second gRPC connection was admitted on a 0.0.0.0 bind")
+		}
+	})
+}
+
+func TestPerTokenCapUnchangedWhenLoopbackPerIPIsExempt(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "telemetry.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &server.Server{
+		Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true, Token: "t",
+		Limits: netlimit.Limits{
+			MaxConns:         8,
+			MaxConnsPerIP:    1,
+			MaxConnsPerToken: 1,
+			ExemptPerIP:      true,
+			MaxBodyBytes:     2000,
+			MaxInFlightBytes: 8000,
+			ReadTimeout:      5 * time.Second,
+		},
+	}
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		srv.Shutdown()
+		_ = db.Close()
+	})
+	addr := srv.HTTPAddress()
+	hold := holdContinueAuth(t, srv, 40, "Bearer t")
+	second := exchange(t, addr, rawRequest("/v1/traces", addr, map[string]string{
+		"Authorization":  "Bearer t",
+		"Content-Type":   "application/json",
+		"Content-Length": "20",
+	}, ""))
+	if second.StatusCode != 429 || second.body != "too many requests" || second.Header.Get("Retry-After") != "1" {
+		t.Fatalf("%d %q retry %q", second.StatusCode, second.body, second.Header.Get("Retry-After"))
+	}
+	hold.Close()
+}
+
 func TestSlowHeadersAreClosed(t *testing.T) {
 	srv, _ := startLimited(t, netlimit.Limits{ReadHeaderTimeout: 250 * time.Millisecond})
 	c := dial(t, srv.HTTPAddress(), 3*time.Second)
@@ -844,14 +978,25 @@ func TestShutdownWrites200AfterCommit(t *testing.T) {
 	}
 }
 
+func startHostLimited(t *testing.T, host string, lim netlimit.Limits) *server.Server {
+	t.Helper()
+	srv, _ := startOnHost(t, host, lim)
+	return srv
+}
+
 func startLimited(t *testing.T, lim netlimit.Limits) (*server.Server, *store.Store) {
+	t.Helper()
+	return startOnHost(t, "127.0.0.1", lim)
+}
+
+func startOnHost(t *testing.T, host string, lim netlimit.Limits) (*server.Server, *store.Store) {
 	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "telemetry.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := &server.Server{
-		Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true,
+		Host: host, HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true,
 		Limits: lim,
 	}
 	if err := srv.Start(); err != nil {
