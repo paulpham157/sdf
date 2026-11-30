@@ -1380,10 +1380,11 @@ type pageResult struct {
 	// Active is the opening tag of document.activeElement after the run
 	// ("" when it is the body), Outside the markup of the body outside the
 	// app root, Hash the final location.hash, and Title document.title.
-	Active  string
-	Outside string
-	Hash    string
-	Title   string
+	Active    string
+	Outside   string
+	Hash      string
+	Title     string
+	KeyScroll int
 }
 
 func renderPage(t *testing.T, srv *ui.Server, hash, flags string) pageResult {
@@ -1422,15 +1423,16 @@ func runPage(t *testing.T, base, html, script, hash, flags string) pageResult {
 		if markup, extra, ok := strings.Cut(res.Markup, "\n/*SDF_PAGE_EXTRA*/\n"); ok {
 			res.Markup = markup
 			var more struct {
-				Active  string `json:"active"`
-				Outside string `json:"outside"`
-				Hash    string `json:"hash"`
-				Title   string `json:"title"`
+				Active    string `json:"active"`
+				Outside   string `json:"outside"`
+				Hash      string `json:"hash"`
+				Title     string `json:"title"`
+				KeyScroll int    `json:"keyScroll"`
 			}
 			if err := json.Unmarshal([]byte(extra), &more); err != nil {
 				t.Fatalf("page extra: %v\n%s", err, extra)
 			}
-			res.Active, res.Outside, res.Hash, res.Title = more.Active, more.Outside, more.Hash, more.Title
+			res.Active, res.Outside, res.Hash, res.Title, res.KeyScroll = more.Active, more.Outside, more.Hash, more.Title, more.KeyScroll
 		}
 	}
 	return res
@@ -1683,6 +1685,16 @@ class Element extends Node {
     for (let n = this; n && n.nodeType === 1; n = n.parentNode) if (matchSteps(n, steps, steps.length - 1, { parentNode: null })) return n;
     return null;
   }
+  get scrollTop() { return this._scrollTop || 0; }
+  set scrollTop(v) { this._scrollTop = Number(v) || 0; }
+  get scrollHeight() {
+    if (this.classList().indexOf("dg-key") >= 0) return 1012;
+    return 0;
+  }
+  get clientHeight() {
+    if (this.classList().indexOf("dg-key") >= 0) return 64;
+    return 0;
+  }
   get open() { return Object.prototype.hasOwnProperty.call(this.attrs, "open"); }
   set open(value) {
     const next = !!value;
@@ -1871,8 +1883,9 @@ lines.on("close", async () => {
   }
   const active = document.activeElement === body ? "" : openTag(document.activeElement);
   const outside = body.children.filter(function (kid) { return kid !== app; }).map(markup).join("");
+  const keyEl = body.querySelector(".dg-key");
   process.stdout.write(app.textContent + "\n/*SDF_PAGE_RESULT*/\n" + markup(app) +
-    "\n/*SDF_PAGE_EXTRA*/\n" + JSON.stringify({ active: active, outside: outside, hash: location.hash, title: document.title || "" }),
+    "\n/*SDF_PAGE_EXTRA*/\n" + JSON.stringify({ active: active, outside: outside, hash: location.hash, title: document.title || "", keyScroll: keyEl ? keyEl.scrollTop : 0 }),
     // A playing replay leaves an interval running: exit once written.
     () => process.exit(0));
 });

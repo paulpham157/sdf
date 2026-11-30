@@ -1468,6 +1468,9 @@
   // instead of growing. When those digits run out, a base-36 counter still
   // reserves a unique mark. A one-character login is never the bare letter U
   // or A. The legend, the accessible name, and the title carry the full login.
+  // dgTakeMark returns "" only after every 1- to 3-character base-36 mark
+  // is already taken (36^3 values, minus U and A). A chapter does not reach
+  // that; the empty string is how the caller sees the allocation failed.
   function dgTakeMark(used) {
     for (let n = 0; n < 46656; n++) {
       const mark = n.toString(36).toUpperCase();
@@ -1789,7 +1792,7 @@
     return bits.join(", ");
   }
 
-  function dgCanvas(chapter, focus) {
+  function dgCanvas(chapter, focus, marks) {
     const byId = {};
     chapter.nodes.forEach(function (node) { byId[node.id] = node; });
     const near = dgNeighbours(chapter, focus);
@@ -1833,7 +1836,7 @@
       const group = s("g", { class: gcls || null }, parts);
       (edge.on_path ? path : off).push(group);
     });
-    const marks = dgBadgeMarks(chapter.nodes);
+    if (!marks) marks = dgBadgeMarks(chapter.nodes);
     const nodes = [];
     chapter.nodes.forEach(function (node) {
       if (!dgVisible(node)) return;
@@ -2023,17 +2026,22 @@
     ]);
   }
 
-  function dgKey(chapter) {
+  function dgKey(chapter, marks) {
     // Open by default only when the corner it covers is empty.
     const open = dgKeyOpen != null ? dgKeyOpen : !chapter.nodes.some(function (node) {
       return node.lane === "left" && node.row <= 3;
     });
-    const marks = dgBadgeMarks(chapter.nodes);
+    if (!marks) marks = dgBadgeMarks(chapter.nodes);
     function row(cls, label, mark) {
       const full = String(label);
-      const props = { class: "dg-key-label" + (mark ? " login" : ""), title: full, "aria-label": mark ? mark + " " + full : full };
+      const swatch = { class: "dg-key-swatch " + cls };
+      if (mark) {
+        swatch.role = "img";
+        swatch["aria-label"] = mark;
+      } else swatch["aria-hidden"] = "true";
+      const props = { class: "dg-key-label" + (mark ? " login" : ""), title: full, "aria-label": full };
       return h("li", null, [
-        h("span", { class: "dg-key-swatch " + cls, "aria-hidden": "true" }, mark ? [mark] : []),
+        h("span", swatch, mark ? [mark] : []),
         h("span", props, [full]),
       ]);
     }
@@ -2058,8 +2066,14 @@
     items.push(row("challenged", "Challenged"));
     items.push(row("ending", "Ending"));
     items.push(h("li", null, ["🔒 blocks · ⚡ conflicts · ↶ supersedes · ↑ refines"]));
-    return h("details", { class: "dg-key", tabindex: "0", open: open ? "" : null, ontoggle: function (event) { dgKeyOpen = !!event.target.open; } }, [
-      h("summary", null, ["Key"]),
+    return h("details", {
+      class: "dg-key",
+      tabindex: "0",
+      "aria-label": "Key",
+      open: open ? "" : null,
+      ontoggle: function (event) { dgKeyOpen = !!event.target.open; },
+    }, [
+      h("summary", { tabindex: "-1" }, ["Key"]),
       h("ul", null, items),
     ]);
   }
@@ -2933,7 +2947,11 @@
       const cls = dgTickClass(ev, i >= n);
       const title = s("title", null, [dgEventTime(ev, true) + " · " + ev.label]);
       let tick;
-      if (ev.type === "decision") tick = s("circle", { cx: x, cy: 16, r: 5.5, class: cls }, [title]);
+      // An unset decided_by is a square with the charcoal stroke. A circle
+      // that only changed color was 1.10:1 against the track. The square
+      // stays distinct from the filled user circle and the hollow agent circle.
+      if (ev.type === "decision" && !ev.by) tick = s("rect", { x: x, y: 10.5, width: 11, height: 11, transform: "translate(-5.5 0)", class: cls }, [title]);
+      else if (ev.type === "decision") tick = s("circle", { cx: x, cy: 16, r: 5.5, class: cls }, [title]);
       else if (ev.type === "retraction") tick = s("rect", { x: x, y: 12, width: 8, height: 8, transform: "translate(-4 0)", class: cls }, [title]);
       else tick = s("circle", { cx: x, cy: 16, r: 3, class: cls }, [title]);
       ticks.push(tick);
@@ -3307,6 +3325,7 @@
         ])]);
       })),
     ]);
+    const marks = dgBadgeMarks(chapter.nodes);
     const canvas = h("div", { class: "dg-canvas-wrap" }, [
       dgToolbar(chapter),
       dgHelpBox(),
@@ -3316,9 +3335,29 @@
         onkeydown: function (event) {
           const key = event.key;
           if (event.target && event.target.tagName === "INPUT") return;
-          // The key is a scroll region. Arrow keys move its contents; they
-          // do not walk the graph while focus is inside it.
-          if (event.target && event.target.closest && event.target.closest(".dg-key")) return;
+          // The key is a scroll region. Arrow, Page, Home, and End move
+          // its scrollTop here, so the result does not depend on which
+          // child holds focus. Escape still closes an open node panel.
+          if (event.target && event.target.closest && event.target.closest(".dg-key") && key !== "Escape") {
+            const keyEl = event.target.closest(".dg-key");
+            if (key === "ArrowDown" || key === "ArrowUp" || key === "PageDown" || key === "PageUp" || key === "Home" || key === "End") {
+              event.preventDefault();
+              const line = 16;
+              const page = keyEl.clientHeight || 0;
+              const max = Math.max(0, (keyEl.scrollHeight || 0) - page);
+              let top = keyEl.scrollTop || 0;
+              if (key === "ArrowDown") top += line;
+              else if (key === "ArrowUp") top -= line;
+              else if (key === "PageDown") top += page;
+              else if (key === "PageUp") top -= page;
+              else if (key === "Home") top = 0;
+              else top = keyEl.scrollHeight || 0;
+              if (top < 0) top = 0;
+              if (top > max) top = max;
+              keyEl.scrollTop = top;
+            }
+            return;
+          }
           if (key === "Escape") { dgClose(chapter, focus); return; }
           if (key === "ArrowDown" || key === "ArrowUp") {
             event.preventDefault();
@@ -3329,7 +3368,7 @@
             if (next) dgGo(chapter.id, next.id);
           }
         },
-      }, dgList ? [dgListView(chapter, focus)] : [dgKey(chapter), dgCanvas(chapter, focus)]),
+      }, dgList ? [dgListView(chapter, focus)] : [dgKey(chapter, marks), dgCanvas(chapter, focus, marks)]),
       dgReplayBar(live),
       // The visible copy of the last status; screen readers hear it from the
       // one persistent live region outside the drawn tree (dgAnnounce).

@@ -517,7 +517,7 @@ func TestLoginsFilterMutesLegacyAndTicksLogins(t *testing.T) {
 	}
 	tick := func(label string) string {
 		t.Helper()
-		got := regexp.MustCompile(`<circle [^>]*class="([^"]*)"[^>]*>\s*<title>[^<]*` + regexp.QuoteMeta(label) + `</title>`).FindStringSubmatch(res.Markup)
+		got := regexp.MustCompile(`<(?:circle|rect) [^>]*class="([^"]*)"[^>]*>\s*<title>[^<]*` + regexp.QuoteMeta(label) + `</title>`).FindStringSubmatch(res.Markup)
 		if got == nil {
 			t.Fatalf("no tick for %s:\n%s", label, res.Markup)
 		}
@@ -529,11 +529,14 @@ func TestLoginsFilterMutesLegacyAndTicksLogins(t *testing.T) {
 	if cls := tick("silent recorded"); !strings.Contains(cls, "dg-tick-unset") || strings.Contains(cls, "dg-tick-user") || strings.Contains(cls, "dg-tick-login") || strings.Contains(cls, "dg-tick-agent") {
 		t.Errorf("empty decided_by tick %q", cls)
 	}
+	if !regexp.MustCompile(`<rect [^>]*dg-tick-unset`).MatchString(res.Markup) {
+		t.Error("empty decided_by tick is not a square")
+	}
 	css := readAsset(t, "app.css")
 	if !strings.Contains(css, "max-height: 64px") || !strings.Contains(css, "overflow: auto") || !strings.Contains(css, ".dg-key-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }") {
 		t.Error("legend key can grow over the nodes")
 	}
-	if !strings.Contains(css, ".dg-tick-unset { fill: var(--sdf-color-bg); stroke: var(--sdf-color-accent); stroke-width: 2.5; }") {
+	if !strings.Contains(css, ".dg-tick-unset { fill: var(--sdf-color-bg); stroke: var(--sdf-color-text); }") {
 		t.Error("empty decided_by tick is not distinct from the agent tick")
 	}
 	if !strings.Contains(css, ".dg-tick-agent { fill: var(--sdf-color-bg); }") {
@@ -631,8 +634,11 @@ func TestLoginBadgesStayUnique(t *testing.T) {
 	if !strings.Contains(res.Markup, `class="dg-key-swatch login">PA2</span>`) {
 		t.Error("legend swatch does not show the PA2 mark")
 	}
-	if !strings.Contains(res.Markup, `aria-label="PA2 paul"`) {
-		t.Error("legend aria-label does not pair PA2 with paul")
+	if !strings.Contains(res.Markup, `role="img"`) || !strings.Contains(res.Markup, `aria-label="PA2"`) {
+		t.Error("legend swatch mark has no accessible name")
+	}
+	if !strings.Contains(res.Markup, `aria-label="paul"`) {
+		t.Error("legend label does not name paul")
 	}
 	if !strings.Contains(res.Markup, `class="dg-key-swatch login">A2</span>`) {
 		t.Error("legend swatch does not show A2")
@@ -746,17 +752,34 @@ func assertLoginMarks(t *testing.T, markup string, logins []string) {
 }
 
 // Arrow keys scroll the legend key. They do not walk the graph while focus
-// is inside it.
+// is inside it. Escape still closes an open node.
 func TestLegendKeyArrowsStayInTheKey(t *testing.T) {
 	db := openDB(t)
 	seedGraph(t, db)
 	srv := startUI(t, db)
-	res := renderPage(t, srv, "#/decisions", "focus=.dg-key,key=ArrowDown,key=ArrowUp")
+	res := renderPage(t, srv, "#/decisions", "focus=.dg-key,key=ArrowDown")
 	if res.Hash != "#/decisions" {
 		t.Fatalf("arrows in the key walked the graph: %s", res.Hash)
 	}
 	if !strings.Contains(res.Active, `class="dg-key"`) || !strings.Contains(res.Active, `tabindex="0"`) {
 		t.Fatalf("key is not the focused scroll region: %q", res.Active)
+	}
+	if !strings.Contains(res.Markup, `aria-label="Key"`) || !strings.Contains(res.Markup, `<summary tabindex="-1">`) {
+		t.Fatalf("key tab stop: %s", res.Markup)
+	}
+	if res.KeyScroll == 0 {
+		t.Fatal("ArrowDown left the key scrollTop at 0")
+	}
+	paged := renderPage(t, srv, "#/decisions", "focus=.dg-key,key=PageDown,key=ArrowUp")
+	if paged.Hash != "#/decisions" {
+		t.Fatalf("arrows in the key walked the graph: %s", paged.Hash)
+	}
+	if paged.KeyScroll <= res.KeyScroll {
+		t.Fatalf("PageDown scrollTop %d, ArrowDown %d", paged.KeyScroll, res.KeyScroll)
+	}
+	closed := renderPage(t, srv, "#/decisions/ch-capture/capture", "focus=.dg-key,key=Escape")
+	if closed.Hash != "#/decisions/ch-capture" {
+		t.Fatalf("Escape in the key left the node open: %s", closed.Hash)
 	}
 	moved := renderPage(t, srv, "#/decisions", `key=ArrowDown@[data-node="capture"]`)
 	if moved.Hash == "#/decisions" {

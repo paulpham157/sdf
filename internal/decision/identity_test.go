@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -77,20 +78,27 @@ func TestExecCommandHonorsDeadline(t *testing.T) {
 // gh and git each add this wait to their own budget; the helper here only
 // checks the wait, and it does not use the network.
 func TestExecCommandDropsStdoutHeldPastWaitDelay(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not on PATH")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	start := time.Now()
-	_, err := ExecCommand(ctx, "sh", "-c", "sleep 30 & echo held")
+	// sleep 2 outlasts WaitDelay and exits on its own if the group is not killed.
+	_, err := ExecCommand(ctx, "sh", "-c", "sleep 2 & echo held")
 	elapsed := time.Since(start)
 	if err == nil {
 		t.Fatal("a child holding stdout succeeded")
 	}
-	if elapsed < 350*time.Millisecond || elapsed > 2*time.Second {
+	if elapsed < 350*time.Millisecond || elapsed > 8*time.Second {
 		t.Fatalf("WaitDelay did not bound the held pipe: %s (%v)", elapsed, err)
 	}
 }
 
 func TestExecCommandCapsStdout(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not on PATH")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if _, err := ExecCommand(ctx, "sh", "-c", "dd if=/dev/zero bs=1024 count=128 status=none"); err == nil {

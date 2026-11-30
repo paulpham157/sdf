@@ -579,7 +579,7 @@ footer p { margin: 0; }
 .dg-key li { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .dg-key-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The open key is the touch path to a long login: the title still exists, and the full value wraps inside the scroll region. */
-.dg-key-label.login { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.dg-key-label.login { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
 .dg-key-swatch {
   display: inline-block;
   width: 20px;
@@ -890,7 +890,7 @@ g.dg-dim:not(.dg-node) { opacity: 0.45; filter: saturate(0); }
 .dg-track-base { stroke: var(--sdf-graph-track); stroke-width: 2; }
 .dg-track-done { stroke: var(--sdf-color-text); stroke-width: var(--sdf-border-width-heavy); }
 .dg-tick { stroke: var(--sdf-color-text); stroke-width: 1.5; }
-.dg-tick-unset { fill: var(--sdf-color-bg); stroke: var(--sdf-color-accent); stroke-width: 2.5; }
+.dg-tick-unset { fill: var(--sdf-color-bg); stroke: var(--sdf-color-text); }
 .dg-tick-user { fill: var(--sdf-color-text); }
 .dg-tick-agent { fill: var(--sdf-color-bg); }
 .dg-tick-login { fill: var(--sdf-color-accent); }

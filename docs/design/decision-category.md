@@ -549,7 +549,7 @@ constraint. A login of another category can too.
 
 Making an active settled policy a constraint by category
 (`status` `decision`, `category` `policy`, effective status `active`)
-is a later amendment. It is not required for the login lock. A person-set
+is a later spec amendment. It is not required for the login lock. A person-set
 rule is recorded with the responsible person's login, or with
 `--decided-by` omitted.
 
