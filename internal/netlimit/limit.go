@@ -20,8 +20,10 @@ const (
 	// A local user runs a handful of agents, each with a few connections.
 	// 128 is well above that and well below a file-descriptor pileup.
 	DefaultMaxConns = 128
-	// DefaultMaxConnsPerIP is the cap from one remote address. The default
-	// bind is loopback, so this is the practical cap for a normal install.
+	// DefaultMaxConnsPerIP is the cap from one remote address. sdf serve
+	// does not apply it on a loopback bind unless the operator set the
+	// flag or SDF_MAX_CONNS_PER_IP. A non-loopback bind does apply it,
+	// which is why the default stays below DefaultMaxConns.
 	DefaultMaxConnsPerIP = 64
 	// DefaultMaxConnsPerToken is the cap on concurrent authenticated
 	// requests that present the receiver token. Idle connections do not
@@ -67,11 +69,17 @@ type Limits struct {
 	ReadHeaderTimeout time.Duration
 	ReadTimeout       time.Duration
 	IdleTimeout       time.Duration
+	// ExemptPerIP skips the per-address cap. Resolve leaves it as the
+	// caller set it and never turns it on to fill a default. The total
+	// cap still applies. A listener honors it only when its bind host
+	// is loopback; the peer address cannot set it.
+	ExemptPerIP bool
 }
 
 // Resolve fills defaults and rejects a configuration that would disable a
 // limit or accept a body the in-flight budget cannot hold. A per-address
 // or per-token cap above the connection cap is lowered to that cap.
+// ExemptPerIP is left as the caller set it. Zero does not mean exempt.
 func Resolve(in Limits) (Limits, error) {
 	out := in
 	if out.MaxConns == 0 {
@@ -142,11 +150,12 @@ const (
 
 // Conns counts admitted connections, in total and per remote IP.
 type Conns struct {
-	mu     sync.Mutex
-	max    int
-	perMax int
-	total  int
-	per    map[string]int
+	mu        sync.Mutex
+	max       int
+	perMax    int
+	skipPerIP bool
+	total     int
+	per       map[string]int
 }
 
 // Try counts ip. On Admit the caller must Release exactly once.
@@ -160,14 +169,16 @@ func (c *Conns) Try(ip string) Reject {
 	if c.max < 1 || c.total >= c.max {
 		return RejectTotal
 	}
-	if c.perMax < 1 || c.per[ip] >= c.perMax {
+	if !c.skipPerIP && (c.perMax < 1 || c.per[ip] >= c.perMax) {
 		return RejectIP
 	}
 	c.total++
-	if c.per == nil {
-		c.per = make(map[string]int)
+	if !c.skipPerIP {
+		if c.per == nil {
+			c.per = make(map[string]int)
+		}
+		c.per[ip]++
 	}
-	c.per[ip]++
 	return Admit
 }
 
@@ -441,7 +452,9 @@ func RemoteIP(addr net.Addr) string {
 
 // Listener admits connections up to a total and per-address cap.
 // A connection past the cap is answered with 503 or 429 and closed
-// inside Accept, and is not returned to the caller.
+// inside Accept, and is not returned to the caller. The address is
+// RemoteAddr only. Accept does not read bytes, so a header such as
+// X-Forwarded-For cannot change the bucket.
 type Listener struct {
 	net.Listener
 	conns  *Conns
@@ -451,6 +464,17 @@ type Listener struct {
 	// listener uses it so Accept does not write an HTTP response, and
 	// does not wait on that write, on a connection that will not speak HTTP.
 	Silent bool
+}
+
+// ExemptPerIP turns off the per-address cap. The total cap still applies.
+// Call it before Serve or Accept. It does not read the peer address.
+func (l *Listener) ExemptPerIP() {
+	if l == nil || l.conns == nil {
+		return
+	}
+	l.conns.mu.Lock()
+	l.conns.skipPerIP = true
+	l.conns.mu.Unlock()
 }
 
 // Wrap limits ln. maxConns and maxPerIP are the caps Try enforces.

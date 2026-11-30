@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -369,6 +370,44 @@ func TestAgentDecisionIsDistinctFromUser(t *testing.T) {
 	}
 }
 
+func TestAddRollsBackWhenPathsCannotBeRecorded(t *testing.T) {
+	db := openDB(t)
+	globs := make([]string, 32)
+	for i := range globs {
+		globs[i] = fmt.Sprintf("seed-%d/**", i)
+	}
+	if err := db.AppendDecisionPaths("retry-me", "2026-11-23T16:00:00.000000+00:00", globs, func([]store.DecisionPath) error {
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := decision.Add(db, decision.RecordInput{
+		ID:        "retry-me",
+		Statement: "Keep the retry id free.",
+		Status:    decision.StatusDecision,
+		Paths:     []string{"one-more/**"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "at most 32") {
+		t.Fatalf("%v", err)
+	}
+	loaded, err := decision.Load(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range loaded.Decisions {
+		if d.ID == "retry-me" {
+			t.Fatal("decision stored after the path write failed")
+		}
+	}
+	if _, err := decision.Add(db, decision.RecordInput{
+		ID:        "retry-me",
+		Statement: "Keep the retry id free.",
+		Status:    decision.StatusDecision,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func openDB(t *testing.T) *store.Store {
 	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "telemetry.sqlite"))
@@ -433,5 +472,46 @@ func TestWriteTextEdgesWithoutDecisions(t *testing.T) {
 	}
 	if !strings.HasPrefix(buf.String(), "Decisions: 0\n\nEdges: 1\n") {
 		t.Fatalf("%q", buf.String())
+	}
+}
+
+func TestDecidedBySourceJSONOmitsNull(t *testing.T) {
+	db := openDB(t)
+	if _, err := decision.Add(db, decision.RecordInput{
+		ID: "from-os", Statement: "Keep notes in the repo.", Status: decision.StatusDecision,
+		DecidedBy: "ada", DecidedBySource: decision.DecidedBySourceOS,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decision.Add(db, decision.RecordInput{
+		ID: "old-login", Statement: "Do not push.", Status: decision.StatusDecision, DecidedBy: "paulpham157",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := decision.Load(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := decision.WriteJSON(&buf, loaded); err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Decisions []map[string]any `json:"decisions"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Decisions[0]["decided_by"] != "ada" || doc.Decisions[0]["decided_by_source"] != "os" {
+		t.Fatalf("os source %#v", doc.Decisions[0])
+	}
+	if doc.Decisions[1]["decided_by"] != "paulpham157" {
+		t.Fatalf("%#v", doc.Decisions[1])
+	}
+	if _, ok := doc.Decisions[1]["decided_by_source"]; ok {
+		t.Fatalf("null source was written: %#v", doc.Decisions[1])
+	}
+	if !strings.Contains(decision.DecidedByText("ada", decision.DecidedBySourceOS), "ada (local)") {
+		t.Fatal(decision.DecidedByText("ada", decision.DecidedBySourceOS))
 	}
 }

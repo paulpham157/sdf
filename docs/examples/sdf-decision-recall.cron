@@ -1,0 +1,3 @@
+# Local daily link recall. No network. Replace the project directory.
+# sdf decision recall only reads the store.
+17 6 * * * cd "$HOME/src/my-project" && sdf decision recall --since 24h --json >> "$HOME/.local/state/sdf/recall.jsonl"

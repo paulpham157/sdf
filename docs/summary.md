@@ -83,7 +83,22 @@ message is sdf's own, built from the kept error class and code, such as
 `tool error: FileNotFoundError` (see
 [content storage](receiver.md#content-storage)). `--json` includes
 `status_code`, `status_message`, and `error_type` on every span; a span
-with no status is `UNSET`. A tool-call span whose status is `ERROR` and that has no
+with no status is `UNSET`. A Qwen Code `qwen-code.hook` span for
+`PreToolUse` or `PostToolUse` is shown as `hook returned no output` when
+the span lasted at most 5ms and the status message is "hook runner returned
+no output without error detail". A span with no start or end, or an end
+before the start, stays `status=ERROR`. After redaction that sentence is
+gone, and the same label is used when `error_bytes` is 51, the length of
+the sentence, and the span is still at most 5ms. That match is only the
+byte length plus the duration. A different 51-byte failure that finishes
+in 5ms or less is labeled the same way: the text summary, `--json`, and
+the API show `status_code` `UNSET`, and the stored row stays `ERROR`.
+`--store-content` keeps the sentence, so that other message stays
+`status=ERROR`. Use it when the exact hook error matters. A longer span
+stays `status=ERROR` either way. The stored row of a span this rule
+relabels stays `ERROR`, with the ingested status message and `error.type`.
+That line is not in the error banner. Any other hook event stays
+`status=ERROR`. A tool-call span whose status is `ERROR` and that has no
 `success` attribute, no `pi.tool.is_error`, and no joined tool-result log is
 `success=false`. An explicit flag still wins. Duration prefers the execution
 child span, then the tool span, then the log.

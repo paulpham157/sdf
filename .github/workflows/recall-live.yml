@@ -1,0 +1,51 @@
+# Opt-in live decision recall. Not a pull-request check and not a required
+# status. PR CI does not run this file. The job calls a model only when the
+# repository secret TOKENROUTER_API_KEY is set. An empty secret succeeds
+# with a notice. The workflow must not print that secret: do not enable
+# command tracing, and do not echo the variable.
+name: Live decision recall
+
+on:
+  schedule:
+    # Monday 07:17 UTC, after the weekly govulncheck slot.
+    - cron: "17 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recall-live
+  cancel-in-progress: false
+
+jobs:
+  recall:
+    name: sdf-recall
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Notice when the judge key is absent
+        id: key
+        env:
+          TOKENROUTER_API_KEY: ${{ secrets.TOKENROUTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TOKENROUTER_API_KEY}" ]; then
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::TOKENROUTER_API_KEY is not set; live recall was not run"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Measure
+        if: steps.key.outputs.present == 'true'
+        env:
+          TOKENROUTER_API_KEY: ${{ secrets.TOKENROUTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          go run ./cmd/sdf-recall --k 5 --judge --judge-provider openai --judge-model deepseek/deepseek-v4.1-flash-1017-free --judge-base-url https://api.tokenrouter.com/v1 --json

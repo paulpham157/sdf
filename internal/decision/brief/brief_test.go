@@ -2,8 +2,13 @@ package brief_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"reflect"
+	"runtime/debug"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -54,9 +59,83 @@ func TestClassifyRanksLockedConstraintsFirst(t *testing.T) {
 		t.Fatalf("got %d items, want %d: %+v", len(got), len(want), ids(got))
 	}
 	for i := range want {
-		if got[i] != want[i] {
+		if !reflect.DeepEqual(got[i], want[i]) {
 			t.Fatalf("item %d = %+v, want %+v", i, got[i], want[i])
 		}
+	}
+}
+
+func TestClassifyLoginIsLockedAndAgentIsNot(t *testing.T) {
+	login := rec("dont-push", decision.StatusDecision, "paulpham157", decision.EffectiveActive, "Do not push until the user says so.")
+	login.Blocked = true
+	agent := rec("rename", decision.StatusDecision, decision.DecidedByAgent, decision.EffectiveActive, "Rename the binary later.")
+	keep := rec("keep-local", decision.StatusDecision, decision.DecidedByAgent, decision.EffectiveActive, "Keep the store on this machine.")
+	hyp := rec("maybe", decision.StatusHypothesis, "paulpham157", decision.EffectiveActive, "Maybe ban deploys.")
+	hyp.Blocked = true
+	bad := rec("spaces", decision.StatusDecision, "not a login", decision.EffectiveActive, "Store it somewhere.")
+	g := decision.Graph{
+		Decisions: []decision.Record{
+			rec("old", decision.StatusDecision, decision.DecidedByUser, decision.EffectiveActive, "Do not merge."),
+			login,
+			agent,
+			keep,
+			hyp,
+			bad,
+		},
+		Edges: []decision.Edge{
+			{Relation: decision.RelConstrains, From: decision.Endpoint{Kind: decision.KindDecision, Ref: "keep-local"}, To: decision.Endpoint{Kind: decision.KindSession, Ref: "sess"}},
+		},
+	}
+	got := brief.Classify(g)
+	want := []brief.Item{
+		{ID: "dont-push", Kind: brief.KindConstraint, Statement: "Do not push until the user says so.", Status: decision.StatusDecision, DecidedBy: "paulpham157", Locked: true},
+		{ID: "old", Kind: brief.KindConstraint, Statement: "Do not merge.", Status: decision.StatusDecision, DecidedBy: decision.DecidedByUser, DecidedByLegacy: true, Locked: true},
+		{ID: "keep-local", Kind: brief.KindConstraint, Statement: "Keep the store on this machine.", Status: decision.StatusDecision, DecidedBy: decision.DecidedByAgent, DecidedByLegacy: true, Locked: false},
+		{ID: "maybe", Kind: brief.KindBlocked, Statement: "Maybe ban deploys.", Status: decision.StatusHypothesis, DecidedBy: "paulpham157", Locked: false},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for i := range want {
+		if !reflect.DeepEqual(got[i], want[i]) {
+			t.Fatalf("item %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	trimmed := brief.Trim(got, 0, -1, nil)
+	if trimmed.OmittedLocked != 0 || len(trimmed.Items) != 2 || trimmed.Items[0].ID != "dont-push" || !trimmed.Items[0].Locked || trimmed.Items[1].ID != "old" || trimmed.Omitted != 2 {
+		t.Fatalf("max-items 0 dropped a locked login: %+v", trimmed)
+	}
+}
+
+func TestOSSourceIsNotALockedConstraint(t *testing.T) {
+	local := rec("from-os", decision.StatusDecision, "ada", decision.EffectiveActive, "Keep notes in the repo.")
+	local.DecidedBySource = decision.DecidedBySourceOS
+	routine := rec("routine", decision.StatusDecision, "ada", decision.EffectiveActive, "Write the note down.")
+	routine.DecidedBySource = decision.DecidedBySourceOS
+	login := rec("dont-push", decision.StatusDecision, "paulpham157", decision.EffectiveActive, "Do not push until the user says so.")
+	flagged := rec("keep-go", decision.StatusDecision, "octocat", decision.EffectiveActive, "Keep the driver pure Go.")
+	flagged.DecidedBySource = decision.DecidedBySourceFlag
+	g := decision.Graph{
+		Decisions: []decision.Record{routine, local, login, flagged},
+		Edges: []decision.Edge{
+			{Relation: decision.RelConstrains, From: decision.Endpoint{Kind: decision.KindDecision, Ref: "from-os"}, To: decision.Endpoint{Kind: decision.KindSession, Ref: "sess"}},
+		},
+	}
+	got := brief.Classify(g)
+	if len(got) != 3 || got[0].ID != "keep-go" || !got[0].Locked || got[0].DecidedBySource != decision.DecidedBySourceFlag || got[1].ID != "dont-push" || !got[1].Locked || got[1].DecidedBySource != "" || got[2].ID != "from-os" || got[2].Locked || got[2].Kind != brief.KindConstraint || got[2].DecidedBySource != decision.DecidedBySourceOS {
+		t.Fatalf("%+v", got)
+	}
+	trimmed := brief.Trim(got, 0, -1, nil)
+	if trimmed.Omitted != 1 || trimmed.OmittedLocked != 0 || len(trimmed.Items) != 2 || trimmed.Items[0].ID != "keep-go" || trimmed.Items[1].ID != "dont-push" {
+		t.Fatalf("os-sourced row was exempt from max-items: %+v", trimmed)
+	}
+	text := brief.FormatText(brief.Trim([]brief.Item{got[2]}, 15, -1, nil))
+	if !strings.Contains(text, "ada (local)") {
+		t.Fatalf("local marker missing:\n%s", text)
+	}
+	js := brief.JSONBytes(brief.Trim([]brief.Item{got[2]}, 15, -1, nil))
+	if !strings.Contains(string(js), `"decided_by_source": "os"`) {
+		t.Fatalf("json omitted the os source: %s", js)
 	}
 }
 
@@ -442,34 +521,419 @@ func TestTrimSkipsAnItemThatDoesNotFit(t *testing.T) {
 }
 
 func TestTrimTenThousandDecisions(t *testing.T) {
-	items := make([]brief.Item, 10000)
-	for i := range items {
-		items[i] = brief.Item{
-			ID: fmt.Sprintf("id-%d", i), Kind: brief.KindConstraint,
-			Statement: strings.Repeat("s", 80), Status: "decision", DecidedBy: "user", Locked: true,
-		}
-	}
+	const (
+		smallN = 1000
+		largeN = 10000
+		// Per decision, a linear trim costs about the same at both sizes,
+		// so an equal amount of work at smallN and largeN has a ratio
+		// near 1. Re-encoding a growing prefix is about largeN/smallN
+		// (10). A nested scan is about 2, and an n²/2 triangle is just
+		// over 1.5. Under load the median is usually 0.7-1.3.
+		// The limit is 1.5.
+		maxScale = 1.5
+	)
 	render := func(r brief.Result) []byte { return brief.JSONBytes(r) }
-	start := time.Now()
-	got := brief.Trim(items, len(items), 1<<30, render)
-	elapsed := time.Since(start)
-	if got.Omitted != 0 || len(got.Items) != len(items) {
-		t.Fatalf("omitted %d kept %d", got.Omitted, len(got.Items))
-	}
-	if testing.Short() {
-		t.Logf("trim of 10000 decisions: %s (timing skipped, short)", elapsed)
-		return
-	}
-	// 250ms is a CI timing guard for this in-memory Trim, not a runtime
-	// requirement or product SLA. The race detector is allowed 10x that.
-	budget := 250 * time.Millisecond
+	large := lockedConstraints(largeN)
+	// Past this budget the trim is not the linear algorithm. The call
+	// runs in another goroutine. When the budget elapses its context is
+	// cancelled and that goroutine must return. The race detector is
+	// allowed 10x. This is a CI guard, not a product SLA.
+	budget := 5 * time.Second
 	if raceEnabled {
 		budget *= 10
 	}
-	if elapsed > budget {
-		t.Fatalf("trim took %s, budget %s", elapsed, budget)
+
+	var probes int
+	trimOnce(t, large, func(_ context.Context, r brief.Result) []byte {
+		probes++
+		return render(r)
+	}, budget)
+	// render tells text from JSON and runs a constant number of times.
+	// One call per decision would be thousands of probes.
+	if probes > 8 {
+		t.Fatalf("render called %d times; want a constant probe, not one per decision", probes)
 	}
-	t.Logf("trim of 10000 decisions: %s", elapsed)
+
+	small := lockedConstraints(smallN)
+	smallAllocs := int64(testing.AllocsPerRun(1, func() {
+		brief.Trim(small, len(small), 1<<30, render)
+	}))
+	largeAllocs := int64(testing.AllocsPerRun(1, func() {
+		brief.Trim(large, len(large), 1<<30, render)
+	}))
+	if smallAllocs < 1 {
+		t.Fatalf("baseline allocs %d", smallAllocs)
+	}
+	// Allocations per decision, large against small.
+	perAlloc := float64(largeAllocs) * float64(smallN) / float64(smallAllocs*largeN)
+	if perAlloc > maxScale {
+		t.Fatalf("%d decisions allocated %d, %d allocated %d (%.2fx per decision, limit %.1f)",
+			smallN, smallAllocs, largeN, largeAllocs, perAlloc, maxScale)
+	}
+
+	// -short still compares 1k and 10k, with one large pass per trial and
+	// three trials, so a super-linear trim fails without the five-trial
+	// sample. Under load the median is usually 0.7-1.3. The limit stays 1.5.
+	repsLarge, trials := 2, 5
+	if testing.Short() {
+		repsLarge, trials = 1, 3
+	}
+	ctxRender := func(_ context.Context, r brief.Result) []byte { return render(r) }
+	assertTrimScales(t, small, large, ctxRender, budget, repsLarge, trials, maxScale)
+}
+
+// assertTrimScales trims the same number of decisions on both sides
+// (repsSmall×len(small) == repsLarge×len(large)). Linear work has a ratio
+// near 1. The median ignores a single stall.
+func assertTrimScales(t *testing.T, small, large []brief.Item, render func(context.Context, brief.Result) []byte, budget time.Duration, repsLarge, trials int, limit float64) {
+	t.Helper()
+	if len(small) == 0 || len(large)%len(small) != 0 {
+		t.Fatalf("sizes %d and %d", len(small), len(large))
+	}
+	repsSmall := repsLarge * (len(large) / len(small))
+	trimBatch(t, small, repsSmall, render, budget)
+	trimBatch(t, large, repsLarge, render, budget)
+	ratios := make([]float64, trials)
+	for i := range ratios {
+		base := trimBatch(t, small, repsSmall, render, budget)
+		if base <= 0 {
+			t.Fatalf("baseline trim of %d decisions took %s", len(small), base)
+		}
+		ratios[i] = float64(trimBatch(t, large, repsLarge, render, budget)) / float64(base)
+	}
+	sort.Float64s(ratios)
+	median := ratios[len(ratios)/2]
+	if median > limit {
+		t.Fatalf("equal-work trim ratio %.2f (median of %v); linear is about 1, quadratic is about %d, limit %.1f",
+			median, ratios, len(large)/len(small), limit)
+	}
+	t.Logf("equal-work trim ratio %.2f (median of %d, limit %.1f)", median, trials, limit)
+}
+
+func lockedConstraints(n int) []brief.Item {
+	statement := strings.Repeat("s", 80)
+	items := make([]brief.Item, n)
+	for i := range items {
+		items[i] = brief.Item{
+			ID: fmt.Sprintf("id-%d", i), Kind: brief.KindConstraint,
+			Statement: statement, Status: "decision", DecidedBy: "user", Locked: true,
+		}
+	}
+	return items
+}
+
+func trimBatch(t *testing.T, items []brief.Item, reps int, render func(context.Context, brief.Result) []byte, budget time.Duration) time.Duration {
+	t.Helper()
+	var total time.Duration
+	for range reps {
+		total += trimOnce(t, items, render, budget)
+	}
+	return total
+}
+
+func TestTrimPanicIsReportedToTheCaller(t *testing.T) {
+	o := runTrim(t, lockedConstraints(2), func(context.Context, brief.Result) []byte {
+		panic("trim boom")
+	}, time.Second)
+	if !o.panicked {
+		t.Fatal("panic was not returned")
+	}
+	if fmt.Sprint(o.panicVal) != "trim boom" {
+		t.Fatalf("panic %v", o.panicVal)
+	}
+	if !bytes.Contains(o.stack, []byte("TestTrimPanicIsReportedToTheCaller")) {
+		t.Fatalf("stack %s", o.stack)
+	}
+	if o.timedOut {
+		t.Fatal("timed out")
+	}
+}
+
+func TestTrimTimeoutReturnsWhileRenderIsBlocked(t *testing.T) {
+	started := time.Now()
+	o := runTrim(t, lockedConstraints(2), func(ctx context.Context, _ brief.Result) []byte {
+		<-ctx.Done()
+		return []byte("{}\n")
+	}, 100*time.Millisecond)
+	elapsed := time.Since(started)
+	if !o.timedOut || o.panicked {
+		t.Fatalf("timedOut %v panicked %v %v", o.timedOut, o.panicked, o.panicVal)
+	}
+	if elapsed > 5*time.Second {
+		t.Fatalf("waited %s for a 100ms budget", elapsed)
+	}
+}
+
+func TestTrimContextCancelBeforeStart(t *testing.T) {
+	items := lockedConstraints(3)
+	render := func(context.Context, brief.Result) []byte {
+		t.Fatal("render called")
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	got, err := brief.TrimContext(ctx, items, len(items), 1<<20, render)
+	if !errors.Is(err, context.Canceled) || !zeroResult(got) {
+		t.Fatalf("err %v result %+v", err, got)
+	}
+	deadline, stop := context.WithDeadline(context.Background(), time.Unix(0, 0))
+	defer stop()
+	got, err = brief.TrimContext(deadline, items, len(items), 1<<20, render)
+	if !errors.Is(err, context.DeadlineExceeded) || !zeroResult(got) {
+		t.Fatalf("err %v result %+v", err, got)
+	}
+}
+
+func TestTrimContextCancelMidTrim(t *testing.T) {
+	t.Run("locked", func(t *testing.T) {
+		cancelMidTrim(t, lockedConstraints(40), 20, 1<<30, true)
+	})
+	t.Run("unlocked", func(t *testing.T) {
+		items := lockedConstraints(40)
+		for i := range items {
+			items[i].Locked = false
+			items[i].Kind = brief.KindBlocked
+		}
+		cancelMidTrim(t, items, 8, 1<<30, true)
+	})
+	t.Run("item cap", func(t *testing.T) {
+		cancelMidTrim(t, lockedConstraints(40), 15, -1, false)
+	})
+}
+
+// cancelMidTrim arms a context that returns context.Canceled from Err after
+// limit polls. limit is below the item count, so a trim that walks the
+// items notices it before the result is built. armInRender is false when
+// the byte cap is off, because that path does not call render.
+func cancelMidTrim(t *testing.T, items []brief.Item, limit, maxBytes int, armInRender bool) {
+	t.Helper()
+	parent, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stop := &stopAfter{Context: parent, cancel: cancel, limit: limit, arm: !armInRender}
+	before := append([]brief.Item(nil), items...)
+	renders := 0
+	got, err := brief.TrimContext(stop, items, len(items), maxBytes, func(context.Context, brief.Result) []byte {
+		renders++
+		stop.arm = true
+		return []byte("{}\n")
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err %v polls %d renders %d", err, stop.polls, renders)
+	}
+	if stop.polls <= 0 || stop.polls > limit {
+		t.Fatalf("polls %d limit %d", stop.polls, limit)
+	}
+	if (armInRender && renders != 1) || (!armInRender && renders != 0) {
+		t.Fatalf("renders %d", renders)
+	}
+	if !zeroResult(got) {
+		t.Fatalf("partial %+v", got)
+	}
+	if !reflect.DeepEqual(items, before) {
+		t.Fatal("items mutated")
+	}
+}
+
+func TestTrimContextCancelWhileRenderBlocked(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	entered := make(chan struct{})
+	type outcome struct {
+		err error
+	}
+	finished := make(chan outcome, 1)
+	go func() {
+		_, err := brief.TrimContext(ctx, lockedConstraints(2), 2, 1<<20, func(ctx context.Context, _ brief.Result) []byte {
+			close(entered)
+			<-ctx.Done()
+			return []byte("{}\n")
+		})
+		finished <- outcome{err: err}
+	}()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("render was not entered")
+	}
+	started := time.Now()
+	cancel()
+	select {
+	case got := <-finished:
+		if elapsed := time.Since(started); elapsed > time.Second {
+			t.Fatalf("trim goroutine ran %s after cancel", elapsed)
+		}
+		if !errors.Is(got.err, context.Canceled) {
+			t.Fatalf("err %v", got.err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("trim goroutine still running after cancel")
+	}
+}
+
+func TestTrimContextMatchesTrim(t *testing.T) {
+	items := make([]brief.Item, 8)
+	for i := range items {
+		items[i] = brief.Item{
+			ID: fmt.Sprintf("n%d", i), Kind: brief.KindConstraint,
+			Statement: strings.Repeat("x", 180), Status: "decision",
+			DecidedBy: "user", Locked: i%2 == 0,
+		}
+	}
+	text := func(r brief.Result) []byte { return []byte(brief.FormatText(r)) }
+	js := func(r brief.Result) []byte { return brief.JSONBytes(r) }
+	renders := []struct {
+		name string
+		fn   func(brief.Result) []byte
+	}{
+		{name: "text", fn: text},
+		{name: "json", fn: js},
+		{name: "nil"},
+	}
+	bounds := []struct{ items, bytes int }{
+		{15, -1},
+		{2, -1},
+		{0, -1},
+		{15, 2048},
+		{15, 120},
+		{15, 1},
+		{-1, 500},
+		{len(items), 1 << 30},
+	}
+	live, stop := context.WithCancel(context.Background())
+	defer stop()
+	contexts := []context.Context{nil, context.Background(), live}
+	for _, render := range renders {
+		for _, bound := range bounds {
+			for _, ctx := range contexts {
+				want := brief.Trim(items, bound.items, bound.bytes, render.fn)
+				var withCtx func(context.Context, brief.Result) []byte
+				if render.fn != nil {
+					withCtx = func(_ context.Context, r brief.Result) []byte { return render.fn(r) }
+				}
+				got, err := brief.TrimContext(ctx, items, bound.items, bound.bytes, withCtx)
+				if err != nil || !reflect.DeepEqual(got, want) {
+					t.Fatalf("render %s caps %d %d ctx %v err %v\ngot  %+v\nwant %+v", render.name, bound.items, bound.bytes, ctx, err, got, want)
+				}
+			}
+		}
+	}
+	empty, err := brief.TrimContext(context.Background(), nil, 15, -1, nil)
+	if err != nil || !reflect.DeepEqual(empty, brief.Trim(nil, 15, -1, nil)) {
+		t.Fatalf("empty err %v %+v", err, empty)
+	}
+}
+
+func zeroResult(r brief.Result) bool {
+	return r.Items == nil && r.Omitted == 0 && r.OmittedLocked == 0
+}
+
+// stopAfter returns context.Canceled from Err once arm is set and Err has
+// been called limit times. Trim polls Err while it walks items.
+type stopAfter struct {
+	context.Context
+	cancel context.CancelFunc
+	arm    bool
+	limit  int
+	polls  int
+}
+
+func (s *stopAfter) Err() error {
+	if err := s.Context.Err(); err != nil {
+		return err
+	}
+	if !s.arm {
+		return nil
+	}
+	s.polls++
+	if s.polls >= s.limit {
+		s.cancel()
+		return context.Canceled
+	}
+	return nil
+}
+
+func trimOnce(t *testing.T, items []brief.Item, render func(context.Context, brief.Result) []byte, budget time.Duration) time.Duration {
+	t.Helper()
+	o := runTrim(t, items, render, budget)
+	if o.panicked {
+		t.Fatalf("trim panicked: %v\n%s", o.panicVal, o.stack)
+	}
+	if o.timedOut {
+		t.Fatalf("trim of %d decisions exceeded %s", len(items), budget)
+	}
+	if o.err != nil {
+		t.Fatalf("trim: %v", o.err)
+	}
+	if o.got.Omitted != 0 || len(o.got.Items) != len(items) {
+		t.Fatalf("omitted %d kept %d", o.got.Omitted, len(o.got.Items))
+	}
+	if o.elapsed > budget {
+		t.Fatalf("trim of %d decisions took %s, budget %s", len(items), o.elapsed, budget)
+	}
+	return o.elapsed
+}
+
+// trimRun is the result of one Trim call watched from the test goroutine.
+// A panic in Trim is returned here; the Trim goroutine does not call t.
+type trimRun struct {
+	got      brief.Result
+	elapsed  time.Duration
+	err      error
+	panicked bool
+	panicVal any
+	stack    []byte
+	timedOut bool
+}
+
+// trimExitGrace is how long runTrim waits for the Trim goroutine after the
+// call should have returned. Cancellation unblocks a render that waits on
+// the context, so this is a leak check rather than the trim budget.
+const trimExitGrace = 2 * time.Second
+
+// runTrim runs TrimContext in another goroutine. The context is cancelled
+// when budget elapses, and the goroutine must then return. The goroutine
+// does not call t. Its result is sent on ch.
+func runTrim(t *testing.T, items []brief.Item, render func(context.Context, brief.Result) []byte, budget time.Duration) trimRun {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	// Buffered so a call that finishes as the budget elapses does not
+	// block forever trying to deliver a result nobody is reading.
+	ch := make(chan trimRun, 1)
+	go func() {
+		defer close(done)
+		defer func() {
+			if p := recover(); p != nil {
+				ch <- trimRun{panicked: true, panicVal: p, stack: debug.Stack()}
+			}
+		}()
+		start := time.Now()
+		got, err := brief.TrimContext(ctx, items, len(items), 1<<30, render)
+		ch <- trimRun{got: got, elapsed: time.Since(start), err: err}
+	}()
+	timer := time.NewTimer(budget)
+	defer timer.Stop()
+	select {
+	case o := <-ch:
+		waitTrimExit(t, done)
+		return o
+	case <-timer.C:
+		cancel()
+		waitTrimExit(t, done)
+		return trimRun{timedOut: true}
+	}
+}
+
+func waitTrimExit(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	timer := time.NewTimer(trimExitGrace)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		t.Fatalf("Trim goroutine still running %s after it should have returned", trimExitGrace)
+	}
 }
 
 func TestJSONItemCostMatchesTheDocument(t *testing.T) {

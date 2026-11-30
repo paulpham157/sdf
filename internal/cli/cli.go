@@ -19,6 +19,7 @@ import (
 	"github.com/paulpham157/sdf/internal/check"
 	"github.com/paulpham157/sdf/internal/decision"
 	"github.com/paulpham157/sdf/internal/decisiongraph"
+	"github.com/paulpham157/sdf/internal/httphost"
 	"github.com/paulpham157/sdf/internal/outcome"
 	"github.com/paulpham157/sdf/internal/pricing"
 	"github.com/paulpham157/sdf/internal/server"
@@ -276,7 +277,14 @@ func cmdServe(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf serve: %s\n", err.Error())
 		return 2
 	}
-	if host != "127.0.0.1" && host != "localhost" && host != "::1" {
+	// Per-address exemption keys on this bind host. A peer of 127.0.0.1
+	// does not exempt a 0.0.0.0 listener. An explicit per-address flag or
+	// SDF_MAX_CONNS_PER_IP is kept, including on loopback. The UI keeps
+	// the resolved per-address number either way.
+	if httphost.ServeLoopback(host) && !limits.perIPExplicit(os.Getenv) {
+		lim.ExemptPerIP = true
+	}
+	if !httphost.ServeLoopback(host) {
 		if token == "" {
 			fmt.Fprintln(stderr, "warning: this receiver has no authentication; binding beyond localhost exposes telemetry that can include prompts and paths. The UI does not follow --host.")
 		} else {
@@ -552,6 +560,8 @@ var decisionCommands = []struct {
 	{"retract", cmdDecisionRetract},
 	{"audit", cmdDecisionAudit},
 	{"recall", cmdDecisionRecall},
+	{"scope", cmdDecisionScope},
+	{"touches", cmdDecisionTouches},
 	{"pre-push", cmdDecisionPrePush},
 }
 
@@ -589,7 +599,7 @@ func cmdDecision(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-const decisionAddUsage = "usage: sdf decision add --id ID --statement TEXT --status hypothesis|decision [--decided-by LOGIN] [--category architecture|policy|product|implementation|operations] [--alternatives TEXT] [--reason TEXT] [--source TEXT] [--db PATH]"
+const decisionAddUsage = "usage: sdf decision add --id ID --statement TEXT --status hypothesis|decision [--decided-by LOGIN] [--category architecture|policy|product|implementation|operations] [--alternatives TEXT] [--reason TEXT] [--source TEXT] [--path GLOB] [--db PATH]"
 
 // identityRunner resolves a GitHub login when --decided-by is omitted.
 // Tests replace it so a machine's gh or git config does not change rows.
@@ -619,6 +629,7 @@ func cmdDecisionAdd(args []string, stdout, stderr io.Writer) int {
 	category := ""
 	alternatives := ""
 	reason := ""
+	var paths []string
 	idSet, statementSet, statusSet := false, false, false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -707,6 +718,15 @@ func cmdDecisionAdd(args []string, stdout, stderr io.Writer) int {
 			reason = v
 		case strings.HasPrefix(arg, "--reason="):
 			reason = strings.TrimPrefix(arg, "--reason=")
+		case arg == "--path":
+			v, ok := take(&i, args)
+			if !ok {
+				fmt.Fprintln(stderr, "sdf decision add: --path requires a value")
+				return 2
+			}
+			paths = append(paths, v)
+		case strings.HasPrefix(arg, "--path="):
+			paths = append(paths, strings.TrimPrefix(arg, "--path="))
 		default:
 			unrecognizedArgs(stderr, arg)
 			return 2
@@ -725,6 +745,7 @@ func cmdDecisionAdd(args []string, stdout, stderr io.Writer) int {
 		Alternatives: alternatives,
 		Reason:       reason,
 		Category:     category,
+		Paths:        paths,
 	}
 	// Validate the caller's fields before any identity lookup. An omitted
 	// --decided-by is empty here, which is legal; the lookup fills it only
@@ -733,8 +754,12 @@ func cmdDecisionAdd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf decision add: %s\n", displayErr(err))
 		return 1
 	}
-	if !decidedBySet {
-		in.DecidedBy = decision.ResolveDecidedBy("", false, identityRunner)
+	if decidedBySet {
+		if strings.TrimSpace(decidedBy) != "" {
+			in.DecidedBySource = decision.DecidedBySourceFlag
+		}
+	} else {
+		in.DecidedBy, in.DecidedBySource = decision.ResolveDecidedBy("", false, identityRunner)
 	}
 	db, err := store.Open(dbPath)
 	if err != nil {
@@ -1122,8 +1147,8 @@ store file in an existing directory is an empty store: exit 0, and the
 file is not created. A missing directory exits 3.
 
 The store is opened read-only with a 200ms busy timeout. --json prints
-action, kind, allowed, and blocking (id, decided_by, decided_by_legacy,
-statement, match).
+action, kind, allowed, and blocking (id, decided_by, decided_by_source
+when set, decided_by_legacy, statement, match).
 
 The sdf-decisions skill ships scripts/check, a helper that runs this
 command and keeps its exit code.`

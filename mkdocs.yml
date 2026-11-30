@@ -137,6 +137,7 @@ nav:
     - Ledger: ledger.md
   - Reference:
     - Decision categories: design/decision-category.md
+    - Storage concurrency: design/storage-concurrency.md
     - Architecture decisions:
       - Index: adr/README.md
       - Diagram tool: adr/0001-diagram-tool-excalidraw-vs-tldraw.md

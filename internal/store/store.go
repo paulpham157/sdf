@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS decisions (
     recorded_at TEXT NOT NULL,
     source TEXT,
     decided_by TEXT,
+    decided_by_source TEXT,
     alternatives TEXT,
     reason TEXT,
     category TEXT
@@ -115,7 +116,11 @@ const busyTimeoutMS = 5000
 // blocks readers, so sdf summary can read while the receiver ingests. WAL
 // is a property of the file and persists, so it is set once after opening
 // (not as a DSN pragma, which can fail with SQLITE_BUSY while a connection
-// opens, before the busy timeout applies).
+// opens, before the busy timeout applies). setWAL sets the timeout on its
+// own connection again and retries a locked journal_mode change: several
+// opens of a rollback-journal file can still get SQLITE_BUSY from that
+// pragma without the timeout waiting it out. An open that finds the file
+// already in WAL mode leaves it there.
 //
 // When the file is in WAL mode, the writer connection sets
 // PRAGMA synchronous=NORMAL. The pool is one connection. When database/sql
@@ -227,9 +232,17 @@ func dsn(path, query string) (string, error) {
 	return (&url.URL{Scheme: "file", Path: p, RawQuery: query}).String(), nil
 }
 
-// sqliteReadonly is SQLITE_READONLY, the primary result code for a write to
-// a database this process cannot write.
-const sqliteReadonly = 8
+const (
+	// sqliteReadonly is SQLITE_READONLY, the primary result code for a write
+	// to a database this process cannot write.
+	sqliteReadonly = 8
+	// sqliteBusy is SQLITE_BUSY ("database is locked"). sqliteLocked is
+	// SQLITE_LOCKED. sqliteBusyTimeout is SQLITE_BUSY_TIMEOUT: the same
+	// primary code after the connection's busy handler has already waited.
+	sqliteBusy        = 5
+	sqliteLocked      = 6
+	sqliteBusyTimeout = sqliteBusy | (3 << 8)
+)
 
 func sqliteCode(err error) int {
 	var coded interface{ Code() int }
@@ -243,24 +256,235 @@ func sqliteCode(err error) int {
 // cannot write (a read-only file, directory, or mount) keeps its current
 // journal mode: switching needs a write, and reading it (sdf summary) works
 // in either mode, as it did before Open set WAL.
+//
+// The change is made on one pinned connection. busy_timeout is set on that
+// connection before PRAGMA journal_mode=WAL. A reserved lock (BEGIN
+// IMMEDIATE) makes that pragma return SQLITE_BUSY ("database is locked")
+// without waiting the timeout out. A shared lock makes the same pragma
+// wait. The wait uses busy_timeout, not the retry budget's cancel: cancelling
+// the query replaces the SQLite error with a context deadline. Retries stop
+// after walSwitchWait. If the lock is still held, the open fails with the
+// SQLite busy or locked error. A switch that reports the previous mode is
+// retried the same way. If another opener has already put the file in WAL
+// mode, reading journal_mode again is success and this connection does not
+// keep trying to change it.
 func setWAL(db *sql.DB) error {
-	var mode string
-	if err := db.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil {
+	conn, err := db.Conn(context.Background())
+	if err != nil {
 		return err
 	}
-	if strings.EqualFold(mode, "wal") {
-		return nil
-	}
-	if err := db.QueryRow(`PRAGMA journal_mode = WAL`).Scan(&mode); err != nil {
-		if sqliteCode(err)&0xff == sqliteReadonly {
+	defer conn.Close()
+
+	walSwitchMu.Lock()
+	wait := walSwitchWait
+	hook := walBusyHook
+	walSwitchMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	delay := time.Millisecond
+	var last error
+	for {
+		if err := setConnBusyTimeout(ctx, conn); err != nil {
+			if !retryLock(ctx, err) {
+				return finishLockWait(wait, ctx, err, last)
+			}
+			last = err
+			delay, err = pauseLock(ctx, delay)
+			if err != nil {
+				return finishLockWait(wait, ctx, err, last)
+			}
+			continue
+		}
+		mode, err := journalMode(ctx, conn, `PRAGMA journal_mode`)
+		if err != nil {
+			if sqliteCode(err)&0xff == sqliteReadonly {
+				return nil
+			}
+			if !retryLock(ctx, err) {
+				return finishLockWait(wait, ctx, err, last)
+			}
+			last = err
+			delay, err = pauseLock(ctx, delay)
+			if err != nil {
+				return finishLockWait(wait, ctx, err, last)
+			}
+			continue
+		}
+		if strings.EqualFold(mode, "wal") {
 			return nil
 		}
+		mode, err = walJournalMode(ctx, conn)
+		if err != nil {
+			if sqliteCode(err)&0xff == sqliteReadonly {
+				// The pragma shortened busy_timeout before SQLite refused the
+				// write. Put the connection timeout back before this open uses it.
+				return setConnBusyTimeout(context.Background(), conn)
+			}
+			if done, derr := walAlready(ctx, conn); derr == nil && done {
+				return setConnBusyTimeout(context.Background(), conn)
+			}
+			if !retryLock(ctx, err) {
+				return finishLockWait(wait, ctx, err, last)
+			}
+			// The attempt saw the lock. A test holding it drops it here,
+			// before the retry wait, so the next attempt can switch the file.
+			if hook != nil {
+				hook()
+			}
+			last = err
+			delay, err = pauseLock(ctx, delay)
+			if err != nil {
+				return finishLockWait(wait, ctx, err, last)
+			}
+			continue
+		}
+		if strings.EqualFold(mode, "wal") {
+			// walJournalMode shortens busy_timeout to the time left in the
+			// budget. The rest of Open uses the normal timeout.
+			if err := setConnBusyTimeout(context.Background(), conn); err != nil {
+				return err
+			}
+			return nil
+		}
+		// The pragma kept the previous mode and did not return an error.
+		// Another opener may have finished the switch since.
+		if done, derr := walAlready(ctx, conn); derr == nil && done {
+			return setConnBusyTimeout(context.Background(), conn)
+		} else if derr != nil && sqliteCode(derr)&0xff == sqliteReadonly {
+			return setConnBusyTimeout(context.Background(), conn)
+		}
+		last = fmt.Errorf("store: could not switch the file to WAL (journal_mode is %q)", mode)
+		if ctx.Err() != nil {
+			return finishLockWait(wait, ctx, ctx.Err(), last)
+		}
+		delay, err = pauseLock(ctx, delay)
+		if err != nil {
+			return finishLockWait(wait, ctx, err, last)
+		}
+	}
+}
+
+// walSwitchMu guards walSwitchWait and walBusyHook. Both are process-wide.
+// Tests that set them must not call t.Parallel.
+var walSwitchMu sync.Mutex
+
+// walSwitchWait is how long setWAL retries a locked journal_mode change.
+// Tests shorten it. Production is busyTimeoutMS.
+var walSwitchWait = time.Duration(busyTimeoutMS) * time.Millisecond
+
+// walBusyHook, when set, runs after PRAGMA journal_mode=WAL returns a lock
+// error that setWAL will retry. Tests release a reserved lock held across
+// that attempt. Nil in production. The hook is process-wide; a test that
+// sets it must not call t.Parallel.
+var walBusyHook func()
+
+func setConnBusyTimeout(ctx context.Context, conn *sql.Conn) error {
+	_, err := conn.ExecContext(ctx, fmt.Sprintf(`PRAGMA busy_timeout = %d`, busyTimeoutMS))
+	if err != nil && sqliteCode(err)&0xff == sqliteReadonly {
+		return nil
+	}
+	return err
+}
+
+func journalMode(ctx context.Context, conn *sql.Conn, query string) (string, error) {
+	var mode string
+	err := conn.QueryRowContext(ctx, query).Scan(&mode)
+	return mode, err
+}
+
+// walJournalMode switches to WAL. The query is not bound to ctx: a shared
+// lock makes PRAGMA journal_mode=WAL wait, and cancelling that wait returns
+// context.DeadlineExceeded with no SQLite code. busy_timeout is the time
+// left on ctx, so SQLite itself returns SQLITE_BUSY when the lock outlasts
+// the budget.
+func walJournalMode(ctx context.Context, conn *sql.Conn) (string, error) {
+	ms := 1
+	if deadline, ok := ctx.Deadline(); ok {
+		if remain := time.Until(deadline); remain > time.Millisecond {
+			ms = int(remain / time.Millisecond)
+		}
+	}
+	if _, err := conn.ExecContext(context.Background(), fmt.Sprintf(`PRAGMA busy_timeout = %d`, ms)); err != nil {
+		return "", err
+	}
+	return journalMode(context.Background(), conn, `PRAGMA journal_mode = WAL`)
+}
+
+// walAlready reports whether the file is already in WAL mode. A read error
+// is returned to the caller; it is not treated as "not wal".
+func walAlready(ctx context.Context, conn *sql.Conn) (bool, error) {
+	mode, err := journalMode(ctx, conn, `PRAGMA journal_mode`)
+	if err != nil {
+		return false, err
+	}
+	return strings.EqualFold(mode, "wal"), nil
+}
+
+// sqliteLock reports whether err is SQLITE_BUSY, SQLITE_LOCKED, or
+// SQLITE_BUSY_TIMEOUT. A driver that does not expose a code still names
+// the locked file.
+func sqliteLock(err error) bool {
+	if err == nil {
+		return false
+	}
+	c := sqliteCode(err)
+	if c == sqliteBusyTimeout || c&0xff == sqliteBusy || c&0xff == sqliteLocked {
+		return true
+	}
+	return c == 0 && strings.Contains(err.Error(), "database is locked")
+}
+
+// retryLock reports whether err is a lock conflict worth trying again
+// before ctx ends. SQLITE_BUSY_TIMEOUT is not: the busy handler already
+// waited.
+func retryLock(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil || sqliteCode(err) == sqliteBusyTimeout {
+		return false
+	}
+	return sqliteLock(err)
+}
+
+// finishLockWait is the error setWAL returns when the retry budget is over.
+// A lock that outlasts the budget is the SQLite busy or locked error from
+// the WAL pragma, and errors.As still finds it. A context error from the
+// budget is not wrapped: errors.Is would still see the deadline.
+func finishLockWait(wait time.Duration, ctx context.Context, err, last error) error {
+	timedOut := ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
+	if !timedOut {
 		return err
 	}
-	if !strings.EqualFold(mode, "wal") {
-		return fmt.Errorf("store: could not switch the file to WAL (journal_mode is %q)", mode)
+	if sqliteLock(err) {
+		last = err
 	}
-	return nil
+	if sqliteLock(last) {
+		return fmt.Errorf("store: switching to WAL: timed out after %s: %w", wait, last)
+	}
+	// The budget ended before SQLite reported a code (the query was cancelled
+	// instead of returning BUSY). Do not wrap the context error: errors.Is
+	// would still see the deadline, and the text would not name the lock.
+	return fmt.Errorf("store: switching to WAL: timed out after %s: database is locked", wait)
+}
+
+// pauseLock waits delay, or until ctx ends, and returns the next delay.
+// The error means the wait ended because ctx is done.
+func pauseLock(ctx context.Context, delay time.Duration) (time.Duration, error) {
+	timer := time.NewTimer(delay)
+	select {
+	case <-ctx.Done():
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		return delay, ctx.Err()
+	case <-timer.C:
+	}
+	next := delay * 2
+	if next > 50*time.Millisecond {
+		next = 50 * time.Millisecond
+	}
+	return next, nil
 }
 
 // synchronousNormal is the integer PRAGMA synchronous returns for NORMAL.
@@ -388,45 +612,104 @@ func (s *Store) migrate() error {
 	if err := s.addMissingColumns("records", []string{"trace_id", "span_id", "parent_span_id", "status_code", "status_message"}); err != nil {
 		return err
 	}
-	if err := s.addMissingColumns("decisions", []string{"decided_by", "alternatives", "reason", "category"}); err != nil {
+	if err := s.addMissingColumns("decisions", []string{"decided_by", "decided_by_source", "alternatives", "reason", "category"}); err != nil {
 		return err
 	}
 	if err := s.migrateRetractions(); err != nil {
 		return err
 	}
+	if err := s.migratePaths(); err != nil {
+		return err
+	}
 	return s.migrateRecordRevision()
 }
 
+// addMissingColumns adds any of cols that table does not already have.
+// It is idempotent. A table that already has every column is only read, so
+// opening a current file takes no write lock, and a read-only open never
+// reaches here (OpenReadOnly does not migrate).
+//
+// When a column is still missing, the re-check and the ALTER run on one
+// pinned connection inside BEGIN IMMEDIATE. The connection is pinned because
+// the statements are separate Exec calls: database/sql would otherwise be
+// free to run them on different pooled connections, and a BEGIN on one
+// would not cover the ALTER on another. BEGIN IMMEDIATE takes the write
+// lock before the columns are read again. Another writer blocks in its own
+// BEGIN IMMEDIATE until the first commits, for up to the waiting
+// connection's busy_timeout, and the re-read then sees those columns, so
+// it does not ALTER them. SQLite has no ADD COLUMN IF NOT EXISTS. If ALTER
+// still reports "duplicate column name", that statement is success when a
+// fresh read on the pinned connection shows the column is present.
 func (s *Store) addMissingColumns(table string, cols []string) error {
-	present, err := s.tableColumns(table)
+	ctx := context.Background()
+	missing, err := missingColumns(ctx, s.db, table, cols)
 	if err != nil {
 		return err
 	}
-	for _, col := range cols {
-		if present[col] {
-			continue
+	if len(missing) == 0 {
+		return nil
+	}
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(context.Background(), `ROLLBACK`)
 		}
-		if _, err := s.db.Exec("ALTER TABLE " + table + " ADD COLUMN " + col + " TEXT"); err != nil {
+	}()
+	missing, err = missingColumns(ctx, conn, table, cols)
+	if err != nil {
+		return err
+	}
+	for _, col := range missing {
+		if err := addColumn(ctx, conn, table, col); err != nil {
 			return err
 		}
 	}
+	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
+		return err
+	}
+	committed = true
 	return nil
 }
 
-func (s *Store) tableColumns(table string) (map[string]bool, error) {
-	rows, err := s.db.Query("PRAGMA table_info(" + table + ")")
+// execQuerier is the connection that holds the migration transaction.
+// *sql.Conn and *sql.DB both implement it, and it satisfies querier.
+type execQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func missingColumns(ctx context.Context, q querier, table string, cols []string) ([]string, error) {
+	present, err := readTableColumns(ctx, q, table)
+	if err != nil {
+		return nil, err
+	}
+	var missing []string
+	for _, col := range cols {
+		if !present[col] {
+			missing = append(missing, col)
+		}
+	}
+	return missing, nil
+}
+
+func readTableColumns(ctx context.Context, q querier, table string) (map[string]bool, error) {
+	rows, err := q.QueryContext(ctx, `SELECT name FROM pragma_table_info(?)`, table)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	present := map[string]bool{}
 	for rows.Next() {
-		var cid int
-		var name, colType string
-		var notNull int
-		var dflt sql.NullString
-		var pk int
-		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
+		var name string
+		if err := rows.Scan(&name); err != nil {
 			return nil, err
 		}
 		present[name] = true
@@ -435,6 +718,42 @@ func (s *Store) tableColumns(table string) (map[string]bool, error) {
 		return nil, err
 	}
 	return present, nil
+}
+
+// addColumn adds col to table. SQLite has no ADD COLUMN IF NOT EXISTS.
+// When the column was added between the check and this statement, the
+// error names it and the column is already there; that is success.
+func addColumn(ctx context.Context, conn execQuerier, table, col string) error {
+	_, err := conn.ExecContext(ctx, "ALTER TABLE "+table+" ADD COLUMN "+col+" TEXT")
+	if err == nil || !duplicateColumn(err, col) {
+		return err
+	}
+	present, rerr := readTableColumns(ctx, conn, table)
+	if rerr != nil {
+		return rerr
+	}
+	if !present[col] {
+		return err
+	}
+	return nil
+}
+
+// duplicateColumn reports whether err is SQLite refusing to add col because
+// that column is already on the table. The result code is the generic
+// SQLITE_ERROR, so the message is the signal. The name must end at the
+// message boundary: "decided_by" is a prefix of "decided_by_source".
+func duplicateColumn(err error, col string) bool {
+	if err == nil || col == "" {
+		return false
+	}
+	needle := "duplicate column name: " + col
+	msg := err.Error()
+	i := strings.Index(msg, needle)
+	if i < 0 {
+		return false
+	}
+	rest := msg[i+len(needle):]
+	return rest == "" || rest[0] == ' ' || rest[0] == '(' || rest[0] == '\n' || rest[0] == '\r'
 }
 
 // Close releases the database.
@@ -702,18 +1021,20 @@ func scanRecords(rows *sql.Rows) ([]record.Record, error) {
 // Decision is one append-only decision record. Status is "hypothesis" or
 // "decision". Source, DecidedBy, Alternatives, Reason, and Category are
 // empty when the record named none. DecidedBy is a GitHub login, or the
-// legacy words "user" or "agent", when set. Category is one of the five
-// tokens when set; empty is SQL NULL and is not rewritten.
+// legacy words "user" or "agent", when set. DecidedBySource is flag, gh,
+// git, or os when the writer recorded one; empty is SQL NULL. Category
+// is one of the five tokens when set; empty is SQL NULL and is not rewritten.
 type Decision struct {
-	ID           string
-	Statement    string
-	Status       string
-	RecordedAt   string
-	Source       string
-	DecidedBy    string
-	Alternatives string
-	Reason       string
-	Category     string
+	ID              string
+	Statement       string
+	Status          string
+	RecordedAt      string
+	Source          string
+	DecidedBy       string
+	DecidedBySource string
+	Alternatives    string
+	Reason          string
+	Category        string
 }
 
 // DecisionEdge is one directed edge. Kind is "decision", "session", or
@@ -734,9 +1055,9 @@ func (s *Store) InsertDecision(d Decision) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`
-		INSERT INTO decisions (id, statement, status, recorded_at, source, decided_by, alternatives, reason, category)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, d.ID, d.Statement, d.Status, d.RecordedAt, nullText(d.Source), nullText(d.DecidedBy), nullText(d.Alternatives), nullText(d.Reason), nullText(d.Category))
+		INSERT INTO decisions (id, statement, status, recorded_at, source, decided_by, decided_by_source, alternatives, reason, category)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, d.ID, d.Statement, d.Status, d.RecordedAt, nullText(d.Source), nullText(d.DecidedBy), nullText(d.DecidedBySource), nullText(d.Alternatives), nullText(d.Reason), nullText(d.Category))
 	return err
 }
 
@@ -753,7 +1074,7 @@ func (s *Store) LoadDecisionsContext(ctx context.Context) ([]Decision, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, statement, status, recorded_at, source, decided_by, alternatives, reason, category
+		SELECT id, statement, status, recorded_at, source, decided_by, decided_by_source, alternatives, reason, category
 		FROM decisions
 		ORDER BY rowid
 	`)
@@ -764,8 +1085,8 @@ func (s *Store) LoadDecisionsContext(ctx context.Context) ([]Decision, error) {
 	var out []Decision
 	for rows.Next() {
 		var d Decision
-		var source, decidedBy, alternatives, reason, category sql.NullString
-		if err := rows.Scan(&d.ID, &d.Statement, &d.Status, &d.RecordedAt, &source, &decidedBy, &alternatives, &reason, &category); err != nil {
+		var source, decidedBy, decidedBySource, alternatives, reason, category sql.NullString
+		if err := rows.Scan(&d.ID, &d.Statement, &d.Status, &d.RecordedAt, &source, &decidedBy, &decidedBySource, &alternatives, &reason, &category); err != nil {
 			return nil, err
 		}
 		if source.Valid {
@@ -773,6 +1094,9 @@ func (s *Store) LoadDecisionsContext(ctx context.Context) ([]Decision, error) {
 		}
 		if decidedBy.Valid {
 			d.DecidedBy = decidedBy.String
+		}
+		if decidedBySource.Valid {
+			d.DecidedBySource = decidedBySource.String
 		}
 		if alternatives.Valid {
 			d.Alternatives = alternatives.String

@@ -622,6 +622,9 @@
     if (record.decided_by_legacy || record.decided_by === "user" || record.decided_by === "agent") {
       return record.decided_by + " (legacy)";
     }
+    if (record.decided_by_source === "os") {
+      return record.decided_by + " (local)";
+    }
     return record.decided_by;
   }
 
@@ -677,6 +680,8 @@
         else if (superseded) cls = "decision superseded";
         kids.push(h("p", { class: cls }, line));
         const extra = [];
+        const paths = Array.isArray(record.paths) ? record.paths : [];
+        if (paths.length) extra.push("paths " + paths.join(", "));
         if (record.alternatives) extra.push("alternatives " + record.alternatives);
         if (record.reason) extra.push("reason " + record.reason);
         if (blockers.length && !record.blocked) extra.push(blockerText);
@@ -1057,7 +1062,9 @@
     if (node && node.duration_ms != null && node.duration_ms !== "") {
       kids.push(h("span", { class: "span-duration" }, [" " + formatSpanNum(node.duration_ms) + "ms"]));
     }
-    if (node && node.status_code === "ERROR") {
+    if (node && node.status_code === "UNSET" && node.status_message === "hook returned no output") {
+      kids.push(document.createTextNode(" hook returned no output"));
+    } else if (node && node.status_code === "ERROR") {
       let status = "status=ERROR";
       if (node.status_message) status += " (" + node.status_message + ")";
       if (node.error_type && String(node.status_message || "").indexOf(node.error_type) < 0) status += " error_type=" + node.error_type;
@@ -2277,7 +2284,9 @@
     if (!node || !node.decided_by) return "";
     const rec = node.decision || {};
     const legacy = rec.decided_by_legacy || node.decided_by === "user" || node.decided_by === "agent";
-    return "by " + node.decided_by + (legacy ? " (legacy)" : "");
+    if (legacy) return "by " + node.decided_by + " (legacy)";
+    if (rec.decided_by_source === "os" || node.decided_by_source === "os") return "by " + node.decided_by + " (local)";
+    return "by " + node.decided_by;
   }
 
   function dgListState(node) {

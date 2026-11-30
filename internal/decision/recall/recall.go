@@ -5,10 +5,11 @@
 // store.Insert, the same write the receiver uses after otlp.Decode.
 // It then calls a Recorder. SkillOnly, the default, writes no decision
 // and no edge: SDF does not infer a decision from telemetry, and this
-// package does not run the agent skill. decision.AutoLinkGitCommits
-// (pull request #323) can be wrapped in a Recorder and passed to
-// Measure. This package does not call it, so the CI gate stays
-// skill-only.
+// package does not run the agent skill. AutoLink runs that recorder and
+// then decision.AutoLinkGitCommits, the same commit-link path the
+// receiver uses. CI gates on both. The skill-only floors stay the
+// baseline. The auto-link floors are whatever that path scores on these
+// fixtures.
 //
 // Recorders used as a measurement must not read Fixture.Labels. Tests
 // may, to check the scorer.
@@ -43,7 +44,8 @@ type Recorder interface {
 	AfterIngest(s *store.Store, fx Fixture) error
 }
 
-// SkillOnly is the current pipeline. It records nothing.
+// SkillOnly is the pipeline that writes nothing. SDF does not infer a
+// decision from telemetry, and this package does not run the agent skill.
 type SkillOnly struct{}
 
 func (SkillOnly) Name() string { return "skill-only" }
@@ -93,14 +95,23 @@ type Report struct {
 // ScenarioResult is one fixture. Missed lists are label order. False
 // lists are store order. A missed link is "commit:SHA decision:ID"
 // with the label id. A false link uses the stored decision id.
+// Matched is the pairs this exact matcher accepted, in label order.
+// An LLM judge may add pairs beside these. It does not rewrite them.
 type ScenarioResult struct {
 	Name            string
 	Decisions       Metric
 	Links           Metric
+	Matched         []IDPair
 	MissedDecisions []string
 	MissedLinks     []string
 	FalseDecisions  []string
 	FalseLinks      []string
+}
+
+// IDPair is a labeled decision and the stored decision Score matched to it.
+type IDPair struct {
+	LabelID    string `json:"label_id"`
+	RecordedID string `json:"recorded_id"`
 }
 
 // Metric is a recall and precision count. Recall is hits/labeled and
@@ -125,6 +136,16 @@ func Measure(rec Recorder) (Report, error) {
 		return Report{}, err
 	}
 	return MeasureFS(sub, rec)
+}
+
+// Fixtures loads the embedded scenarios. Labels are ground truth; a
+// measurement must not show them to the thing being measured.
+func Fixtures() ([]Fixture, error) {
+	sub, err := fs.Sub(fixtureFS, "fixtures")
+	if err != nil {
+		return nil, err
+	}
+	return Load(sub)
 }
 
 // MeasureFS loads every *.json file in fsys, ingests each into its own
@@ -322,13 +343,18 @@ func runOne(fx Fixture, rec Recorder) (ScenarioResult, error) {
 	if err != nil {
 		return ScenarioResult{}, fmt.Errorf("%s: %w", fx.Name, err)
 	}
-	return score(fx, g), nil
+	return Score(fx, g), nil
 }
 
-func score(fx Fixture, g decision.Graph) ScenarioResult {
+// Score compares a stored decision graph with one fixture's labels. It is
+// the comparison Measure uses after a recorder runs. Link hits are
+// implements edges from a commit to the stored decision that matched the
+// label. Session edges are not links.
+func Score(fx Fixture, g decision.Graph) ScenarioResult {
 	used := map[int]bool{}
 	match := map[string]int{}
 	missedDec := []string{}
+	var matched []IDPair
 	for _, lab := range fx.Labels.Decisions {
 		found := -1
 		for i, rec := range g.Decisions {
@@ -343,6 +369,7 @@ func score(fx Fixture, g decision.Graph) ScenarioResult {
 		if found >= 0 {
 			used[found] = true
 			match[lab.ID] = found
+			matched = append(matched, IDPair{LabelID: lab.ID, RecordedID: g.Decisions[found].ID})
 		}
 	}
 	for _, lab := range fx.Labels.Decisions {
@@ -366,6 +393,7 @@ func score(fx Fixture, g decision.Graph) ScenarioResult {
 		}
 		used[found] = true
 		match[lab.ID] = found
+		matched = append(matched, IDPair{LabelID: lab.ID, RecordedID: g.Decisions[found].ID})
 	}
 	falseDec := []string{}
 	for i, rec := range g.Decisions {
@@ -420,11 +448,17 @@ func score(fx Fixture, g decision.Graph) ScenarioResult {
 		Name:            fx.Name,
 		Decisions:       metric(len(fx.Labels.Decisions), len(g.Decisions), len(match)),
 		Links:           metric(len(fx.Labels.Links), len(links), len(fx.Labels.Links)-len(missedLinks)),
+		Matched:         matched,
 		MissedDecisions: missedDec,
 		MissedLinks:     missedLinks,
 		FalseDecisions:  falseDec,
 		FalseLinks:      falseLinks,
 	}
+}
+
+// NewMetric is the recall and precision count Score reports.
+func NewMetric(labeled, recorded, hits int) Metric {
+	return metric(labeled, recorded, hits)
 }
 
 func metric(labeled, recorded, hits int) Metric {

@@ -81,6 +81,75 @@ func TestUIConnectionCap(t *testing.T) {
 	}
 }
 
+func TestUIKeepsThePerAddressCap(t *testing.T) {
+	db := openDB(t)
+	srv, err := ui.Start(ui.Config{
+		Addr:              "127.0.0.1:0",
+		Store:             db,
+		Prices:            "bundled",
+		MaxConns:          4,
+		MaxConnsPerIP:     1,
+		ReadHeaderTimeout: 2 * time.Second,
+		IdleTimeout:       5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	addr := strings.TrimSuffix(strings.TrimPrefix(srv.URL(), "http://"), "/")
+	hold, err := net.DialTimeout("tcp", addr, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = hold.Close() })
+	_ = hold.SetDeadline(time.Now().Add(3 * time.Second))
+	req := "GET /favicon.svg HTTP/1.1\r\nHost: " + addr + "\r\n\r\n"
+	if _, err := hold.Write([]byte(req)); err != nil {
+		t.Fatal(err)
+	}
+	br := bufio.NewReader(hold)
+	resp, err := http.ReadResponse(br, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 200 || len(body) == 0 {
+		t.Fatalf("held connection %d (%d bytes)", resp.StatusCode, len(body))
+	}
+
+	// The total cap is 4. A second connection from the same address is
+	// the per-address cap, so it is 429. A listener that kept only the
+	// total cap would admit it.
+	second, err := net.DialTimeout("tcp", addr, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	_ = second.SetDeadline(time.Now().Add(3 * time.Second))
+	rejected, err := http.ReadResponse(bufio.NewReader(second), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, err := io.ReadAll(rejected.Body)
+	_ = rejected.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rejected.StatusCode != 429 || string(msg) != "too many connections from this address" || rejected.Header.Get("Retry-After") != "1" {
+		t.Fatalf("%d %q retry %q", rejected.StatusCode, msg, rejected.Header.Get("Retry-After"))
+	}
+}
+
 func TestUIShutdownLetsARunningHandlerFinish(t *testing.T) {
 	db := openDB(t)
 	srv, err := ui.Start(ui.Config{

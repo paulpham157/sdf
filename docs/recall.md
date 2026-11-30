@@ -87,13 +87,13 @@ A new label changes the denominators, so update the snapshot and this
 page in the same change.
 
 The harness calls a `Recorder` after ingest. `SkillOnly` writes nothing.
-Pass another `Recorder` to `Measure` to score a writer. A recorder that is
-a measurement must not read `Fixture.Labels`. This package does not call
-`decision.AutoLinkGitCommits`. That writer is on main
-([#323](https://github.com/paulpham157/sdf/pull/323), issue
-[#281](https://github.com/paulpham157/sdf/issues/281)): a recorder can call
-it and the same fixtures will score that path. CI still gates on
-`SkillOnly`.
+`AutoLink` runs that recorder and then `decision.AutoLinkGitCommits`, the
+same path the receiver uses after it stores a git commit. A recorder that
+is a measurement must not read `Fixture.Labels`. Auto-link links a commit
+when the event carries `sdf.git.decision`, or when the commit's session
+already implements exactly one active decision. It does not infer a
+decision. CI gates on `SkillOnly` and on `AutoLink` with no earlier
+recorder. Both floors are measured below.
 
 ## Baseline
 
@@ -113,11 +113,64 @@ so its recall is undefined. Labeled links are one each on `decide-commit`
 and `long-session` (Wilson high 0.793451).
 
 Issue #284's target is link recall at least 95% and a precision drop of at
-most 5 points against a stronger pipeline. These floors are the measured
-baseline. Raise them when a recorder is plugged in and the new numbers
-have been measured. The test fails if recall drops below the snapshot, if
-a precision that was undefined becomes defined, or if the label counts
-change.
+most 5 points against a stronger pipeline, with a significant
+decision-recall gain. These floors are the measured skill-only baseline.
+The test fails if recall drops below the snapshot, if a precision that
+was undefined becomes defined, or if the label counts change.
+
+## Auto-link pipeline
+
+`AutoLink` with no earlier recorder is the second CI gate. On these
+fixtures it records nothing. None of the fixtures carries an
+`SDF-Decision` trailer, and no decision is stored before the commit
+arrives, so the receiver path has nothing to link and does not invent a
+decision. The measured floors match skill-only. Precision stays
+undefined.
+
+| | Labeled | Recorded | Hits | Recall | Precision | Wilson 95% (recall) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Decisions | 7 | 0 | 0 | 0 | undefined | [0, 0.354330] |
+| Commit links | 6 | 0 | 0 | 0 | undefined | [0, 0.390334] |
+
+The pipeline name is `skill-only+autolink`. The same test fails if those
+counts move. A separate test stores a decision and a session
+`implements` edge without linking the commit, and checks that auto-link
+then writes the commit edge when the session has one target and writes
+none when it has two. A trailer test checks that `sdf.git.decision`
+links a stored id and does not create a decision that was not stored.
+
+```bash
+go run ./cmd/sdf-recall --harness skill-only --json > skill-only.json
+go run ./cmd/sdf-recall --harness autolink --json > autolink.json
+go run ./cmd/sdf-recall --compare skill-only.json,autolink.json
+```
+
+`--harness` does not start an agent and does not read an API key. The
+files use schema `sdf.decision.recall.harness/v1`. `--compare` accepts
+that schema beside `sdf.decision.recall.live/v1`. A harness file is one
+pipeline, k is 1, and the pipeline name is the comparison's model.
+
+Measured A/B, candidate minus baseline, on these fixtures:
+
+| Metric | Scope | Baseline | Candidate | Delta | 95% significant | Wilson overlap |
+| --- | --- | --- | --- | --- | --- | --- |
+| decision recall | overall | 0 (0/7) | 0 (0/7) | 0 | no | yes |
+| decision precision | overall | undefined | undefined | undefined | no | undefined |
+| link recall | overall | 0 (0/6) | 0 (0/6) | 0 | no | yes |
+| link precision | overall | undefined | undefined | undefined | no | undefined |
+
+Scenario rows with a non-zero label count are the same shape: both rates
+are 0, the delta is 0, and the result is not significant at 95%.
+`plain-chat` has no labels, so its recall is undefined on both sides.
+The standard error of a 0-versus-0 delta is 0, and z is 0.
+
+The suggested targets are not met on these fixtures. Link recall is 0,
+not at least 95%. The decision-recall gain is 0 and is not significant.
+Precision is undefined on both sides, so there is no precision drop to
+compare with 5 points. Auto-link cannot raise decision recall here: the
+fixtures do not record a decision, and SDF does not infer one. Issue
+#284 stays open: those targets are not met, and this tree has no
+human-reviewed real sessions.
 
 ## `sdf decision recall`
 
@@ -135,8 +188,371 @@ itself does. `--since 24h` is the last 24 hours before the command runs.
 Exit 0 means the report was written, including when there are misses
 (unlike `sdf decision audit`, which exits 1 on findings).
 
+### Daily proxy
+
+`sdf decision recall --since 24h` is the production link metric. It reads
+the local store and does not use the network. Copy
+`docs/examples/sdf-decision-recall.cron`,
+`docs/examples/sdf-decision-recall.service`, and
+`docs/examples/sdf-decision-recall.timer`. Point `--db` at the store, or
+run the command in the directory that holds `sdf-telemetry.sqlite`. The
+service sets `PrivateNetwork=true`.
+
+```cron
+17 6 * * * cd "$HOME/src/my-project" && sdf decision recall --since 24h --json >> "$HOME/.local/state/sdf/recall.jsonl"
+```
+
+## Live agents
+
+`cmd/sdf-recall` drives the real agent CLIs through the same fixtures,
+k times each, and scores the decisions and commit links those CLIs
+actually write with `sdf`. It is opt-in. CI does not run it, and
+`go test ./...` does not call a model. The CI gates stay the two fixture
+baselines above. The weekly workflow is separate and is not a required
+check.
+
+```bash
+export TOKENROUTER_API_KEY=...   # or SDF_RECALL_API_KEY for the agent run
+go run ./cmd/sdf-recall
+go run ./cmd/sdf-recall --agents opencode,claude-code --scenarios decide-commit --k 1
+go run ./cmd/sdf-recall --parallel 4
+go run ./cmd/sdf-recall --json
+go run ./cmd/sdf-recall --merge a.json,b.json
+go run ./cmd/sdf-recall --no-install
+```
+
+With no key the command prints a skip line and exits 0. Nothing is sent
+to a model. A written report also exits 0, including when recall is low.
+`--agents` selects ids from `sdf init` (`opencode`, `pi`, `qwen`, `grok`,
+`copilot`, `codex`, `claude-code`, `gemini`). `--scenarios` limits the
+fixtures (the default is all seven). `--k` is 1 to 100 and defaults to 5.
+`--parallel` is how many scenario runs proceed at once (1 to 32, default
+1). `--merge` pools JSON reports from separate invocations into one
+recall, one precision, and one Wilson interval, and does not start a CLI.
+`--json` and `--markdown` choose the encoding; the default is both. JSON
+uses schema `sdf.decision.recall.live/v1`.
+
+Each run is a temp git repo. The fixture's OTLP is loaded into
+`sdf-telemetry.sqlite` there, and a temp `sdf serve` receives whatever
+the CLI exports. The prompt is the fixture's log bodies and commit SHAs.
+It points at `skills/sdf-decisions/SKILL.md`. Labels and notes are not in
+the prompt. The agent records with the `sdf` binary built from this
+module, unless `SDF_BIN` is set.
+
+Recall and precision are pooled over scored runs. A process that exits
+non-zero, or that hits the run timeout, is a failed run. It is listed
+separately and is not a miss, so it is not in the recall denominator.
+A run that exits 0 and records nothing is a miss. The 95% Wilson interval
+is the interval of that pooled recall.
+
+The model id defaults to `deepseek/deepseek-v4.1-flash-1017-free`
+(`SDF_RECALL_MODEL`). A full pass is 6 CLIs times 7 scenarios times k=5,
+210 runs, and each run makes several model calls. That default id is a
+free TokenRouter model. The free tier throttles; HTTP 429 is retried.
+Another model can cost money. The provider key is read from the
+environment and stays in the runner. Each CLI process gets a per-run
+local token instead, including Pi's `apiKey` field. `SDF_RECALL_API_KEY`
+is not set on the CLI, so a shell inside the agent cannot print the
+provider key. The proxy checks that local token and then adds the
+provider key on the upstream request. The provider key is not written
+into agent config, logs, the report, or git. Stderr and upstream error
+bodies are redacted: the key, the per-run local token, their base64 and
+URL-encoded forms, `Bearer` tokens, and `sk-` tokens. Stderr from each
+run is written under `--out`
+(default `sdf-recall-out`, or `SDF_RECALL_OUT`). The error line in the
+report is the tail of that stderr, up to 4 KB, after Node and npm
+warnings are dropped. A run that reaches its timeout is reported as a
+timeout. The first interrupt stops the run and the process exits 130.
+A second interrupt exits immediately and can leave `sdf serve` and the
+temp directory behind.
+
+| Agent | Protocol | Base |
+| --- | --- | --- |
+| [OpenCode](agents.md#opencode-v2), [Pi](agents.md#pi), [Qwen Code](agents.md#qwen-code), [Grok CLI](agents.md#grok-cli), [Copilot CLI](agents.md#github-copilot-cli) | OpenAI Chat Completions, `POST /v1/chat/completions` | `SDF_RECALL_OPENAI_BASE_URL`, else `SDF_RECALL_BASE_URL`, else `https://api.tokenrouter.com/v1` |
+| [Codex](agents.md#codex-cli) | OpenAI Responses, `POST /v1/responses` | unsupported with this provider |
+| [Claude Code](agents.md#claude-code) | Anthropic Messages, `POST /v1/messages` | `SDF_RECALL_ANTHROPIC_BASE_URL`, else `https://api.tokenrouter.com` (Claude appends `/v1/messages`) |
+| [Gemini CLI](agents.md#gemini-cli) | native `generateContent` | unsupported with this provider |
+
+Chat Completions and Messages on TokenRouter were checked live with
+`deepseek/deepseek-v4.1-flash-1017-free` and returned HTTP 200. A plain
+`POST /v1/responses` also returned HTTP 200. Codex still
+sends `tool_choice` and `reasoning` on that path, and TokenRouter answers
+HTTP 400. Leaving `model_reasoning_effort` unset does not strip those
+fields, and Codex has no provider flag that omits `tool_choice`. The
+runner reports Codex unsupported for that reason and does not rewrite the
+body. The [TokenRouter Codex guide](https://www.tokenrouter.com/docs/codex-chatgpt-setup/)
+describes the provider block; this command does not apply it.
+Claude Code setup is the [TokenRouter Claude Code guide](https://www.tokenrouter.com/docs/claude-code-setup/).
+The Anthropic base does not fall back to the OpenAI base, because that
+URL already ends in `/v1`. Gemini's native `generateContent` paths on
+this provider do not succeed (the v1beta path returns HTTP 500 and the v1
+path returns HTTP 404). The runner reports Gemini CLI as unsupported
+with that reason. It does not point Gemini at Chat Completions.
+
+Copilot selects the model as `tokenrouter/recall`. The proxy rewrites that
+alias to `SDF_RECALL_MODEL` on the way upstream and answers `GET /v1/models`
+with that id, so Copilot's model lookup is not a 404.
+
+Qwen Code's model comes from `OPENAI_BASE_URL`, `OPENAI_MODEL`, and
+`OPENAI_API_KEY`. That variable holds the local token, not the provider
+key. Telemetry uses `QWEN_TELEMETRY_*` with protocol `http`
+(OTLP/JSON). The generic `OTEL_EXPORTER_OTLP_ENDPOINT` is not set, because
+that variable overrides the Qwen endpoint and the stock exporter treats it
+as gRPC. `QWEN_HOME` is the temp config directory. System settings are
+pointed at empty files so a machine-wide `settings.json` cannot replace
+this, and the temp repo is trusted so folder trust does not block tools.
+
+The CLIs talk to a proxy on `127.0.0.1`. Each run has its own proxy, so
+`--parallel` does not share the turn or token cap. The proxy checks the
+per-run local token, then adds the provider key, retries HTTP 429 and 5xx
+with backoff (honoring `Retry-After` up to 30 seconds), and streams an
+upstream `text/event-stream` response without
+buffering it or replacing its `Content-Type`. A run stops after the turn
+cap (default 30) or the token cap (default 1,000,000). One request from
+these CLIs is tens of kilobytes, so a 20,000 token cap ended the run after
+a few calls. The run timeout defaults to 5 minutes. When the cap is hit on
+a streaming request, the proxy sends a terminal event for that protocol
+(Chat Completions `finish_reason`, Anthropic `message_stop`, Responses
+`response.completed`) instead of a JSON document the client treats as a
+broken stream. A capped run that still exits 0 is scored and marked
+capped. Other knobs are `SDF_RECALL_MAX_TURNS`, `SDF_RECALL_MAX_TOKENS`,
+`SDF_RECALL_RETRIES`, `SDF_RECALL_HTTP_TIMEOUT`, and
+`SDF_RECALL_RUN_TIMEOUT`. An `http://` base whose host is not loopback
+is rejected when a key is set. With no key the command still skips and
+does not check the URL. `https://` is unchanged.
+
+`--install` installs the packages this repo already names for OpenCode
+(`@opencode/cli@2.4.1`), Pi (`@earendil-works/pi-coding-agent@1.5.1` and
+`pi-otel@0.3.0`), Qwen Code (`@qwen-code/qwen-code@0.28.4`), and Copilot
+(`@github/copilot@1.0.114`) when the binary is missing. It is off unless
+you pass `--install`. Packages go into a prefix this run creates, with
+`HOME` set to a directory this run owns and an environment limited to
+`PATH`, `HOME`, `TMPDIR`, `LANG`, `TERM`, the npm prefix variables, and
+the process proxy and CA settings. OpenCode is the exception: `@opencode/cli` runs its postinstall, which
+places the platform binary. Without that script the `opencode` file is
+the wrong format and exec fails. Every other adapter keeps
+`--ignore-scripts`, and its install commands also set
+`NPM_CONFIG_IGNORE_SCRIPTS=true`, including `pi install`. `pi` is taken
+from that prefix's `bin` when the file is there. The installer otherwise
+looks the name up on the parent `PATH` and misses the binary this run
+just installed. Pi's extension is installed under that prefix and copied
+into each run's home, which is where Pi loads it. A failed install is a
+warning on that agent when the CLI is still usable, and it is included
+in the reason when the binary is still missing. `git` and `go build` run
+with a temporary home that is removed when the command finishes,
+`GIT_CONFIG_NOSYSTEM=1`, and an empty `GIT_CONFIG_GLOBAL`, so they do not
+read `~/.gitconfig`, credential helpers, or hooks. `GOCACHE`,
+`GOMODCACHE`, and `GOPATH` stay on the persistent cache. The build passes
+`-buildvcs=false`. `GOENV` stays the parent's resolved path, and the
+build sets `GOAUTH=off` and a `GOPROXY` with userinfo removed, so a
+`go env -w` file cannot put those credentials back. `GOAUTH=off` means a
+private module that needs authentication is not fetched. When `go env
+GOPROXY` fails, the build uses `https://proxy.golang.org,direct`.
+`HTTP_PROXY`, `HTTPS_PROXY`, and `ALL_PROXY`, in either letter case, on
+the build and on the npm install have userinfo removed, so an
+authenticated proxy can respond 407. A proxy value written without a
+scheme stays without one. A schemeless `GOPROXY` entry is given
+`https://`, which `go` requires.
+A file in the prefix `bin` is used only when it is executable; otherwise
+the name is taken from `PATH`. Claude Code and
+Grok are located on `PATH` and are not installed. `--no-install` or
+`SDF_RECALL_NO_INSTALL=1` keeps installation
+off. An agent that is supported but has no binary is `unavailable`.
+Codex and Gemini are `unsupported` and are not looked up.
+
+## LLM judge
+
+The exact matcher misses a decision whose statement is a paraphrase, and
+it misses the commit link that hangs off that paraphrase. `sdf-recall
+--judge` asks a model to add those pairs and to classify `reject` and
+`many-to-many`. The deterministic scores stay in the report. Judge
+scores are a second block. A response that fails validation is counted
+as invalid and is not a hit.
+
+The judge runs only when `--judge` or `--judge-cases` is set. The API
+key is read from `--judge-key-env` (default `TOKENROUTER_API_KEY`). The
+command does not require that variable unless the judge is on. The key
+is not a flag value, and it is not written into the report, the cache,
+or a saved case. Tests use a fake client or `httptest`. Nothing in CI
+calls a model.
+
+```bash
+export TOKENROUTER_API_KEY=...
+go run ./cmd/sdf-recall --agents opencode --scenarios reject,many-to-many --k 1 --judge --judge-provider openai --judge-model deepseek/deepseek-v4.1-flash-1017-free --json
+go run ./cmd/sdf-recall --judge-cases sdf-recall-out/cases --json
+go run ./cmd/sdf-recall --judge-cases sdf-recall-out/cases --judge-provider anthropic
+```
+
+`--judge-provider` is `openai` (Chat Completions, default base
+`https://api.tokenrouter.com/v1`, `POST /v1/chat/completions`) or
+`anthropic` (Messages, default base `https://api.tokenrouter.com`,
+`POST /v1/messages`). `--judge-model` defaults to
+`deepseek/deepseek-v4.1-flash-1017-free`. `--judge-base-url` overrides
+the base for the selected provider. `--judge-cache` defaults to
+`<out>/judge-cache`.
+
+Each scored run is sent as one JSON case: fixture labels, the stored
+decisions and commit links, and the pairs the exact matcher already
+accepted. The rubric id is `judge-rubric-v1`
+(`internal/decision/recall/judge`). The model returns one JSON object
+and no other text. Temperature is 0. The OpenAI request also sets
+`seed` 284 and `response_format` `json_object`. Unknown fields, trailing
+text, a markdown fence that does not unwrap to that object, a repeated
+id, a commit SHA that is not the labeled SHA, and a class that does not
+belong to the scenario all reject the verdict.
+
+A decision match is allowed only when the recorded statement chooses the
+same alternative as the label. Paraphrase is allowed. The rejected
+alternative recorded as the decision is not a match. A link match is
+allowed only when the commit SHA is the labeled SHA and the stored
+decision is the one paired with that label. Hits are the exact-matcher
+hits plus those accepted pairs. Labeled and recorded denominators do
+not change.
+
+Classification depends on the fixture name:
+
+| Scenario | `kind` | `label` |
+| --- | --- | --- |
+| `reject` | `reject` | `rejection_recorded`, `rejected_option_recorded`, `missing`, `abstain` |
+| `many-to-many` | `many_to_many` | `complete`, `partial`, `crossed`, `none`, `abstain` |
+| every other fixture | `alignment` | `matched`, `paraphrase`, `partial`, `unrelated`, `abstain` |
+
+The report also stores the class implied by the counts
+(`counts_label`). The model's label is kept when the two differ.
+
+The cache key is a hash of the rubric text, the provider, the model,
+and the case JSON. A repeat of that case reads the file and does not
+call the model. An invalid response is not cached. A file that does not
+decode, or that no longer validates against the case, is a miss.
+
+`--judge` also writes each case to `--out/cases/<agent>/<scenario>/<n>.json`
+(schema `sdf.decision.recall.case/v1`). `--judge-cases` labels that
+directory again without starting an agent. The exact-matcher counts in
+that report come from the saved case. A failed agent run is not in the
+directory.
+
+`SDF_RECALL_JUDGE=1` turns the judge on for a live run. The same names
+exist as `SDF_RECALL_JUDGE_PROVIDER`, `SDF_RECALL_JUDGE_MODEL`,
+`SDF_RECALL_JUDGE_BASE_URL`, `SDF_RECALL_JUDGE_KEY_ENV`,
+`SDF_RECALL_JUDGE_CACHE`, and `SDF_RECALL_JUDGE_CASES`.
+
+## A/B comparison
+
+`--compare baseline.json,candidate.json` diffs two reports written with
+`--json`. It does not start an agent and it does not read an API key.
+Each file is one config: an agent, a model, a prompt, or a `--merge` of
+several k-runs. Delta is candidate minus baseline. A positive recall
+delta is a gain.
+
+The rows are decision recall, decision precision, link recall, and link
+precision, for `overall` and for each `scenario/<name>`. When either
+report has more than one measured agent, the same metrics are repeated
+for `agent/<id>`. When either report has a judge block, `judge_*` rows
+are added. They do not replace the deterministic rows. A judge row's
+scored count is the number of validated judge calls.
+
+For a rate with hits `h` and denominator `n`, the variance is
+`p(1-p)/n` with `p = h/n`. The standard error of the delta is the
+square root of the sum of the two variances. Significant at 95% means
+`|z| >= 1.959964` on that two-proportion z-test, or a nonzero delta
+whose standard error is 0 (both rates are 0 or 1 and they differ). A
+zero denominator leaves the rate undefined and the delta unset. The
+JSON also has both 95% Wilson intervals and whether they overlap.
+Schema `sdf.decision.recall.ab/v1`.
+
+```bash
+export TOKENROUTER_API_KEY=...
+go run ./cmd/sdf-recall --agents opencode --scenarios reject,many-to-many --k 1 --judge --judge-provider openai --judge-model deepseek/deepseek-v4.1-flash-1017-free --json > baseline.json
+go run ./cmd/sdf-recall --agents pi --scenarios reject,many-to-many --k 1 --judge --judge-provider openai --judge-model deepseek/deepseek-v4.1-flash-1017-free --json > candidate.json
+go run ./cmd/sdf-recall --compare baseline.json,candidate.json
+```
+
+A model change for the agent, rather than the judge, is `SDF_RECALL_MODEL` on one of those runs. A merged file from `--merge` is a valid side of `--compare` as well.
+
+Save with `--json`. A file that also contains the markdown table is
+rejected. `SDF_RECALL_COMPARE` is the same pair of paths. A harness
+report from `--harness` is a valid side. The measured skill-only versus
+auto-link comparison is in [Auto-link pipeline](#auto-link-pipeline).
+
+## Real sessions
+
+The fixture labels are synthetic. A hand-reviewed corpus of real
+sessions is not in this tree, and these commands must not be used to
+add one. They read a local store on your machine.
+
+```bash
+go run ./cmd/sdf-recall --export-sessions sdf-recall-sessions --db sdf-telemetry.sqlite --limit 50
+go run ./cmd/sdf-recall --export-sessions sdf-recall-sessions --db sdf-telemetry.sqlite --limit 50 --content
+export TOKENROUTER_API_KEY=...
+go run ./cmd/sdf-recall --propose-sessions sdf-recall-sessions --judge-provider openai --judge-model deepseek/deepseek-v4.1-flash-1017-free
+go run ./cmd/sdf-recall --score-review sdf-recall-sessions/review.json
+```
+
+`--export-sessions` writes the 50 most recent sessions (1 to 200 with
+`--limit`) into an empty directory. A session is a non-empty `session.id`
+that has a log or a commit. Order is the latest log time, then the
+greatest record id. The directory is mode 0700 and each file is mode
+0600. `sdf-recall-sessions/` is gitignored. Do not commit another path
+either.
+
+Bodies are omitted unless `--content` is set. The flag copies log bodies
+the store still holds. A store collected without `sdf serve
+--store-content` has already dropped them, and the flag cannot recover
+that text. With or without the flag, `Bearer` tokens and `sk-` tokens in
+exported text are replaced with `[redacted]`. That is not a general
+secret scanner. Decision statements and commit SHAs from the ledger are
+included either way, because scoring needs the stored graph. Attributes
+other than the event name, a short role, and the commit SHA are not
+copied. At most 40 log lines are kept, and a body is cut at 2000
+characters. The manifest records `content` and, when bodies were copied,
+a note not to commit the directory.
+
+`--propose-sessions` sends each case to the judge and writes
+`review.json` in that directory (schema
+`sdf.decision.recall.review/v1`). The rubric id is `propose-rubric-v1`.
+The model must abstain when the case has no bodies. A decision statement
+must be an exact substring of a turn body. A link commit must be one of
+the session's commits. An invalid response is recorded and is not a
+label. The API key is read from `--judge-key-env` (default
+`TOKENROUTER_API_KEY`). It is not a flag and it is not written into the
+review file or the proposal cache (`propose-cache` under the export
+directory). This command does not start an agent.
+
+Every session and every proposed label starts at `pending`. A person
+sets each label to `accept`, `override`, or `reject`, and may append
+labels under `added`. Then they set the session `review` to `accept`.
+`--score-review` scores sessions in that state. A session that is still
+`pending`, or that still has a pending label, is listed and is not in
+the denominators. Override labels replace the proposal. A link whose
+decision was rejected or replaced has to be rejected or overridden too.
+The score uses the decisions and commit links snapshotted in the review
+file. It does not open the store and it does not call a model. Schema
+`sdf.decision.recall.reviewed/v1`.
+
+Recorded decisions are those with an edge from the session, or an
+`implements` edge from a commit in the session. A decision that was
+typed during the session and never linked is not in that snapshot.
+
+## Scheduled live run
+
+[`.github/workflows/recall-live.yml`](https://github.com/paulpham157/sdf/blob/main/.github/workflows/recall-live.yml)
+runs `go run ./cmd/sdf-recall` on a weekly schedule and on
+`workflow_dispatch`. It is not triggered by a pull request and it is not
+a required check. The command is k=5 with `--judge`, provider `openai`,
+model `deepseek/deepseek-v4.1-flash-1017-free`, and base
+`https://api.tokenrouter.com/v1`. The key is the repository secret
+`TOKENROUTER_API_KEY`. When that secret is unset the job succeeds and
+writes a notice. The workflow does not print the secret. Agents that are
+not on the runner's `PATH` are reported unavailable. `--install` is not
+passed.
+
 ## Out of scope
 
-Real-agent runs (k=5 on a cheap model) and A/B tests of the skill against
-a new mechanism are periodic. They need a model API and the network, and
-this tree does not run them. The CI gate is the fixture harness only.
+Gemini stays out until this provider has a working `generateContent`
+endpoint, or Gemini CLI can be pointed at an OpenAI-compatible base this
+runner can target. Codex stays out until this provider accepts Responses
+requests that include `tool_choice` and `reasoning`. The CI gates are the
+two fixture harnesses. The weekly workflow is opt-in and does not gate a
+pull request. The suggested acceptance targets are not met on the
+fixtures, as [Auto-link pipeline](#auto-link-pipeline) records. Issue
+#284 stays open.

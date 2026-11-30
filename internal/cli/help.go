@@ -95,7 +95,7 @@ func limitsHelp() string {
 	return fmt.Sprintf(`Resource limits apply to OTLP/HTTP, OTLP/gRPC, and the UI. Each flag overrides the matching environment variable. Omitting both uses the default. 0 is rejected; it does not disable the limit.
 
   --max-conns N              concurrent connections on each listener (default %d; SDF_MAX_CONNS)
-  --max-conns-per-ip N       of those, from one remote address (default %d; SDF_MAX_CONNS_PER_IP)
+  --max-conns-per-ip N       of those, from one remote address (default %d; SDF_MAX_CONNS_PER_IP). Not applied on a loopback --host unless this flag or SDF_MAX_CONNS_PER_IP is set. The UI still applies it. 0.0.0.0 keeps it.
   --max-conns-per-token N    authenticated requests in flight, not idle connections (default %d; SDF_MAX_CONNS_PER_TOKEN)
   --max-body-bytes N         one request body, including after gzip (default %d; SDF_MAX_BODY_BYTES)
   --max-inflight-bytes N     bytes buffered at once (default %d; SDF_MAX_INFLIGHT_BYTES)
@@ -160,7 +160,7 @@ the only command that calls the network for prices.
 const decisionHelp = `Records decisions and the links between decisions, sessions, commits, and
 pull requests in the same SQLite file as sdf serve.
 
-  add      sdf decision add --id ID --statement TEXT --status hypothesis|decision [--decided-by LOGIN] [--category architecture|policy|product|implementation|operations]
+  add      sdf decision add --id ID --statement TEXT --status hypothesis|decision [--decided-by LOGIN] [--category architecture|policy|product|implementation|operations] [--path GLOB]
   link     sdf decision link --relation REL --from KIND:REF --to KIND:REF
   list     sdf decision list [--json] [--session ID] [--category architecture|policy|product|implementation|operations|none]
   graph    sdf decision graph [--json]
@@ -169,8 +169,10 @@ pull requests in the same SQLite file as sdf serve.
   retract  sdf decision retract --id ID [--reason TEXT]
   audit    sdf decision audit [--json] [--since RFC3339] [--until RFC3339]
   recall   sdf decision recall [--json] [--since DURATION|RFC3339] [--until RFC3339]
-  pre-push run by the git pre-push hook: warns about pushed commits with no decision
-Run sdf decision <add|link|list|graph|brief|check|retract|audit|recall|pre-push> --help for the flags.`
+  scope    sdf decision scope --id ID --path GLOB...
+  touches  sdf decision touches (--range A..B | --paths -)
+  pre-push run by the git pre-push hook: warns about pushed commits with no decision, and about changed file names that match an active decision's paths
+Run sdf decision <add|link|list|graph|brief|check|retract|audit|recall|scope|touches|pre-push> --help for the flags.`
 
 const auditHelp = `Checks the hash-chained ledger that sdf task declare --ledger and sdf verify
 --ledger append to.

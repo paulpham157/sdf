@@ -37,6 +37,20 @@ func Allowed(hostHeader, bindPort string, names ...string) bool {
 	return false
 }
 
+// ServeLoopback reports whether host is a loopback bind for sdf serve.
+// The set is 127.0.0.1, localhost, and ::1, the same names the serve
+// command uses before it warns about a public listener. Unspecified
+// addresses (0.0.0.0, ::) are not in that set. Other loopback IPs, such
+// as 127.0.0.2, are not either: serve warns on those too.
+func ServeLoopback(host string) bool {
+	switch host {
+	case "127.0.0.1", "localhost", "::1":
+		return true
+	default:
+		return false
+	}
+}
+
 // Loopback reports whether a listen address is loopback. Unspecified
 // addresses (0.0.0.0, ::) are not loopback: the operator bound the port
 // beyond localhost.

@@ -48,7 +48,7 @@ no API key or network connection.
   tokens or duration. A model with no published price is `unknown`, not
   zero
 - Decision records you write down (`sdf decision add`, `link`, `list`,
-  `graph`, `brief`, `check`, `retract`, `audit`, `pre-push`): who decided, alternatives,
+  `graph`, `brief`, `check`, `retract`, `audit`, `scope`, `touches`, `pre-push`): who decided, alternatives,
   links to sessions and commits, and a read-only graph in the UI
 - Prompt, response, tool, and error text is dropped before storing, for
   every agent, unless you opt in with `--store-content`
@@ -125,7 +125,7 @@ Every command prints its flags with `--help` (or `sdf help <command>`).
 | `sdf serve` | Receive OTLP, store it in local SQLite, and serve the UI |
 | `sdf init` | Print or write the settings that point an agent at the receiver |
 | `sdf summary` | Print sessions: duration, tokens, tool calls, and cost |
-| `sdf decision` | Record, link, list, graph, brief, check, retract, audit, or pre-push decisions (`add`, `link`, `list`, `graph`, `brief`, `check`, `retract`, `audit`, `pre-push`) |
+| `sdf decision` | Record, link, list, graph, brief, check, retract, audit, scope, check path touches, or pre-push decisions (`add`, `link`, `list`, `graph`, `brief`, `check`, `retract`, `audit`, `scope`, `touches`, `pre-push`) |
 | `sdf audit` | Verify or print the head of the optional hash-chained ledger (`verify`, `head`) |
 | `sdf task` | Declare or show a task's acceptance criteria (`declare`, `show`) |
 | `sdf verify` | Run a declared task's checks against a commit |
@@ -153,6 +153,33 @@ about pushed commits that implement no decision
 Details are in [docs/outcomes.md](docs/outcomes.md).
 
 Authentication is off by default; keep the binds on localhost.
+
+## Decision recall
+
+`sdf decision recall` reports unlabeled link recall from the local store.
+It does not call a model. `--since 24h` is the daily proxy; a sample cron
+line and a systemd user timer are in `docs/examples/`. Live runs, the LLM
+judge, harness A/B, and real-session review are `go run ./cmd/sdf-recall`.
+CI gates the fixture harness only. The weekly live workflow is opt-in and
+is not a pull-request check. With no API key a live run does not call a
+model. `--judge`, `--judge-cases`, and `--propose-sessions` read
+`TOKENROUTER_API_KEY` (or `--judge-key-env`) only when that mode is on.
+The key is not a flag.
+
+```bash
+export TOKENROUTER_API_KEY=...
+go run ./cmd/sdf-recall --harness skill-only --json > skill-only.json
+go run ./cmd/sdf-recall --harness autolink --json > autolink.json
+go run ./cmd/sdf-recall --compare skill-only.json,autolink.json
+go run ./cmd/sdf-recall --export-sessions sdf-recall-sessions --limit 50
+```
+
+`--judge-provider` is `openai` (default `https://api.tokenrouter.com/v1`)
+or `anthropic` (default `https://api.tokenrouter.com`). `--judge-model`
+defaults to `deepseek/deepseek-v4.1-flash-1017-free`. Judge scores are a
+second block; they do not replace the exact-matcher scores. Flags,
+the rubric, and the A/B table are in
+[docs/recall.md](docs/recall.md).
 
 ## Configuration
 
@@ -207,7 +234,7 @@ The GitHub Action runs `sdf verify`; it does not open a ledger today.
 | [docs/receiver.md](docs/receiver.md) | The receiver, content storage, the UI, `sdf init`, and the git hooks |
 | [docs/summary.md](docs/summary.md) | How a session is summarized, and how cost is computed |
 | [docs/outcomes.md](docs/outcomes.md) | Linking a session to a commit or pull request, decision records, and the local budget |
-| [docs/design/decision-category.md](docs/design/decision-category.md) | Optional `category` (unset is SQL `NULL`, displayed as `implementation`) and `decided_by` as a team member's GitHub login. Phase 1 is implemented |
+| [docs/design/decision-category.md](docs/design/decision-category.md) | Optional `category` (unset is SQL `NULL`, displayed as `implementation`) and `decided_by` as a team member's GitHub login. A login is a locked brief constraint, the same as legacy `user`, unless it was taken from the OS username. The exact word `agent` is not |
 | [docs/adr/README.md](docs/adr/README.md) | Architecture decision records for the project. [ADR 0001](docs/adr/0001-diagram-tool-excalidraw-vs-tldraw.md) proposes keeping tldraw for the documentation diagrams |
 | [docs/security.md](docs/security.md) | Permissions on the SQLite store and ledger files |
 | [skills/README.md](skills/README.md) | The `sdf-decisions` agent skill: record choices with `sdf decision`, run `scripts/brief` (or `sdf decision brief`) at session start, and run `scripts/check` (or `sdf decision check`) before a push, merge, release, deploy, or architecture change |

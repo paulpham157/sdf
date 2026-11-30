@@ -193,10 +193,18 @@
   not post (receiver down, no token, older hook), pre-push still accepts the
   trailer locally, and audit will not until the edge exists. The check reads
   that one trailer from the commit message locally, the same way post-commit
-  does. It does not look
-  at which constraints a commit touches
-  ([#305](https://github.com/paulpham157/sdf/issues/305)). The store path is fixed when the hook
-  is installed (`--db`) or taken from `SDF_PRE_PUSH_DB`; without either the
+  does, and file names of pushed commits only, never content
+  ([#305](https://github.com/paulpham157/sdf/issues/305)). A path match warns
+  and does not block, even with `sdf.prePush=block`; `sdf.prePushTouches off`
+  silences it. Superseded globs are not inherited, globs are not removed,
+  content and symbols are not read, and the overview charts still do not
+  plot touch counts. A large or slow store can spend the 5 second budget
+  before the warning is printed; the check then skips and the push
+  continues, and the same skip happens when one git listing is larger
+  than 32 MiB. A trailing `/` matches paths inside that directory, not a
+  file of the same name, because the check sees file names only. The
+  store path is fixed when the hook is installed (`--db`) or taken from
+  `SDF_PRE_PUSH_DB`; without either the
   check is skipped with a note. A hook installed by an older sdf has no
   pre-push; run `sdf init --git-hooks --db PATH` again. Tested with real
   pushes to a local bare remote, not against a hosting service or from inside
@@ -207,7 +215,7 @@
   do not list every audit finding, do not include `SDF-Decision` trailers
   in recall (those are not stored; see
   [#281](https://github.com/paulpham157/sdf/issues/281)), and do not plot
-  constraint-touch metrics
+  path-touch warnings from the pre-push check
   ([#305](https://github.com/paulpham157/sdf/issues/305)).
   `GET /api/overview-charts`, `GET /api/summary`, and `GET /api/snapshot`
   read through a separate read-only connection and do not hold the
@@ -231,19 +239,30 @@
   generation the cache treats the greater record id as the newer
   snapshot, so a lower max id after a delete looks older and does not
   replace the cached report.
-- Decision and link recall against a live agent is not run in CI. The
-  deterministic gate is the skill-only baseline on synthetic fixtures
-  (`internal/decision/recall/fixtures`): decision recall 0/7, link recall
-  0/6, precision undefined, because SDF does not infer a decision from
-  telemetry. Issue #284's target (link recall at least 95 percent, precision
-  drop at most 5 points) is not this gate. Auto-link of `sdf.git.commit`
-  is on main (`decision.AutoLinkGitCommits`,
-  [#323](https://github.com/paulpham157/sdf/pull/323)); the harness does
-  not call it, so the measured baseline stays skill-only. Runs with k=5 on a
-  cheap model, and A/B tests, are periodic and are not in this tree. See
-  [docs/recall.md](../docs/recall.md). `sdf decision recall` reports the unlabeled
-  proxy (`commits_linked / commits_in_decision_sessions`) from the local
-  store.
+- Decision and link recall against a live agent is not a pull-request
+  check. The deterministic gates are two snapshots on the synthetic
+  fixtures (`internal/decision/recall/fixtures`). Skill-only is decision
+  recall 0/7 and link recall 0/6, precision undefined, because SDF does
+  not infer a decision from telemetry. `AutoLink` runs
+  `decision.AutoLinkGitCommits` on the same fixtures
+  ([#323](https://github.com/paulpham157/sdf/pull/323)). Those fixtures
+  have no `SDF-Decision` trailer and no stored decision, so the measured
+  auto-link floors are the same 0/7 and 0/6. The A/B delta is 0 and is
+  not significant at 95%. Issue #284's targets (link recall at least 95
+  percent, a significant decision-recall gain, precision drop at most 5
+  points) are not met on the fixtures. `go run ./cmd/sdf-recall` can
+  drive the agent CLIs, and `--judge` / `--compare` add LLM labels and an
+  A/B table. `--compare` also accepts the harness JSON from `--harness`.
+  `--export-sessions`, `--propose-sessions`, and `--score-review` export
+  up to 50 local sessions, ask the judge for labels, and score a file a
+  person has accepted or overridden. Bodies are omitted unless
+  `--content` is set. Real session text is not committed. A weekly
+  Actions workflow runs the live command with the judge when the
+  repository secret `TOKENROUTER_API_KEY` is set, and succeeds with a
+  notice when it is not. That workflow is not part of PR CI. See
+  [docs/recall.md](../docs/recall.md). `sdf decision recall --since 24h`
+  is the daily unlabeled proxy and does not use the network. Issue #284
+stays open.
 - With a receiver token, a hook authenticates only when `SDF_OTLP_TOKEN` or
   `SDF_OTLP_TOKEN_FILE` is in the environment of the agent or `git` that
   runs it; an agent started from a desktop launcher or a GUI git client may
