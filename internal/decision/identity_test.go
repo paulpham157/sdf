@@ -81,7 +81,9 @@ func TestExecCommandDropsStdoutHeldPastWaitDelay(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("sh not on PATH")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	// Longer than the 1.5s bound so a missed WaitDelay waits out sleep 2 and
+	// the assertion fails, instead of the context deadline hiding it.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	start := time.Now()
 	// sleep 2 outlasts WaitDelay and exits on its own if the group is not killed.
@@ -90,8 +92,31 @@ func TestExecCommandDropsStdoutHeldPastWaitDelay(t *testing.T) {
 	if err == nil {
 		t.Fatal("a child holding stdout succeeded")
 	}
-	if elapsed < 350*time.Millisecond || elapsed > 8*time.Second {
+	if elapsed < 350*time.Millisecond || elapsed > 1500*time.Millisecond {
 		t.Fatalf("WaitDelay did not bound the held pipe: %s (%v)", elapsed, err)
+	}
+}
+
+// A child that calls setsid leaves the process group, so the deadline does
+// not kill it. WaitDelay still drops the pipe it holds. The context is the
+// short lookup deadline; the bound stays under the leftover sleep.
+func TestExecCommandSetsidChildStillDropsStdout(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not on PATH")
+	}
+	if _, err := exec.LookPath("setsid"); err != nil {
+		t.Skip("setsid not on PATH")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := ExecCommand(ctx, "sh", "-c", "setsid sleep 2 & echo held")
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("a setsid child holding stdout succeeded")
+	}
+	if elapsed < 200*time.Millisecond || elapsed > 1500*time.Millisecond {
+		t.Fatalf("setsid child was not bounded by WaitDelay: %s (%v)", elapsed, err)
 	}
 }
 

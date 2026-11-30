@@ -1481,6 +1481,8 @@
     return "";
   }
 
+  let dgMarkCacheKey = null;
+  let dgMarkCacheMap = null;
   function dgBadgeMarks(nodes) {
     const logins = [];
     (nodes || []).forEach(function (node) {
@@ -1488,6 +1490,10 @@
       if (!by || by === "user" || by === "agent" || logins.indexOf(by) >= 0) return;
       logins.push(by);
     });
+    // Replay redraws the canvas on every step. The marks depend only on
+    // the login list, so a step that adds no login reuses the last map.
+    const cacheKey = logins.join("\0");
+    if (cacheKey === dgMarkCacheKey && dgMarkCacheMap) return dgMarkCacheMap;
     const marks = { user: "U", agent: "A" };
     const used = { U: true, A: true };
     function clashes(by, n) {
@@ -1535,6 +1541,8 @@
       if (!mark) mark = dgTakeMark(used);
       marks[by] = mark;
     });
+    dgMarkCacheKey = cacheKey;
+    dgMarkCacheMap = marks;
     return marks;
   }
 
@@ -2040,7 +2048,7 @@
         swatch["aria-label"] = mark;
       } else swatch["aria-hidden"] = "true";
       const props = { class: "dg-key-label" + (mark ? " login" : ""), title: full, "aria-label": full };
-      return h("li", null, [
+      return h("li", cls === "login" ? { class: "login" } : null, [
         h("span", swatch, mark ? [mark] : []),
         h("span", props, [full]),
       ]);
@@ -3340,9 +3348,16 @@
           // child holds focus. Escape still closes an open node panel.
           if (event.target && event.target.closest && event.target.closest(".dg-key") && key !== "Escape") {
             const keyEl = event.target.closest(".dg-key");
+            // The summary is out of the tab order, so Enter and Space on
+            // the key itself open and close it.
+            if (key === "Enter" || key === " ") {
+              event.preventDefault();
+              keyEl.open = !keyEl.open;
+              return;
+            }
             if (key === "ArrowDown" || key === "ArrowUp" || key === "PageDown" || key === "PageUp" || key === "Home" || key === "End") {
               event.preventDefault();
-              const line = 16;
+              const line = 40;
               const page = keyEl.clientHeight || 0;
               const max = Math.max(0, (keyEl.scrollHeight || 0) - page);
               let top = keyEl.scrollTop || 0;

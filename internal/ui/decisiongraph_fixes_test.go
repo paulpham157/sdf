@@ -536,6 +536,9 @@ func TestLoginsFilterMutesLegacyAndTicksLogins(t *testing.T) {
 	if !strings.Contains(css, "max-height: 64px") || !strings.Contains(css, "overflow: auto") || !strings.Contains(css, ".dg-key-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }") {
 		t.Error("legend key can grow over the nodes")
 	}
+	if !strings.Contains(css, ".dg-key li.login { grid-column: 1 / -1; }") {
+		t.Error("a login row does not span the key")
+	}
 	if !strings.Contains(css, ".dg-tick-unset { fill: var(--sdf-color-bg); stroke: var(--sdf-color-text); }") {
 		t.Error("empty decided_by tick is not distinct from the agent tick")
 	}
@@ -770,7 +773,7 @@ func TestLegendKeyArrowsStayInTheKey(t *testing.T) {
 	if res.KeyScroll == 0 {
 		t.Fatal("ArrowDown left the key scrollTop at 0")
 	}
-	paged := renderPage(t, srv, "#/decisions", "focus=.dg-key,key=PageDown,key=ArrowUp")
+	paged := renderPage(t, srv, "#/decisions", "focus=.dg-key,key=PageDown,key=PageDown,key=ArrowUp")
 	if paged.Hash != "#/decisions" {
 		t.Fatalf("arrows in the key walked the graph: %s", paged.Hash)
 	}
@@ -780,6 +783,22 @@ func TestLegendKeyArrowsStayInTheKey(t *testing.T) {
 	closed := renderPage(t, srv, "#/decisions/ch-capture/capture", "focus=.dg-key,key=Escape")
 	if closed.Hash != "#/decisions/ch-capture" {
 		t.Fatalf("Escape in the key left the node open: %s", closed.Hash)
+	}
+	for _, key := range []string{"Enter", " "} {
+		closedKey, found := detailsState(renderPage(t, srv, "#/decisions", "").Markup, ">Key")
+		if !found || closedKey {
+			t.Fatalf("%q: key did not start collapsed (found %v open %v)", key, found, closedKey)
+		}
+		opened := renderPage(t, srv, "#/decisions", "focus=.dg-key,key="+key)
+		open, found := detailsState(opened.Markup, ">Key")
+		if !found || !open {
+			t.Fatalf("%q did not open the key", key)
+		}
+		shut := renderPage(t, srv, "#/decisions", "focus=.dg-key,key="+key+",key="+key)
+		open, found = detailsState(shut.Markup, ">Key")
+		if !found || open {
+			t.Fatalf("%q did not close the key", key)
+		}
 	}
 	moved := renderPage(t, srv, "#/decisions", `key=ArrowDown@[data-node="capture"]`)
 	if moved.Hash == "#/decisions" {
