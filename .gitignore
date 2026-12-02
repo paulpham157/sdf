@@ -31,3 +31,6 @@ __pycache__/
 /tests/docs-a11y/output/
 /tests/docs-a11y/test-results/
 /tests/docs-a11y/playwright-report/
+
+# Docs diagram render (@excalidraw/cli). Lockfile is committed.
+/docs/diagrams/node_modules/

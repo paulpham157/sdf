@@ -1,0 +1,16 @@
+{
+  "name": "sdf-docs-diagrams",
+  "private": true,
+  "description": "Headless render for docs/diagrams/*.excalidraw via @excalidraw/cli. Not a runtime dependency of sdf.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "render": "node render.mjs",
+    "check": "node render.mjs --check"
+  },
+  "dependencies": {
+    "@excalidraw/cli": "1.2.0"
+  }
+}

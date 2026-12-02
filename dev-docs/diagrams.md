@@ -1,25 +1,53 @@
 # Diagrams
 
-These drawings follow the Go and workflow code on `origin/main` at
-`80ccd255ffc98cf53376773c55aadcf9ef81da7e`. Where a document used to
-disagree with the code, the drawing shows the code.
+These drawings follow the Go and workflow code on `origin/main`. Where a
+document used to disagree with the code, the drawing shows the code.
 
-Each entry is a tldraw document (`.tldr`) and a PNG of the same boxes
-and labels. The official tldraw file extension is `.tldr`, not
-`.tldraw`.
+Most entries are still a tldraw document (`.tldr`) and a hand-exported
+PNG. [ADR 0002](../docs/adr/0002-diagram-tool-excalidraw-ci.md) moves
+figures to Excalidraw with a headless CI render. The first converted
+figure is `12-claude-code-spans` (`.excalidraw` plus PNG). Convert a
+figure when it next changes; do not keep editing its `.tldr`.
 
-The `.tldr` sources and the PNG renders stay in `docs/diagrams/`. The
-user guides embed those images. This file is the authoring index for
+The sources and the PNG renders stay in `docs/diagrams/`. The user
+guides embed those images. This file is the authoring index for
 contributors.
 
-The checked-in PNG is a 2× render, 1152 pixels wide, meant to sit in
-the docs column at about 576 CSS pixels. The background is `#F6F1E8`.
-Text is charcoal `#2F3640`. A rust stroke `#C65A2E` marks one
+The checked-in PNG is a 2× render, about 1152 pixels wide, meant to sit
+in the docs column at about 576 CSS pixels. The background is
+`#F6F1E8`. Text is charcoal `#2F3640`. A rust stroke `#C65A2E` marks one
 highlighted step. Secondary ink is `#4E5864`, which stays at or above
 4.5:1 on that cream. There is no second title inside the picture; the
 page heading is the title.
 
-## Open and edit
+## Open and edit (Excalidraw)
+
+For a figure that already has a `.excalidraw` file:
+
+1. Open [excalidraw.com](https://excalidraw.com) or the
+   [Excalidraw VS Code extension](https://marketplace.visualstudio.com/items?itemName=pomdtr.excalidraw-editor).
+2. Load the `.excalidraw` file. Keep roughness **0** (architect), canvas
+   `#F6F1E8`, text `#2F3640`, highlight `#C65A2E`, secondary `#4E5864`.
+3. Save the JSON next to the PNG.
+4. From the repo root, with Node 22+ and Chromium (or
+   `EXCALIDRAW_BROWSER_PATH`):
+
+```bash
+make diagrams        # write PNGs
+make diagrams-check  # fail if a committed PNG drifts (CI gate)
+```
+
+`docs/diagrams` pins `@excalidraw/cli` 1.2.0. The Docs workflow runs
+`npm run check` with Playwright Chromium: render must succeed, the cream
+corner must stay `#F6F1E8`, and width/height must stay within 32×64
+pixels of the committed PNG (font metrics can shift a little across
+CPU architectures). Bytes still differ across browsers; after editing
+a scene, run `make diagrams` and commit the new PNG.
+`SDF_DIAGRAMS_STRICT=1` (or `npm run check -- --strict`) adds a byte
+hash compare when you are on the same browser stack. Do not add
+`mkdocs-excalidraw`. Keep each flag on its own line.
+
+## Open and edit (tldraw, until converted)
 
 1. Open [tldraw](https://www.tldraw.com).
 2. Use **File → Open** and choose the `.tldr` file (or drag it onto the
@@ -28,14 +56,11 @@ page heading is the title.
 4. Re-export a PNG at 2×, about 1152 pixels wide, on `#F6F1E8`, with
    the charcoal and rust colors above. tldraw.com’s own export uses its
    default blue, purple, green, and orange, so do not check that file
-   in unchanged. Keep each flag (`--task-ref`, `--task-hash`,
-   `--no-data-dir`, and the rest) on its own line.
+   in unchanged. Prefer converting the figure to Excalidraw instead of
+   extending the `.tldr`.
 
 The [tldraw VS Code extension](https://marketplace.visualstudio.com/items?itemName=tldraw-org.tldraw-vscode)
-also opens `.tldr` files.
-
-`docs/diagrams/` does not include a render toolchain. Keep the `.tldr`
-and `.png` names in lockstep.
+also opens `.tldr` files. Keep the source and `.png` names in lockstep.
 
 ## Diagrams
 
@@ -154,7 +179,7 @@ The default beta span tree: `claude_code.interaction` with
 `llm_request` and `tool` children. Hook is not in this tree.
 
 - Source: `docs/agents.md` (Claude Code); the default keep-list in `docs/summary.md`
-- Files: [12-claude-code-spans.tldr](../docs/diagrams/12-claude-code-spans.tldr), [12-claude-code-spans.png](../docs/diagrams/12-claude-code-spans.png)
+- Files: [12-claude-code-spans.excalidraw](../docs/diagrams/12-claude-code-spans.excalidraw), [12-claude-code-spans.png](../docs/diagrams/12-claude-code-spans.png) (Excalidraw prototype; `.tldr` kept for comparison until removed)
 - Embedded in: [agents.md](../docs/agents.md)
 
 ### 13 Grok spans

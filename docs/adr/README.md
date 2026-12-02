@@ -10,7 +10,8 @@ directory does not change runtime behavior by itself.
 
 | Record | Status | Recommendation |
 | --- | --- | --- |
-| [Diagram tool: Excalidraw and tldraw](0001-diagram-tool-excalidraw-vs-tldraw.md) | Proposed | Keep tldraw for the documentation diagrams |
+| [Diagram tool: Excalidraw and tldraw](0001-diagram-tool-excalidraw-vs-tldraw.md) | Superseded by 0002 | Keep tldraw (historical) |
+| [Diagram tool: Excalidraw with CI render](0002-diagram-tool-excalidraw-ci.md) | Proposed | Move docs figures to Excalidraw; render PNGs in CI |
 
 ## How this differs from a design spec
 
@@ -21,10 +22,10 @@ It specifies a schema, a CLI flag, and phased work, and it leaves the
 code unchanged until a later change implements that spec.
 
 An ADR here is about the project: tools, docs, and contributor
-workflow. [ADR 0001](0001-diagram-tool-excalidraw-vs-tldraw.md) asks
-which drawing tool should own `docs/diagrams/`. It does not add a field
-to the decision store, and it does not describe the Decisions graph in
-the UI. That graph is built from stored records by
+workflow. [ADR 0002](0002-diagram-tool-excalidraw-ci.md) asks how
+`docs/diagrams/` is authored and rendered. It does not add a field to
+the decision store, and it does not describe the Decisions graph in the
+UI. That graph is built from stored records by
 `internal/decisiongraph`. The same MADR template is prior art in the
 category spec, where it is one of several public formats that do not
 define sdf's category enum. Here MADR is only the document layout.
