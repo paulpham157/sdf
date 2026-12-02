@@ -167,8 +167,8 @@ check decisions. Record user-visible changes in `CHANGELOG.md` under
 | [dev-docs/gaps.md](dev-docs/gaps.md) | Known limits of the collector and the summary |
 | [dev-docs/research/session-boundary.md](dev-docs/research/session-boundary.md) | How each agent marks session open and close |
 | [dev-docs/research/user-prompt-extraction.md](dev-docs/research/user-prompt-extraction.md) | How to separate user-typed prompt text from harness text. Local transcript shapes for the eight agents were checked live on 2026-11-27 (Linux, non-interactive); some rows remain needs verification. The experimental filter is `internal/promptextract`. |
-| [dev-docs/diagrams.md](dev-docs/diagrams.md) | How to open, edit, and re-export the tldraw diagrams. The `.tldr` sources and PNG renders stay in `docs/diagrams/` because the user guides embed them. |
-| [docs/adr/README.md](docs/adr/README.md) | Architecture decision records. [ADR 0001](docs/adr/0001-diagram-tool-excalidraw-vs-tldraw.md) proposes keeping tldraw for those diagrams. |
+| [dev-docs/diagrams.md](dev-docs/diagrams.md) | How to open, edit, and render the documentation diagrams. Figures are moving to Excalidraw with `make diagrams`; remaining `.tldr` pairs stay until converted. PNGs stay in `docs/diagrams/` because the user guides embed them. |
+| [docs/adr/README.md](docs/adr/README.md) | Architecture decision records. [ADR 0002](docs/adr/0002-diagram-tool-excalidraw-ci.md) moves docs figures to Excalidraw with CI render (supersedes [ADR 0001](docs/adr/0001-diagram-tool-excalidraw-vs-tldraw.md)). |
 
 When a limit or a session-boundary fact changes, update the matching file
 here and the user guide in `docs/` that describes the behavior. When the

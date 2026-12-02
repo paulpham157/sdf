@@ -1,6 +1,6 @@
 # Diagram tool: keep tldraw, or move the docs diagrams to Excalidraw
 
-- Status: Proposed
+- Status: Superseded by [0002-diagram-tool-excalidraw-ci.md](0002-diagram-tool-excalidraw-ci.md)
 - Date: 2026-11-26
 
 ## Context

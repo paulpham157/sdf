@@ -14,6 +14,10 @@ on:
       - "design/tokens.json"
       - "design/tokens.py"
       - "tests/docs-a11y/**"
+      - "docs/diagrams/package.json"
+      - "docs/diagrams/package-lock.json"
+      - "docs/diagrams/render.mjs"
+      - "docs/diagrams/*.excalidraw"
       - "mkdocs.yml"
       - "mkdocs_hooks.py"
       - "requirements-docs.txt"
@@ -27,6 +31,10 @@ on:
       - "design/tokens.json"
       - "design/tokens.py"
       - "tests/docs-a11y/**"
+      - "docs/diagrams/package.json"
+      - "docs/diagrams/package-lock.json"
+      - "docs/diagrams/render.mjs"
+      - "docs/diagrams/*.excalidraw"
       - "mkdocs.yml"
       - "mkdocs_hooks.py"
       - "requirements-docs.txt"
@@ -73,6 +81,39 @@ jobs:
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site
+
+  diagrams:
+    name: diagrams render
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            docs/diagrams/package-lock.json
+            tests/docs-a11y/package-lock.json
+      - name: Install diagram renderer
+        working-directory: docs/diagrams
+        run: npm ci
+      - name: Install Playwright Chromium
+        working-directory: tests/docs-a11y
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Check Excalidraw PNGs
+        working-directory: docs/diagrams
+        env:
+          EXCALIDRAW_NO_UPDATE_NOTIFIER: "1"
+        run: |
+          BROWSER="$(node -e "process.chdir('../tests/docs-a11y'); console.log(require('playwright').chromium.executablePath())")"
+          test -x "$BROWSER"
+          export EXCALIDRAW_BROWSER_PATH="$BROWSER"
+          npm run check
 
   contrast:
     name: docs contrast
@@ -121,7 +162,7 @@ jobs:
     name: deploy docs
     # workflow_dispatch from a non-main branch must not publish the live site.
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: [build, contrast]
+    needs: [build, contrast, diagrams]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -226,7 +226,7 @@ claude_code.interaction
 
 [![Claude Code default beta span tree: claude_code.interaction with llm_request and tool children; hook is not in this tree.](diagrams/12-claude-code-spans.png)](diagrams/12-claude-code-spans.png)
 
-Source: [12-claude-code-spans.tldr](diagrams/12-claude-code-spans.tldr) (open in [tldraw](https://www.tldraw.com); the official file extension is `.tldr`).
+Source: [12-claude-code-spans.excalidraw](diagrams/12-claude-code-spans.excalidraw) (open in [Excalidraw](https://excalidraw.com); PNG from `npm run render` under `docs/diagrams`).
 
 `claude_code.hook` is not part of that default hierarchy. It requires detailed
 beta tracing (`ENABLE_BETA_TRACING_DETAILED` and `BETA_TRACING_ENDPOINT`),

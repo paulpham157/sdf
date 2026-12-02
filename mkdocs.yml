@@ -140,7 +140,8 @@ nav:
     - Storage concurrency: design/storage-concurrency.md
     - Architecture decisions:
       - Index: adr/README.md
-      - Diagram tool: adr/0001-diagram-tool-excalidraw-vs-tldraw.md
+      - Diagram tool (tldraw, superseded): adr/0001-diagram-tool-excalidraw-vs-tldraw.md
+      - Diagram tool (Excalidraw CI): adr/0002-diagram-tool-excalidraw-ci.md
     - Agent skills: skills/README.md
     - sdf-decisions skill: skills/sdf-decisions/SKILL.md
     - sdf-decisions scripts: skills/sdf-decisions/scripts/index.md

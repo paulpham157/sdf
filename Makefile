@@ -5,7 +5,7 @@ BINARY ?= sdf
 # this target runs the same release as a module.
 STATICCHECK_MODULE := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 
-.PHONY: build test vet vuln clean fmt-check staticcheck race e2e bench-concurrency docs docs-serve
+.PHONY: build test vet vuln clean fmt-check staticcheck race e2e bench-concurrency docs docs-serve diagrams diagrams-check
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o $(BINARY) ./cmd/sdf
@@ -55,4 +55,15 @@ docs:
 
 docs-serve:
 	NO_MKDOCS_2_WARNING=1 $(MKDOCS) serve
+
+# Headless PNG render for docs/diagrams/*.excalidraw (@excalidraw/cli).
+# Needs Node 22+ and Chromium (or EXCALIDRAW_BROWSER_PATH). CI uses Linux
+# Chromium; commit the PNG that `make diagrams-check` accepts there.
+diagrams:
+	npm --prefix docs/diagrams ci
+	npm --prefix docs/diagrams run render
+
+diagrams-check:
+	npm --prefix docs/diagrams ci
+	npm --prefix docs/diagrams run check
 
