@@ -205,9 +205,10 @@ uses `--sdf-color-border-strong` (4.21:1).
 
 The graph never relies on color alone: chosen is also heavier, not-taken and
 future are dashed with different rhythms, conflict has the crack pattern,
-locked has the hatch, ending has the double border, and an empty
-`decided_by` replay tick is a square. The key on the Decisions tab keeps
-showing those shapes.
+locked has the hatch, and ending has the double border. The key on the
+Decisions tab keeps showing those shapes. An empty `decided_by` replay
+tick is a square on the track, distinct from the filled `user` and hollow
+`agent` circles; that mark is on the scrubber, not in the key.
 
 ### Charts (replaces the green/amber series from #318)
 
