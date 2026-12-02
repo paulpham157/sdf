@@ -110,7 +110,7 @@ jobs:
         env:
           EXCALIDRAW_NO_UPDATE_NOTIFIER: "1"
         run: |
-          BROWSER="$(node -e "process.chdir('../tests/docs-a11y'); console.log(require('playwright').chromium.executablePath())")"
+          BROWSER="$(cd "${GITHUB_WORKSPACE}/tests/docs-a11y" && node -e "console.log(require('playwright').chromium.executablePath())")"
           test -x "$BROWSER"
           export EXCALIDRAW_BROWSER_PATH="$BROWSER"
           npm run check

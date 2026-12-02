@@ -97,6 +97,6 @@ Option 3. Supersede ADR 0001.
 ## Links
 
 - Issue: <https://github.com/paulpham157/sdf/issues/348>
-- Authoring: [dev-docs/diagrams.md](../../dev-docs/diagrams.md)
+- Authoring: [dev-docs/diagrams.md](https://github.com/paulpham157/sdf/blob/main/dev-docs/diagrams.md)
 - Prior record: [ADR 0001](0001-diagram-tool-excalidraw-vs-tldraw.md)
 - Excalidraw CLI render: <https://plus.excalidraw.com/docs/cli/rendering>
