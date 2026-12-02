@@ -7,6 +7,7 @@
 [![PR CI](https://github.com/paulpham157/sdf/actions/workflows/pr.yml/badge.svg)](https://github.com/paulpham157/sdf/actions/workflows/pr.yml)
 [![Go](https://img.shields.io/github/go-mod/go-version/paulpham157/sdf?logo=go)](go.mod)
 [![License](https://img.shields.io/github/license/paulpham157/sdf)](LICENSE)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/paulpham157/sdf)
 
 A local OpenTelemetry collector and decision ledger for coding agents.
 
