@@ -40,3 +40,6 @@ in the repository. The index is in `CONTRIBUTING.md`. Skill pages live
 in `skills/` and are published under Reference. Record user-visible
 changes in `CHANGELOG.md` under `[Unreleased]`. When behavior changes,
 update the doc that describes it rather than growing the README.
+
+`CONTRIBUTING.md` holds the command list, how to build from a clone, and
+which of these to read first.
