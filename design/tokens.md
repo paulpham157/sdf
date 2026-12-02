@@ -201,11 +201,14 @@ uses `--sdf-color-border-strong` (4.21:1).
 | Ending | `--sdf-graph-ending`, `-ending-soft` | green `#145C38` | 3px double border on a green tint. |
 | Muted (filtered out) | `--sdf-graph-muted-fill`, `-muted-stroke`, `-muted-text` | sunken cream, charcoal-400, charcoal | Recolored, never faded: text stays 9.57:1. |
 | Replay track | `--sdf-graph-track` | charcoal-400 | Replaces `#b9b0a0`. Past ticks use `--sdf-color-text-muted`. |
+| Empty `decided_by` (replay tick) | `--sdf-color-bg`, `--sdf-color-text` | cream fill, charcoal stroke | Square on the track (~3.13:1). Distinct from the filled `user` circle and the hollow `agent` circle. |
 
 The graph never relies on color alone: chosen is also heavier, not-taken and
 future are dashed with different rhythms, conflict has the crack pattern,
 locked has the hatch, and ending has the double border. The key on the
-Decisions tab keeps showing those shapes.
+Decisions tab keeps showing those shapes. An empty `decided_by` replay
+tick is a square on the track, distinct from the filled `user` and hollow
+`agent` circles; that mark is on the scrubber, not in the key.
 
 ### Charts (replaces the green/amber series from #318)
 

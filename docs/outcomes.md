@@ -146,14 +146,13 @@ network call. It is stored only when it is a login, not `user` or
 (`root`, `ubuntu`, `runner`, `box`, `node`, `vscode`, Windows `SYSTEM`,
 `LOCAL SERVICE`, `NETWORK SERVICE`, a name ending in `$`, and the rest of
 the same list). A denied or invalid name leaves the field empty. The
-stored OS name does not lock. `gh` has up to 3
-seconds. If it hangs or fails, `git` still gets about 500ms of its own,
-so a slow `gh` does not skip `github.user`. The add stays within a worst
-case of about 4.5 seconds: gh has 3 seconds, git has 0.5 seconds after
-that, and each killed command may take another 0.5 seconds to close its
-pipes. On Unix a timed-out lookup is killed as a process group, so a
-child of `gh` that stays in that group does not keep running. A child
-that calls `setsid` leaves the group and is not killed. Each command's stdout is capped at
+stored OS name does not lock. The worst case is about 4.5 seconds: `gh`
+has up to 3 seconds, and if it hangs or fails, `git` still gets about
+500ms of its own, so a slow `gh` does not skip `github.user`. Each killed
+command may then take another 500ms to close its pipes. On Unix a timed-out
+lookup is killed as a process group, so a child of `gh` that stays in that
+group does not keep running. A child that calls `setsid` leaves the group
+and is not killed. Each command's stdout is capped at
 64 KiB. The lookup runs only after the rest of the record validates. An explicit empty `--decided-by` stays empty
 and does not fall through. An explicit value is stored with its exact case
 and with `decided_by_source` `flag`. A case variant of the legacy words,
@@ -349,16 +348,16 @@ statement:
 
 ```text
 Decisions: 6
-ID             STATUS      CATEGORY        EFFECTIVE           DECIDED BY       RECORDED AT                       SOURCE  STATEMENT
+ID             STATUS      CATEGORY        EFFECTIVE           DECIDED BY      RECORDED AT                       SOURCE  STATEMENT
 which-db       hypothesis  implementation  active              agent (legacy)  2026-11-23T17:18:46.360788+00:00  -       Pick the store: SQLite or Postgres.
 design-schema  decision    implementation  active, blocked     agent (legacy)  2026-11-23T17:18:46.367151+00:00  -       Design the rejections schema.
-                                                                                                                       blocked by: which-db (open: which-db)
+                                                                                                                         blocked by: which-db (open: which-db)
 use-sqlite     decision    implementation  active, conflicted  user (legacy)   2026-11-23T17:18:46.373929+00:00  -       Keep the store in SQLite.
-                                                                                                                       conflicts with: use-postgres
+                                                                                                                         conflicts with: use-postgres
 use-postgres   decision    implementation  active, conflicted  agent (legacy)  2026-11-23T17:18:46.381759+00:00  -       Move the store to Postgres.
-                                                                                                                       conflicts with: use-sqlite
+                                                                                                                         conflicts with: use-sqlite
 dont-push      decision    implementation  active              user (legacy)   2026-11-23T17:18:46.390932+00:00  -       Do not push without an OK.
-                                                                                                                       refined by: push-after-ok
+                                                                                                                         refined by: push-after-ok
 push-after-ok  decision    implementation  active              user (legacy)   2026-11-23T17:18:46.397456+00:00  -       Push feature branches once the user says OK.
 
 Edges: 3
@@ -478,8 +477,8 @@ resolve it from `gh`, then `git config github.user`, then the OS username.
 Decisions: 3
 ID          STATUS      CATEGORY        EFFECTIVE              DECIDED BY      RECORDED AT                       SOURCE     STATEMENT
 use-sqlite  decision    implementation  superseded by use-wal  user (legacy)   2026-11-23T15:00:00.000000+00:00  issue 168  Store telemetry in SQLite
-                                                                                                                                     alternatives: Postgres, DuckDB
-                                                                                                                                     reason: One file, no server
+                                                                                                                            alternatives: Postgres, DuckDB
+                                                                                                                            reason: One file, no server
 pure-go     hypothesis  implementation  active                 agent (legacy)  2026-11-23T15:00:01.000000+00:00  -          The driver stays pure Go
 use-wal     decision    implementation  active                 -               2026-11-23T15:00:02.000000+00:00  -          Store telemetry in SQLite with WAL
 
@@ -632,8 +631,9 @@ sdf decision graph [--db PATH] [--json] [--prices bundled|PATH] [--repo PATH] [-
   is read as UTC, the zone the store writes; a time that cannot be read
   sorts last and is labelled "time unknown". It needs no other endpoint.
   Ticks are spaced by event order; filled is a decision stored as `user`,
-  hollow one stored as `agent`, accent one stored as a GitHub login, and a
-  small dot an edge. The legend names each login. The mark follows the
+  hollow one stored as `agent`, accent one stored as a GitHub login, a
+  square with a charcoal stroke for an empty `decided_by`, and a small
+  dot an edge. The legend names each login. The mark follows the
   stored label. sdf does not check that a person typed `user`. The label
   at the playhead reads, for example,
   `Nov 22 · 09:14 GMT+7 · agent-status · 10 of 13`: the time is in

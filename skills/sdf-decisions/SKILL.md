@@ -223,7 +223,7 @@ sdf decision list [--db PATH] [--json] [--session ID] [--category architecture|p
 
 The text table has a `CATEGORY` column after `STATUS`. An empty category prints as `implementation`. `--category` keeps a stored token. `--category implementation` also keeps a NULL category. `--category none` keeps a stored string outside the five tokens, except the text `none`, and does not keep NULL. `--session` is applied first, then `--category`. A category filter that keeps nothing prints `No decisions match.` and does not say the store is empty.
 
-`--json` is the same document as `GET /api/decisions`. Each record keeps the `status` it was recorded with (`hypothesis` or `decision`). `category` is present only when one was stored; a missing key means `implementation`. `decided_by` keeps the stored string, including `user` and `agent`. `decided_by_legacy` is true only for that pair. sdf also adds two fields that are **computed when the records are read, not stored**:
+`--json` is the same document as `GET /api/decisions`. Each record keeps the `status` it was recorded with (`hypothesis` or `decision`). `category` is present only when one was stored; a missing key means `implementation`. `decided_by` keeps the stored string, including `user` and `agent`. `decided_by_source` is `flag`, `gh`, `git`, or `os`, and it is omitted when unset. `decided_by_legacy` is true only for that pair. sdf also adds two fields that are **computed when the records are read, not stored**:
 
 - `effective_status`: `superseded` when another stored decision supersedes it, otherwise `active`.
 - `superseded_by`: the ids of the decisions that supersede it. It is omitted when the record is active. Replacement is direct, so to find the current choice, follow `superseded_by` until a record is `active`.
@@ -281,4 +281,4 @@ When you see it: if that commit really implements a recorded decision (the warni
 - `unknown reference: decision ID` from retract: no such id; check `sdf decision list`.
 - Other validation errors (bad status, bad decided-by, bad id, multi-line statement, bad relation) come back on stderr. Fix the argument and retry. A failed add writes nothing.
 
-After a successful add, link, or retract, briefly confirm the id, who decided, statement, status, alternatives and reason if any, optional source, and any links made (or that the record was left unlinked).
+After a successful add, link, or retract, briefly confirm the id, who decided, statement, status, alternatives and reason if any, the optional category, optional source, and any links made (or that the record was left unlinked).

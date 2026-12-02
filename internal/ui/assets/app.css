@@ -28,11 +28,6 @@ input:focus-visible, select:focus-visible, .dg-jump:focus-visible {
   outline-offset: 2px;
 }
 
-/* Inverse fills (current nav link, pressed filter, pressed graph-toolbar
-   button, Replay, skip link) keep this outset ring. It is drawn on the
-   page, where focus-on-inverse is 2.72:1 in light and 2.25:1 in dark.
-   An inset ring would land on the rust underline of the chips. */
-
 .skip {
   position: absolute;
   width: 1px;
@@ -572,11 +567,15 @@ footer p { margin: 0; }
   padding: 4px 10px;
   font-size: 11.5px;
 }
+.dg-key:focus-visible { outline: 2.5px solid var(--sdf-color-focus); outline-offset: 2px; }
 .dg-key summary { cursor: pointer; font-weight: var(--sdf-font-weight-semibold); }
 .dg-key ul { list-style: none; padding: 0; margin: 4px 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 3px 8px; }
 .dg-key li:last-child { grid-column: 1 / -1; color: var(--sdf-color-text-muted); }
+.dg-key li.login { grid-column: 1 / -1; }
 .dg-key li { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .dg-key-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The open key is the touch path to a long login: the title still exists, and the full value wraps inside the scroll region. */
+.dg-key-label.login { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
 .dg-key-swatch {
   display: inline-block;
   width: 20px;
@@ -596,9 +595,19 @@ footer p { margin: 0; }
   background: var(--sdf-color-text);
 }
 .dg-key-swatch.login {
-  border-radius: 50%;
-  background: var(--sdf-color-accent);
-  border-color: var(--sdf-color-accent);
+  width: auto;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: 11px;
+  background: var(--sdf-color-text);
+  color: var(--sdf-color-text-inverse);
+  border: 1.5px solid var(--sdf-color-accent);
+  font: 700 11px var(--sdf-font-sans);
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .dg-key-swatch.ghost { border: 1.5px dashed var(--sdf-graph-not-taken); background: var(--sdf-color-bg); }
 .dg-key-swatch.superseded {
