@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"strconv"
 	"strings"
@@ -573,7 +574,7 @@ func (s *Server) readChunked(r *bufio.Reader, hold *netlimit.Hold) ([]byte, erro
 			}
 			return body, nil
 		}
-		if size > max || int64(len(body)) > max-size {
+		if size > int64(math.MaxInt) || size > max || int64(len(body)) > max-size {
 			return nil, &bodyStatus{413, msgTooLarge}
 		}
 		if !hold.Add(size) {
