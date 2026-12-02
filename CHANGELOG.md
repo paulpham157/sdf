@@ -56,6 +56,8 @@ This file covers the first public release of the current product: a vendor-neutr
 
 ### Fixes
 
+- Live recall's default `GOCACHE` honors `XDG_CACHE_HOME` before `os.UserCacheDir`. On Darwin that helper ignores XDG and uses `$HOME/Library/Caches`, so an unset `GOCACHE` under a temporary test `HOME` pinned the build cache there instead of `$XDG_CACHE_HOME/go-build` ([#284](https://github.com/paulpham157/sdf/issues/284)).
+
 - A decision brief trim no longer keeps running after its caller has stopped waiting. Cancelling the trim's context stops the call, including a render probe blocked on that context, so the goroutine exits.
 
 - A loopback `sdf serve` bind (`127.0.0.1`, `localhost`, or `::1`) does not apply the per-address connection cap unless `--max-conns-per-ip` or `SDF_MAX_CONNS_PER_IP` is set. `0.0.0.0` keeps the cap of 64. The address is `RemoteAddr`. The total cap stays 128. One local process can fill it, and then `/health` and exporters get HTTP 503 with `Retry-After: 1`. The old cap of 64 was already one bucket for `127.0.0.1`. A token still limits authenticated requests. The UI keeps the per-address cap. One paced re-run: 128 agents, zero HTTP 429; 160 agents, 191 HTTP 503 and zero HTTP 429. The total cap was not raised.

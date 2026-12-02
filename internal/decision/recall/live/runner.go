@@ -1057,7 +1057,12 @@ func goCacheDefaults(key string) (gopath, gocache, gomodcache string) {
 	}
 	gocache = envUnlessKey("GOCACHE", key)
 	if gocache == "" {
-		if dir, err := os.UserCacheDir(); err == nil && dir != "" {
+		// Prefer XDG_CACHE_HOME. On Darwin, os.UserCacheDir ignores it
+		// and returns $HOME/Library/Caches, which would pin the build
+		// cache under a test HOME or an isolated HOME if that leaked.
+		if xdg := envUnlessKey("XDG_CACHE_HOME", key); xdg != "" {
+			gocache = filepath.Join(xdg, "go-build")
+		} else if dir, err := os.UserCacheDir(); err == nil && dir != "" {
 			gocache = filepath.Join(dir, "go-build")
 		} else {
 			gocache = filepath.Join(realHomeDir(), ".cache", "go-build")
