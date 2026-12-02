@@ -632,8 +632,8 @@ sdf decision graph [--db PATH] [--json] [--prices bundled|PATH] [--repo PATH] [-
   sorts last and is labelled "time unknown". It needs no other endpoint.
   Ticks are spaced by event order; filled is a decision stored as `user`,
   hollow one stored as `agent`, accent one stored as a GitHub login, a
-  square with a charcoal stroke an empty `decided_by`, and a small dot an
-  edge. The legend names each login. The mark follows the
+  square with a charcoal stroke for an empty `decided_by`, and a small
+  dot an edge. The legend names each login. The mark follows the
   stored label. sdf does not check that a person typed `user`. The label
   at the playhead reads, for example,
   `Nov 22 · 09:14 GMT+7 · agent-status · 10 of 13`: the time is in
