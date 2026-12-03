@@ -1,8 +1,9 @@
 # Antigravity CLI Stop polarity uses `continue` to block exit
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-04
 - Issue: [#386](https://github.com/paulpham157/sdf/issues/386)
+- Implemented: `sdf hook stop --agent agy` and `sdf init agy` (`sdf-agy` Stop handler)
 
 ## Context
 
