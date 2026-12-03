@@ -142,6 +142,8 @@ func canonicalStopAgent(name string) (string, bool) {
 		return "copilot", true
 	case "cursor":
 		return "cursor", true
+	case "agy", "antigravity", "antigravity-cli":
+		return "agy", true
 	default:
 		return "", false
 	}
@@ -209,6 +211,8 @@ func stopSessionID(agent string, payload map[string]any) string {
 		id = field("conversation_id", "session_id", "sessionId")
 	case "copilot":
 		id = field("sessionId", "session_id")
+	case "agy":
+		id = field("conversationId")
 	default:
 		if id = field("session_id", "sessionId"); id == "" {
 			id = env("GEMINI_SESSION_ID")
@@ -246,6 +250,10 @@ func stopAlreadyContinuing(agent string, payload map[string]any) bool {
 		if jsonNumber(payload["loop_count"]) > 0 {
 			return true
 		}
+	case "agy":
+		// ADR 0003: continuationActive true means this stop is already a
+		// continued loop; missing counts as false so a first Stop can remind.
+		return truthy(payload["continuationActive"])
 	}
 	return false
 }
@@ -307,6 +315,12 @@ func writeStopBlock(w io.Writer, agent string) error {
 				Display:    false,
 			}},
 		}
+	case "agy":
+		// ADR 0003: refuse-stop polarity is continue, not block.
+		v = struct {
+			Decision string `json:"decision"`
+			Reason   string `json:"reason"`
+		}{"continue", stopRemindReason}
 	default:
 		v = struct {
 			Decision string `json:"decision"`

@@ -31,6 +31,9 @@ func TestHookStopBlocksEachSupportedAgent(t *testing.T) {
 		{"pi", `{"session_id":"sess-1"}`},
 		{"copilot", `{"sessionId":"sess-1","stop_hook_active":false}`},
 		{"cursor", `{"conversation_id":"sess-1","status":"completed","loop_count":0}`},
+		{"agy", `{"conversationId":"sess-1","continuationActive":false}`},
+		{"antigravity", `{"conversationId":"sess-1"}`},
+		{"antigravity-cli", `{"conversationId":"sess-1","continuationActive":false}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.agent, func(t *testing.T) {
@@ -70,6 +73,49 @@ func TestHookStopOncePerSession(t *testing.T) {
 	}
 }
 
+func TestHookStopAgyConversationIdAndOncePerSession(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "telemetry.sqlite")
+	ingest(t, db, [][]byte{
+		hookPayload("codex_exec", "codex", "sess-1", stopSHA, "/tmp/repo", "main", time.Now().UTC()),
+	})
+	// agy keys the session on conversationId only — session_id alone must not remind.
+	wrongField := runHook(t, []string{"hook", "stop", "--agent", "agy", "--db", db}, `{"session_id":"sess-1"}`, nil)
+	if wrongField.code != 0 || wrongField.stderr != "" || wrongField.stdout != "" {
+		t.Fatalf("session_id alone %d %q %q", wrongField.code, wrongField.stdout, wrongField.stderr)
+	}
+	body := `{"conversationId":"sess-1"}`
+	first := runHook(t, []string{"hook", "stop", "--agent", "agy", "--db", db}, body, nil)
+	if first.code != 0 || first.stderr != "" {
+		t.Fatalf("first %d %q %q", first.code, first.stdout, first.stderr)
+	}
+	assertStopBlock(t, "agy", first.stdout)
+	second := runHook(t, []string{"hook", "stop", "--agent", "agy", "--db", db}, body, nil)
+	if second.code != 0 || second.stderr != "" || second.stdout != "" {
+		t.Fatalf("second %d %q %q", second.code, second.stdout, second.stderr)
+	}
+}
+
+func TestHookStopAgyFailOpenMissingSessionAndStore(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "missing.sqlite")
+	body := `{"conversationId":"sess-1","continuationActive":false}`
+	out := runHook(t, []string{"hook", "stop", "--agent", "agy", "--db", missing}, body, nil)
+	if out.code != 0 || out.stderr != "" || out.stdout != "" {
+		t.Fatalf("missing store %d %q %q", out.code, out.stdout, out.stderr)
+	}
+	db := filepath.Join(dir, "telemetry.sqlite")
+	ingest(t, db, [][]byte{
+		hookPayload("codex_exec", "codex", "sess-1", stopSHA, "/tmp/repo", "main", time.Now().UTC()),
+	})
+	noID := runHook(t, []string{"hook", "stop", "--agent", "agy", "--db", db}, `{}`, nil)
+	if noID.code != 0 || noID.stderr != "" || noID.stdout != "" {
+		t.Fatalf("missing conversationId %d %q %q", noID.code, noID.stdout, noID.stderr)
+	}
+	if _, err := os.Stat(db + ".stop-reminded"); !os.IsNotExist(err) {
+		t.Fatal("marker without a conversationId")
+	}
+}
+
 func TestHookStopActiveAllowsWithoutMarking(t *testing.T) {
 	db := filepath.Join(t.TempDir(), "telemetry.sqlite")
 	ingest(t, db, [][]byte{
@@ -88,6 +134,8 @@ func TestHookStopActiveAllowsWithoutMarking(t *testing.T) {
 		{"copilot", `{"sessionId":"sess-1","stop_hook_active":true}`},
 		{"cursor", `{"conversation_id":"sess-1","status":"completed","loop_count":1}`},
 		{"cursor", `{"conversation_id":"sess-1","status":"aborted","loop_count":0}`},
+		{"agy", `{"conversationId":"sess-1","continuationActive":true}`},
+		{"antigravity", `{"conversationId":"sess-1","continuationActive":true}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.agent+" "+tc.body, func(t *testing.T) {
@@ -301,6 +349,11 @@ func assertStopBlock(t *testing.T, agent, stdout string) {
 		entry, _ := entries[0].(map[string]any)
 		if entry["type"] != "custom_message" || entry["content"] != stopRemindReason {
 			t.Fatalf("%#v", entry)
+		}
+	case "agy", "antigravity", "antigravity-cli":
+		// ADR 0003: agy refuses stop with continue, not block.
+		if got["decision"] != "continue" || got["reason"] != stopRemindReason {
+			t.Fatalf("%#v", got)
 		}
 	default:
 		if got["decision"] != "block" || got["reason"] != stopRemindReason {
