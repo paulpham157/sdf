@@ -26,8 +26,12 @@ The sections below cover settings, signal catalogs, and how to point each tool a
 `sdf init --write` still installs the session-edge hooks that post open and
 close to `POST /v1/sessions` (see [One-step setup](receiver.md#one-step-setup)).
 For Claude Code, Codex, and Antigravity CLI (`agy`) it also adds a second
-SessionStart hook that runs `sdf decision brief` with no flags, so the agent
-receives the text brief on stdout at the start of a session. The command is
+SessionStart hook that runs `sdf decision brief` with no flags. Claude Code
+and Codex print the brief on stdout (their SessionStart path takes that text).
+agy wraps a non-empty brief as
+`{"injectSteps":[{"systemMessage":{"systemMessage":"…"}}]}` — live
+[#391](https://github.com/paulpham157/sdf/issues/391) showed plain SessionStart
+stdout is not injected there. The Claude/Codex command is
 `command -v sdf >/dev/null 2>&1 || exit 0; sdf_out=$(sdf decision brief </dev/null 2>/dev/null) || exit 0; [ -n "$sdf_out" ] && printf '%s\n' "$sdf_out"; exit 0`,
 with a 2 second hook timeout. The hook captures stdout so a non-zero `sdf`
 (an old binary, a usage error, or a crash) cannot leak text or a non-zero
@@ -36,11 +40,11 @@ not on `PATH`, the store is missing, nothing matched, or the command fails,
 the hook exits 0 and injects nothing. When the store exists but cannot be
 read, `sdf decision brief` prints
 `sdf decision brief unavailable: run sdf decision list` on stdout and exits
-0; that is the line Claude Code, Codex, and agy inject. For agy, SessionStart
-stdout is inject-if-safe: if a live session cannot take that plain brief text,
-use the `sdf-decisions` skill until the confirmed contract is documented. The
-hook reads `sdf-telemetry.sqlite` in the session working directory, the same
-default as `sdf serve` and the other `sdf decision` commands (there is no
+0; that is the line Claude Code and Codex inject (agy puts the same text
+inside `injectSteps` when the brief is non-empty). If agy's inject fails
+open or `sdf` is missing, use the `sdf-decisions` skill. The hook reads
+`sdf-telemetry.sqlite` in the session working directory, the same default
+as `sdf serve` and the other `sdf decision` commands (there is no
 environment variable, and the installed command does not pass `--db`).
 Start the session from the directory that holds the store, or the hook
 injects nothing. Claude Code's command is prefixed with

@@ -243,6 +243,7 @@ check decisions. Record user-visible changes in `CHANGELOG.md` under
 | --- | --- |
 | [design/tokens.md](design/tokens.md) | Shared cream, charcoal, and rust tokens, and how the UI, the docs site, and the landing page use them. Sits beside `design/tokens.json`, `design/tokens.py`, and `design/tokens.css`. |
 | [dev-docs/gaps.md](dev-docs/gaps.md) | Known limits of the collector and the summary |
+| [GLOSSARY.md](GLOSSARY.md) | Shared domain terms (agents, hook export, session open, stop reminder) |
 | [dev-docs/research/session-boundary.md](dev-docs/research/session-boundary.md) | How each agent marks session open and close |
 | [dev-docs/research/antigravity-cli.md](dev-docs/research/antigravity-cli.md) | Antigravity CLI (`agy`) for `sdf init`: hooks, session ids, Stop polarity, OTLP gap vs Gemini, usage/quota. Checked against agy 1.5.23 on 2026-12-04; several live payload rows remain needs verification. |
 | [dev-docs/research/user-prompt-extraction.md](dev-docs/research/user-prompt-extraction.md) | How to separate user-typed prompt text from harness text. Local transcript shapes for the eight agents were checked live on 2026-11-27 (Linux, non-interactive); some rows remain needs verification. The experimental filter is `internal/promptextract`. |
