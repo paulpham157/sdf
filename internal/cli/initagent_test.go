@@ -37,7 +37,7 @@ func TestInitUnknownAgentSuggestsAndLists(t *testing.T) {
 		}
 	}
 	far := run(t, "init", "cursor")
-	for _, agent := range []string{"claude-code", "codex", "opencode", "pi", "qwen", "grok", "gemini", "copilot"} {
+	for _, agent := range []string{"claude-code", "codex", "opencode", "pi", "qwen", "grok", "gemini", "copilot", "agy"} {
 		if !strings.Contains(far.stderr, agent) {
 			t.Fatalf("list lacks %s: %q", agent, far.stderr)
 		}
