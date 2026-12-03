@@ -8,8 +8,8 @@ import (
 
 const agyBundleName = "sdf-agy"
 
-// agyTimeout is the SessionStart handler budget in seconds for agy
-// (hooks.json timeouts are seconds; Claude-style agents use the same 2s).
+// agyTimeout is the default SessionStart/Stop handler budget in seconds for
+// agy (hooks.json timeouts are seconds; Claude-style agents use the same 2s).
 const agyTimeout = 2
 
 func agy(req Request) (Result, error) {
@@ -17,9 +17,10 @@ func agy(req Request) (Result, error) {
 	settings := filepath.Join(req.Home, ".gemini", "settings.json")
 	url := req.Endpoint.base() + "/v1/sessions"
 	var b strings.Builder
-	fmt.Fprintf(&b, "Antigravity CLI (agy) has no native OTLP exporter. sdf installs a SessionStart hook that posts a session open.\n")
+	fmt.Fprintf(&b, "Antigravity CLI (agy) has no native OTLP exporter. sdf installs SessionStart hooks that post a session open and print a decision brief, plus a Stop hook that runs sdf hook stop.\n")
 	fmt.Fprintf(&b, "Hooks go in %s under the named bundle %s.\n", path, agyBundleName)
 	fmt.Fprintf(&b, "%s is not modified; that file is for Gemini CLI.\n", settings)
+	b.WriteString(agyDecisionBriefNote())
 	b.WriteString(agyTrustRestartNote())
 	b.WriteString("\n")
 
@@ -39,6 +40,15 @@ func agy(req Request) (Result, error) {
 	b.WriteString(status)
 	b.WriteString(hookTokenNoteFor(req.Endpoint))
 	return Result{Text: b.String(), Wrote: strings.HasPrefix(status, "wrote ")}, nil
+}
+
+// agyDecisionBriefNote explains the SessionStart brief install. agy's
+// SessionStart stdout contract is injectSteps-shaped; if a live probe shows
+// plain brief text cannot be injected safely, users fall back to the sdf
+// decision skill until docs (#390) cover the confirmed contract. Init still
+// installs the fail-open brief hook so inject-if-safe can work once verified.
+func agyDecisionBriefNote() string {
+	return "SessionStart also runs a fail-open decision brief (inject-if-safe). If SessionStart stdout cannot safely inject that text, use the sdf decision skill as the fallback.\n"
 }
 
 func agyTrustRestartNote() string {
@@ -71,7 +81,8 @@ func agyConfigured(req Request) string {
 }
 
 // mergeAgyHooks installs or updates the named sdf-agy bundle's SessionStart
-// open handler without touching sibling named hooks or Gemini settings.json.
+// open + decision-brief handlers and Stop reminder without touching sibling
+// named hooks or Gemini settings.json.
 func mergeAgyHooks(root map[string]any, url string) (bool, error) {
 	raw, present := root[agyBundleName]
 	bundle, ok := raw.(map[string]any)
@@ -82,24 +93,42 @@ func mergeAgyHooks(root map[string]any, url string) (bool, error) {
 		bundle = map[string]any{}
 		root[agyBundleName] = bundle
 	}
+	changed := false
+
 	raw, present = bundle["SessionStart"]
 	handlers, ok := raw.([]any)
 	if present && !ok {
 		return false, fmt.Errorf("%s.SessionStart is not an array (%s); it was not changed", agyBundleName, jsonKind(raw))
 	}
-	merged, changed := mergeAgySessionStart(handlers, agySessionOpenCommand(url), agyTimeout)
-	if changed {
+	merged, openChanged := mergeAgyFlatHook(handlers, isAgySessionOpenHook, agySessionOpenCommand(url), agyTimeout)
+	merged, briefChanged := mergeAgyFlatHook(merged, isSdfDecisionBriefHook, decisionBriefCommand, agyTimeout)
+	if openChanged || briefChanged {
 		bundle["SessionStart"] = merged
+		changed = true
+	}
+
+	raw, present = bundle["Stop"]
+	stops, ok := raw.([]any)
+	if present && !ok {
+		return false, fmt.Errorf("%s.Stop is not an array (%s); it was not changed", agyBundleName, jsonKind(raw))
+	}
+	stopMerged, stopChanged := mergeAgyFlatHook(stops, isSdfStopHook, stopHookCommand("agy"), agyTimeout)
+	if stopChanged {
+		bundle["Stop"] = stopMerged
+		changed = true
 	}
 	return changed, nil
 }
 
-func mergeAgySessionStart(handlers []any, command string, timeout int) ([]any, bool) {
+// mergeAgyFlatHook updates or appends one sdf command handler in an agy-style
+// flat event array (no Claude-style matcher groups). match selects the sdf
+// handler; further matches are dropped. A user-tuned positive timeout is kept.
+func mergeAgyFlatHook(handlers []any, match func(map[string]any) bool, command string, timeout int) ([]any, bool) {
 	found, changed := false, false
 	out := make([]any, 0, len(handlers)+1)
 	for _, h := range handlers {
 		hook, ok := h.(map[string]any)
-		if !ok || !isAgySessionOpenHook(hook) {
+		if !ok || !match(hook) {
 			out = append(out, h)
 			continue
 		}

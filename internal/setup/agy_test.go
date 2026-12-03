@@ -42,8 +42,11 @@ func TestAgyPrintDoesNotWrite(t *testing.T) {
 		agyHooksPath(home),
 		"sdf-agy",
 		"SessionStart",
+		"Stop",
 		"conversationId",
 		`tool\":\"agy\"`,
+		"decision brief",
+		"hook stop",
 		"not written",
 		"trusted",
 		"Restart",
@@ -72,7 +75,7 @@ func TestAgyWriteCreatesNamedSessionOpenBundle(t *testing.T) {
 	if err != nil || !res.Wrote {
 		t.Fatal(err, res.Text)
 	}
-	for _, want := range []string{"wrote ", "trusted", "Restart"} {
+	for _, want := range []string{"wrote ", "trusted", "Restart", "decision brief", "skill"} {
 		if !strings.Contains(res.Text, want) {
 			t.Fatalf("missing %q\n%s", want, res.Text)
 		}
@@ -84,14 +87,11 @@ func TestAgyWriteCreatesNamedSessionOpenBundle(t *testing.T) {
 		t.Fatalf("missing sdf-agy bundle: %#v", root)
 	}
 	handlers, ok := bundle["SessionStart"].([]any)
-	if !ok || len(handlers) != 1 {
+	if !ok || len(handlers) != 2 {
 		t.Fatalf("SessionStart %#v", bundle["SessionStart"])
 	}
-	hook, ok := handlers[0].(map[string]any)
-	if !ok {
-		t.Fatal(handlers[0])
-	}
-	command, _ := hook["command"].(string)
+	open, brief := agySessionStartPair(t, handlers)
+	command, _ := open["command"].(string)
 	if !strings.Contains(command, "conversationId") {
 		t.Fatalf("command should read conversationId:\n%s", command)
 	}
@@ -104,18 +104,30 @@ func TestAgyWriteCreatesNamedSessionOpenBundle(t *testing.T) {
 	if !strings.Contains(command, `"edge":"open"`) {
 		t.Fatalf("command should post open:\n%s", command)
 	}
-	if _, hasStop := bundle["Stop"]; hasStop {
-		t.Fatal("Stop must not be installed by #388")
+	briefCmd, _ := brief["command"].(string)
+	if briefCmd != decisionBriefCommand {
+		t.Fatalf("brief command:\n%s", briefCmd)
 	}
-	if strings.Contains(command, "decision brief") {
-		t.Fatal("decision brief must not be installed by #388")
+	stops, ok := bundle["Stop"].([]any)
+	if !ok || len(stops) != 1 {
+		t.Fatalf("Stop %#v", bundle["Stop"])
 	}
-	timeout := hook["timeout"]
-	if timeout != float64(2) && timeout != json.Number("2") && timeout != 2 {
-		// decode via encoding/json.Unmarshal uses float64
-		if n, ok := timeout.(float64); !ok || n != 2 {
-			t.Fatalf("timeout = %#v, want 2", timeout)
-		}
+	stop, ok := stops[0].(map[string]any)
+	if !ok {
+		t.Fatal(stops[0])
+	}
+	stopCmd, _ := stop["command"].(string)
+	if stopCmd != stopHookCommand("agy") {
+		t.Fatalf("stop command:\n%s", stopCmd)
+	}
+	for _, hook := range []map[string]any{open, brief, stop} {
+		assertAgyTimeout(t, hook["timeout"], 2)
+	}
+	if _, hasPost := bundle["PostToolUse"]; hasPost {
+		t.Fatal("PostToolUse must not be installed")
+	}
+	if _, err := os.Stat(filepath.Join(home, ".agents", "hooks.json")); !os.IsNotExist(err) {
+		t.Fatal("project .agents/hooks.json must not be written")
 	}
 
 	body, err := os.ReadFile(settings)
@@ -155,8 +167,11 @@ func TestAgyWriteIsIdempotentAndKeepsSiblingNamedHooks(t *testing.T) {
 		t.Fatalf("sibling named hook wiped: %#v", root)
 	}
 	bundle := root["sdf-agy"].(map[string]any)
-	if len(bundle["SessionStart"].([]any)) != 1 {
-		t.Fatalf("expected one SessionStart handler: %#v", bundle["SessionStart"])
+	if len(bundle["SessionStart"].([]any)) != 2 {
+		t.Fatalf("expected open + brief SessionStart handlers: %#v", bundle["SessionStart"])
+	}
+	if len(bundle["Stop"].([]any)) != 1 {
+		t.Fatalf("expected one Stop handler: %#v", bundle["Stop"])
 	}
 
 	before, err := os.ReadFile(path)
@@ -174,8 +189,112 @@ func TestAgyWriteIsIdempotentAndKeepsSiblingNamedHooks(t *testing.T) {
 	if err != nil || string(after) != string(before) {
 		t.Fatalf("second write changed hooks.json\nbefore:\n%s\nafter:\n%s", before, after)
 	}
-	if len(readAgyHooks(t, path)["sdf-agy"].(map[string]any)["SessionStart"].([]any)) != 1 {
+	againRoot := readAgyHooks(t, path)
+	againBundle := againRoot["sdf-agy"].(map[string]any)
+	if len(againBundle["SessionStart"].([]any)) != 2 {
 		t.Fatal("duplicate SessionStart handlers")
+	}
+	if len(againBundle["Stop"].([]any)) != 1 {
+		t.Fatal("duplicate Stop handlers")
+	}
+}
+
+func TestAgyKeepsUserTunedTimeouts(t *testing.T) {
+	home := t.TempDir()
+	path := agyHooksPath(home)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	existing := map[string]any{
+		"sdf-agy": map[string]any{
+			"SessionStart": []any{
+				map[string]any{
+					"type":    "command",
+					"command": agySessionOpenCommand("http://127.0.0.1:4318/v1/sessions"),
+					"timeout": 9,
+				},
+				map[string]any{
+					"type":    "command",
+					"command": decisionBriefCommand,
+					"timeout": 7,
+				},
+			},
+			"Stop": []any{
+				map[string]any{
+					"type":    "command",
+					"command": stopHookCommand("agy"),
+					"timeout": 11,
+				},
+			},
+		},
+	}
+	body, err := json.MarshalIndent(existing, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(body, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Run(agyRequest(home, true))
+	if err != nil || res.Wrote {
+		t.Fatal(err, res.Wrote, res.Text)
+	}
+	root := readAgyHooks(t, path)
+	bundle := root["sdf-agy"].(map[string]any)
+	open, brief := agySessionStartPair(t, bundle["SessionStart"].([]any))
+	assertAgyTimeout(t, open["timeout"], 9)
+	assertAgyTimeout(t, brief["timeout"], 7)
+	stop := bundle["Stop"].([]any)[0].(map[string]any)
+	assertAgyTimeout(t, stop["timeout"], 11)
+}
+
+func agySessionStartPair(t *testing.T, handlers []any) (open, brief map[string]any) {
+	t.Helper()
+	for _, h := range handlers {
+		hook, ok := h.(map[string]any)
+		if !ok {
+			t.Fatalf("handler %#v", h)
+		}
+		switch {
+		case isAgySessionOpenHook(hook):
+			if open != nil {
+				t.Fatalf("duplicate open handler: %#v", handlers)
+			}
+			open = hook
+		case isSdfDecisionBriefHook(hook):
+			if brief != nil {
+				t.Fatalf("duplicate brief handler: %#v", handlers)
+			}
+			brief = hook
+		default:
+			t.Fatalf("unexpected SessionStart handler: %#v", hook)
+		}
+	}
+	if open == nil || brief == nil {
+		t.Fatalf("open/brief missing: open=%v brief=%v handlers=%#v", open != nil, brief != nil, handlers)
+	}
+	return open, brief
+}
+
+func assertAgyTimeout(t *testing.T, got any, want int) {
+	t.Helper()
+	switch n := got.(type) {
+	case float64:
+		if int(n) != want {
+			t.Fatalf("timeout = %#v, want %d", got, want)
+		}
+	case json.Number:
+		i, err := n.Int64()
+		if err != nil || int(i) != want {
+			t.Fatalf("timeout = %#v, want %d", got, want)
+		}
+	case int:
+		if n != want {
+			t.Fatalf("timeout = %#v, want %d", got, want)
+		}
+	default:
+		t.Fatalf("timeout = %#v, want %d", got, want)
 	}
 }
 
