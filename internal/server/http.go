@@ -561,26 +561,27 @@ func (s *Server) readChunked(r *bufio.Reader, hold *netlimit.Hold) ([]byte, erro
 			return nil, &bodyStatus{400, "invalid chunked body"}
 		}
 		sizeToken := strings.TrimSpace(strings.SplitN(strings.TrimRight(line, "\r\n"), ";", 2)[0])
-		size, err := strconv.ParseInt(sizeToken, 16, 64)
+		parsedSize, err := strconv.ParseInt(sizeToken, 16, 0)
 		if err != nil {
 			return nil, &bodyStatus{400, "invalid chunk size"}
 		}
-		if size < 0 {
+		if parsedSize < 0 {
 			return nil, &bodyStatus{400, "invalid chunk size"}
 		}
+		size := int(parsedSize)
 		if size == 0 {
 			if err := discardTrailers(r); err != nil {
 				return nil, err
 			}
 			return body, nil
 		}
-		if size > int64(math.MaxInt) || size > max || int64(len(body)) > max-size {
+		if int64(size) > max || int64(len(body)) > max-int64(size) {
 			return nil, &bodyStatus{413, msgTooLarge}
 		}
-		if !hold.Add(size) {
+		if !hold.Add(int64(size)) {
 			return nil, &bodyStatus{503, msgInFlight}
 		}
-		chunk := make([]byte, int(size))
+		chunk := make([]byte, size)
 		if _, err := io.ReadFull(r, chunk); err != nil {
 			if isTimeout(err) {
 				return nil, &bodyStatus{503, msgReadTimeout}
