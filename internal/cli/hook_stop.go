@@ -32,7 +32,7 @@ func cmdHook(args []string, stdout, stderr io.Writer) int {
 		return cmdHookStop(args[1:], stdout, stderr)
 	case "--help", "-h":
 		fmt.Fprintln(stdout, hookUsage)
-		fmt.Fprintln(stdout, "stop  read the agent's Stop payload on stdin and, at most once per session, block with a reminder to record decisions")
+		fmt.Fprintln(stdout, "stop  read the agent's Stop payload on stdin and, at most once per session, refuse the stop with a reminder to record decisions")
 		return 0
 	default:
 		unrecognizedArgs(stderr, args[0])
@@ -41,9 +41,9 @@ func cmdHook(args []string, stdout, stderr io.Writer) int {
 }
 
 // cmdHookStop reads one agent Stop payload and, when the session committed
-// without recording a decision, prints that agent's block JSON. It exits 0
-// and prints nothing when the agent should be allowed to stop: the payload
-// says this stop is already a continuation, this session was already
+// without recording a decision, prints that agent's refuse-stop JSON. It
+// exits 0 and prints nothing when the agent should be allowed to stop: the
+// payload says this stop is already a continuation, this session was already
 // reminded, there is no session id, the store cannot be read, or the facts
 // do not warrant a reminder. A usage error exits 2.
 func cmdHookStop(args []string, stdout, stderr io.Writer) int {
@@ -55,7 +55,7 @@ func cmdHookStop(args []string, stdout, stderr io.Writer) int {
 		switch {
 		case arg == "--help" || arg == "-h":
 			fmt.Fprintln(stdout, hookUsage)
-			fmt.Fprintln(stdout, "Reads the Stop payload on stdin. Prints a block only when this session has an sdf.git.commit and no decision linked to it, or no implements edge from the session or those commits. Exits 0 either way, except for a usage error.")
+			fmt.Fprintln(stdout, "Reads the Stop payload on stdin. Prints a refuse-stop payload only when this session has an sdf.git.commit and no decision linked to it, or no implements edge from the session or those commits. Most agents use decision \"block\"; agy refuses stop with decision \"continue\" (ADR 0003). Exits 0 either way, except for a usage error.")
 			return 0
 		case arg == "--agent":
 			v, ok := take(&i, args)
@@ -142,6 +142,8 @@ func canonicalStopAgent(name string) (string, bool) {
 		return "copilot", true
 	case "cursor":
 		return "cursor", true
+	case "agy", "antigravity", "antigravity-cli":
+		return "agy", true
 	default:
 		return "", false
 	}
@@ -209,6 +211,8 @@ func stopSessionID(agent string, payload map[string]any) string {
 		id = field("conversation_id", "session_id", "sessionId")
 	case "copilot":
 		id = field("sessionId", "session_id")
+	case "agy":
+		id = field("conversationId")
 	default:
 		if id = field("session_id", "sessionId"); id == "" {
 			id = env("GEMINI_SESSION_ID")
@@ -246,6 +250,15 @@ func stopAlreadyContinuing(agent string, payload map[string]any) bool {
 		if jsonNumber(payload["loop_count"]) > 0 {
 			return true
 		}
+	case "agy":
+		// ADR 0003 / #391: refuse-stop uses continue. Live 1.5.23 print-mode
+		// kept continuationActive false after a successful continue while
+		// executionNum advanced 0→1, so gate on executionNum first; still
+		// honor continuationActive when true (docs / future builds).
+		if jsonNumber(payload["executionNum"]) > 0 {
+			return true
+		}
+		return truthy(payload["continuationActive"])
 	}
 	return false
 }
@@ -290,6 +303,10 @@ type piStopOutput struct {
 	Entries  []piStopEntry `json:"entries"`
 }
 
+// writeStopBlock prints the agent-specific refuse-stop JSON. Most agents use
+// decision "block"; agy's refuse-stop decision is "continue" (ADR 0003) —
+// any other value allows the stop. The helper name stays writeStopBlock
+// because callers treat every agent branch as the refuse-stop path.
 func writeStopBlock(w io.Writer, agent string) error {
 	var v any
 	switch agent {
@@ -307,6 +324,12 @@ func writeStopBlock(w io.Writer, agent string) error {
 				Display:    false,
 			}},
 		}
+	case "agy":
+		// ADR 0003: agy's refuse-stop decision is continue, not block.
+		v = struct {
+			Decision string `json:"decision"`
+			Reason   string `json:"reason"`
+		}{"continue", stopRemindReason}
 	default:
 		v = struct {
 			Decision string `json:"decision"`

@@ -119,6 +119,25 @@ func TestInitStopHookIsIdempotentAndKeepsSessionEdges(t *testing.T) {
 	if after := readStopFile(t, gemini); after != before {
 		t.Fatalf("gemini settings changed on the second init")
 	}
+
+	agy := filepath.Join(home, ".gemini", "config", "hooks.json")
+	if _, err := Run(Request{Agent: "agy", Home: home, Write: true, Endpoint: ep}); err != nil {
+		t.Fatal(err)
+	}
+	before = readStopFile(t, agy)
+	assertOneStop(t, before, "agy", "Stop")
+	if !strings.Contains(before, `"timeout": 2`) {
+		t.Fatalf("agy Stop timeout is seconds:\n%s", before)
+	}
+	if !strings.Contains(before, "sdf-agy") || !strings.Contains(before, "SessionStart") {
+		t.Fatalf("agy bundle missing session open:\n%s", before)
+	}
+	if _, err := Run(Request{Agent: "agy", Home: home, Write: true, Endpoint: ep}); err != nil {
+		t.Fatal(err)
+	}
+	if after := readStopFile(t, agy); after != before {
+		t.Fatalf("agy hooks changed on the second init")
+	}
 }
 
 func TestInitDoesNotInventAStopHookForOpenCodeOrCopilot(t *testing.T) {

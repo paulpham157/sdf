@@ -12,6 +12,7 @@ directory does not change runtime behavior by itself.
 | --- | --- | --- |
 | [Diagram tool: Excalidraw and tldraw](0001-diagram-tool-excalidraw-vs-tldraw.md) | Superseded by 0002 | Keep tldraw (historical) |
 | [Diagram tool: Excalidraw with CI render](0002-diagram-tool-excalidraw-ci.md) | Proposed | Move docs figures to Excalidraw; render PNGs in CI |
+| [Antigravity CLI Stop polarity](0003-agy-stop-polarity.md) | Accepted | `sdf hook stop --agent agy` emits `continue` to refuse stop |
 
 ## How this differs from a design spec
 

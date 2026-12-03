@@ -100,7 +100,7 @@ type Result struct {
 
 // knownAgentsHint is the parenthetical list on unknown-agent errors.
 // Keep it in the same order as CLI help (initAgents).
-const knownAgentsHint = "claude-code, codex, opencode, pi, qwen, grok, gemini, copilot"
+const knownAgentsHint = "claude-code, codex, opencode, pi, qwen, grok, gemini, copilot, agy"
 
 // Run prints the agent setup. It writes files only when Request.Write is set,
 // and it copies an existing file to a sibling .sdf-bak before replacing bytes.
@@ -125,6 +125,8 @@ func Run(req Request) (Result, error) {
 		return grok(req)
 	case "gemini", "gemini-cli":
 		return gemini(req)
+	case "agy", "antigravity", "antigravity-cli":
+		return agy(req)
 	default:
 		return Result{}, fmt.Errorf("unknown agent %q (%s)", req.Agent, knownAgentsHint)
 	}
@@ -970,6 +972,8 @@ func Configured(req Request) (string, error) {
 		return grokConfigured(req), nil
 	case "gemini", "gemini-cli":
 		return geminiConfigured(req), nil
+	case "agy", "antigravity", "antigravity-cli":
+		return agyConfigured(req), nil
 	default:
 		return "", fmt.Errorf("unknown agent %q (%s)", req.Agent, knownAgentsHint)
 	}

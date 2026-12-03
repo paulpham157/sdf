@@ -354,7 +354,7 @@ func TestRunUnknownAgentListsCopilot(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	want := `unknown agent "not-an-agent" (claude-code, codex, opencode, pi, qwen, grok, gemini, copilot)`
+	want := `unknown agent "not-an-agent" (claude-code, codex, opencode, pi, qwen, grok, gemini, copilot, agy)`
 	if err.Error() != want {
 		t.Fatalf("got %q, want %q", err.Error(), want)
 	}
@@ -365,7 +365,7 @@ func TestConfiguredUnknownAgentListsCopilot(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	want := `unknown agent "not-an-agent" (claude-code, codex, opencode, pi, qwen, grok, gemini, copilot)`
+	want := `unknown agent "not-an-agent" (claude-code, codex, opencode, pi, qwen, grok, gemini, copilot, agy)`
 	if err.Error() != want {
 		t.Fatalf("got %q, want %q", err.Error(), want)
 	}

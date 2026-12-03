@@ -9,7 +9,7 @@ Write important choices down with the `sdf` CLI. Record both decisions the agent
 
 ## At session start
 
-This step is mandatory. At the start of a session, run this skill's `scripts/brief` helper and treat any constraints it prints as in force. The helper runs `sdf decision brief`. Claude Code and Codex may already receive this text from a SessionStart hook after `sdf init --write`; if that brief is not already in the session, run the helper yourself. Other agents do not get that hook.
+This step is mandatory. At the start of a session, run this skill's `scripts/brief` helper and treat any constraints it prints as in force. The helper runs `sdf decision brief`. Claude Code, Codex, and Antigravity CLI (`agy`, via the `sdf-agy` SessionStart `injectSteps` wrap) may already receive this text from a SessionStart hook after `sdf init --write`; if that brief is not already in the session, run the helper yourself. Other agents do not get that hook.
 
 The helpers live in `scripts/` next to this file. After a `cp -R skills/sdf-decisions …` install, that is `…/sdf-decisions/scripts/brief` and `…/sdf-decisions/scripts/check`. Run them with `sh` or as executables from the session working directory; they use the process current working directory for the default store, not the skill folder.
 

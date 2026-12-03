@@ -201,7 +201,7 @@ func isSdfStopHook(hook map[string]any) bool {
 	}
 	command, _ := hook["command"].(string)
 	command = strings.TrimPrefix(command, claudeGuard)
-	for _, agent := range []string{"claude-code", "codex", "gemini", "qwen", "grok", "pi", "copilot", "cursor"} {
+	for _, agent := range []string{"claude-code", "codex", "gemini", "qwen", "grok", "pi", "copilot", "cursor", "agy"} {
 		if command == strings.TrimPrefix(stopHookCommand(agent), claudeGuard) {
 			return true
 		}
