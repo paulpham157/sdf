@@ -63,9 +63,11 @@ size-capped list of active constraints, blocked, and conflicting
 decisions; `audit` reports unlinked decisions and commits (exit 1 on
 findings); `check` exits 1 when an in-force decision forbids `push`,
 `merge`, `release`, `deploy`, or an architecture change. `sdf init
---write` for Claude Code and Codex also installs a SessionStart hook
-that runs `sdf decision brief` (no flags, 2s timeout, fail-open); other
-agents run the command or use the `sdf-decisions` skill
+--write` for Claude Code, Codex, and Antigravity CLI (`agy`) also installs
+a SessionStart hook that runs `sdf decision brief` (no flags, 2s timeout,
+fail-open). For `agy`, that hook lives in the `sdf-agy` bundle and wraps
+stdout as `injectSteps` with a `systemMessage` (plain text is not
+injected). Other agents run the command or use the `sdf-decisions` skill
 ([Decisions at session start](docs/agents.md#decisions-at-session-start)).
 The `pre-push` git hook from `sdf init --git-hooks --db PATH` warns
 about pushed commits that implement no decision

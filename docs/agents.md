@@ -67,7 +67,7 @@ and [Checking an action](outcomes.md#checking-an-action).
 | --- | --- | --- | --- |
 | Claude Code | `SessionStart` and `SessionEnd` in `~/.claude/settings.json` post open and close | Yes, after `sdf init claude-code --write`: a second SessionStart hook runs `sdf decision brief` (2s timeout, fail-open) | If the hook is not installed, or `sdf` is not on `PATH`, run `sdf decision brief` or use the `sdf-decisions` skill |
 | Codex CLI | `SessionStart` and `SessionEnd` in `$CODEX_HOME/hooks.json` post open and close | Yes, after `sdf init codex --write`: a second SessionStart hook runs `sdf decision brief` (2s timeout, fail-open) | If the hook is not installed, or `sdf` is not on `PATH`, run `sdf decision brief` or use the `sdf-decisions` skill |
-| Antigravity CLI (`agy`) | `SessionStart` in `~/.gemini/config/hooks.json` under named bundle `sdf-agy` posts open only (no SessionEnd). Tool id is `agy`; session id is stdin `conversationId` | Yes, after `sdf init agy --write`: a second SessionStart hook runs `sdf decision brief` (2s timeout, fail-open). Live [#391](https://github.com/paulpham157/sdf/issues/391): plain brief stdout is **not** injected; SessionStart needs `injectSteps` — until the installed hook wraps that way, treat the skill as the reliable path | If inject is missing or `sdf` is not on `PATH`, use the `sdf-decisions` skill or run `sdf decision brief` |
+| Antigravity CLI (`agy`) | `SessionStart` in `~/.gemini/config/hooks.json` under named bundle `sdf-agy` posts open only (no SessionEnd). Tool id is `agy`; session id is stdin `conversationId` | Yes, after `sdf init agy --write`: a second SessionStart hook runs `sdf decision brief` and wraps stdout as `injectSteps` with a nested `systemMessage` (2s timeout, fail-open). Live [#391](https://github.com/paulpham157/sdf/issues/391): plain brief stdout is **not** injected | If the hook is not installed, inject fails open, or `sdf` is not on `PATH`, use the `sdf-decisions` skill or run `sdf decision brief` |
 | Grok CLI | `$GROK_HOME/hooks/sdf-session.json` posts open and close (and `cwd`). Grok may also run Claude's `SessionStart` hooks, but sdf's brief hook exits because `GROK_HOOK_EVENT` is set | Not injected | The `sdf-decisions` skill, or run `sdf decision brief` |
 | OpenCode v2 | `~/.config/opencode/plugins/sdf-session.js` posts open only | Not injected | The `sdf-decisions` skill, or run `sdf decision brief` |
 | Pi | `.pi/extensions/sdf-session.js` (or `~/.pi/agent/extensions` with `--global`) posts open and close | Not injected | The `sdf-decisions` skill, or run `sdf decision brief` |
@@ -1287,11 +1287,12 @@ positive larger timeout is kept on update):
    session id from stdin `conversationId` (fail-open). Live [#391](https://github.com/paulpham157/sdf/issues/391)
    confirmed that field on print-mode SessionStart (and matching
    `rootConversationId` on root turns).
-2. Run `sdf decision brief` (fail-open). Live [#391](https://github.com/paulpham157/sdf/issues/391):
-   plain SessionStart stdout is **not** injected into the trajectory;
-   `injectSteps` with a `systemMessage` is. Until the installed brief hook
-   wraps output that way, use the `sdf-decisions` skill as the reliable
-   fallback.
+2. Run `sdf decision brief` (fail-open) and wrap non-empty stdout as
+   `{"injectSteps":[{"systemMessage":{"systemMessage":"…"}}]}` (public
+   hooks schema). Live [#391](https://github.com/paulpham157/sdf/issues/391):
+   plain SessionStart stdout is **not** injected; this `injectSteps` shape
+   is. If inject is missing or `sdf` is not on `PATH`, use the
+   `sdf-decisions` skill.
 
 There is no `SessionEnd` hook. SDF does not post a close on every `Stop`
 (ordinary turn ends would spam close edges). The session window is inferred

@@ -3,6 +3,7 @@ package setup
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -46,6 +47,7 @@ func TestAgyPrintDoesNotWrite(t *testing.T) {
 		"conversationId",
 		`tool\":\"agy\"`,
 		"decision brief",
+		"injectSteps",
 		"hook stop",
 		"not written",
 		"trusted",
@@ -75,7 +77,7 @@ func TestAgyWriteCreatesNamedSessionOpenBundle(t *testing.T) {
 	if err != nil || !res.Wrote {
 		t.Fatal(err, res.Text)
 	}
-	for _, want := range []string{"wrote ", "trusted", "Restart", "decision brief", "skill"} {
+	for _, want := range []string{"wrote ", "trusted", "Restart", "decision brief", "injectSteps", "skill"} {
 		if !strings.Contains(res.Text, want) {
 			t.Fatalf("missing %q\n%s", want, res.Text)
 		}
@@ -105,8 +107,11 @@ func TestAgyWriteCreatesNamedSessionOpenBundle(t *testing.T) {
 		t.Fatalf("command should post open:\n%s", command)
 	}
 	briefCmd, _ := brief["command"].(string)
-	if briefCmd != decisionBriefCommand {
+	if briefCmd != agyDecisionBriefCommand {
 		t.Fatalf("brief command:\n%s", briefCmd)
+	}
+	if !strings.Contains(briefCmd, "injectSteps") || !strings.Contains(briefCmd, "systemMessage") {
+		t.Fatalf("brief should wrap injectSteps systemMessage:\n%s", briefCmd)
 	}
 	stops, ok := bundle["Stop"].([]any)
 	if !ok || len(stops) != 1 {
@@ -215,7 +220,7 @@ func TestAgyKeepsUserTunedTimeouts(t *testing.T) {
 				},
 				map[string]any{
 					"type":    "command",
-					"command": decisionBriefCommand,
+					"command": agyDecisionBriefCommand,
 					"timeout": 7,
 				},
 			},
@@ -262,7 +267,7 @@ func agySessionStartPair(t *testing.T, handlers []any) (open, brief map[string]a
 				t.Fatalf("duplicate open handler: %#v", handlers)
 			}
 			open = hook
-		case isSdfDecisionBriefHook(hook):
+		case isAgyDecisionBriefHook(hook):
 			if brief != nil {
 				t.Fatalf("duplicate brief handler: %#v", handlers)
 			}
@@ -295,6 +300,98 @@ func assertAgyTimeout(t *testing.T, got any, want int) {
 		}
 	default:
 		t.Fatalf("timeout = %#v, want %d", got, want)
+	}
+}
+
+func TestAgyUpgradesPlainBriefToInjectSteps(t *testing.T) {
+	home := t.TempDir()
+	path := agyHooksPath(home)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	existing := map[string]any{
+		"sdf-agy": map[string]any{
+			"SessionStart": []any{
+				map[string]any{
+					"type":    "command",
+					"command": agySessionOpenCommand("http://127.0.0.1:4318/v1/sessions"),
+					"timeout": 2,
+				},
+				map[string]any{
+					"type":    "command",
+					"command": decisionBriefCommand,
+					"timeout": 2,
+				},
+			},
+			"Stop": []any{
+				map[string]any{
+					"type":    "command",
+					"command": stopHookCommand("agy"),
+					"timeout": 2,
+				},
+			},
+		},
+	}
+	body, err := json.MarshalIndent(existing, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(body, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Run(agyRequest(home, true))
+	if err != nil || !res.Wrote {
+		t.Fatal(err, res.Wrote, res.Text)
+	}
+	root := readAgyHooks(t, path)
+	bundle := root["sdf-agy"].(map[string]any)
+	_, brief := agySessionStartPair(t, bundle["SessionStart"].([]any))
+	if brief["command"] != agyDecisionBriefCommand {
+		t.Fatalf("plain brief not upgraded:\n%v", brief["command"])
+	}
+}
+
+func TestAgyDecisionBriefCommandEmitsInjectSteps(t *testing.T) {
+	dir := t.TempDir()
+	sdfBin := filepath.Join(dir, "sdf")
+	script := "#!/bin/sh\nprintf '%s' " + shQuote("constraint\tkeep-local\tuser\tDo not \"push\".\n") + "\n"
+	if err := os.WriteFile(sdfBin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", "-c", agyDecisionBriefCommand)
+	cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("command failed: %v out=%q", err, out)
+	}
+	var got struct {
+		InjectSteps []struct {
+			SystemMessage struct {
+				SystemMessage string `json:"systemMessage"`
+			} `json:"systemMessage"`
+		} `json:"injectSteps"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("stdout not injectSteps JSON: %v\n%s", err, out)
+	}
+	if len(got.InjectSteps) != 1 {
+		t.Fatalf("injectSteps: %#v", got.InjectSteps)
+	}
+	want := "constraint\tkeep-local\tuser\tDo not \"push\"."
+	if got.InjectSteps[0].SystemMessage.SystemMessage != want {
+		t.Fatalf("systemMessage=%q want %q", got.InjectSteps[0].SystemMessage.SystemMessage, want)
+	}
+
+	empty := exec.Command("sh", "-c", agyDecisionBriefCommand)
+	empty.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := os.WriteFile(sdfBin, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out, err = empty.Output()
+	if err != nil || len(out) != 0 {
+		t.Fatalf("empty brief should print nothing: err=%v out=%q", err, out)
 	}
 }
 

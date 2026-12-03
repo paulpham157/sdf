@@ -17,7 +17,7 @@ func agy(req Request) (Result, error) {
 	settings := filepath.Join(req.Home, ".gemini", "settings.json")
 	url := req.Endpoint.base() + "/v1/sessions"
 	var b strings.Builder
-	fmt.Fprintf(&b, "Antigravity CLI (agy) has no native OTLP exporter. sdf installs SessionStart hooks that post a session open and print a decision brief, plus a Stop hook that runs sdf hook stop.\n")
+	fmt.Fprintf(&b, "Antigravity CLI (agy) has no native OTLP exporter. sdf installs SessionStart hooks that post a session open and inject a decision brief, plus a Stop hook that runs sdf hook stop.\n")
 	fmt.Fprintf(&b, "Hooks go in %s under the named bundle %s.\n", path, agyBundleName)
 	fmt.Fprintf(&b, "%s is not modified; that file is for Gemini CLI.\n", settings)
 	b.WriteString(agyDecisionBriefNote())
@@ -44,10 +44,9 @@ func agy(req Request) (Result, error) {
 
 // agyDecisionBriefNote explains the SessionStart brief install. Live #391
 // (agy 1.5.23 print mode) showed plain SessionStart stdout is not injected;
-// injectSteps with a systemMessage is. Init still installs the fail-open
-// brief command; until it wraps injectSteps, the skill is the reliable path.
+// injectSteps with a nested systemMessage is (public hooks schema).
 func agyDecisionBriefNote() string {
-	return "SessionStart also runs a fail-open decision brief. Live probe: plain SessionStart stdout is not injected (injectSteps is); use the sdf decision skill as the reliable fallback until the brief hook wraps injectSteps.\n"
+	return "SessionStart also runs a fail-open decision brief wrapped as injectSteps (systemMessage). If that inject is missing or sdf is not on PATH, use the sdf decision skill.\n"
 }
 
 func agyTrustRestartNote() string {
@@ -100,7 +99,7 @@ func mergeAgyHooks(root map[string]any, url string) (bool, error) {
 		return false, fmt.Errorf("%s.SessionStart is not an array (%s); it was not changed", agyBundleName, jsonKind(raw))
 	}
 	merged, openChanged := mergeAgyFlatHook(handlers, isAgySessionOpenHook, agySessionOpenCommand(url), agyTimeout)
-	merged, briefChanged := mergeAgyFlatHook(merged, isSdfDecisionBriefHook, decisionBriefCommand, agyTimeout)
+	merged, briefChanged := mergeAgyFlatHook(merged, isAgyDecisionBriefHook, agyDecisionBriefCommand, agyTimeout)
 	if openChanged || briefChanged {
 		bundle["SessionStart"] = merged
 		changed = true
@@ -204,4 +203,25 @@ func agySessionOpenHead() string {
 		return "\x00"
 	}
 	return command[:i+len(payloadEnd)]
+}
+
+// agyDecisionBriefCommand is the SessionStart brief for agy. Live #391 locked
+// that plain brief stdout is not injected; SessionStart must emit injectSteps
+// with a nested systemMessage object (public hooks schema / #391 probe).
+// Fail-open: missing sdf, empty brief, awk failure, or non-zero status prints
+// nothing and exits 0. awk escapes \, ", tab, CR, and newlines for the JSON
+// string; other brief bytes (including UTF-8) pass through.
+const agyDecisionBriefCommand = `command -v sdf >/dev/null 2>&1 || exit 0; sdf_out=$(sdf decision brief </dev/null 2>/dev/null) || exit 0; [ -n "$sdf_out" ] || exit 0; sdf_esc=$(printf '%s' "$sdf_out" | awk 'BEGIN{ORS=""} {s=$0; gsub(/\\/,"\\\\",s); gsub(/"/,"\\\"",s); gsub(/\t/,"\\t",s); gsub(/\r/,"\\r",s); if(NR>1) printf "\\n"; printf "%s",s}') || exit 0; printf '{"injectSteps":[{"systemMessage":{"systemMessage":"%s"}}]}\n' "$sdf_esc"; exit 0`
+
+// isAgyDecisionBriefHook recognizes the current injectSteps brief command and
+// older plain decisionBriefCommand forms so re-init upgrades them in place.
+func isAgyDecisionBriefHook(hook map[string]any) bool {
+	if isSdfDecisionBriefHook(hook) {
+		return true
+	}
+	if t, _ := hook["type"].(string); t != "command" {
+		return false
+	}
+	command, _ := hook["command"].(string)
+	return command == agyDecisionBriefCommand
 }

@@ -768,13 +768,14 @@ has no close event, so only the open is posted. Pi reads the session id from
 the session manager rather than from the file name pi-otel exports. Grok
 posts both edges and reads `GROK_SESSION_ID`, then `sessionId`.
 
-For Claude Code and Codex, `--write` also appends a SessionStart hook that
-runs `sdf decision brief` with no flags, a 2 second timeout, and fail-open
-exit, so the agent can read the brief on stdout at session start. The hook
-reads `sdf-telemetry.sqlite` in the session working directory (there is no
-environment variable); start the session from the directory that holds the
-store, or the hook injects nothing. Other agents do not get that hook; run
-the command or use the skill. See
+For Claude Code, Codex, and Antigravity CLI (`agy`), `--write` also appends
+a SessionStart hook that runs `sdf decision brief` with no flags, a 2
+second timeout, and fail-open exit. Claude Code and Codex inject the brief
+from stdout; `agy` wraps it as `injectSteps` with a `systemMessage` in the
+`sdf-agy` bundle. The hook reads `sdf-telemetry.sqlite` in the session
+working directory (there is no environment variable); start the session
+from the directory that holds the store, or the hook injects nothing.
+Other agents do not get that hook; run the command or use the skill. See
 [Decisions at session start](agents.md#decisions-at-session-start).
 
 GitHub Copilot CLI is configured by environment only (see

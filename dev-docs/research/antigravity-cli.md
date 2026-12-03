@@ -263,9 +263,10 @@ Shared root: `~/.gemini/`.
 2. **Hooks to install** (into `~/.gemini/config/hooks.json` and/or project `.agents/hooks.json` under a single named block):
    - `SessionStart` → post open to `POST /v1/sessions` (and optional decision brief), fail-open. Passive output for telemetry-only is `{}`.
    - Decision brief on SessionStart **must** use `injectSteps` (see #391
-     live lock below); plain brief text is not injected. Until the installed
-     hook wraps `sdf decision brief` that way, skill fallback remains the
-     reliable path.
+     live lock below); plain brief text is not injected. The installed
+     `sdf-agy` brief hook wraps `sdf decision brief` as
+     `{"injectSteps":[{"systemMessage":{"systemMessage":"…"}}]}`; skill
+     fallback remains when inject is missing or `sdf` is not on `PATH`.
    - `Stop` → optional soft close and/or `sdf hook stop --agent agy` with
      **`continue`/`reason`** polarity; gate on `executionNum == 0` (live),
      not `continuationActive` alone.
@@ -306,7 +307,9 @@ under `tests/samples/`.
 
 **Brief inject vs skill-fallback (locked for #391):** install path must emit
 SessionStart stdout shaped as `injectSteps` (or keep skill fallback). The
-current plain `sdf decision brief` text is not an agy SessionStart inject.
+`sdf-agy` brief hook wraps non-empty `sdf decision brief` stdout as
+`injectSteps` / nested `systemMessage`; plain brief text alone is not an
+agy SessionStart inject.
 
 ## Open questions / needs verification
 
