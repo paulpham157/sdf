@@ -31,9 +31,9 @@ func TestHookStopBlocksEachSupportedAgent(t *testing.T) {
 		{"pi", `{"session_id":"sess-1"}`},
 		{"copilot", `{"sessionId":"sess-1","stop_hook_active":false}`},
 		{"cursor", `{"conversation_id":"sess-1","status":"completed","loop_count":0}`},
-		{"agy", `{"conversationId":"sess-1","continuationActive":false}`},
+		{"agy", `{"conversationId":"sess-1","executionNum":0,"continuationActive":false}`},
 		{"antigravity", `{"conversationId":"sess-1"}`},
-		{"antigravity-cli", `{"conversationId":"sess-1","continuationActive":false}`},
+		{"antigravity-cli", `{"conversationId":"sess-1","executionNum":0,"continuationActive":false}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.agent, func(t *testing.T) {
@@ -134,8 +134,9 @@ func TestHookStopActiveAllowsWithoutMarking(t *testing.T) {
 		{"copilot", `{"sessionId":"sess-1","stop_hook_active":true}`},
 		{"cursor", `{"conversation_id":"sess-1","status":"completed","loop_count":1}`},
 		{"cursor", `{"conversation_id":"sess-1","status":"aborted","loop_count":0}`},
-		{"agy", `{"conversationId":"sess-1","continuationActive":true}`},
-		{"antigravity", `{"conversationId":"sess-1","continuationActive":true}`},
+		{"agy", `{"conversationId":"sess-1","executionNum":1,"continuationActive":false}`},
+		{"agy", `{"conversationId":"sess-1","executionNum":0,"continuationActive":true}`},
+		{"antigravity", `{"conversationId":"sess-1","executionNum":1}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.agent+" "+tc.body, func(t *testing.T) {

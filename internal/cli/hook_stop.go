@@ -251,8 +251,13 @@ func stopAlreadyContinuing(agent string, payload map[string]any) bool {
 			return true
 		}
 	case "agy":
-		// ADR 0003: continuationActive true means this stop is already a
-		// continued loop; missing counts as false so a first Stop can remind.
+		// ADR 0003 / #391: refuse-stop uses continue. Live 1.5.23 print-mode
+		// kept continuationActive false after a successful continue while
+		// executionNum advanced 0→1, so gate on executionNum first; still
+		// honor continuationActive when true (docs / future builds).
+		if jsonNumber(payload["executionNum"]) > 0 {
+			return true
+		}
 		return truthy(payload["continuationActive"])
 	}
 	return false

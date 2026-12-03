@@ -38,12 +38,16 @@ Trusted workspaces: local CLI settings store an array
 (`~/.gemini/antigravity-cli/settings.json`). The binary embeds the string
 `Skipping customization %s because the workspace environment is untrusted`
 and the settings key `trustedWorkspaces`
-(`json:"trustedWorkspaces,omitempty"`). **needs verification**: which
-customization types (hooks vs skills vs plugins vs project `.agents/`) are
-skipped when the cwd is outside that list, and whether a temp/`-p` run
-without a workspace still loads `~/.gemini/config/hooks.json`. Issue #386
-assumes hooks load only for trusted folders; treat that as a setup warning
-until a live untrusted-folder probe confirms it.
+(`json:"trustedWorkspaces,omitempty"`). Live [#391](https://github.com/paulpham157/sdf/issues/391)
+probe (agy 1.5.23, 2026-12-04): workspace `.agents/hooks.json`
+**still loaded** under session `--settings '{"trustedWorkspaces":[]}'`
+(with and without `--add-dir`) for a temp cwd outside the user's
+persistent trusted list; `cli.log` showed named hooks loaded and
+SessionStart/Stop dumps were written. So the init warning that "hooks
+load only for trusted folders" is **over-strong for workspace hooks** in
+print mode. Which customization types (skills/plugins/global
+`~/.gemini/config/hooks.json`) are actually skipped when untrusted remains
+**partially open** — this probe did not isolate global-hook skip behavior.
 
 SDF scope for #386 is the **CLI** (`agy`), not the Antigravity App or IDE.
 Those share hook schema language but different `<app_data_dir>` roots.
@@ -161,8 +165,9 @@ Tool events: `toolCall.id`, `toolCall.name`, `toolCall.args`, `stepIdx`;
 `rootConversationId` (including inside subagents)", and conversation
 metadata in the conversations skill includes
 `parentConversationId` / `rootConversationId`. Binary protobuf/json tags
-confirm the field name. **needs verification** live: present on every event
-payload in 1.5.23, and equal to `conversationId` on a root conversation.
+confirm the field name. Live [#391](https://github.com/paulpham157/sdf/issues/391)
+root-conversation probe (print mode): present on both `SessionStart` and
+`Stop`, and **equal** to `conversationId`. Subagent turns were not probed.
 
 ### Stdout contracts (dangers)
 
@@ -179,10 +184,18 @@ them today.** SDF's default `sdf hook stop` prints
 `{"decision":"block","reason":"…"}`
 (`internal/cli/hook_stop.go`). For agy, `"block"` is **not** `"continue"`,
 so it would **allow** the stop. Agy's continue-loop signal is
-`{"decision":"continue","reason":"…"}`, with loop guard
-`continuationActive` (and changelog: stop-hook continuation limit, default
-10). Mapping for `sdf hook stop --agent agy` must be a dedicated branch, not
-reuse of the Gemini/`block` writer.
+`{"decision":"continue","reason":"…"}`. Live [#391](https://github.com/paulpham157/sdf/issues/391)
+confirmed refuse-stop: a Stop hook returning
+`{"decision":"continue","reason":"…"}` caused a second Stop on the same
+conversation (`executionNum` 0 → 1) and the model ran again (response
+repeated). Docs advertise `continuationActive` as the loop guard, but in
+that same probe **`continuationActive` stayed `false` on both Stop
+payloads** while `executionNum` advanced. Do **not** gate solely on
+`continuationActive == false` for 1.5.23 print-mode Stop reminders —
+prefer `executionNum == 0` (or treat `executionNum > 0` as already
+reminded), and still respect agy's continuation cap (changelog default
+10). Mapping for `sdf hook stop --agent agy` must be a dedicated branch,
+not reuse of the Gemini/`block` writer.
 
 ## Session boundaries
 
@@ -191,24 +204,28 @@ reuse of the Gemini/`block` writer.
 | Open | `SessionStart` hook | Once per new conversation; carries `conversationId` |
 | Turn / loop end | `Stop` hook | Fires when the execution loop terminates; can `continue` |
 | Session destroy / process exit | **No hook** documented | Crash/kill loses the edge, same class of gap as other agents |
-| Subagent | Own `conversationId`; link via `rootConversationId` / parent metadata | Changelog + conversations skill; live payload still **needs verification** |
+| Subagent | Own `conversationId`; link via `rootConversationId` / parent metadata | Changelog + conversations skill; live subagent payload still **needs verification** |
 
 SDF should key the session on **`conversationId`** for the conversation that
 owns the tools/turns. For rollups across subagents, prefer
-`rootConversationId` when present (verify before coding summary joins).
+`rootConversationId` when present (live on root turns; subagent still
+unverified).
 
 Unlike Claude/Codex, there is no `SessionEnd` twin. Using `Stop` as a soft
 close is reasonable for summary windows but over-fires on every natural
 turn end (`NO_TOOL_CALL`) unless the hook only posts when `fullyIdle` and
-not `continuationActive`, or posts open on `SessionStart` and lets the
+not already in a Stop-continuation (`executionNum > 0` live; docs also
+mention `continuationActive`), or posts open on `SessionStart` and lets the
 collector infer close from silence / last record — **design choice, not
 settled**.
 
 Print-mode (`agy -p`) creates a real conversation id (live probe
 `conversation_id` in JSON output matched a `brain/<id>/…/transcript.jsonl`
-and `conversations/<id>.db` under `~/.gemini/antigravity-cli/`). Whether
-`-p` fires `SessionStart`/`Stop` hooks is **needs verification** (do not
-assume without a throwaway hook under a temp config).
+and `conversations/<id>.db` under `~/.gemini/antigravity-cli/`). Live
+[#391](https://github.com/paulpham157/sdf/issues/391): **`-p` does fire
+`SessionStart` and `Stop`** when a workspace `.agents/hooks.json` is
+present (throwaway dump hooks under a temp project; user
+`~/.gemini/config/hooks.json` left unchanged).
 
 ## Usage / tokens / cost / quota
 
@@ -244,30 +261,68 @@ Shared root: `~/.gemini/`.
 
 1. **Init agent name**: `agy` with optional alias `antigravity` / `antigravity-cli`. Keep `gemini` unchanged.
 2. **Hooks to install** (into `~/.gemini/config/hooks.json` and/or project `.agents/hooks.json` under a single named block):
-   - `SessionStart` → post open to `POST /v1/sessions` (and optional decision brief), fail-open, print `{}`.
-   - `Stop` → optional soft close and/or `sdf hook stop --agent agy` with **`continue`/`reason`** polarity; honor `continuationActive`.
+   - `SessionStart` → post open to `POST /v1/sessions` (and optional decision brief), fail-open. Passive output for telemetry-only is `{}`.
+   - Decision brief on SessionStart **must** use `injectSteps` (see #391
+     live lock below); plain brief text is not injected. Until the installed
+     hook wraps `sdf decision brief` that way, skill fallback remains the
+     reliable path.
+   - `Stop` → optional soft close and/or `sdf hook stop --agent agy` with
+     **`continue`/`reason`** polarity; gate on `executionNum == 0` (live),
+     not `continuationActive` alone.
    - Optional `PostToolUse` matcher `*` → tool inventory only if summary needs tool names without OTLP; print `{}`.
    - **Do not** use `PreToolUse` for telemetry-only.
-3. **Stop-gate feasibility**: Yes, after a dedicated agent branch. Gate on
-   `continuationActive == false` (and likely `fullyIdle == true`). Cap
-   behavior must respect agy's continuation limit (changelog default 10).
+3. **Stop-gate feasibility**: Yes, after a dedicated agent branch. Live
+   refuse-stop works via `continue`. Prefer gating on `executionNum == 0`
+   (and likely `fullyIdle == true`). Cap behavior must respect agy's
+   continuation limit (changelog default 10). ADR 0003's
+   `continuationActive`-only wording should be revisited after #391.
 4. **Summary mapping expectations**: `session id` ← `conversationId`;
    tool ← hook `toolCall.name` if installed; model ← `modelName`;
    termination ← `terminationReason`; tokens/cost ← unknown for interactive
    until #366 or an explicit non-OTLP feed.
 5. **Docs gaps to fill when coding**: `docs/agents.md` row (no native OTLP;
    hooks paths; Stop polarity); README init list; `CHANGELOG.md`
-   `[Unreleased]`; note trusted-workspace prerequisite if verified.
+   `[Unreleased]`; soften trusted-workspace wording to match #391.
+
+## Live probe (#391, 2026-12-04, agy 1.5.23)
+
+Controlled print-mode probe under a temp project with throwaway
+`.agents/hooks.json` dump hooks. Did **not** modify the user's persistent
+`~/.gemini/config/hooks.json` or `antigravity-cli/settings.json` (MD5
+unchanged before/after). Raw dumps stay under `/tmp` only — not committed
+under `tests/samples/`.
+
+| Check | Result |
+| --- | --- |
+| `-p` fires SessionStart / Stop | **Yes** |
+| SessionStart `conversationId` | **Present** (UUID; matches `-p` JSON `conversation_id`) |
+| SessionStart / Stop `rootConversationId` | **Present**; equals `conversationId` on root turns |
+| Stop `continuationActive` | **Field present**; `false` on natural stop and also `false` on the post-`continue` Stop |
+| Stop `executionNum` | **0** then **1** after one `continue` refusal |
+| Refuse-stop via `decision: continue` | **Confirmed** (second Stop + model re-entry) |
+| SessionStart plain stdout brief | **Not injected** into trajectory / model reply |
+| SessionStart `injectSteps` systemMessage | **Injected** (`SYSTEM_MESSAGE` in transcript; model echoed marker) |
+| Workspace hooks with session `trustedWorkspaces: []` | Still fired in `-p` |
+
+**Brief inject vs skill-fallback (locked for #391):** install path must emit
+SessionStart stdout shaped as `injectSteps` (or keep skill fallback). The
+current plain `sdf decision brief` text is not an agy SessionStart inject.
 
 ## Open questions / needs verification
 
-- [ ] Untrusted cwd: which customizations (especially global vs workspace
-  hooks) are skipped; confirm the `trustedWorkspaces` setup story for
-  `sdf init agy`.
-- [ ] Live stdin JSON for `SessionStart`, `Stop`, and a subagent turn:
-  confirm `rootConversationId`, and whether print-mode (`-p`) fires hooks.
+- [x] Live stdin JSON for root `SessionStart` / `Stop`: `conversationId`,
+  `rootConversationId`, `continuationActive`, `executionNum`; print-mode
+  (`-p`) fires hooks. (Subagent turn still open.)
+- [x] Refuse-stop polarity: `continue` re-enters the loop (live).
+- [x] SessionStart brief: plain text vs `injectSteps` (locked above).
+- [ ] Untrusted cwd: which customizations (skills/plugins/**global** hooks)
+  are skipped; workspace `.agents/hooks.json` still loaded under empty
+  session `trustedWorkspaces` in #391.
+- [ ] Live stdin for a **subagent** turn (`rootConversationId` ≠
+  `conversationId`).
 - [ ] Whether `UserPromptSubmit` is usable from user `hooks.json` (payload,
-  stdout contract).
+  stdout contract). Runtime log key `user_prompt_submit_hooks_latency_ms`
+  exists; not exercised.
 - [ ] Whether posting session-close on every `Stop` with `NO_TOOL_CALL` is
   acceptable, or close should be inferred / gated on `fullyIdle` only.
 - [ ] Hook failure modes: invalid JSON / non-zero exit / timeout on
@@ -283,3 +338,5 @@ Shared root: `~/.gemini/`.
 - [ ] Local skill `hooks.md` vs public docs drift (`auto_approve`,
   `deny_unless_prior_grant`, `PostToolUse overwriteResult`) — prefer public
   page + changelog when they disagree; re-diff on the next CLI bump.
+- [ ] Interactive (non-`-p`) SessionStart/Stop payloads — assumed same schema;
+  not re-dumped in #391.

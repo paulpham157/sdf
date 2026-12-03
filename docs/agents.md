@@ -15,7 +15,7 @@ What each tool exports:
 | Grok CLI (`grok`) | The external stream has no traces. Internal spans are a separate pipeline, mapped from a signed-in 1.0.92 run (`agent.prompt`, `tool.execution`, ...), when `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` points here and `GROK_INTERNAL_OTLP_HEADERS` replaces the xAI token. One custom-model run with no xAI login sent no traces | `grok_code.*` events (`user_prompt`, `api_request`, `tool_result`, `session_end`, ...) with `session.id`, when `GROK_EXTERNAL_OTEL=1` and `OTEL_LOGS_EXPORTER=otlp`. Prompt text and tool bodies are off by default | `grok_code.*` delta counters, including `grok_code.token.usage` and `grok_code.cost.usage` (USD), with `session.id` by default. Startup metrics have none | Off until `GROK_EXTERNAL_OTEL=1` and an exporter are both set. HTTP protobuf uses port 4318; gRPC uses port 4317. No working directory on the events; the session hook from `sdf init grok --write` supplies it, and `--repo` is the fallback. A literal space in the token header always works; 1.0.92 was also seen live to accept `%20`. Mapped from a live 1.0.92 session; `sdf init grok --write`, its session hook (with the working directory), and the git-hook session id were also checked live with 1.0.92. |
 | OpenCode v2 (`@opencode/cli`) | Built in. Chunked OTLP/HTTP JSON when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Runner spans set `session.id` | Process logs only (`cli starting`, watcher, shutdown). No `session.id` | Not exported | No per-session log catalog and no metrics. npm `opencode-ai` is v1, not this CLI. |
 | Gemini CLI (`@google/gemini-cli`) | Built in. `llm_call` and `tool_call` spans with `gen_ai.conversation.id`. Prompt and tool payloads only with `telemetry.traces=true`; sdf drops them before storing unless `sdf serve --store-content` | `gemini_cli.*` events (`config`, `user_prompt`, `api_request`, `api_response`, `api_error`, `tool_call`, ...) with `session.id` | Cumulative counters, including `gemini_cli.token.usage`, with `session.id` | Off until `telemetry.enabled`. Default protocol is gRPC on port 4317. No cost metric. `logPrompts` defaults to true; sdf drops the prompt text it adds unless `--store-content`. Mapping is from the docs and source, not a live capture. |
-| Antigravity CLI (`agy`) | None. No native OTLP exporter | None | None | Hook export only. `sdf init agy --write` merges named bundle `sdf-agy` into `~/.gemini/config/hooks.json` (SessionStart open + decision brief, Stop reminder). Does not write `~/.gemini/settings.json` (that file is Gemini CLI). Interactive tokens and cost stay unknown. Trusted workspaces and a restart after init matter. Distinct from Gemini CLI even though both use `~/.gemini/`. Research checked agy 1.5.23; live SessionStart/Stop payload probe is a separate merge bar. |
+| Antigravity CLI (`agy`) | None. No native OTLP exporter | None | None | Hook export only. `sdf init agy --write` merges named bundle `sdf-agy` into `~/.gemini/config/hooks.json` (SessionStart open + decision brief, Stop reminder). Does not write `~/.gemini/settings.json` (that file is Gemini CLI). Interactive tokens and cost stay unknown. Restart after init. Distinct from Gemini CLI even though both use `~/.gemini/`. Live [#391](https://github.com/paulpham157/sdf/issues/391) print-mode probe (agy 1.5.23) confirmed SessionStart `conversationId`, Stop `continuationActive`/`executionNum`, and refuse-stop via `continue`. |
 | Pi (`@earendil-works/pi-coding-agent`) plus `pi-otel` | Extension spans (`invoke_agent`, `pi.turn`, `chat`, `execute_tool`) with `session.id` | `pi.session.start` and `pi.session.end` only, and only with `PI_OTEL_LOGS=1`. The id is `pi.session.id` | Counters and one duration histogram, only with `PI_OTEL_METRICS=1`. No session id | Not built in. Metrics and logs default off. Default protocol is gRPC on port 4317, which this receiver accepts. |
 | GitHub Copilot CLI (`@github/copilot`) | Built in. `invoke_agent`, `chat {model}`, and `execute_tool {tool}` spans with `gen_ai.conversation.id`. Lifecycle events are span events | None. Copilot CLI has no OTLP log signal | GenAI histograms and counters (`gen_ai.client.inference.usage.*`) plus `github.copilot.*`. No session id | On when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. OTLP/HTTP only (`http/json` default). No USD cost; AI units and premium requests instead. Content capture is off by default. Mapping is from the docs and `copilot help monitoring` (1.0.114), not a live capture. |
 
@@ -67,7 +67,7 @@ and [Checking an action](outcomes.md#checking-an-action).
 | --- | --- | --- | --- |
 | Claude Code | `SessionStart` and `SessionEnd` in `~/.claude/settings.json` post open and close | Yes, after `sdf init claude-code --write`: a second SessionStart hook runs `sdf decision brief` (2s timeout, fail-open) | If the hook is not installed, or `sdf` is not on `PATH`, run `sdf decision brief` or use the `sdf-decisions` skill |
 | Codex CLI | `SessionStart` and `SessionEnd` in `$CODEX_HOME/hooks.json` post open and close | Yes, after `sdf init codex --write`: a second SessionStart hook runs `sdf decision brief` (2s timeout, fail-open) | If the hook is not installed, or `sdf` is not on `PATH`, run `sdf decision brief` or use the `sdf-decisions` skill |
-| Antigravity CLI (`agy`) | `SessionStart` in `~/.gemini/config/hooks.json` under named bundle `sdf-agy` posts open only (no SessionEnd). Tool id is `agy`; session id is stdin `conversationId` | Yes, after `sdf init agy --write`: a second SessionStart hook runs `sdf decision brief` (2s timeout, fail-open, inject-if-safe) | If inject conflicts, or `sdf` is not on `PATH`, use the `sdf-decisions` skill or run `sdf decision brief` |
+| Antigravity CLI (`agy`) | `SessionStart` in `~/.gemini/config/hooks.json` under named bundle `sdf-agy` posts open only (no SessionEnd). Tool id is `agy`; session id is stdin `conversationId` | Yes, after `sdf init agy --write`: a second SessionStart hook runs `sdf decision brief` (2s timeout, fail-open). Live [#391](https://github.com/paulpham157/sdf/issues/391): plain brief stdout is **not** injected; SessionStart needs `injectSteps` — until the installed hook wraps that way, treat the skill as the reliable path | If inject is missing or `sdf` is not on `PATH`, use the `sdf-decisions` skill or run `sdf decision brief` |
 | Grok CLI | `$GROK_HOME/hooks/sdf-session.json` posts open and close (and `cwd`). Grok may also run Claude's `SessionStart` hooks, but sdf's brief hook exits because `GROK_HOOK_EVENT` is set | Not injected | The `sdf-decisions` skill, or run `sdf decision brief` |
 | OpenCode v2 | `~/.config/opencode/plugins/sdf-session.js` posts open only | Not injected | The `sdf-decisions` skill, or run `sdf decision brief` |
 | Pi | `.pi/extensions/sdf-session.js` (or `~/.pi/agent/extensions` with `--global`) posts open and close | Not injected | The `sdf-decisions` skill, or run `sdf decision brief` |
@@ -89,7 +89,7 @@ does not count. The store is opened read-only (`store.OpenReadOnlyBusy`,
 is not JSON, or a stop the agent already continued (`stop_hook_active`,
 Grok's `stopHookActive`, a Grok `reason` other than `end_turn`, Cursor's
 `loop_count` above 0 or a status of `aborted` or `error`, or agy's
-`continuationActive` true) prints nothing and exits 0. The once-per-session
+`executionNum` above 0 / `continuationActive` true) prints nothing and exits 0. The once-per-session
 marker is `<db>.stop-reminded`, mode 0600, next to the store file (default
 `sdf-telemetry.sqlite` in the working directory). The hook never creates
 the store.
@@ -108,7 +108,7 @@ those two is below so it can be installed by hand.
 | Claude Code | `Stop` in `~/.claude/settings.json`, 2s timeout, guarded so a Grok process that also reads that file exits | `{"decision":"block","reason":"..."}` | payload `session_id`, else `CLAUDE_CODE_SESSION_ID` | [Hooks reference](https://code.claude.com/docs/en/hooks) (Stop decision, `stop_hook_active`; cap 8) |
 | Codex CLI | `Stop` in `$CODEX_HOME/hooks.json`, 2s timeout | same `decision`/`reason` (the reason is the next prompt) | `CODEX_THREAD_ID`, else payload `session_id` | [codex-rs Stop input/output](https://github.com/openai/codex/blob/main/codex-rs/hooks/src/schema.rs) (`stop_hook_active`, `decision: block`) |
 | Gemini CLI | `AfterAgent` in `~/.gemini/settings.json`, matcher `*`, timeout 2000 (milliseconds) | same `decision`/`reason` (`block` is an alias of `deny`) | payload `session_id`, else `GEMINI_SESSION_ID` | [Hooks reference](https://geminicli.com/docs/hooks/reference/) |
-| Antigravity CLI (`agy`) | `Stop` in `~/.gemini/config/hooks.json` under named bundle `sdf-agy`, timeout 2 (seconds) | `{"decision":"continue","reason":"..."}` (agy refuse-stop polarity; `"block"` would allow exit — [ADR 0003](adr/0003-agy-stop-polarity.md)) | payload `conversationId` | [Hooks](https://antigravity.google/docs/hooks.md) (`continuationActive`; any decision other than `continue` allows stop) |
+| Antigravity CLI (`agy`) | `Stop` in `~/.gemini/config/hooks.json` under named bundle `sdf-agy`, timeout 2 (seconds) | `{"decision":"continue","reason":"..."}` (agy refuse-stop polarity; `"block"` would allow exit — [ADR 0003](adr/0003-agy-stop-polarity.md)) | payload `conversationId` | [Hooks](https://antigravity.google/docs/hooks.md) (`executionNum` / `continuationActive`; any decision other than `continue` allows stop; live [#391](https://github.com/paulpham157/sdf/issues/391) gates on `executionNum`) |
 | Qwen Code | `Stop` in the user `settings.json`, timeout 2 (seconds) | same `decision`/`reason` | payload `session_id`, else `QWEN_CODE_SESSION_ID` | [Qwen Code hooks](https://qwenlm.github.io/qwen-code-docs/en/users/features/hooks/) |
 | Grok CLI | `Stop` in `$GROK_HOME/hooks/sdf-session.json`, timeout 2 | same `decision`/`reason` | `GROK_SESSION_ID`, else `sessionId` | [Grok hooks](https://grokbook.dev/chapter/10-hooks) (`stopHookActive`, gate only `reason: end_turn`, cap 8) |
 | Pi | `agent_before_settle` in the sdf session extension | `{"continue":true,"entries":[{"type":"custom_message",...}]}`, appended after the entries earlier handlers proposed | payload `session_id` (`getSessionId()`), else `PI_SESSION_ID` | [Extensions](https://docs.pi.dev/latest/extensions) |
@@ -1273,19 +1273,25 @@ export**: lifecycle hooks that talk to the local receiver. `sdf init agy
 | `~/.gemini/settings.json` | Gemini CLI. Left alone by `sdf init agy` |
 | `~/.gemini/antigravity-cli/settings.json` | CLI settings, including `trustedWorkspaces`. Hooks are not loaded from this file |
 
-agy loads customizations for **trusted workspaces** only. If hooks are
-skipped, add the workspace path to `trustedWorkspaces` in
-`~/.gemini/antigravity-cli/settings.json`. Restart `agy` after init so it
+agy may skip some customizations for untrusted workspaces. Live
+[#391](https://github.com/paulpham157/sdf/issues/391) still saw workspace
+`.agents/hooks.json` fire under an empty session `trustedWorkspaces` list;
+if global hooks are skipped, add the workspace path to `trustedWorkspaces`
+in `~/.gemini/antigravity-cli/settings.json`. Restart `agy` after init so it
 reloads hooks. Inspect loaded hooks in the TUI with `/hooks`.
 
 **SessionStart.** Two handlers in `sdf-agy` (2s timeout each; a user-tuned
 positive larger timeout is kept on update):
 
 1. Post a session **open** to `POST /v1/sessions` with tool `agy` and
-   session id from stdin `conversationId` (fail-open).
-2. Run `sdf decision brief` (fail-open, inject-if-safe). If SessionStart
-   stdout cannot safely take that brief text, use the `sdf-decisions`
-   skill as the fallback.
+   session id from stdin `conversationId` (fail-open). Live [#391](https://github.com/paulpham157/sdf/issues/391)
+   confirmed that field on print-mode SessionStart (and matching
+   `rootConversationId` on root turns).
+2. Run `sdf decision brief` (fail-open). Live [#391](https://github.com/paulpham157/sdf/issues/391):
+   plain SessionStart stdout is **not** injected into the trajectory;
+   `injectSteps` with a `systemMessage` is. Until the installed brief hook
+   wraps output that way, use the `sdf-decisions` skill as the reliable
+   fallback.
 
 There is no `SessionEnd` hook. SDF does not post a close on every `Stop`
 (ordinary turn ends would spam close edges). The session window is inferred
@@ -1295,10 +1301,14 @@ like other open-only agents.
 refuse-stop polarity is inverted relative to Claude/Codex/Gemini: any
 decision other than `"continue"` **allows** the stop.
 `{"decision":"continue","reason":"…"}` re-enters the loop and surfaces
-`reason` as a system message ([ADR 0003](adr/0003-agy-stop-polarity.md)).
-Emitting SDF's usual `"block"` would silently allow exit. The reminder is
-skipped when `continuationActive` is true (missing treated as false), when
-the once-per-session marker already fired, or when the store cannot be read.
+`reason` as a system message ([ADR 0003](adr/0003-agy-stop-polarity.md);
+live [#391](https://github.com/paulpham157/sdf/issues/391) confirmed
+refuse-stop). Emitting SDF's usual `"block"` would silently allow exit. The
+reminder is skipped when `executionNum` is above 0 (or
+`continuationActive` is true), when the once-per-session marker already
+fired, or when the store cannot be read. Live dumps kept
+`continuationActive` false after a successful `continue` while
+`executionNum` advanced, so the gate prefers `executionNum`.
 
 What the summary takes from it:
 

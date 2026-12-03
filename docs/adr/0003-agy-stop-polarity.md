@@ -22,14 +22,20 @@ silently allow exit and never deliver the reminder.
 
 `sdf hook stop --agent agy` (and aliases that resolve to that agent) uses
 agy's polarity: block-exit output is `continue` + `reason`. Do not reuse
-the Gemini/`block` writer. Gate on `continuationActive == false` (missing
-counts as false). Install from `sdf init agy --write` into the `sdf-agy`
-named bundle in `~/.gemini/config/hooks.json`.
+the Gemini/`block` writer. Gate so the reminder fires only once per turn:
+prefer `executionNum == 0` (missing counts as 0). Do **not** rely on
+`continuationActive == false` alone — live [#391](https://github.com/paulpham157/sdf/issues/391)
+print-mode dumps (agy 1.5.23) kept `continuationActive` false on the Stop
+that followed a successful `continue`, while `executionNum` advanced
+0 → 1. Install from `sdf init agy --write` into the `sdf-agy` named bundle
+in `~/.gemini/config/hooks.json`.
 
 ## Consequences
 
 - A shared “print block JSON” helper must stay agent-specific for agy.
 - Docs and tests must show `continue`, or a future “fix” will break the
   reminder while looking correct for Gemini.
+- The Stop already-reminded check in `internal/cli/hook_stop.go` should
+  follow `executionNum` (or equivalent), not `continuationActive` alone.
 - Upstream hook schema changes should re-check this ADR before changing
   the branch.

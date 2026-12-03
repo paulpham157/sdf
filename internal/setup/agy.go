@@ -42,17 +42,16 @@ func agy(req Request) (Result, error) {
 	return Result{Text: b.String(), Wrote: strings.HasPrefix(status, "wrote ")}, nil
 }
 
-// agyDecisionBriefNote explains the SessionStart brief install. agy's
-// SessionStart stdout contract is injectSteps-shaped; if a live probe shows
-// plain brief text cannot be injected safely, users fall back to the sdf
-// decision skill until docs (#390) cover the confirmed contract. Init still
-// installs the fail-open brief hook so inject-if-safe can work once verified.
+// agyDecisionBriefNote explains the SessionStart brief install. Live #391
+// (agy 1.5.23 print mode) showed plain SessionStart stdout is not injected;
+// injectSteps with a systemMessage is. Init still installs the fail-open
+// brief command; until it wraps injectSteps, the skill is the reliable path.
 func agyDecisionBriefNote() string {
-	return "SessionStart also runs a fail-open decision brief (inject-if-safe). If SessionStart stdout cannot safely inject that text, use the sdf decision skill as the fallback.\n"
+	return "SessionStart also runs a fail-open decision brief. Live probe: plain SessionStart stdout is not injected (injectSteps is); use the sdf decision skill as the reliable fallback until the brief hook wraps injectSteps.\n"
 }
 
 func agyTrustRestartNote() string {
-	return "agy loads customizations for trusted workspaces only; if hooks are skipped, add the workspace to trustedWorkspaces in ~/.gemini/antigravity-cli/settings.json (sdf does not edit that list).\n" +
+	return "If agy skips customizations for an untrusted workspace, add the workspace to trustedWorkspaces in ~/.gemini/antigravity-cli/settings.json (sdf does not edit that list).\n" +
 		"Restart agy after init so it reloads hooks.\n"
 }
 
