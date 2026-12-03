@@ -142,6 +142,7 @@ nav:
       - Index: adr/README.md
       - Diagram tool (tldraw, superseded): adr/0001-diagram-tool-excalidraw-vs-tldraw.md
       - Diagram tool (Excalidraw CI): adr/0002-diagram-tool-excalidraw-ci.md
+      - Antigravity CLI Stop polarity: adr/0003-agy-stop-polarity.md
     - Agent skills: skills/README.md
     - sdf-decisions skill: skills/sdf-decisions/SKILL.md
     - sdf-decisions scripts: skills/sdf-decisions/scripts/index.md
