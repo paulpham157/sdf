@@ -62,6 +62,13 @@
     }
   }
 
+  // canonicalAgent folds the older Grok label onto sdf's name. Grok Build
+  // still emits service.name grok-cli; the summary already reports that as grok.
+  function canonicalAgent(tool) {
+    if (tool === "grok-cli") return "grok";
+    return tool || "unknown";
+  }
+
   function route() {
     const hash = location.hash || "#/overview";
     if (hash.indexOf("#/sessions/") === 0) {
@@ -69,7 +76,16 @@
       const raw = hash.slice("#/sessions/".length);
       return { name: "detail", id: safeDecode(raw, raw) };
     }
-    if (hash === "#/sessions") return { name: "sessions" };
+    if (hash === "#/sessions" || hash.indexOf("#/sessions?") === 0) {
+      // #/sessions?agent=grok-cli keeps the old filter value. The button is grok.
+      let agent = "";
+      const q = hash.indexOf("?");
+      if (q >= 0) {
+        const m = /(?:^|[?&])agent=([^&]*)/.exec(hash.slice(q));
+        if (m) agent = safeDecode(m[1], m[1]);
+      }
+      return { name: "sessions", agent: agent };
+    }
     if (/^#\/decisions(\/|\?|$)/.test(hash)) {
       // #/decisions[/<chapter>[/<node>]][?at=N]: at is the replay position,
       // 1-based over the chapter's timeline; without it the page shows now.
@@ -737,7 +753,7 @@
             h("td", null, [h("a", {
               href: "#/sessions",
               onclick: function () {
-                agentFilter = agent.tool || "unknown";
+                agentFilter = canonicalAgent(agent.tool);
                 if ((location.hash || "#/overview") === "#/sessions") render();
               },
             }, [agent.tool || "unknown"])]),
@@ -785,7 +801,7 @@
     }
     const tools = [];
     snapshot.sessions.forEach(function (view) {
-      const tool = (view.summary && view.summary.tool) || "unknown";
+      const tool = canonicalAgent(view.summary && view.summary.tool);
       if (tools.indexOf(tool) === -1) tools.push(tool);
     });
     tools.sort();
@@ -834,18 +850,35 @@
     ];
   }
 
+  function sameAgentFilter(a, b) {
+    if (a === b) return true;
+    return a !== "all" && b !== "all" && canonicalAgent(a) === canonicalAgent(b);
+  }
+
   function filterButton(id, label) {
     return h("button", {
       type: "button",
-      "aria-pressed": agentFilter === id ? "true" : "false",
-      onclick: function () { agentFilter = id; render(); },
+      "aria-pressed": sameAgentFilter(agentFilter, id) ? "true" : "false",
+      onclick: function () {
+        agentFilter = id;
+        let current = { name: "" };
+        try { current = route(); } catch (err) { current = { name: "" }; }
+        if (current.name === "sessions" && current.agent) {
+          const next = id === "all" ? "#/sessions" : "#/sessions?agent=" + encodeURIComponent(canonicalAgent(id));
+          if ((location.hash || "") !== next) {
+            location.hash = next;
+            return;
+          }
+        }
+        render();
+      },
     }, [label]);
   }
 
   function filtered() {
     return snapshot.sessions.filter(function (view) {
       if (agentFilter === "all") return true;
-      return ((view.summary && view.summary.tool) || "unknown") === agentFilter;
+      return canonicalAgent(view.summary && view.summary.tool) === canonicalAgent(agentFilter);
     });
   }
 
@@ -3427,6 +3460,9 @@
     const kept = active && app.contains && app.contains(active) ? dgFocusKey(active) : "";
     try {
       current = route();
+      if (current.name === "sessions" && current.agent) {
+        agentFilter = current.agent === "all" ? "all" : canonicalAgent(current.agent);
+      }
       document.title = routeTitle(current);
       if (!snapshot && !loadError) {
         shell(current.name, h("p", { class: "detail" }, ["Reading the summary…"]));

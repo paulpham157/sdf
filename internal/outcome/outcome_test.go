@@ -835,7 +835,7 @@ func grokRecords(session string, startSec int64) []record.Record {
 
 func TestGrokSessionHasNoWorkDirAndSaysToPassRepo(t *testing.T) {
 	report := summary.Summarize(grokRecords("grok-1", 1_700_000_000), false)
-	if len(report.Sessions) != 1 || report.Sessions[0].Tool != "grok-cli" {
+	if len(report.Sessions) != 1 || report.Sessions[0].Tool != "grok" {
 		t.Fatalf("%+v", report.Sessions)
 	}
 	if dirs := report.Sessions[0].Repository.WorkDirs; len(dirs) != 0 {
@@ -844,7 +844,7 @@ func TestGrokSessionHasNoWorkDirAndSaysToPassRepo(t *testing.T) {
 	Attach(&report, Options{})
 	got := report.Sessions[0].Outcome
 	if got.Status != "unlinked" || !strings.Contains(got.Reason, "no working directory") ||
-		!strings.Contains(got.Reason, "Grok CLI") || !strings.Contains(got.Reason, "OTEL_RESOURCE_ATTRIBUTES") ||
+		!strings.Contains(got.Reason, "Grok Build") || !strings.Contains(got.Reason, "OTEL_RESOURCE_ATTRIBUTES") ||
 		!strings.Contains(got.Reason, "--repo") || !strings.Contains(got.Reason, "sdf init grok --write") {
 		t.Fatalf("%+v", got)
 	}

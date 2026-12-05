@@ -45,7 +45,7 @@ func TestGrokHookPostsSessionIDFromTheEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hook exited: %v\n%s", err, out)
 	}
-	if !strings.Contains(got, `"tool":"grok-cli"`) || !strings.Contains(got, `"session_id":"from-env"`) || !strings.Contains(got, `"edge":"close"`) || !strings.Contains(got, `"reason":"exit"`) {
+	if !strings.Contains(got, `"tool":"grok"`) || !strings.Contains(got, `"session_id":"from-env"`) || !strings.Contains(got, `"edge":"close"`) || !strings.Contains(got, `"reason":"exit"`) {
 		t.Fatalf("posted %q", got)
 	}
 	got = ""

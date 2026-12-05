@@ -191,7 +191,7 @@ func TestGitHookGrokSessionID(t *testing.T) {
 		t.Fatalf("want the grok commit only, got %d", len(bodies))
 	}
 	attrs := payloadAttrs(t, bodies[0])
-	if attrs["session.id"] != id || attrs["sdf.git.agent"] != "grok-cli" || attrs["resource.service.name"] != "grok-cli" || attrs["vcs.ref.head.revision"] != sha {
+	if attrs["session.id"] != id || attrs["sdf.git.agent"] != "grok" || attrs["resource.service.name"] != "grok" || attrs["vcs.ref.head.revision"] != sha {
 		t.Fatalf("%+v", attrs)
 	}
 	if _, ok := attrs["conversation.id"]; ok {

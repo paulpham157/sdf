@@ -86,17 +86,34 @@ func TestNoBoundaryKeepsTheInferredWindow(t *testing.T) {
 }
 
 func TestGrokHookBoundaryJoinsTheGrokSession(t *testing.T) {
-	// sdf init grok installs a hook that posts tool grok-cli, the same tool
-	// ToolOf gives Grok CLI's own service.name, so the edge and the
-	// telemetry land in one session.
+	// sdf init grok installs a hook that posts tool grok, the same tool
+	// ToolOf gives Grok Build telemetry, so the edge and the telemetry
+	// land in one session.
 	id := "0199a1b2-c3d4"
 	event := boundary("grok_code.user_prompt", "grok-cli", id, 2*boundarySecond)
 	report := Summarize([]record.Record{
-		boundary("sdf.session.open", "grok-cli", id, 1*boundarySecond),
+		boundary("sdf.session.open", "grok", id, 1*boundarySecond),
 		event,
+		boundary("sdf.session.close", "grok", id, 3*boundarySecond),
+	}, false)
+	if len(report.Sessions) != 1 || report.Sessions[0].SessionID != id || report.Sessions[0].Tool != "grok" {
+		t.Fatalf("%+v", report.Sessions)
+	}
+}
+
+func TestGrokCLIServiceNameAliasesToGrok(t *testing.T) {
+	// Grok Build emits service.name grok-cli. Older sdf hooks posted tool
+	// grok-cli. Both are stored as sent and read as one grok session.
+	id := "0199a1b2-c3d4"
+	report := Summarize([]record.Record{
+		boundary("sdf.session.open", "grok-cli", id, 1*boundarySecond),
+		boundary("grok_code.user_prompt", "grok-cli", id, 2*boundarySecond),
 		boundary("sdf.session.close", "grok-cli", id, 3*boundarySecond),
 	}, false)
-	if len(report.Sessions) != 1 || report.Sessions[0].SessionID != id || report.Sessions[0].Tool != "grok-cli" {
+	if len(report.Sessions) != 1 || report.Sessions[0].SessionID != id || report.Sessions[0].Tool != "grok" {
 		t.Fatalf("%+v", report.Sessions)
+	}
+	if report.Sessions[0].ServiceNames[0] != "grok-cli" {
+		t.Fatalf("stored service name was rewritten: %v", report.Sessions[0].ServiceNames)
 	}
 }

@@ -292,7 +292,7 @@ func TestGrokWriteAppendsTelemetryAndLeavesAnExistingTable(t *testing.T) {
 		t.Fatalf("backup %s %v", backup, err)
 	}
 	hook, err := os.ReadFile(filepath.Join(grokHome, "hooks", "sdf-session.json"))
-	if err != nil || !strings.Contains(string(hook), "SessionStart") || !strings.Contains(string(hook), "SessionEnd") || !strings.Contains(string(hook), "GROK_SESSION_ID") || !strings.Contains(string(hook), "grok-cli") || !strings.Contains(string(hook), "/v1/sessions") {
+	if err != nil || !strings.Contains(string(hook), "SessionStart") || !strings.Contains(string(hook), "SessionEnd") || !strings.Contains(string(hook), "GROK_SESSION_ID") || !strings.Contains(string(hook), `tool\":\"grok\"`) || strings.Contains(string(hook), "grok-cli") || !strings.Contains(string(hook), "/v1/sessions") {
 		t.Fatal(string(hook), err)
 	}
 	again, err := Run(Request{Agent: "grok", Home: home, GrokHome: grokHome, Write: true, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}})

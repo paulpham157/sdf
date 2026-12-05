@@ -36,7 +36,7 @@ func TestGrokHookWorkingDirectoryLinksByHeuristic(t *testing.T) {
 	dir := gitRepo(t)
 	sha := commitAt(t, dir, 1_700_000_003, "grok change")
 	report := summary.Summarize(grokHookSession("grok-h1", dir, 1_700_000_000), false)
-	if len(report.Sessions) != 1 || report.Sessions[0].Tool != "grok-cli" {
+	if len(report.Sessions) != 1 || report.Sessions[0].Tool != "grok" {
 		t.Fatalf("%+v", report.Sessions)
 	}
 	if dirs := report.Sessions[0].Repository.WorkDirs; len(dirs) != 1 || dirs[0] != dir {

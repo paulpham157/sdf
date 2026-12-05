@@ -260,12 +260,12 @@ func (qwenAgent) Prepare(_ context.Context, spec spec) (invocation, error) {
 	}, nil
 }
 
-// Grok CLI's custom model defaults to Chat Completions. env_key names the
+// Grok Build's custom model defaults to Chat Completions. env_key names the
 // variable; api_key is not set, so the key is not written into config.toml.
 type grokAgent struct{}
 
 func (grokAgent) ID() string     { return "grok" }
-func (grokAgent) Name() string   { return "Grok CLI" }
+func (grokAgent) Name() string   { return "Grok Build" }
 func (grokAgent) Binary() string { return "grok" }
 func (grokAgent) Support() support {
 	return support{OK: true, Protocol: protocolChat}
@@ -273,7 +273,7 @@ func (grokAgent) Support() support {
 func (grokAgent) InstallCommands() [][]string { return nil }
 func (grokAgent) IgnoreInstallScripts() bool  { return true }
 func (grokAgent) InstallHint() string {
-	return "Install the Grok CLI so grok is on PATH. This runner does not install it."
+	return "Install Grok Build so grok is on PATH. This runner does not install it."
 }
 func (grokAgent) Prepare(_ context.Context, spec spec) (invocation, error) {
 	if err := installSkills(spec,

@@ -18,7 +18,7 @@ var contentAgents = map[string]string{
 	"pi":       "pi",
 	"gemini":   "gemini-cli", "gemini-cli": "gemini-cli",
 	"qwen": "qwen-code", "qwen-code": "qwen-code",
-	"grok": "grok-cli", "grok-cli": "grok-cli",
+	"grok": "grok", "grok-cli": "grok",
 	"copilot": "copilot-cli", "copilot-cli": "copilot-cli",
 }
 
@@ -54,7 +54,7 @@ func parseStoreContent(v string) (storeContentSpec, error) {
 		}
 		tool, ok := contentAgents[name]
 		if !ok {
-			return storeContentSpec{}, fmt.Errorf("unknown agent %q (want all, or a list of: claude-code, codex, opencode, pi, gemini-cli, qwen-code, grok-cli, copilot-cli)", part)
+			return storeContentSpec{}, fmt.Errorf("unknown agent %q (want all, or a list of: claude-code, codex, opencode, pi, gemini-cli, qwen-code, grok, copilot-cli)", part)
 		}
 		spec.agents[tool] = true
 	}
