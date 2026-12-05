@@ -4,6 +4,10 @@ Shared language for the SDF collector and the coding agents it observes.
 
 ## Language
 
+**Grok Build**:
+xAI's official terminal coding agent, invoked as `grok` (repository `xai-org/grok-build`). sdf's tool name is `grok`.
+_Avoid_: the community npm package `grok-dev` (repository superagent-ai/grok-cli)
+
 **Antigravity CLI**:
 Google's terminal coding agent, invoked as `agy`. Distinct from **Gemini CLI** even though both use paths under `~/.gemini/`.
 _Avoid_: Gemini, gemini-cli (for this product), Antigravity App, Antigravity IDE

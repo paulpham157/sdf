@@ -77,8 +77,16 @@ func HTTPMedia(contentType string) (media string, ok bool) {
 // value is kept and the alias is ignored.
 const sessionIDAlias = "sessionID"
 
-// grokSpanSessionKey is the session attribute on Grok CLI internal spans.
+// grokSpanSessionKey is the session attribute on Grok Build internal spans.
 const grokSpanSessionKey = "session_id"
+
+// grokService reports Grok Build's OTLP service names. The binary hardcodes
+// grok-cli (grok-build with_service_name, called a wire commitment, and it
+// ignores OTEL_SERVICE_NAME). grok is the name sdf uses on its own hook
+// records. Neither value is rewritten; the summary maps both to grok.
+func grokService(service string) bool {
+	return service == "grok-cli" || service == "grok"
+}
 
 // Decode parses an OTLP export body. contentType application/json selects
 // JSON. application/x-protobuf selects protobuf. Any other media type,
@@ -312,12 +320,13 @@ func makeRecord(p recordParts) record.Record {
 		p.resource = map[string]any{}
 	}
 	session := sessionID(p.attributes, p.scope, p.resource)
-	if service := record.OTLPText(p.resource["service.name"]); session == nil && p.signal == "traces" && service != nil && *service == "grok-cli" {
-		// Grok CLI's internal spans (GROK_INTERNAL_OTLP_TRACES_ENDPOINT) put the
+	if service := record.OTLPText(p.resource["service.name"]); session == nil && p.signal == "traces" && service != nil && grokService(*service) {
+		// Grok Build's internal spans (GROK_INTERNAL_OTLP_TRACES_ENDPOINT) put the
 		// session in a snake_case session_id attribute, not session.id. Seen on
 		// agent.prompt, session.*, tools.execute, and tool.execution from grok
-		// 1.0.92 (live capture 2026-11-23). Scoped to grok-cli so another tool's
-		// unrelated session_id is never read.
+		// 1.0.92 (live capture 2026-11-23). Scoped to Grok's service names so
+		// another tool's unrelated session_id is never read. The stored
+		// service.name stays whatever the export sent.
 		session = record.OTLPText(p.attributes[grokSpanSessionKey])
 	}
 	return record.Record{
@@ -417,7 +426,7 @@ func bodyText(v *commonpb.AnyValue) *string {
 
 func eventName(body *string, attributes, resource map[string]any, eventField string) *string {
 	// OTEL LogRecord.event_name (JSON eventName) is a first-class field.
-	// A live Grok CLI 1.0.92 session on 2026-11-23 exported logs with an
+	// A live Grok Build 1.0.92 session on 2026-11-23 exported logs with an
 	// empty body and no event.name attribute; the event id belongs here.
 	field := emptyAsNil(eventField)
 	attr := record.OTLPText(attributes["event.name"])
@@ -456,7 +465,7 @@ func prefixAgentEvent(service string, raw *string) *string {
 	if strings.HasPrefix(service, "claude-code") {
 		return record.Str("claude_code." + *raw)
 	}
-	if service == "grok-cli" {
+	if grokService(service) {
 		return record.Str("grok_code." + *raw)
 	}
 	return nil

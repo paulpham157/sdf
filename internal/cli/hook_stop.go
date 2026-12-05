@@ -134,7 +134,7 @@ func canonicalStopAgent(name string) (string, bool) {
 		return "gemini", true
 	case "qwen", "qwen-code":
 		return "qwen", true
-	case "grok", "grok-cli":
+	case "grok":
 		return "grok", true
 	case "pi":
 		return "pi", true

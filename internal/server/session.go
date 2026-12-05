@@ -14,7 +14,10 @@ import (
 
 // sessionEvent is what an agent hook posts to /v1/sessions. Tool is the agent
 // name the summary already classifies on (claude-code, codex, opencode, pi,
-// grok-cli).
+// grok). A hook file installed by an older sdf still posts grok-cli. That
+// value is accepted and stored as sent so the session is not dropped; the
+// summary maps it to grok when the row is read. The error text does not
+// list it.
 // Edge is open or close. Reason is whatever the agent said about why, and is
 // empty when the agent has nothing to say.
 type sessionEvent struct {
@@ -23,7 +26,7 @@ type sessionEvent struct {
 	Edge      string `json:"edge"`
 	Reason    string `json:"reason"`
 	// Cwd is the working directory the hook read from the agent. Only the
-	// Grok CLI hook sends it, because Grok's telemetry has none. It is
+	// Grok Build hook sends it, because Grok's telemetry has none. It is
 	// stored as sdf.session.cwd and the summary treats it as the session's
 	// working directory.
 	Cwd string `json:"cwd"`
@@ -81,9 +84,9 @@ func sessionRecord(body []byte, now time.Time) (record.Record, error) {
 	ev.Reason = strings.TrimSpace(ev.Reason)
 	ev.Cwd = strings.TrimSpace(ev.Cwd)
 	switch ev.Tool {
-	case "claude-code", "codex", "opencode", "pi", "grok-cli":
+	case "claude-code", "codex", "opencode", "pi", "grok", "grok-cli":
 	default:
-		return record.Record{}, &bodyStatus{400, "session event tool must be claude-code, codex, opencode, pi, or grok-cli"}
+		return record.Record{}, &bodyStatus{400, "session event tool must be claude-code, codex, opencode, pi, or grok"}
 	}
 	if ev.SessionID == "" {
 		return record.Record{}, &bodyStatus{400, "session event requires a session_id"}

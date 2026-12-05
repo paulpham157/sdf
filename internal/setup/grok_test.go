@@ -100,10 +100,10 @@ func TestGrokHookCommandPostsAndSkipsAChildSession(t *testing.T) {
 	if len(posts) != 2 {
 		t.Fatalf("posts %q", posts)
 	}
-	if posts[0] != `{"tool":"grok-cli","session_id":"0199a1b2-c3d4","edge":"open","reason":"startup","cwd":"/repo"}` {
+	if posts[0] != `{"tool":"grok","session_id":"0199a1b2-c3d4","edge":"open","reason":"startup","cwd":"/repo"}` {
 		t.Fatal(posts[0])
 	}
-	if posts[1] != `{"tool":"grok-cli","session_id":"0199a1b2-c3d4","edge":"close","reason":"exit","cwd":"/repo"}` {
+	if posts[1] != `{"tool":"grok","session_id":"0199a1b2-c3d4","edge":"close","reason":"exit","cwd":"/repo"}` {
 		t.Fatal(posts[1])
 	}
 }

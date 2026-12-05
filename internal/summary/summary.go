@@ -75,9 +75,9 @@ var (
 		"claude_code.tool.execution": true,
 		"unified_exec.exec_command":  true,
 	}
-	// grokSpans is the default tree for Grok CLI internal spans, sent only
+	// grokSpans is the default tree for Grok Build internal spans, sent only
 	// when GROK_INTERNAL_OTLP_TRACES_ENDPOINT points at this receiver. Names
-	// are from a live grok 1.0.92 headless session (2026-11-23); Grok does not
+	// are from a live grok 1.0.92 headless session (2026-11-23); Grok Build does not
 	// document this schema. agent.prompt is one prompt,
 	// session.process_conversation_turn the model loop, turn.sampling and
 	// http.create_response_stream one model request, tools.execute a tool
@@ -228,8 +228,23 @@ func SummarizeWith(records []record.Record, allSpans bool, prices *pricing.Catal
 	return Report{Sessions: sessions, Unattributed: unattributed(leftover)}
 }
 
+// toolGrok is sdf's name for xAI Grok Build (the grok binary).
+//
+// grok-cli is not a name sdf shows. Grok Build hardcodes it as the OTLP
+// resource service name (xai-grok-telemetry build_resource, "a wire
+// commitment", and xai-grok-otel build_base_resource, grok-build 2bdd1d6)
+// and builds that resource with builder_empty, so OTEL_SERVICE_NAME and
+// OTEL_RESOURCE_ATTRIBUTES do not change it. Older sdf hooks also stored
+// grok-cli. Both are classified as toolGrok when a summary is read. The
+// stored service name is not rewritten.
+const toolGrok = "grok"
+
+func isGrokService(service string) bool {
+	return service == toolGrok || service == "grok-cli"
+}
+
 // ToolOf classifies a record as claude-code, codex, opencode, gemini-cli, pi,
-// grok-cli, or unknown.
+// grok, or unknown.
 func ToolOf(rec record.Record) string {
 	service := strings.ToLower(deref(rec.ServiceName))
 	name := deref(rec.Name)
@@ -258,8 +273,8 @@ func ToolOf(rec record.Record) string {
 	if service == "pi" || system == "pi" || strings.HasPrefix(name, "pi.session.") || strings.HasPrefix(event, "pi.session.") {
 		return "pi"
 	}
-	if service == "grok-cli" || strings.HasPrefix(name, "grok_code.") || strings.HasPrefix(body, "grok_code.") || strings.HasPrefix(event, "grok_code.") {
-		return "grok-cli"
+	if isGrokService(service) || strings.HasPrefix(name, "grok_code.") || strings.HasPrefix(body, "grok_code.") || strings.HasPrefix(event, "grok_code.") {
+		return toolGrok
 	}
 	if isCopilotRecord(service, name, rec) {
 		return "copilot-cli"
@@ -267,13 +282,13 @@ func ToolOf(rec record.Record) string {
 	return "unknown"
 }
 
-// logEventName is the event name the summary should use. For Grok CLI it
+// logEventName is the event name the summary should use. For Grok Build it
 // prefers a stored name, then event.name, then an attribute-shape inference
 // used when a live export left LogRecord name, body, and event.name empty
-// (Grok CLI 1.0.92, 2026-11-23; the id may be on the OTEL event_name field
+// (Grok Build 1.0.92, 2026-11-23; the id may be on the OTEL event_name field
 // which older ingest did not copy).
 func logEventName(rec record.Record) string {
-	if ToolOf(rec) == "grok-cli" && rec.Signal == "logs" {
+	if ToolOf(rec) == toolGrok && rec.Signal == "logs" {
 		return grokEventName(rec)
 	}
 	return deref(rec.Name)
@@ -450,9 +465,9 @@ func matchSession(rec record.Record, traceKeys, spanKeys map[string]map[sessionK
 	if tool == "opencode" && (rec.Signal == "logs" || rec.Signal == "traces") {
 		return sessionKey{}, false
 	}
-	// Grok CLI startup histograms have no session.id. They can overlap a
+	// Grok Build startup histograms have no session.id. They can overlap a
 	// session window but are process startup, not session work.
-	if tool == "grok-cli" && rec.Signal == "metrics" && strings.HasPrefix(deref(rec.Name), "grok_code.startup.") {
+	if tool == toolGrok && rec.Signal == "metrics" && strings.HasPrefix(deref(rec.Name), "grok_code.startup.") {
 		return sessionKey{}, false
 	}
 	st := stamps(rec)
@@ -778,7 +793,7 @@ func interestingSpan(rec record.Record) bool {
 	if strings.HasPrefix(name, qwenPrefix) && ToolOf(rec) == "qwen-code" {
 		return true
 	}
-	if ToolOf(rec) == "grok-cli" {
+	if ToolOf(rec) == toolGrok {
 		// tool.decision and edit.lines also carry tool_name; keep them out of
 		// the default tree so each call shows once.
 		return grokSpans[name]
@@ -1055,7 +1070,7 @@ func tokenMap(tokens OrderedFloats) map[string]float64 {
 // has response.completed logs whose de-duplicated counts add up to exactly
 // the metric totals, those logs are the same tokens split per call, and
 // each one is priced on its own under the metric's keys. Claude Code and
-// Grok CLI follow the same rule with de-duplicated api_request logs
+// Grok Build follow the same rule with de-duplicated api_request logs
 // (claude_code.token.usage / grok_code.token.usage). The displayed totals
 // stay the metric's, so nothing is counted twice. If the logs are present
 // but their totals do not match, the second result explains why they were
@@ -1332,7 +1347,7 @@ func tokensOf(records []record.Record, points []point) (OrderedFloats, *string, 
 		}
 	}
 	if len(grok) > 0 {
-		return sumBy(grok, "type"), record.Str("metrics " + grokTokenMetric), record.Str("sum of delta points; a cumulative series adds up the latest point of each process run. Live Grok CLI 1.0.92 (2026-11-23) type=input|output|reasoning|cache_read; cache_read is a subset of input and reasoning is a subset of output")
+		return sumBy(grok, "type"), record.Str("metrics " + grokTokenMetric), record.Str("sum of delta points; a cumulative series adds up the latest point of each process run. Live Grok Build 1.0.92 (2026-11-23) type=input|output|reasoning|cache_read; cache_read is a subset of input and reasoning is a subset of output")
 	}
 	var grokLogs []record.Record
 	for _, rec := range records {
@@ -1575,7 +1590,7 @@ var (
 
 // apiRequestKeyIDs are the identifiers an api_request log may carry. Claude
 // Code documents request_id (server request id), client_request_id,
-// prompt.id, event.sequence and event.timestamp on api_request; the Grok CLI
+// prompt.id, event.sequence and event.timestamp on api_request; the Grok Build
 // guide documents event.sequence and prompt.id on every event. Each one that
 // is present goes into the key, so two genuine requests do not share it.
 var apiRequestKeyIDs = []string{"session.id", "prompt.id", "request_id", "client_request_id", "event.sequence", "event.timestamp"}
@@ -2009,12 +2024,12 @@ func missing(tool string, records []record.Record, points []point, failures [][2
 			reason = "no spans exported. OpenCode v2 exports traces when OTEL_EXPORTER_OTLP_ENDPOINT is set."
 		case "pi":
 			reason = "no spans exported. Pi has no built-in OTLP exporter; install pi-otel and set OTEL_EXPORTER_OTLP_PROTOCOL=http/json."
-		case "grok-cli":
+		case toolGrok:
 			// xai-org/grok-build 24-monitoring-usage.md: "logs and metrics only (no
 			// customer-facing traces exporter)". OTEL_TRACES_EXPORTER in Grok's
 			// source (xai-grok-config/src/endpoints.rs) only switches the internal
 			// span pipeline, whose exports carry the user's xAI bearer token.
-			reason = "no spans exported. Grok CLI's external OTEL stream is logs and metrics only. Its internal spans reach this receiver only with GROK_INTERNAL_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4318/v1/traces, GROK_INTERNAL_OTLP_HEADERS=\"Authorization=Bearer <sdf token or any value>\" so the xAI token is not sent, and Grok telemetry not disabled (spans are dropped when it is off; it was on by default in the 2026-11-23 check)."
+			reason = "no spans exported. Grok Build's external OTEL stream is logs and metrics only. Its internal spans reach this receiver only with GROK_INTERNAL_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4318/v1/traces, GROK_INTERNAL_OTLP_HEADERS=\"Authorization=Bearer <sdf token or any value>\" so the xAI token is not sent, and Grok telemetry not disabled (spans are dropped when it is off; it was on by default in the 2026-11-23 check)."
 		case "gemini-cli":
 			reason = "no spans attributed to this session. Gemini CLI spans carry gen_ai.conversation.id and are exported once telemetry.enabled is true and otlpEndpoint is set."
 		default:
@@ -2033,7 +2048,7 @@ func missing(tool string, records []record.Record, points []point, failures [][2
 			reason = "no log events attributed to this session. None carried session.id or sessionID. OpenCode process, CLI, and watcher logs typically have neither."
 		case "pi":
 			reason = "pi-otel logs only session start and end (pi.session.start, pi.session.end) and only when PI_OTEL_LOGS=1. None are attributed to this session."
-		case "grok-cli":
+		case toolGrok:
 			reason = "no log events attributed to this session. Set GROK_EXTERNAL_OTEL=1 and OTEL_LOGS_EXPORTER=otlp. Events carry session.id once a session exists."
 		case "gemini-cli":
 			reason = "no log events attributed to this session. Set telemetry.enabled=true and telemetry.otlpEndpoint in ~/.gemini/settings.json; telemetry.outfile overrides the endpoint."
@@ -2095,7 +2110,7 @@ func missing(tool string, records []record.Record, points []point, failures [][2
 			reason = "OpenCode v2 does not export OTLP metrics."
 		case "pi":
 			reason = "pi-otel metrics have no session id and are off unless PI_OTEL_METRICS=1. None were attributed by trace, span, or this session's time window."
-		case "grok-cli":
+		case toolGrok:
 			reason = "no metrics attributed to this session. Set GROK_EXTERNAL_OTEL=1 and OTEL_METRICS_EXPORTER=otlp. session.id is on metrics by default (OTEL_METRICS_INCLUDE_SESSION_ID=1)."
 		case "gemini-cli":
 			reason = "no metrics attributed to this session. Gemini CLI exports cumulative metrics every 10 seconds, so a run shorter than one interval may end before the first export."

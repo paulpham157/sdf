@@ -184,9 +184,9 @@ The default beta span tree: `claude_code.interaction` with
 
 ### 13 Grok spans
 
-Grok CLI internal spans that `sdf summary` keeps by default.
+Grok Build internal spans that `sdf summary` keeps by default.
 
-- Source: `docs/agents.md` (Grok CLI); `docs/summary.md`; `internal/summary`
+- Source: `docs/agents.md` (Grok Build); `docs/summary.md`; `internal/summary`
 - Files: [13-grok-spans.tldr](../docs/diagrams/13-grok-spans.tldr), [13-grok-spans.png](../docs/diagrams/13-grok-spans.png)
 - Embedded in: [agents.md](../docs/agents.md)
 

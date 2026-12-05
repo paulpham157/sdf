@@ -52,7 +52,7 @@ func linkSession(session summary.SessionSummary, opt Options, slack time.Duratio
 	}
 	toplevel, reason := resolveRepo(facts.WorkDirs, opt.Repo)
 	if reason != "" {
-		if reason == noWorkDir && session.Tool == "grok-cli" {
+		if reason == noWorkDir && session.Tool == "grok" {
 			reason += grokNoWorkDir
 		}
 		return unlinked(reason)
@@ -441,7 +441,7 @@ func unlinked(reason string) *summary.SessionOutcome {
 // noWorkDir is the reason when neither telemetry nor --repo names a checkout.
 const noWorkDir = "no working directory attribute and no --repo"
 
-// grokNoWorkDir explains why a Grok CLI session has no checkout. Grok's
+// grokNoWorkDir explains why a Grok Build session has no checkout. Grok's
 // external OTEL resource is a fixed set (service.name, service.version,
 // client.version, app.entrypoint, terminal.type, grok_code.schema.version)
 // built with Resource::builder_empty(), so OTEL_RESOURCE_ATTRIBUTES is ignored
@@ -451,7 +451,7 @@ const noWorkDir = "no working directory attribute and no --repo"
 // tool_result file_path is home-scrubbed (~/...) and needs OTEL_LOG_TOOL_DETAILS.
 // The session hook from `sdf init grok --write` posts the hook's workspaceRoot
 // as sdf.session.cwd; this reason only appears when no hook log carried one.
-const grokNoWorkDir = "; Grok CLI telemetry has no working directory (OTEL_RESOURCE_ATTRIBUTES is ignored). Install the session hook with sdf init grok --write, or pass --repo PATH"
+const grokNoWorkDir = "; Grok Build telemetry has no working directory (OTEL_RESOURCE_ATTRIBUTES is ignored). Install the session hook with sdf init grok --write, or pass --repo PATH"
 
 func resolveRepo(workDirs []string, explicit string) (string, string) {
 	var tops []string

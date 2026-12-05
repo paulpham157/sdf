@@ -52,7 +52,7 @@
   end, and only when `PI_OTEL_LOGS=1`. The summary keeps those two events
   and names that limit. Metrics stay unattributed when they do not fall
   inside exactly one Pi session.
-- Grok CLI's external stream exports no traces. Startup metrics
+- Grok Build's external stream exports no traces. Startup metrics
   (`grok_code.startup.*`) in the 2026-11-23 capture had no `session.id` and
   stay unattributed. The working directory and the internal spans are
   covered below.
@@ -81,7 +81,7 @@
 - Codex `response.completed` and OpenCode `SessionStep.attempt` counts are
   per request and are summed (issues #204 and #200), as described in
   [docs/summary.md](../docs/summary.md).
-  Claude Code and Grok CLI `api_request` logs stored twice count once
+  Claude Code and Grok Build `api_request` logs stored twice count once
   (issue #214). The key is every id and timestamp the log carries plus its
   counts and cost; no real duplicated capture has been checked. A
   re-sent log whose attributes or log time differ from the first copy is
@@ -105,7 +105,7 @@
   It is not an invoice either: override conditions other than
   `min_prompt_tokens` are refused, a session total at or above a
   `min_prompt_tokens` threshold is unknown unless per-request counts exist
-  (Claude Code and Grok CLI `api_request` logs, including when those logs'
+  (Claude Code and Grok Build `api_request` logs, including when those logs'
   totals match a preferred usage metric, and Codex `response.completed`
   logs). A Codex `codex.turn.token_usage` point is one turn or more, each
   turn summed over its Responses calls, with no `turn.id` or
@@ -271,23 +271,23 @@ stays open.
   which BusyBox wget does not read. `sdf init --write` does not add the
   exporter header to an agent's telemetry settings.
 - No live capture is committed in this tree; the tests use the hand-written
-  sample payloads (`tests/samples/grok_traces.json` follows the Grok CLI
+  sample payloads (`tests/samples/grok_traces.json` follows the Grok Build
   1.0.92 span shapes but is not a capture). OpenCode and Pi behavior above is from the 2026-11-10
   checks of the named package versions, not from a fixture that was copied
   out of a live SQLite file.
-- Grok CLI's telemetry has no working directory. Its resource is a fixed
+- Grok Build's telemetry has no working directory. Its resource is a fixed
   set and `OTEL_RESOURCE_ATTRIBUTES` is ignored, so there is no env var to
   add one. The session hook from `sdf init grok --write` posts the hook's
   `workspaceRoot` instead, and the heuristic uses it. Without that hook a
   Grok session links to a commit only with `--repo PATH` and one commit in
   the time window (or a git hook or trailer). The hook path was checked
-  against a live `grok` 1.0.92 on 2026-11-23. Grok CLI spans come only
+  against a live `grok` 1.0.92 on 2026-11-23. Grok Build spans come only
   from its internal, undocumented pipeline (`GROK_INTERNAL_OTLP_TRACES_ENDPOINT`
   with `GROK_INTERNAL_OTLP_HEADERS` replacing the xAI token). The span
   mapping follows grok 1.0.92 and can break on a newer release. Spans need a
   signed-in Grok with telemetry not disabled, still send `x-userid` and
   `x-teamid` headers, and put `user.id` / `team.id` on the resource, which
-  sdf stores. Sources are in [docs/agents.md](../docs/agents.md#grok-cli).
+  sdf stores. Sources are in [docs/agents.md](../docs/agents.md#grok-build).
 - A span tree deeper than 32 levels below a root is flattened from that
   depth on: deeper spans are leaves of the span at depth 32, in depth-first
   order, so their own parent links below that point are not shown as

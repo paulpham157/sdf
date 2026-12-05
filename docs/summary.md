@@ -50,17 +50,17 @@ The default span tree keeps Claude's `claude_code.*` spans, the Codex spans
 `SessionRunner.drain`, `SessionRunner.runStep`, `SessionStep.attempt`,
 `Tool.execute`, `FileWrite.write`, and `POST`, and Pi's `invoke_agent`,
 `pi.turn`, `chat`, and `execute_tool` (the span name may continue with the
-agent, model, or tool). For Grok CLI internal spans it keeps only
+agent, model, or tool). For Grok Build internal spans it keeps only
 `agent.prompt`, `session.process_conversation_turn`, `turn.sampling`,
 `http.create_response_stream`, `tools.execute`, `permission.wait`, and
-`tool.execution` (see [docs/agents.md](agents.md#grok-cli)). For other tools,
+`tool.execution` (see [docs/agents.md](agents.md#grok-build)). For other tools,
 any other span that carries a call id or tool name is kept too. Internal names such as `append_items`, `LLM.compile`, and
 `Plugin.load` stay in the count and out of the tree. `--all-spans` prints
 them.
 
 Tool calls join `exec_command` or `claude_code.tool` to `codex.tool_result` /
 `claude_code.tool_result` on `call_id` or `tool_use_id`. OpenCode tool calls
-come from `Tool.execute` (`gen_ai.tool.name`, `gen_ai.tool.call.id`). Grok CLI tool calls come from `tool.execution` (`tool_name`, `tool_use_id`,
+come from `Tool.execute` (`gen_ai.tool.name`, `gen_ai.tool.call.id`). Grok Build tool calls come from `tool.execution` (`tool_name`, `tool_use_id`,
 `success`) joined to `grok_code.tool_result` on `tool_use_id`; without spans
 they come from the log alone. Pi tool
 calls come from `execute_tool` (`gen_ai.tool.name`, `gen_ai.tool.call.id`,
@@ -138,7 +138,7 @@ So the same numbers are not added twice:
 - Duration: sum of `claude_code.interaction` spans, else `codex.turn.e2e_duration_ms`,
   else sum of `run_turn` spans, else sum of Pi `invoke_agent` spans, else sum
   of OpenCode `SessionRunner.drain` spans, else `claude_code.active_time.total`
-  (active seconds, not wall clock), else Grok CLI `grok_code.session_end`
+  (active seconds, not wall clock), else Grok Build `grok_code.session_end`
   `duration_secs`, else the sum of `grok_code.turn_completed` `duration_ms`,
   else the sum of Grok `agent.prompt` spans,
   else for Gemini CLI the min-to-max timestamp of its logs and spans (`logs
@@ -168,14 +168,14 @@ So the same numbers are not added twice:
   `reasoning.output_tokens`), else the sum of Pi `chat` `gen_ai.usage.input_tokens` and
   `output_tokens`. That Pi sum is not added to `gen_ai.client.token.usage`.
   If the chat spans have no usage attributes, the Pi token metric is the
-  fallback. Else Grok CLI `grok_code.token.usage` by `type`, else the sum of
-  `grok_code.api_request` token attributes (including `cache_creation_tokens` when present). Live Grok CLI 1.0.92 capture, 2026-11-23.
+  fallback. Else Grok Build `grok_code.token.usage` by `type`, else the sum of
+  `grok_code.api_request` token attributes (including `cache_creation_tokens` when present). Live Grok Build 1.0.92 capture, 2026-11-23.
 - Cost the agent reported: `claude_code.cost.usage` (USD), else
   `codex.turn.cost_microusd` divided by 1,000,000, else `cost_usd` on
   `claude_code.api_request`, else `usage.estimated_usd` on `codex.turn_cost`,
   else the sum of `pi.cost.usd` on Pi `chat` spans. Claude's figure is
   labeled as the agent's estimate, not the provider price. OpenCode emits
-  no cost. Gemini CLI emits no cost either. Grok CLI reports `grok_code.cost.usage` in USD (live 2026-11-23 capture; the published guide omitted it), else the sum of `grok_code.api_request` `cost_usd_micros` / 1,000,000. The text calls this `agent_reported_cost_usd`. `cost_usd` in
+  no cost. Gemini CLI emits no cost either. Grok Build reports `grok_code.cost.usage` in USD (live 2026-11-23 capture; the published guide omitted it), else the sum of `grok_code.api_request` `cost_usd_micros` / 1,000,000. The text calls this `agent_reported_cost_usd`. `cost_usd` in
   the text and in `--json` is the same number.
 - Cost SDF computed: those same token totals, after the de-dup rule above,
   times the OpenRouter per-token price. See below.
@@ -218,7 +218,7 @@ interval, so it can hold several turns, and SDF stores only the histogram
 `sum` (not `count`, `min`, `max`, or buckets). Neither the calls nor the
 turns can be split back out of a stored point.
 
-Claude Code `claude_code.api_request` and Grok CLI `grok_code.api_request`
+Claude Code `claude_code.api_request` and Grok Build `grok_code.api_request`
 logs are one API request each and are summed. A log stored twice (for
 example after an OTLP export retry) counts once, in the token totals, in the
 per-request counts used for `min_prompt_tokens` override pricing, and in the
@@ -229,7 +229,7 @@ are the same request only when all of these match: `session.id`,
 `cost_usd_micros`. A field the event does not carry counts as empty. Claude
 Code documents `request_id` (the server request id), `client_request_id`,
 `prompt.id`, `event.sequence`, and `event.timestamp` on `api_request`; the
-Grok CLI guide documents `event.sequence` and `prompt.id` on every event,
+Grok Build guide documents `event.sequence` and `prompt.id` on every event,
 and grok 1.0.92 sent no `event.timestamp`. `event.sequence` is a
 per-process counter, so two real requests in one process do not share it.
 A record with neither `event.timestamp` nor a log time is never merged.
@@ -248,8 +248,8 @@ What one value is, per source, and how values are combined:
 | Codex `response.completed` logs | one Responses API call | all counts summed; one value per `conversation.id`, `event.timestamp`, and counts |
 | OpenCode `SessionStep.attempt` spans | one provider request (finish usage of one `llm.stream`) | all counts summed; aliases on one span are one value (max); one value per trace and span id |
 | Pi `chat` spans | one model turn | input and output summed; one value per trace and span id |
-| Pi `gen_ai.client.token.usage`, Grok CLI `grok_code.token.usage` | metric point | as Claude metrics |
-| Grok CLI `grok_code.api_request` logs | one API request | summed; same one-value rule as Claude `api_request` logs |
+| Pi `gen_ai.client.token.usage`, Grok Build `grok_code.token.usage` | metric point | as Claude metrics |
+| Grok Build `grok_code.api_request` logs | one API request | summed; same one-value rule as Claude `api_request` logs |
 
 Delta metric points are summed. Gauges keep the latest point for that
 attribute set. A cumulative series (same name and attributes) keeps the
@@ -388,7 +388,7 @@ How a count is turned into a bucket:
 | Gemini CLI `gemini_cli.token.usage` and `api_response` | No pricing rule yet, so computed cost is `unknown` with the reason `no pricing rule for token source`. From `ApiResponseEvent` in `packages/core/src/telemetry/types.ts`: `input` / `input_token_count` is Gemini's `promptTokenCount` and includes `cache` / `cached_content_token_count`; `output` excludes `thought`; `tool` is the tool-use prompt count. `google/gemini-2.5-pro` also has `pricing.overrides` in the bundled table. |
 | Pi `chat` and `gen_ai.client.token.usage` | The summary's input and output only. Cache and reasoning attributes are left out of that total, so they are not priced. |
 | GitHub Copilot CLI `chat` spans, `invoke_agent`, and `gen_ai.client.inference.usage.*` | Never priced per token, so computed cost is always `unknown`. Copilot bills premium requests (`github.copilot.cost` multiplier) and AI units (`nano_aiu`), not tokens, and a token price would mislead. `TestCopilotIsNeverPricedPerToken` fails if a pricing rule for these sources is added. For reference, per the Copilot docs `input_tokens` includes `cache_read` and `cache_write`, and `output_tokens` includes `reasoning`. |
-| Grok CLI `grok_code.token.usage` and `api_request` | Live session (grok 1.0.92, 2026-11-23): `cache_read` is a subset of `input`, `cache_creation` (when present) is also subtracted from input, and `reasoning` is a subset of `output`. OpenRouter base rates matched `cost.usage` / `cost_usd_micros` only under that overlap. Reasoning uses `internal_reasoning` when the row has it, otherwise the completion price. Agent-reported cost is `grok_code.cost.usage` (USD) or `cost_usd_micros`. `x-ai/grok-4.6` and `x-ai/grok-4.7` have `min_prompt_tokens` 200000 overrides; a live `grok-4.7` api_request of 14454/177/121/10112 input/output/reasoning/cache_read prices at `$0.014802` (base rates), and the session totals 64649/384/167/51072 price at `$0.054994` because that prompt total is below the threshold. A metric-only total at or above 200000 stays unknown, including a 300000-input / 20-output aggregate that would be `$0.60012` at the base rates (that figure is not used, because the session might have been one request over the threshold). If de-duplicated `api_request` logs are also present and their totals match the metrics, each request is priced on its own (two 150000-input / 10-output grok-4.7 requests summing to that 300000-input aggregate price at `$0.60012` at the base rates). If those totals do not match, the cost stays unknown. |
+| Grok Build `grok_code.token.usage` and `api_request` | Live session (grok 1.0.92, 2026-11-23): `cache_read` is a subset of `input`, `cache_creation` (when present) is also subtracted from input, and `reasoning` is a subset of `output`. OpenRouter base rates matched `cost.usage` / `cost_usd_micros` only under that overlap. Reasoning uses `internal_reasoning` when the row has it, otherwise the completion price. Agent-reported cost is `grok_code.cost.usage` (USD) or `cost_usd_micros`. `x-ai/grok-4.6` and `x-ai/grok-4.7` have `min_prompt_tokens` 200000 overrides; a live `grok-4.7` api_request of 14454/177/121/10112 input/output/reasoning/cache_read prices at `$0.014802` (base rates), and the session totals 64649/384/167/51072 price at `$0.054994` because that prompt total is below the threshold. A metric-only total at or above 200000 stays unknown, including a 300000-input / 20-output aggregate that would be `$0.60012` at the base rates (that figure is not used, because the session might have been one request over the threshold). If de-duplicated `api_request` logs are also present and their totals match the metrics, each request is priced on its own (two 150000-input / 10-output grok-4.7 requests summing to that 300000-input aggregate price at `$0.60012` at the base rates). If those totals do not match, the cost stays unknown. |
 
 
 Cache-creation counts mix the five-minute and one-hour lifetimes. If the

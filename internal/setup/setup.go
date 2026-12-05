@@ -37,7 +37,7 @@
 // only when the file does not already choose (Gemini's default is true).
 // https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/telemetry.md
 //
-// Grok CLI exports metrics and logs (no traces) when GROK_EXTERNAL_OTEL=1
+// Grok Build exports metrics and logs (no traces) when GROK_EXTERNAL_OTEL=1
 // and an OTLP exporter is set. The user config is $GROK_HOME/config.toml
 // (default ~/.grok/config.toml). A project .grok/config.toml cannot set
 // otel_*. Env vars win over that file. A signed-in grok 1.0.92 exported
@@ -121,7 +121,7 @@ func Run(req Request) (Result, error) {
 		return qwen(req)
 	case "pi":
 		return pi(req)
-	case "grok", "grok-cli":
+	case "grok":
 		return grok(req)
 	case "gemini", "gemini-cli":
 		return gemini(req)
@@ -463,7 +463,7 @@ func grok(req Request) (Result, error) {
 	hookPath := filepath.Join(req.GrokHome, "hooks", "sdf-session.json")
 	block := grokBlock(req.Endpoint)
 	var b strings.Builder
-	fmt.Fprintf(&b, "Grok CLI exports metrics and logs, not traces.\n")
+	fmt.Fprintf(&b, "Grok Build exports metrics and logs, not traces.\n")
 	fmt.Fprintf(&b, "Set these in the shell that launches grok.\n")
 	fmt.Fprintf(&b, "One run with a custom model and no xAI login exported 18 logs and 62 metrics, and no traces, once GROK_EXTERNAL_OTEL=1, OTEL_LOGS_EXPORTER=otlp, and OTEL_METRICS_EXPORTER=otlp were set.\n")
 	fmt.Fprintf(&b, "A project .grok/config.toml cannot set otel_*. Environment variables win over config.toml.\n")
@@ -492,6 +492,8 @@ func grok(req Request) (Result, error) {
 		return Result{}, err
 	}
 	b.WriteString(configStatus)
+	// writeBytes replaces sdf-session.json, including a file an older sdf
+	// wrote. The new file has one SessionStart, one SessionEnd, and one Stop.
 	hookStatus, err := writeBytes(hookPath, []byte(grokHooks(req.Endpoint.base()+"/v1/sessions")), true)
 	if err != nil {
 		return Result{}, err
@@ -968,7 +970,7 @@ func Configured(req Request) (string, error) {
 		return qwenConfigured(req), nil
 	case "pi":
 		return piConfigured(req), nil
-	case "grok", "grok-cli":
+	case "grok":
 		return grokConfigured(req), nil
 	case "gemini", "gemini-cli":
 		return geminiConfigured(req), nil

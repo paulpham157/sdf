@@ -22,7 +22,11 @@ func TestInitGrokPrintsAndWrites(t *testing.T) {
 	if _, err := os.Stat(config); !os.IsNotExist(err) {
 		t.Fatal("print wrote config.toml")
 	}
-	wrote := run(t, "init", "grok-cli", "--write", "--port", "5318")
+	rejected := run(t, "init", "grok-cli", "--write", "--port", "5318")
+	if rejected.code != 2 || !strings.Contains(rejected.stderr, `unknown agent "grok-cli"`) || !strings.Contains(rejected.stderr, "Did you mean grok?") {
+		t.Fatalf("%d %s %s", rejected.code, rejected.stdout, rejected.stderr)
+	}
+	wrote := run(t, "init", "grok", "--write", "--port", "5318")
 	if wrote.code != 0 || !strings.Contains(wrote.stdout, "wrote "+config) || !strings.Contains(wrote.stdout, "wrote "+hook) {
 		t.Fatalf("%d %s %s", wrote.code, wrote.stdout, wrote.stderr)
 	}
