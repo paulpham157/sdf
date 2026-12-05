@@ -229,9 +229,14 @@ func SummarizeWith(records []record.Record, allSpans bool, prices *pricing.Catal
 }
 
 // toolGrok is sdf's name for xAI Grok Build (the grok binary).
-// Grok Build emits service.name grok-cli (a wire commitment in grok-build).
-// That value, and rows sdf used to label grok-cli, both classify as toolGrok.
-// The stored service name is not rewritten.
+//
+// grok-cli is not a name sdf shows. Grok Build hardcodes it as the OTLP
+// resource service name (xai-grok-telemetry build_resource, "a wire
+// commitment", and xai-grok-otel build_base_resource, grok-build 2bdd1d6)
+// and builds that resource with builder_empty, so OTEL_SERVICE_NAME and
+// OTEL_RESOURCE_ATTRIBUTES do not change it. Older sdf hooks also stored
+// grok-cli. Both are classified as toolGrok when a summary is read. The
+// stored service name is not rewritten.
 const toolGrok = "grok"
 
 func isGrokService(service string) bool {

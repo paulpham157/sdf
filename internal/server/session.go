@@ -14,8 +14,10 @@ import (
 
 // sessionEvent is what an agent hook posts to /v1/sessions. Tool is the agent
 // name the summary already classifies on (claude-code, codex, opencode, pi,
-// grok). grok-cli is the older hook label and is still accepted. The posted
-// tool is stored as sent; the summary maps grok-cli to grok when it is read.
+// grok). A hook file installed by an older sdf still posts grok-cli. That
+// value is accepted and stored as sent so the session is not dropped; the
+// summary maps it to grok when the row is read. The error text does not
+// list it.
 // Edge is open or close. Reason is whatever the agent said about why, and is
 // empty when the agent has nothing to say.
 type sessionEvent struct {
@@ -84,7 +86,7 @@ func sessionRecord(body []byte, now time.Time) (record.Record, error) {
 	switch ev.Tool {
 	case "claude-code", "codex", "opencode", "pi", "grok", "grok-cli":
 	default:
-		return record.Record{}, &bodyStatus{400, "session event tool must be claude-code, codex, opencode, pi, grok, or grok-cli"}
+		return record.Record{}, &bodyStatus{400, "session event tool must be claude-code, codex, opencode, pi, or grok"}
 	}
 	if ev.SessionID == "" {
 		return record.Record{}, &bodyStatus{400, "session event requires a session_id"}

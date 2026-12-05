@@ -1208,11 +1208,14 @@ func TestSessionsFilterTreatsGrokCLIAsGrok(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := startUI(t, db)
-	for _, hash := range []string{"#/sessions?agent=grok-cli", "#/sessions?agent=grok"} {
-		page := renderedPageAt(t, srv, hash)
-		if !strings.Contains(page, "grok-old-session") || strings.Contains(page, "claude-other-session") {
-			t.Fatalf("%s:\n%s", hash, page)
-		}
+	page := renderedPageAt(t, srv, "#/sessions?agent=grok")
+	if !strings.Contains(page, "grok-old-session") || strings.Contains(page, "claude-other-session") {
+		t.Fatalf("grok filter:\n%s", page)
+	}
+	// The query is not an alias. The stored row still appears under grok.
+	oldQuery := renderedPageAt(t, srv, "#/sessions?agent=grok-cli")
+	if strings.Contains(oldQuery, "grok-old-session") || strings.Contains(oldQuery, "claude-other-session") {
+		t.Fatalf("old query selected sessions:\n%s", oldQuery)
 	}
 	both := renderedPageAt(t, srv, "#/sessions")
 	if !strings.Contains(both, "grok-old-session") || !strings.Contains(both, "claude-other-session") {

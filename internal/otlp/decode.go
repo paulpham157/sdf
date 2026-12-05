@@ -80,9 +80,10 @@ const sessionIDAlias = "sessionID"
 // grokSpanSessionKey is the session attribute on Grok Build internal spans.
 const grokSpanSessionKey = "session_id"
 
-// grokService reports Grok Build's OTLP service names. The binary emits
-// grok-cli (grok-build with_service_name, called a wire commitment). grok is
-// the name sdf uses on its own hook records. Neither value is rewritten.
+// grokService reports Grok Build's OTLP service names. The binary hardcodes
+// grok-cli (grok-build with_service_name, called a wire commitment, and it
+// ignores OTEL_SERVICE_NAME). grok is the name sdf uses on its own hook
+// records. Neither value is rewritten; the summary maps both to grok.
 func grokService(service string) bool {
 	return service == "grok-cli" || service == "grok"
 }

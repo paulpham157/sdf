@@ -62,9 +62,11 @@
     }
   }
 
-  // canonicalAgent folds the older Grok label onto sdf's name. Grok Build
-  // still emits service.name grok-cli; the summary already reports that as grok.
-  function canonicalAgent(tool) {
+  // displayAgent is the label drawn for a tool. A stored row or a raw
+  // summary can still carry Grok Build's wire service name; that string is
+  // not shown. The sessions query is not folded: only agent=grok selects
+  // these sessions.
+  function displayAgent(tool) {
     if (tool === "grok-cli") return "grok";
     return tool || "unknown";
   }
@@ -77,7 +79,6 @@
       return { name: "detail", id: safeDecode(raw, raw) };
     }
     if (hash === "#/sessions" || hash.indexOf("#/sessions?") === 0) {
-      // #/sessions?agent=grok-cli keeps the old filter value. The button is grok.
       let agent = "";
       const q = hash.indexOf("?");
       if (q >= 0) {
@@ -753,10 +754,10 @@
             h("td", null, [h("a", {
               href: "#/sessions",
               onclick: function () {
-                agentFilter = canonicalAgent(agent.tool);
+                agentFilter = displayAgent(agent.tool);
                 if ((location.hash || "#/overview") === "#/sessions") render();
               },
-            }, [agent.tool || "unknown"])]),
+            }, [displayAgent(agent.tool)])]),
             h("td", null, [String(agent.sessions)]),
             h("td", null, [linkPhrase(agent)]),
             h("td", null, [String(agent.merged)]),
@@ -783,7 +784,7 @@
           ])]),
           h("tbody", null, groups.map(function (group) {
             return h("tr", null, [
-              h("td", null, [group.tool || "unknown"]),
+              h("td", null, [displayAgent(group.tool)]),
               h("td", null, [String(group.traces)]),
               h("td", null, [String(group.logs)]),
               h("td", null, [String(group.metrics)]),
@@ -801,7 +802,7 @@
     }
     const tools = [];
     snapshot.sessions.forEach(function (view) {
-      const tool = canonicalAgent(view.summary && view.summary.tool);
+      const tool = displayAgent(view.summary && view.summary.tool);
       if (tools.indexOf(tool) === -1) tools.push(tool);
     });
     tools.sort();
@@ -851,8 +852,7 @@
   }
 
   function sameAgentFilter(a, b) {
-    if (a === b) return true;
-    return a !== "all" && b !== "all" && canonicalAgent(a) === canonicalAgent(b);
+    return a === b;
   }
 
   function filterButton(id, label) {
@@ -864,7 +864,7 @@
         let current = { name: "" };
         try { current = route(); } catch (err) { current = { name: "" }; }
         if (current.name === "sessions" && current.agent) {
-          const next = id === "all" ? "#/sessions" : "#/sessions?agent=" + encodeURIComponent(canonicalAgent(id));
+          const next = id === "all" ? "#/sessions" : "#/sessions?agent=" + encodeURIComponent(displayAgent(id));
           if ((location.hash || "") !== next) {
             location.hash = next;
             return;
@@ -878,7 +878,7 @@
   function filtered() {
     return snapshot.sessions.filter(function (view) {
       if (agentFilter === "all") return true;
-      return canonicalAgent(view.summary && view.summary.tool) === canonicalAgent(agentFilter);
+      return displayAgent(view.summary && view.summary.tool) === agentFilter;
     });
   }
 
@@ -899,7 +899,7 @@
       case "started":
         return view.started_unix_nano ? BigInt(view.started_unix_nano) : null;
       case "agent":
-        return summary.tool || "";
+        return displayAgent(summary.tool);
       case "duration":
         return knownAmount(view.duration) ? Number(view.duration.value) : null;
       case "model":
@@ -954,7 +954,7 @@
     const id = summary.session_id || "";
     return h("tr", null, [
       h("td", null, [h("a", { class: "id", href: "#/sessions/" + encodeURIComponent(id) }, [id || "unknown"])]),
-      h("td", null, [summary.tool || "unknown"]),
+      h("td", null, [displayAgent(summary.tool)]),
       h("td", null, [inlineAmount(view.started)]),
       h("td", null, [inlineAmount(view.input_tokens)]),
       h("td", null, [inlineAmount(view.output_tokens)]),
@@ -1223,7 +1223,7 @@
     return h("div", null, [
       budgetSection(),
       h("p", { class: "crumb" }, [h("a", { href: "#/sessions" }, ["All sessions"])]),
-      h("p", { class: "kicker" }, [summary.tool || "unknown"]),
+      h("p", { class: "kicker" }, [displayAgent(summary.tool)]),
       h("h2", { class: "id" }, [summary.session_id || ""]),
       h("div", { class: "meta" }, [
         h("div", null, [h("span", { class: "label" }, ["Started"]), inlineAmount(view.started)]),
@@ -3461,7 +3461,7 @@
     try {
       current = route();
       if (current.name === "sessions" && current.agent) {
-        agentFilter = current.agent === "all" ? "all" : canonicalAgent(current.agent);
+        agentFilter = current.agent === "all" ? "all" : current.agent;
       }
       document.title = routeTitle(current);
       if (!snapshot && !loadError) {

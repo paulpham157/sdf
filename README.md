@@ -105,7 +105,7 @@ the summary already derived and a price table copied from OpenRouter.
 | Claude Code | Traces, logs, and metrics. Off until `CLAUDE_CODE_ENABLE_TELEMETRY=1`. |
 | Codex CLI | Own `otel.*` config; does not read `OTEL_*`. |
 | Qwen Code (`@qwen-code/qwen-code`) | Traces, logs, and metrics; gRPC on 4317 by default. `sdf init qwen` sets `logPrompts: false`. |
-| Grok Build (`grok`) | xAI's official `grok` (not the community `grok-dev` / superagent-ai grok-cli). External logs and metrics; internal traces when pointed here. The binary's `service.name` is `grok-cli`; sdf reports the session as `grok`. |
+| Grok Build (`grok`) | xAI's official `grok` (not the community npm package `grok-dev`). External logs and metrics; internal traces when pointed here. sdf reports the session as `grok`. |
 | Gemini CLI (`@google/gemini-cli`) | Traces, logs, and metrics. Off until `telemetry.enabled`. |
 | Antigravity CLI (`agy`) | No native OTLP. Hook export via `sdf init agy` into `~/.gemini/config/hooks.json` (`sdf-agy`). Interactive tokens/cost unknown. |
 | GitHub Copilot CLI (`@github/copilot`) | Traces and metrics, no log signal. On when the OTLP endpoint is set. |

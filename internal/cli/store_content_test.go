@@ -36,14 +36,15 @@ func TestParseStoreContent(t *testing.T) {
 	if _, err := parseStoreContent("claude,cursor"); err == nil {
 		t.Fatal("unknown agent accepted")
 	}
-	for _, name := range []string{"grok", "grok-cli"} {
-		spec, err := parseStoreContent(name)
-		if err != nil || spec.describe() != "grok" {
-			t.Fatalf("%s: %+v %v", name, spec, err)
-		}
-		keep := spec.keep()
-		if !keep(record.Record{ServiceName: record.Str("grok-cli")}) || !keep(record.Record{ServiceName: record.Str("grok")}) || keep(record.Record{ServiceName: record.Str("codex")}) {
-			t.Fatalf("%s did not keep grok telemetry", name)
-		}
+	if _, err := parseStoreContent("grok-cli"); err == nil {
+		t.Fatal("old name accepted as a flag")
+	}
+	spec, err = parseStoreContent("grok")
+	if err != nil || spec.describe() != "grok" {
+		t.Fatalf("%+v %v", spec, err)
+	}
+	keep = spec.keep()
+	if !keep(record.Record{ServiceName: record.Str("grok-cli")}) || !keep(record.Record{ServiceName: record.Str("grok")}) || keep(record.Record{ServiceName: record.Str("codex")}) {
+		t.Fatal("grok did not keep grok telemetry")
 	}
 }

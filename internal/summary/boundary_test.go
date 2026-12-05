@@ -101,6 +101,34 @@ func TestGrokHookBoundaryJoinsTheGrokSession(t *testing.T) {
 	}
 }
 
+func TestMixedGrokRowsSummarizeAsOneTool(t *testing.T) {
+	// An older hook row (service grok-cli), Grok Build telemetry (the same
+	// wire service name), and a new hook row (service grok) share one
+	// session id. They are one session whose tool is grok. The stored
+	// service names are not rewritten.
+	id := "0199a1b2-c3d4"
+	report := Summarize([]record.Record{
+		boundary("sdf.session.open", "grok-cli", id, 1*boundarySecond),
+		boundary("grok_code.user_prompt", "grok-cli", id, 2*boundarySecond),
+		boundary("sdf.session.close", "grok", id, 3*boundarySecond),
+	}, false)
+	if len(report.Sessions) != 1 || report.Sessions[0].SessionID != id || report.Sessions[0].Tool != "grok" {
+		t.Fatalf("%+v", report.Sessions)
+	}
+	var oldName, newName bool
+	for _, name := range report.Sessions[0].ServiceNames {
+		switch name {
+		case "grok-cli":
+			oldName = true
+		case "grok":
+			newName = true
+		}
+	}
+	if !oldName || !newName {
+		t.Fatalf("service names: %v", report.Sessions[0].ServiceNames)
+	}
+}
+
 func TestGrokCLIServiceNameAliasesToGrok(t *testing.T) {
 	// Grok Build emits service.name grok-cli. Older sdf hooks posted tool
 	// grok-cli. Both are stored as sent and read as one grok session.

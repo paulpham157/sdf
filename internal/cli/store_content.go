@@ -18,7 +18,7 @@ var contentAgents = map[string]string{
 	"pi":       "pi",
 	"gemini":   "gemini-cli", "gemini-cli": "gemini-cli",
 	"qwen": "qwen-code", "qwen-code": "qwen-code",
-	"grok": "grok", "grok-cli": "grok",
+	"grok":    "grok",
 	"copilot": "copilot-cli", "copilot-cli": "copilot-cli",
 }
 

@@ -121,7 +121,7 @@ func Run(req Request) (Result, error) {
 		return qwen(req)
 	case "pi":
 		return pi(req)
-	case "grok", "grok-cli":
+	case "grok":
 		return grok(req)
 	case "gemini", "gemini-cli":
 		return gemini(req)
@@ -492,6 +492,8 @@ func grok(req Request) (Result, error) {
 		return Result{}, err
 	}
 	b.WriteString(configStatus)
+	// writeBytes replaces sdf-session.json, including a file an older sdf
+	// wrote. The new file has one SessionStart, one SessionEnd, and one Stop.
 	hookStatus, err := writeBytes(hookPath, []byte(grokHooks(req.Endpoint.base()+"/v1/sessions")), true)
 	if err != nil {
 		return Result{}, err
@@ -968,7 +970,7 @@ func Configured(req Request) (string, error) {
 		return qwenConfigured(req), nil
 	case "pi":
 		return piConfigured(req), nil
-	case "grok", "grok-cli":
+	case "grok":
 		return grokConfigured(req), nil
 	case "gemini", "gemini-cli":
 		return geminiConfigured(req), nil

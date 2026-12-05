@@ -952,17 +952,20 @@ trace id.
 
 sdf supports xAI's official Grok Build, the `grok` binary
 ([xai-org/grok-build](https://github.com/xai-org/grok-build)), not the
-community CLI [superagent-ai/grok-cli](https://github.com/superagent-ai/grok-cli)
-(npm `grok-dev`). sdf's name for this agent is `grok` (`sdf init grok` stays
-that command; `grok-cli` remains an alias for init, `sdf hook stop --agent`,
-`--store-content`, and the sessions filter). Summaries and the UI say `grok`.
+community npm package `grok-dev`
+([superagent-ai/grok-cli](https://github.com/superagent-ai/grok-cli)).
+sdf's name for this agent is `grok`. `sdf init grok` is the setup command.
+Summaries and the UI say `grok`.
 
-Grok Build itself sets `service.name` to `grok-cli`. That string is a wire
-commitment in grok-build (external `build_resource` in `xai-grok-telemetry`,
-commented as such, and `build_base_resource` in `xai-grok-otel`). sdf stores
-the resource as sent and classifies the session as `grok` when it reads it.
-Rows and hooks that already say `grok-cli` are recognized the same way.
-sdf does not rewrite stored rows.
+Grok Build builds its OTLP resource with `Resource::builder_empty()` and a
+fixed service name (`xai-grok-telemetry` `build_resource` and
+`xai-grok-otel` `build_base_resource` at grok-build `2bdd1d6`).
+`OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` are not applied, and
+`TelemetryConfig` / `~/.grok/config.toml` has no key for that name, so
+`sdf init grok` does not try to set one. sdf stores the resource as sent
+and reports the session tool as `grok`. Stored rows are not rewritten.
+`sdf init grok --write` replaces `hooks/sdf-session.json` when an older sdf
+wrote that file, so the hook posts `grok` once.
 
 > Mapping below was first sketched from the public xAI guide
 > [Monitoring Usage (External OpenTelemetry)](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/24-monitoring-usage.md)
@@ -997,7 +1000,7 @@ check below). One later run, a custom model and no xAI login, exported
 `sdf init grok --check` says the table alone may not be enough when the
 shell does not have them. The external stream has no traces exporter.
 
-`service.name` on the export is `grok-cli`. sdf stores that value and reports the session tool as `grok`. Events always carry `session.id`; metrics do
+The export's resource service name is fixed by Grok Build. sdf stores that value and reports the session tool as `grok`. Events always carry `session.id`; metrics do
 too unless `OTEL_METRICS_INCLUDE_SESSION_ID=0`. Startup metrics
 (`grok_code.startup.*`) in the live capture had no `session.id` and stay
 unattributed even when they overlap a session window.
@@ -1049,8 +1052,8 @@ checked against the public source at `xai-org/grok-build` commit `2bdd1d6`
   `grok_code.schema.version`
   ([guide L207-L215](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/24-monitoring-usage.md#L207-L215),
   [`build_resource`](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-telemetry/src/external/providers.rs#L131-L154)).
-- `OTEL_RESOURCE_ATTRIBUTES` is ignored on purpose. The resource is built with
-  `Resource::builder_empty()` so the env detector never runs
+- `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` are ignored on purpose. The resource is built with
+  `Resource::builder_empty()` so the env detector never runs, and `TelemetryConfig` has no service-name field. `sdf init grok` does not set one.
   ([guide L119-L120](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/24-monitoring-usage.md#L119-L120),
   [providers.rs L132](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-telemetry/src/external/providers.rs#L132)).
   `sdf init` cannot add a cwd attribute that way.
@@ -1093,7 +1096,7 @@ export GROK_INTERNAL_OTLP_HEADERS="Authorization=Bearer $SDF_OTLP_TOKEN"
   it and replaces it ([xai-grok-otel config.rs L87-L93](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-otel/src/config.rs#L87-L93)).
   In the live run the receiver had a token set and every `/v1/traces` POST
   returned 200, so the override reached it. `x-userid`, `x-teamid`,
-  `x-grok-client-version`, and `X-XAI-Token-Auth: xai-grok-cli` are still
+  `x-grok-client-version`, and the token-auth header are still
   sent ([config.rs L53-L95](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-otel/src/config.rs#L53-L95)).
   sdf reads headers only to check the token and never stores them; no
   stored row in the live database contained the token or `Authorization`.
@@ -1106,7 +1109,7 @@ export GROK_INTERNAL_OTLP_HEADERS="Authorization=Bearer $SDF_OTLP_TOKEN"
 - This schema is internal to Grok and undocumented. The names below are what
   1.0.92 sent; a newer release can change them.
 
-Resource: `service.name=grok-cli`, `service.version` (`1.0.92 (b06756fd6256)`),
+Resource: `service.version` (`1.0.92 (b06756fd6256)`),
 `client.name` (`grok-pager`), `client.version`, `app.entrypoint`
 (`headless`), `terminal.type`, `host.arch`, `os.type`, `os.version`, and
 `user.id` / `team.id` (also `organization.id`, `api_key.id`, `deployment.id`
@@ -1117,7 +1120,7 @@ No working directory, on the resource or on any span. The only path seen was
 The session id is the snake_case span attribute `session_id`, not
 `session.id`. It is on `agent.prompt`, `session`, `session.spawn`,
 `session.process_conversation_turn`, `tools.execute`, `tool.execution`, and
-a few `session.*` spans. sdf reads `session_id` only on spans whose `service.name` is `grok-cli` (what Grok Build sends) or `grok`; the
+a few `session.*` spans. sdf reads `session_id` only on Grok Build spans; the
 rest of a trace joins by trace id, and parentless spans (for example
 `sampling.stream_decode`) by the session's time window. One prompt produced
 about 230 spans in some 40 traces. The prompt trace:

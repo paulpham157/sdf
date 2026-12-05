@@ -8,7 +8,7 @@ This file covers the first public release of the current product: a vendor-neutr
 
 ### Features
 
-- Name xAI's Grok Build as `grok`. Summaries, the UI, new git-hook events (`sdf.git.agent`), and the session hook use tool `grok`. `sdf init grok` is unchanged. Grok Build still emits `service.name=grok-cli` (a wire commitment in grok-build); sdf stores that value and classifies it as `grok` when a summary, filter, outcome, or the UI is read. Stored rows are not rewritten. `sdf init grok-cli`, `sdf hook stop --agent grok-cli`, `--store-content=grok-cli`, and `#/sessions?agent=grok-cli` stay aliases. This is xAI's official `grok` (`xai-org/grok-build`), not the community superagent-ai grok-cli (npm `grok-dev`). Re-run `sdf init grok --write` and `sdf init --git-hooks` so new hooks post `grok`; hooks already installed keep working.
+- Name xAI's Grok Build as `grok`. Summaries, the UI, git-hook events (`sdf.git.agent`), and the session hook use tool `grok`. `sdf init grok` is the setup command. Incoming telemetry and rows already stored under Grok Build's fixed resource service name are classified as `grok` when a summary, filter, or outcome is read. Stored rows are not rewritten. `sdf init grok --write` replaces a session hook installed by an older sdf, and `sdf init --git-hooks` replaces an older git hook, so those files post `grok` and do not keep a second copy. Grok Build does not apply `OTEL_SERVICE_NAME` or `OTEL_RESOURCE_ATTRIBUTES` (`Resource::builder_empty` in `build_resource`, grok-build `2bdd1d6`), and `~/.grok/config.toml` has no key for the resource service name, so init does not set one. This is xAI's official `grok` (`xai-org/grok-build`), not the community npm package `grok-dev` (repository superagent-ai/grok-cli).
 
 - Support Antigravity CLI (`agy`) as a hook-export agent ([#386](https://github.com/paulpham157/sdf/issues/386), [#390](https://github.com/paulpham157/sdf/issues/390), [#391](https://github.com/paulpham157/sdf/issues/391), [#392](https://github.com/paulpham157/sdf/pull/392)). `sdf init agy --write` (aliases `antigravity`, `antigravity-cli`) merges named bundle `sdf-agy` into `~/.gemini/config/hooks.json`: SessionStart posts an open with tool `agy` and stdin `conversationId`, a fail-open decision brief wrapped as `injectSteps` with a nested `systemMessage` (plain stdout is not injected; live #391), and Stop runs `sdf hook stop --agent agy` with refuse-stop polarity `{"decision":"continue","reason":"…"}` ([ADR 0003](docs/adr/0003-agy-stop-polarity.md)). Live print-mode probe (#391, agy 1.5.23) confirmed SessionStart `conversationId`, Stop `continuationActive`/`executionNum`, and that `continue` refuses exit; the already-continuing gate prefers `executionNum > 0` because `continuationActive` stayed false after a live `continue`. Does not modify Gemini CLI's `~/.gemini/settings.json`. Interactive tokens and cost stay unknown until native OTLP exists. Trusted-workspace and restart notes are printed; sdf does not edit `trustedWorkspaces`.
 
@@ -113,7 +113,7 @@ The first tagged release. Requires Go 1.26 or newer to build from source. Instal
 - Add `--budget` to `sdf summary` and `sdf serve` ([#177](https://github.com/paulpham157/sdf/pull/177)).
 - Add `sdf decision add` and `sdf decision link` ([#178](https://github.com/paulpham157/sdf/pull/178)).
 - Render decisions and the budget on the session page ([#179](https://github.com/paulpham157/sdf/pull/179)).
-- Map Grok CLI `grok_code.*` telemetry into session summaries ([#181](https://github.com/paulpham157/sdf/pull/181)).
+- Map Grok Build `grok_code.*` telemetry into session summaries ([#181](https://github.com/paulpham157/sdf/pull/181)).
 - Add `sdf version` (also `--version` / `-v`) and `sdf init grok`; fix `sdf check` ([#183](https://github.com/paulpham157/sdf/pull/183)).
 - Show the session span tree and ERROR status in the UI ([#184](https://github.com/paulpham157/sdf/pull/184)).
 - Apply OpenRouter `min_prompt_tokens` price overrides ([#185](https://github.com/paulpham157/sdf/pull/185)).
@@ -125,7 +125,7 @@ The first tagged release. Requires Go 1.26 or newer to build from source. Instal
 - Add `sdf verify` to run a declared task against a commit ([#193](https://github.com/paulpham157/sdf/pull/193)).
 - Add Qwen Code support (summary mapping and `sdf init qwen`) ([#194](https://github.com/paulpham157/sdf/pull/194)).
 - Add a fork-safe GitHub Action for `sdf verify` on pull requests ([#196](https://github.com/paulpham157/sdf/pull/196)).
-- Complete Grok CLI support: init, session id, session hooks, cwd via hooks, and internal trace mapping ([#203](https://github.com/paulpham157/sdf/pull/203)).
+- Complete Grok Build support: init, session id, session hooks, cwd via hooks, and internal trace mapping ([#203](https://github.com/paulpham157/sdf/pull/203)).
 - Opt-in ledger for `sdf task declare` and `sdf verify` (`--ledger` / `$SDF_LEDGER`) ([#207](https://github.com/paulpham157/sdf/pull/207)).
 - Record who decided, alternatives, and a reason on `sdf decision add` (`--decided-by user|agent`, `--alternatives`, `--reason`); ship the `sdf-decisions` skill ([#234](https://github.com/paulpham157/sdf/pull/234)).
 - Add `sdf decision list` (and `--json`) to print decision records and edges ([#236](https://github.com/paulpham157/sdf/pull/236)).

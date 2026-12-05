@@ -66,8 +66,7 @@ cumulative metrics with `session.id`, and `llm_call` / `tool_call` spans with
 captured from a live session. Token counts are made up; the ids are fake.
 
 `grok_traces.json` holds Grok Build internal spans (the pipeline sent when
-`GROK_INTERNAL_OTLP_TRACES_ENDPOINT` points at sdf). `service.name` is
-`grok-cli`, the value grok 1.0.92 sends; sdf summarizes that as tool `grok`.
+`GROK_INTERNAL_OTLP_TRACES_ENDPOINT` points at sdf). sdf summarizes them as tool `grok`.
 Its span names and attribute keys follow what grok 1.0.92 sends: one `agent.prompt` trace with
 four model requests and three `tool.execution` calls, a `session` teardown
 trace, and one parentless `sampling.stream_decode` span. It was not captured

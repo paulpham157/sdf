@@ -172,7 +172,28 @@ func TestGitHookSessionIDsAndSilence(t *testing.T) {
 	}
 }
 
-// GROK_SESSION_ID is what Grok CLI puts in its shell tool's environment
+func TestGitHookReplacesOldGrokAgent(t *testing.T) {
+	isolateGit(t)
+	dir := testRepo(t)
+	path := filepath.Join(hooksPath(t, dir), "post-commit")
+	old := "#!/bin/sh\n# sdf-git-hook:v1\nprintf '%s\\n' \"grok-cli $gk_id\"\nprintf '%s\\n' \"grok-cli $gk_id\"\n"
+	if err := os.WriteFile(path, []byte(old), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallGitHooks(dir, Endpoint{Host: "127.0.0.1", HTTPPort: 4318}); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(body)
+	if strings.Contains(text, "grok-cli") || strings.Count(text, hookMarker) != 1 || !strings.Contains(text, "printf '%s\\n' \"grok $gk_id\"") {
+		t.Fatal(text)
+	}
+}
+
+// GROK_SESSION_ID is what Grok Build puts in its shell tool's environment
 // (grok-build xai-grok-shell session/agent_rebuild.rs). The id below is a
 // made-up UUID, not a capture.
 func TestGitHookGrokSessionID(t *testing.T) {

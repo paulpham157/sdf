@@ -338,7 +338,7 @@ SDF_STORE_CONTENT=qwen sdf serve               # a list works here too
 ```
 
 Agent names are `claude-code` (`claude`), `codex`, `opencode`, `pi`,
-`gemini-cli` (`gemini`), `qwen-code` (`qwen`), `grok` (`grok-cli`), and
+`gemini-cli` (`gemini`), `qwen-code` (`qwen`), `grok`, and
 `copilot-cli` (`copilot`); an unknown name is an error. The flag wins over
 the variable, and `0`, `false`, or `off` turns it off. `sdf serve` prints a
 line saying whose content it stores, and those rows carry
@@ -702,7 +702,7 @@ points at this receiver over HTTP, and warns when `logPrompts` is on.
 There is no session hook for Qwen Code, so its window is inferred from the
 records.
 
-`sdf init grok` (alias `grok-cli`) prints the Grok Build variables as `export`
+`sdf init grok` prints the Grok Build variables as `export`
 lines, the receiver-token header, and the same settings as a `[telemetry]`
 table. Set the variables in the shell that launches grok. On a signed-in
 grok 1.0.92 the table alone exported. One later run, a custom model with no
@@ -1083,7 +1083,7 @@ The id has to be the one the agent's telemetry already uses:
 | --- | --- | --- |
 | Pi | `PI_SESSION_FILE` | File name with a trailing `.jsonl` removed. pi-otel 0.3.0 does `basename(file, ".jsonl")`. `PI_SESSION_ID` is only the short trailing id and is not used. An ephemeral session has no file, exports no session id, and is not linked. |
 | OpenCode | `OPENCODE_SESSION_ID` | `session.id` on runner spans. Taken from the OpenCode shell-tool change; not run live here. |
-| Grok Build | `GROK_SESSION_ID` | `session.id`. Grok Build's own telemetry uses `service.name` `grok-cli`. The git hook sets `sdf.git.agent` and its resource `service.name` to `grok` (hooks installed by an older sdf wrote `grok-cli`). sdf classifies both as `grok` and does not rewrite stored rows. Grok adds `GROK_SESSION_ID` to its session environment, which its shell tool passes to each command (grok-build `xai-grok-shell/src/session/agent_rebuild.rs` and `xai-grok-tools/src/implementations/grok_build/bash/mod.rs` at `2bdd1d6`), and hooks receive the same variable (`user-guide/10-hooks.md`). Checked live with grok 1.0.92 on 2026-11-23: a commit made by Grok's shell tool carried an `SDF-Session` trailer equal to the exported `session.id`. A Pi, OpenCode, or Codex process started from a Grok shell inherits `GROK_SESSION_ID`, so its commits have two ids and are not attributed. |
+| Grok Build | `GROK_SESSION_ID` | `session.id`. The git hook sets `sdf.git.agent` and its resource `service.name` to `grok`. Re-run `sdf init --git-hooks` to replace a hook installed by an older sdf. sdf reads an older hook event as `grok` and does not rewrite stored rows. Grok adds `GROK_SESSION_ID` to its session environment, which its shell tool passes to each command (grok-build `xai-grok-shell/src/session/agent_rebuild.rs` and `xai-grok-tools/src/implementations/grok_build/bash/mod.rs` at `2bdd1d6`), and hooks receive the same variable (`user-guide/10-hooks.md`). Checked live with grok 1.0.92 on 2026-11-23: a commit made by Grok's shell tool carried an `SDF-Session` trailer equal to the exported `session.id`. A Pi, OpenCode, or Codex process started from a Grok shell inherits `GROK_SESSION_ID`, so its commits have two ids and are not attributed. |
 | Claude Code | `CLAUDE_CODE_SESSION_ID` | `session.id`, with `service.name` `claude-code`. Claude Code (v2.1.132 and later) sets the variable in its Bash and PowerShell tool and hook subprocesses, and its [environment variable reference](https://code.claude.com/docs/en/env-vars) says the value matches the hook `session_id` and changes on `/clear`. That hook `session_id` is the id sdf's Claude Code session hook already posts for the telemetry's `session.id`. When Claude Code also exports the commit SHA (`OTEL_LOG_TOOL_DETAILS=1`), the session links as `exact` and the hook event is not used. Not run live here. |
 | Qwen Code | `QWEN_CODE_SESSION_ID` | `session.id`, with `service.name` `qwen-code`. Qwen Code v0.28.4 sets `process.env.QWEN_CODE_SESSION_ID` to `Config.getSessionId()` (`packages/core/src/config/config.ts`, also on `/clear`) and passes it to its shell tool (`packages/core/src/services/shellContextEnv.ts`, from QwenLM/qwen-code#4649); `telemetry/loggers.ts` puts the same `getSessionId()` in `session.id`. A Qwen started from Claude Code's Bash tool inherits `CLAUDE_CODE_SESSION_ID`, so its commits have two ids and are not attributed. From the source, not run live here. |
 | Codex | `CODEX_THREAD_ID` | `conversation.id`, the emitting thread. On Codex 0.167.0, `CODEX_SESSION_ID` equaled `CODEX_THREAD_ID` for a live `codex exec` (`SessionId::from(thread_id)` in `codex-rs/core/src/session/session.rs` on tag `rust-v0.167.0` sets them equal on a root thread). A subagent can set `CODEX_SESSION_ID` to the root id instead, so the hook reads `CODEX_THREAD_ID` and does not read `CODEX_SESSION_ID`. |
