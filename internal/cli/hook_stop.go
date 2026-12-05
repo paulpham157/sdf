@@ -134,11 +134,7 @@ func canonicalStopAgent(name string) (string, bool) {
 		return "gemini", true
 	case "qwen", "qwen-code":
 		return "qwen", true
-	case "grok", "grok-cli":
-		// grok-cli is only the agent token a Stop hook installed by an older
-		// sdf still passes. It is not a documented name. sdf init grok
-		// rewrites that file; until then this case keeps Stop working, and
-		// the summary still reads the posted tool as grok.
+	case "grok":
 		return "grok", true
 	case "pi":
 		return "pi", true

@@ -279,7 +279,7 @@ func TestGrokWriteReplacesOldSessionHook(t *testing.T) {
       {"hooks": [{"type": "command", "command": "printf '%s' \"{\\\"tool\\\":\\\"grok-cli\\\"}\""}]}
     ],
     "Stop": [
-      {"hooks": [{"type": "command", "command": "sdf hook stop --agent grok-cli", "timeout": 2}]}
+      {"hooks": [{"type": "command", "command": "sdf hook stop --agent grok", "timeout": 2}]}
     ]
   }
 }

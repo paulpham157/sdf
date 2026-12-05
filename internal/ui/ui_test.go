@@ -1189,40 +1189,6 @@ func allSessions(snap snapshotDoc) []summary.SessionSummary {
 	return out
 }
 
-func TestSessionsFilterTreatsGrokCLIAsGrok(t *testing.T) {
-	db := openDB(t)
-	if _, err := db.Insert([]record.Record{
-		{
-			Signal: "logs", ServiceName: record.Str("grok-cli"), SessionID: record.Str("grok-old-session"),
-			Name: record.Str("grok_code.user_prompt"), TimeUnixNano: record.Int64(1_000_000_000),
-			Attributes: map[string]any{"session.id": "grok-old-session", "prompt_length": 4},
-			Resource:   map[string]any{"service.name": "grok-cli"},
-		},
-		{
-			Signal: "logs", ServiceName: record.Str("claude-code"), SessionID: record.Str("claude-other-session"),
-			Name: record.Str("claude_code.user_prompt"), TimeUnixNano: record.Int64(2_000_000_000),
-			Attributes: map[string]any{"session.id": "claude-other-session"},
-			Resource:   map[string]any{"service.name": "claude-code"},
-		},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	srv := startUI(t, db)
-	page := renderedPageAt(t, srv, "#/sessions?agent=grok")
-	if !strings.Contains(page, "grok-old-session") || strings.Contains(page, "claude-other-session") {
-		t.Fatalf("grok filter:\n%s", page)
-	}
-	// The query is not an alias. The stored row still appears under grok.
-	oldQuery := renderedPageAt(t, srv, "#/sessions?agent=grok-cli")
-	if strings.Contains(oldQuery, "grok-old-session") || strings.Contains(oldQuery, "claude-other-session") {
-		t.Fatalf("old query selected sessions:\n%s", oldQuery)
-	}
-	both := renderedPageAt(t, srv, "#/sessions")
-	if !strings.Contains(both, "grok-old-session") || !strings.Contains(both, "claude-other-session") {
-		t.Fatalf("unfiltered:\n%s", both)
-	}
-}
-
 func openDB(t *testing.T) *store.Store {
 	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "telemetry.sqlite"))

@@ -6,6 +6,10 @@ This file covers the first public release of the current product: a vendor-neutr
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **BREAKING:** v0.1.0 accepted `sdf init grok-cli` and `--store-content=grok-cli` (and `SDF_STORE_CONTENT=grok-cli`). Those names are removed. `sdf serve` exits 2 when `SDF_STORE_CONTENT` is the removed name. Use `sdf init grok` and `--store-content=grok` or `SDF_STORE_CONTENT=grok`. Re-run `sdf init grok --write` and `sdf init --git-hooks` so hooks installed by an older sdf post `grok`.
+
 ### Features
 
 - Name xAI's Grok Build as `grok`. Summaries, the UI, git-hook events (`sdf.git.agent`), and the session hook use tool `grok`. `sdf init grok` is the setup command. Incoming telemetry and rows already stored under Grok Build's fixed resource service name are classified as `grok` when a summary, filter, or outcome is read. Stored rows are not rewritten. `sdf init grok --write` replaces a session hook installed by an older sdf, and `sdf init --git-hooks` replaces an older git hook, so those files post `grok` and do not keep a second copy. Grok Build does not apply `OTEL_SERVICE_NAME` or `OTEL_RESOURCE_ATTRIBUTES` (`Resource::builder_empty` in `build_resource`, grok-build `2bdd1d6`), and `~/.grok/config.toml` has no key for the resource service name, so init does not set one. This is xAI's official `grok` (`xai-org/grok-build`), not the community npm package `grok-dev` (repository superagent-ai/grok-cli).

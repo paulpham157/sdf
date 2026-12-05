@@ -62,15 +62,6 @@
     }
   }
 
-  // displayAgent is the label drawn for a tool. A stored row or a raw
-  // summary can still carry Grok Build's wire service name; that string is
-  // not shown. The sessions query is not folded: only agent=grok selects
-  // these sessions.
-  function displayAgent(tool) {
-    if (tool === "grok-cli") return "grok";
-    return tool || "unknown";
-  }
-
   function route() {
     const hash = location.hash || "#/overview";
     if (hash.indexOf("#/sessions/") === 0) {
@@ -78,15 +69,7 @@
       const raw = hash.slice("#/sessions/".length);
       return { name: "detail", id: safeDecode(raw, raw) };
     }
-    if (hash === "#/sessions" || hash.indexOf("#/sessions?") === 0) {
-      let agent = "";
-      const q = hash.indexOf("?");
-      if (q >= 0) {
-        const m = /(?:^|[?&])agent=([^&]*)/.exec(hash.slice(q));
-        if (m) agent = safeDecode(m[1], m[1]);
-      }
-      return { name: "sessions", agent: agent };
-    }
+    if (hash === "#/sessions") return { name: "sessions" };
     if (/^#\/decisions(\/|\?|$)/.test(hash)) {
       // #/decisions[/<chapter>[/<node>]][?at=N]: at is the replay position,
       // 1-based over the chapter's timeline; without it the page shows now.
@@ -754,10 +737,10 @@
             h("td", null, [h("a", {
               href: "#/sessions",
               onclick: function () {
-                agentFilter = displayAgent(agent.tool);
+                agentFilter = agent.tool || "unknown";
                 if ((location.hash || "#/overview") === "#/sessions") render();
               },
-            }, [displayAgent(agent.tool)])]),
+            }, [agent.tool || "unknown"])]),
             h("td", null, [String(agent.sessions)]),
             h("td", null, [linkPhrase(agent)]),
             h("td", null, [String(agent.merged)]),
@@ -784,7 +767,7 @@
           ])]),
           h("tbody", null, groups.map(function (group) {
             return h("tr", null, [
-              h("td", null, [displayAgent(group.tool)]),
+              h("td", null, [group.tool || "unknown"]),
               h("td", null, [String(group.traces)]),
               h("td", null, [String(group.logs)]),
               h("td", null, [String(group.metrics)]),
@@ -802,7 +785,7 @@
     }
     const tools = [];
     snapshot.sessions.forEach(function (view) {
-      const tool = displayAgent(view.summary && view.summary.tool);
+      const tool = (view.summary && view.summary.tool) || "unknown";
       if (tools.indexOf(tool) === -1) tools.push(tool);
     });
     tools.sort();
@@ -851,34 +834,18 @@
     ];
   }
 
-  function sameAgentFilter(a, b) {
-    return a === b;
-  }
-
   function filterButton(id, label) {
     return h("button", {
       type: "button",
-      "aria-pressed": sameAgentFilter(agentFilter, id) ? "true" : "false",
-      onclick: function () {
-        agentFilter = id;
-        let current = { name: "" };
-        try { current = route(); } catch (err) { current = { name: "" }; }
-        if (current.name === "sessions" && current.agent) {
-          const next = id === "all" ? "#/sessions" : "#/sessions?agent=" + encodeURIComponent(displayAgent(id));
-          if ((location.hash || "") !== next) {
-            location.hash = next;
-            return;
-          }
-        }
-        render();
-      },
+      "aria-pressed": agentFilter === id ? "true" : "false",
+      onclick: function () { agentFilter = id; render(); },
     }, [label]);
   }
 
   function filtered() {
     return snapshot.sessions.filter(function (view) {
       if (agentFilter === "all") return true;
-      return displayAgent(view.summary && view.summary.tool) === agentFilter;
+      return ((view.summary && view.summary.tool) || "unknown") === agentFilter;
     });
   }
 
@@ -899,7 +866,7 @@
       case "started":
         return view.started_unix_nano ? BigInt(view.started_unix_nano) : null;
       case "agent":
-        return displayAgent(summary.tool);
+        return summary.tool || "";
       case "duration":
         return knownAmount(view.duration) ? Number(view.duration.value) : null;
       case "model":
@@ -954,7 +921,7 @@
     const id = summary.session_id || "";
     return h("tr", null, [
       h("td", null, [h("a", { class: "id", href: "#/sessions/" + encodeURIComponent(id) }, [id || "unknown"])]),
-      h("td", null, [displayAgent(summary.tool)]),
+      h("td", null, [summary.tool || "unknown"]),
       h("td", null, [inlineAmount(view.started)]),
       h("td", null, [inlineAmount(view.input_tokens)]),
       h("td", null, [inlineAmount(view.output_tokens)]),
@@ -1223,7 +1190,7 @@
     return h("div", null, [
       budgetSection(),
       h("p", { class: "crumb" }, [h("a", { href: "#/sessions" }, ["All sessions"])]),
-      h("p", { class: "kicker" }, [displayAgent(summary.tool)]),
+      h("p", { class: "kicker" }, [summary.tool || "unknown"]),
       h("h2", { class: "id" }, [summary.session_id || ""]),
       h("div", { class: "meta" }, [
         h("div", null, [h("span", { class: "label" }, ["Started"]), inlineAmount(view.started)]),
@@ -3460,9 +3427,6 @@
     const kept = active && app.contains && app.contains(active) ? dgFocusKey(active) : "";
     try {
       current = route();
-      if (current.name === "sessions" && current.agent) {
-        agentFilter = current.agent === "all" ? "all" : current.agent;
-      }
       document.title = routeTitle(current);
       if (!snapshot && !loadError) {
         shell(current.name, h("p", { class: "detail" }, ["Reading the summary…"]));

@@ -28,8 +28,6 @@ func TestHookStopBlocksEachSupportedAgent(t *testing.T) {
 		{"gemini", `{"session_id":"sess-1","hook_event_name":"AfterAgent","stop_hook_active":false}`},
 		{"qwen", `{"session_id":"sess-1","hook_event_name":"Stop","stop_hook_active":false}`},
 		{"grok", `{"sessionId":"sess-1","hookEventName":"stop","stopHookActive":false,"reason":"end_turn"}`},
-		// A Stop hook installed by an older sdf still passes this agent token.
-		{"grok-cli", `{"sessionId":"sess-1","hookEventName":"stop","stopHookActive":false,"reason":"end_turn"}`},
 		{"pi", `{"session_id":"sess-1"}`},
 		{"copilot", `{"sessionId":"sess-1","stop_hook_active":false}`},
 		{"cursor", `{"conversation_id":"sess-1","status":"completed","loop_count":0}`},

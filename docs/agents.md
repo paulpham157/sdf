@@ -963,7 +963,9 @@ fixed service name (`xai-grok-telemetry` `build_resource` and
 `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` are not applied, and
 `TelemetryConfig` / `~/.grok/config.toml` has no key for that name, so
 `sdf init grok` does not try to set one. sdf stores the resource as sent
-and reports the session tool as `grok`. Stored rows are not rewritten.
+and reports the session tool as `grok`. Grok Build hard-codes service.name
+`grok-cli` on the wire, so raw rows and `sdf summary` show `service: grok-cli`,
+which sdf classifies as tool `grok`. Stored rows are not rewritten.
 `sdf init grok --write` replaces `hooks/sdf-session.json` when an older sdf
 wrote that file, so the hook posts `grok` once.
 
