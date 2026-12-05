@@ -8,7 +8,7 @@ This file covers the first public release of the current product: a vendor-neutr
 
 ### Breaking changes
 
-- **BREAKING:** v0.1.0 accepted `sdf init grok-cli` and `--store-content=grok-cli` (and `SDF_STORE_CONTENT=grok-cli`). Those names are removed. `sdf serve` exits 2 when `SDF_STORE_CONTENT` is the removed name. Use `sdf init grok` and `--store-content=grok` or `SDF_STORE_CONTENT=grok`. Re-run `sdf init grok --write` and `sdf init --git-hooks` so hooks installed by an older sdf post `grok`.
+- **BREAKING:** v0.1.0 accepted `sdf init grok-cli` and `--store-content=grok-cli` (and `SDF_STORE_CONTENT=grok-cli`). Those names are removed. Both `SDF_STORE_CONTENT=grok-cli` and `--store-content=grok-cli` make `sdf serve` exit 2. Use `sdf init grok` and `--store-content=grok` or `SDF_STORE_CONTENT=grok`. Re-run `sdf init grok --write` and `sdf init --git-hooks` so hooks installed by an older sdf post `grok`.
 
 ### Features
 
