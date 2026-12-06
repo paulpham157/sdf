@@ -3,6 +3,7 @@ package cli_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 
@@ -21,6 +22,11 @@ func TestMain(m *testing.M) {
 	// temporary directories before a test can resolve the ledger.
 	isolateCLILedger()
 	code := m.Run()
-	cleanupCLILedger()
+	if err := cleanupCLILedger(); err != nil {
+		fmt.Fprintf(os.Stderr, "cli tests: %v\n", err)
+		if code == 0 {
+			code = 1
+		}
+	}
 	os.Exit(code)
 }

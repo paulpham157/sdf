@@ -1,8 +1,12 @@
 package cli_test
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -38,17 +42,24 @@ func isolateCLILedger() {
 	inheritedLedger = captureEnv("SDF_LEDGER")
 	gotmpDir = os.Getenv("GOTMPDIR")
 
+	// Pin these before HOME moves. The go command defaults GOPATH to
+	// $HOME/go, GOMODCACHE to $GOPATH/pkg/mod, and GOCACHE to
+	// $HOME/.cache/go-build. A test that runs go would otherwise fill the
+	// temporary home with a module cache (directories mode 0555), and
+	// RemoveAll could not delete it. GOENV is the user go/env file, also
+	// under the home. GOTELEMETRYDIR is not an environment variable the go
+	// command reads, so it cannot be pinned; anything telemetry writes under
+	// the temporary home is removed with that tree.
+	pinGoBuildEnv()
+
 	var err error
 	cliTestHome, err = os.MkdirTemp("", "sdf-cli-home-")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "cli tests: home dir: %v\n", err)
-		os.Exit(1)
+		exitCleanup(fmt.Errorf("home dir: %w", err))
 	}
 	cliTestData, err = os.MkdirTemp("", "sdf-cli-data-")
 	if err != nil {
-		cleanupCLILedger()
-		fmt.Fprintf(os.Stderr, "cli tests: data dir: %v\n", err)
-		os.Exit(1)
+		exitCleanup(fmt.Errorf("data dir: %w", err))
 	}
 	for _, kv := range []struct{ key, val string }{
 		{"HOME", cliTestHome},
@@ -57,20 +68,131 @@ func isolateCLILedger() {
 		{"SDF_LEDGER", ""},
 	} {
 		if err := os.Setenv(kv.key, kv.val); err != nil {
-			cleanupCLILedger()
-			fmt.Fprintf(os.Stderr, "cli tests: set %s: %v\n", kv.key, err)
+			exitCleanup(fmt.Errorf("set %s: %w", kv.key, err))
+		}
+	}
+}
+
+// pinGoBuildEnv sets GOPATH, GOMODCACHE, GOCACHE, and GOENV to the paths
+// the go command resolves against the inherited home.
+func pinGoBuildEnv() {
+	vals, err := goEnvJSON("GOPATH", "GOMODCACHE", "GOCACHE", "GOENV")
+	if err != nil {
+		vals = defaultGoBuildEnv()
+	}
+	for _, key := range []string{"GOPATH", "GOMODCACHE", "GOCACHE", "GOENV"} {
+		v := vals[key]
+		if v == "" {
+			continue
+		}
+		if err := os.Setenv(key, v); err != nil {
+			fmt.Fprintf(os.Stderr, "cli tests: set %s: %v\n", key, err)
 			os.Exit(1)
 		}
 	}
 }
 
-func cleanupCLILedger() {
-	if cliTestHome != "" {
-		_ = os.RemoveAll(cliTestHome)
+func goEnvJSON(keys ...string) (map[string]string, error) {
+	args := append([]string{"env", "-json"}, keys...)
+	out, err := exec.Command("go", args...).Output()
+	if err != nil {
+		return nil, err
 	}
-	if cliTestData != "" {
-		_ = os.RemoveAll(cliTestData)
+	var vals map[string]string
+	if err := json.Unmarshal(out, &vals); err != nil {
+		return nil, err
 	}
+	return vals, nil
+}
+
+// defaultGoBuildEnv is the go command's defaults for the home still in
+// effect. Used when go env cannot be run.
+func defaultGoBuildEnv() map[string]string {
+	home := inheritedHome
+	if home == "" {
+		if h, err := os.UserHomeDir(); err == nil {
+			home = h
+		}
+	}
+	out := map[string]string{}
+	gopath := os.Getenv("GOPATH")
+	if gopath == "" && home != "" {
+		gopath = filepath.Join(home, "go")
+	}
+	if gopath != "" {
+		out["GOPATH"] = gopath
+		first, _, _ := strings.Cut(gopath, string(os.PathListSeparator))
+		out["GOMODCACHE"] = filepath.Join(first, "pkg", "mod")
+	}
+	if v := os.Getenv("GOMODCACHE"); v != "" {
+		out["GOMODCACHE"] = v
+	}
+	if v := os.Getenv("GOCACHE"); v != "" {
+		out["GOCACHE"] = v
+	} else if cache, err := os.UserCacheDir(); err == nil && cache != "" {
+		out["GOCACHE"] = filepath.Join(cache, "go-build")
+	}
+	if v := os.Getenv("GOENV"); v != "" {
+		out["GOENV"] = v
+	} else if config, err := os.UserConfigDir(); err == nil && config != "" {
+		out["GOENV"] = filepath.Join(config, "go", "env")
+	}
+	return out
+}
+
+func exitCleanup(err error) {
+	if cerr := cleanupCLILedger(); cerr != nil {
+		fmt.Fprintf(os.Stderr, "cli tests: %v\n", cerr)
+	}
+	fmt.Fprintf(os.Stderr, "cli tests: %v\n", err)
+	os.Exit(1)
+}
+
+func cleanupCLILedger() error {
+	var errs []error
+	for _, dir := range []string{cliTestHome, cliTestData} {
+		if err := removeTree(dir); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// removeTree chmods the tree user-writable, then deletes it. Module caches
+// are mode 0555, which makes a plain RemoveAll fail.
+func removeTree(root string) error {
+	if root == "" {
+		return nil
+	}
+	if _, err := os.Lstat(root); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	_ = chmodUserWrite(root)
+	if err := os.RemoveAll(root); err != nil {
+		return fmt.Errorf("remove %s: %w", root, err)
+	}
+	return nil
+}
+
+func chmodUserWrite(root string) error {
+	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			_ = os.Chmod(path, 0o755)
+			return nil
+		}
+		info, ierr := d.Info()
+		if ierr != nil {
+			return nil
+		}
+		perm := info.Mode().Perm()
+		if perm&0o200 == 0 {
+			_ = os.Chmod(path, perm|0o200)
+		}
+		return nil
+	})
 }
 
 // requireIsolatedLedger fails the test when the ledger path this process
@@ -217,6 +339,12 @@ func TestCLILedgerStaysInTempDirs(t *testing.T) {
 	}
 	if os.Getenv("XDG_DATA_HOME") != cliTestData {
 		t.Fatalf("XDG_DATA_HOME = %q, want %s", os.Getenv("XDG_DATA_HOME"), cliTestData)
+	}
+	for _, key := range []string{"GOPATH", "GOMODCACHE", "GOCACHE"} {
+		v := os.Getenv(key)
+		if v == "" || pathUnder(v, cliTestHome) {
+			t.Fatalf("%s = %q, want it pinned outside %s", key, v, cliTestHome)
+		}
 	}
 	p, err := ledger.DefaultPath()
 	if err != nil {
