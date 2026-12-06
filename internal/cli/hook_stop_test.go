@@ -56,6 +56,13 @@ func TestHookStopBlocksEachSupportedAgent(t *testing.T) {
 	}
 }
 
+func TestHookStopRejectsGrokCLI(t *testing.T) {
+	out := runHook(t, []string{"hook", "stop", "--agent", "grok-cli"}, "", nil)
+	if out.code != 2 || out.stderr != "sdf hook stop: unknown agent \"grok-cli\"\n" {
+		t.Fatalf("%d %q %q", out.code, out.stdout, out.stderr)
+	}
+}
+
 func TestHookStopOncePerSession(t *testing.T) {
 	db := filepath.Join(t.TempDir(), "telemetry.sqlite")
 	ingest(t, db, [][]byte{

@@ -41,7 +41,7 @@ squash message still contains it. See [Git hooks](receiver.md#git-hooks).
 A link is **heuristic** when none of those fired, the session has one
 absolute working directory (`pi.cwd` from pi-otel, a single
 `workspace.host_paths` value from Claude Code, or `sdf.session.cwd` from the
-Grok CLI session hook that `sdf init grok --write` installs), that directory is a git
+Grok Build session hook that `sdf init grok --write` installs), that directory is a git
 checkout on this machine, and exactly one commit has a committer time inside
 the session window widened by two seconds. Zero commits, or more than one,
 stays unlinked. The same commit in two sessions' windows unlinks both.
@@ -54,11 +54,11 @@ disagrees with a directory the agent did export, the session stays unlinked.
 Without the git hooks, Codex and OpenCode do not export a working directory
 or a commit SHA on the signals this receiver stores, so those sessions stay
 unlinked unless you pass `--repo` and the time window contains one commit.
-Grok CLI's telemetry has none either, and Grok ignores
+Grok Build's telemetry has none either, and Grok ignores
 `OTEL_RESOURCE_ATTRIBUTES`, so one cannot be added there; the Grok session
 hook from `sdf init grok --write` supplies `sdf.session.cwd`, and `--repo`
 remains the fallback when that hook is not installed (see
-[Grok CLI](agents.md#grok-cli)).
+[Grok Build](agents.md#grok-build)).
 Pi exports `pi.cwd` and can use the heuristic, and the hook when the
 session file stem matches `pi.session.id`. A commit with no session id is
 not attached to a session by the hook. Under Codex's default

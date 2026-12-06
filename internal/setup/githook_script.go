@@ -56,7 +56,7 @@ sdf_json_escape() {
 # OPENCODE_SESSION_ID matches session.id. Codex's CODEX_THREAD_ID matches
 # conversation.id. On a Codex 0.167.0 root thread CODEX_SESSION_ID is that
 # same id; a subagent can set CODEX_SESSION_ID to the root id instead, so
-# this script does not read CODEX_SESSION_ID. Grok CLI puts GROK_SESSION_ID
+# this script does not read CODEX_SESSION_ID. Grok Build puts GROK_SESSION_ID
 # in the environment of its shell tool (grok-build xai-grok-shell
 # session/agent_rebuild.rs adds it to session_env, which the bash tool passes
 # to the command); it is the session id Grok's hooks receive. Claude Code
@@ -67,7 +67,7 @@ sdf_json_escape() {
 # process.env QWEN_CODE_SESSION_ID to Config.getSessionId() (config.ts) and
 # passes it to its shell tool (services/shellContextEnv.ts, from QwenLM
 # qwen-code #4649); telemetry/loggers.ts puts the same getSessionId() in
-# session.id. More than one of Pi, OpenCode, Codex, Grok CLI, Claude Code,
+# session.id. More than one of Pi, OpenCode, Codex, Grok Build, Claude Code,
 # and Qwen Code set means the commit is not attributed: a Qwen started from
 # Claude Code's Bash tool inherits CLAUDE_CODE_SESSION_ID, for example.
 sdf_session() {
@@ -119,7 +119,7 @@ sdf_session() {
   elif [ -n "$oc_id" ]; then
     printf '%s\n' "opencode $oc_id"
   elif [ -n "$gk_id" ]; then
-    printf '%s\n' "grok-cli $gk_id"
+    printf '%s\n' "grok $gk_id"
   elif [ -n "$cc_id" ]; then
     printf '%s\n' "claude-code $cc_id"
   elif [ -n "$qw_id" ]; then
@@ -400,7 +400,7 @@ SDF_DECISION_EOF
         service=opencode
         sess=$(printf '%s' "{\"key\":\"session.id\",\"value\":{\"stringValue\":\"$esc_sid\"}},")
         ;;
-      grok-cli|claude-code|qwen-code)
+      grok|claude-code|qwen-code)
         service=$agent
         sess=$(printf '%s' "{\"key\":\"session.id\",\"value\":{\"stringValue\":\"$esc_sid\"}},")
         ;;

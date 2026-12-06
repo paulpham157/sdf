@@ -62,7 +62,7 @@ func TestSessionHooksSendTheReceiverTokenFromTheEnvironment(t *testing.T) {
 	for name, command := range map[string]string{
 		"claude-code": claudeHooks(url)["SessionStart"],
 		"codex":       codexHookCommands(url)["SessionStart"],
-		"grok-cli":    grokSessionHookCommand("open", url),
+		"grok":        grokSessionHookCommand("open", url),
 	} {
 		if strings.Contains(command, token) {
 			t.Fatalf("%s: command contains the token", name)
@@ -344,7 +344,7 @@ func TestHookTokensAreTrimmedLikeSdfServe(t *testing.T) {
 	}
 	for name, command := range map[string]string{
 		"claude-code": claudeHooks(url)["SessionStart"],
-		"grok-cli":    grokSessionHookCommand("open", url),
+		"grok":        grokSessionHookCommand("open", url),
 	} {
 		for _, tc := range cases {
 			cmd := exec.Command("sh", "-c", command)

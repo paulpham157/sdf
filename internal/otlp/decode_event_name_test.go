@@ -21,14 +21,19 @@ func TestDecodeLogRecordEventNameField(t *testing.T) {
 	}
 }
 
-func TestDecodeShortEventNamePrefixedForGrokCLI(t *testing.T) {
-	body := []byte(`{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"grok-cli"}}]},"scopeLogs":[{"logRecords":[{"timeUnixNano":"1","eventName":"session_end","attributes":[{"key":"session.id","value":{"stringValue":"s2"}},{"key":"duration_secs","value":{"intValue":"9"}}]}]}]}]}`)
-	recs, err := Decode("logs", body, "application/json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if recs[0].Name == nil || *recs[0].Name != "grok_code.session_end" {
-		t.Fatalf("name=%v", recs[0].Name)
+func TestDecodeShortEventNamePrefixedForGrok(t *testing.T) {
+	for _, service := range []string{"grok-cli", "grok"} {
+		body := []byte(`{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"` + service + `"}}]},"scopeLogs":[{"logRecords":[{"timeUnixNano":"1","eventName":"session_end","attributes":[{"key":"session.id","value":{"stringValue":"s2"}},{"key":"duration_secs","value":{"intValue":"9"}}]}]}]}]}`)
+		recs, err := Decode("logs", body, "application/json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if recs[0].Name == nil || *recs[0].Name != "grok_code.session_end" {
+			t.Fatalf("%s name=%v", service, recs[0].Name)
+		}
+		if recs[0].ServiceName == nil || *recs[0].ServiceName != service {
+			t.Fatalf("%s stored service %v", service, recs[0].ServiceName)
+		}
 	}
 }
 
