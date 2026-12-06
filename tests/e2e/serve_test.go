@@ -188,11 +188,17 @@ func startServe(t *testing.T) *serveProc {
 }
 
 // startServeArgs starts sdf serve on free ports with extra flags, such as
-// --otlp-token-file.
+// --otlp-token-file. The UI stays off unless extra names --ui-addr: the
+// default UI port is 127.0.0.1:4320, which a developer's own sdf serve
+// already holds. Same default as the cli tests' startServeArgs.
 func startServeArgs(t *testing.T, extra ...string) *serveProc {
 	t.Helper()
 	db := filepath.Join(t.TempDir(), "telemetry.sqlite")
-	args := append([]string{"serve", "--host", "127.0.0.1", "--port", "0", "--grpc-port", "0", "--db", db}, extra...)
+	args := []string{"serve", "--host", "127.0.0.1", "--port", "0", "--grpc-port", "0", "--db", db}
+	if !serveWantsUI(extra) {
+		args = append(args, "--no-ui")
+	}
+	args = append(args, extra...)
 	cmd := exec.Command(binPath(t), args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -269,6 +275,15 @@ func (s *serveProc) shutdown() {
 		_ = s.cmd.Process.Kill()
 		<-s.done
 	}
+}
+
+func serveWantsUI(extra []string) bool {
+	for _, a := range extra {
+		if a == "--ui-addr" || strings.HasPrefix(a, "--ui-addr=") {
+			return true
+		}
+	}
+	return false
 }
 
 func parseListen(text string) (httpBase, grpcAddr, uiURL string, ok bool) {

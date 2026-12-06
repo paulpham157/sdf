@@ -39,13 +39,36 @@ git_repo() {
 	git -C "$REPO" -c commit.gpgsign=false "$@"
 }
 
+# init_repo creates an empty repository at $WORK/repo and sets REPO.
+init_repo() {
+	REPO=${WORK}/repo
+	mkdir -p "$REPO"
+	git init -q -b main "$REPO"
+	git_repo config user.email dvr@example.invalid
+	git_repo config user.name dvr
+}
+
+# decision_add DB ID STATEMENT [extra sdf decision add flags]
+# The caller sets the working directory when git config supplies decided-by.
+decision_add() {
+	local db=$1 id=$2 statement=$3
+	shift 3
+	capture "${WORK}/add.exit" "${WORK}/add.out" "${WORK}/add.err" \
+		"$SDF_BIN" decision add --db "$db" --id "$id" --statement "$statement" --status decision "$@"
+	if [[ $(cat "${WORK}/add.exit") != 0 ]]; then
+		echo "decision add ${id} failed" >&2
+		cat "${WORK}/add.err" >&2
+		exit 1
+	fi
+}
+
 # setup_task CHECK [nodata]
 # Leaves HEAD on main at the commit that records the task. BASE is the
 # commit the task was declared against.
 setup_task() {
 	local check=$1
 	local nodata=${2:-}
-	REPO=${WORK}/repo
+	init_repo
 	mkdir -p "${REPO}/src" "${REPO}/tests"
 	printf 'todo\n' >"${REPO}/src/feature.txt"
 	if [[ "$check" == "true" ]]; then
@@ -53,9 +76,6 @@ setup_task() {
 	else
 		printf '#!/bin/sh\ngrep -q "^done$" src/feature.txt\n' >"${REPO}/tests/run.sh"
 	fi
-	git init -q -b main "$REPO"
-	git_repo config user.email dvr@example.invalid
-	git_repo config user.name dvr
 	git_repo add -A
 	git_repo commit -q -m base
 	BASE=$(git_repo rev-parse HEAD)

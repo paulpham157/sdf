@@ -173,8 +173,8 @@ make e2e
 `make e2e` builds the static binary and runs `tests/e2e` (`go test -tags e2e`).
 Plain `go test ./...` does not build that package. The same run includes the
 Declare, Verify, Record baseline in `tests/e2e/dvr_loop_test.go` (scenarios
-A–K, F2, K2, N, P1, and P2). A hole is recorded as the current expectation;
-the subtest comment names the issue that flips it.
+A–K, N, and one subtest each for F2/P1 and K2/P2). A hole is recorded as
+the current expectation; the failure names the issue that flips it.
 
 ## Documentation site
 

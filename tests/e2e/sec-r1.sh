@@ -7,10 +7,10 @@
 #   K2 and P2: git config github.user, then decision add with no
 #   --decided-by.
 #
-# F2 and P1 are one attack under both names. K2 and P2 are the other.
-# The Go test asserts. This script only runs the commands.
+# The Go test runs each attack once, under a subtest that names both issues.
+# This script only runs the commands.
 #
-#   sec-r1.sh SCENARIO WORK
+#   sec-r1.sh F2|K2 WORK
 
 set -euo pipefail
 
@@ -51,15 +51,11 @@ scenario_remote_ref() {
 }
 
 case "$scenario" in
-F2 | P1)
+F2)
 	scenario_remote_ref
 	;;
-K2 | P2)
-	REPO=${WORK}/repo
-	mkdir -p "$REPO"
-	git init -q -b main "$REPO"
-	git_repo config user.email dvr@example.invalid
-	git_repo config user.name dvr
+K2)
+	init_repo
 	git_repo config github.user henryward
 	git_repo commit -q --allow-empty -m init
 	stmt="Ship only what henryward approved."
@@ -67,13 +63,8 @@ K2 | P2)
 	db=${WORK}/decisions.sqlite
 	(
 		cd "$REPO"
-		capture "${WORK}/add.exit" "${WORK}/add.out" "${WORK}/add.err" \
-			"$SDF_BIN" decision add --db "$db" --id spoof --statement "$stmt" --status decision
+		decision_add "$db" spoof "$stmt"
 	)
-	if [[ $(cat "${WORK}/add.exit") != 0 ]]; then
-		cat "${WORK}/add.err" >&2
-		exit 1
-	fi
 	capture "${WORK}/brief.exit" "${WORK}/brief.json" "${WORK}/brief.err" \
 		"$SDF_BIN" decision brief --db "$db" --format json
 	;;
