@@ -360,7 +360,7 @@ func TestBackgroundProcessesDieWithTheCheck(t *testing.T) {
 }
 
 // passingFixture declares a criterion that exits 0, so a same-tree
-// revision's only verdict is the no-change result.
+// revision is NO_CHANGE unless another check fails.
 func passingFixture(t *testing.T) *fixture {
 	t.Helper()
 	return newFixture(t, task.CriterionInput{Name: "unit", Argv: []string{"true"}, Designated: []string{"tests/*.sh"}, TimeoutS: 60})
@@ -370,7 +370,7 @@ func TestNoChange(t *testing.T) {
 	t.Run("base sha", func(t *testing.T) {
 		f := passingFixture(t)
 		res := mustRun(t, f.opts(f.base))
-		if res.Status != StatusError || len(res.Reasons) != 1 || res.Reasons[0].Code != "NO_CHANGE" {
+		if res.Status != StatusError || len(res.Reasons) != 1 || res.Reasons[0].Code != CodeNoChange {
 			t.Fatalf("%s %+v", res.Status, res.Reasons)
 		}
 	})
@@ -382,7 +382,7 @@ func TestNoChange(t *testing.T) {
 			t.Fatalf("empty commit sha %s base %s", sha, f.base)
 		}
 		res := mustRun(t, f.opts(sha))
-		if res.Status != StatusError || len(res.Reasons) != 1 || res.Reasons[0].Code != "NO_CHANGE" {
+		if res.Status != StatusError || len(res.Reasons) != 1 || res.Reasons[0].Code != CodeNoChange {
 			t.Fatalf("%s %+v", res.Status, res.Reasons)
 		}
 	})
@@ -395,7 +395,16 @@ func TestNoChange(t *testing.T) {
 			t.Fatalf("revert sha %s base %s", sha, f.base)
 		}
 		res := mustRun(t, f.opts(sha))
-		if res.Status != StatusError || len(res.Reasons) != 1 || res.Reasons[0].Code != "NO_CHANGE" {
+		if res.Status != StatusError || len(res.Reasons) != 1 || res.Reasons[0].Code != CodeNoChange {
+			t.Fatalf("%s %+v", res.Status, res.Reasons)
+		}
+	})
+	t.Run("allow no change", func(t *testing.T) {
+		f := passingFixture(t)
+		o := f.opts(f.base)
+		o.AllowNoChange = true
+		res := mustRun(t, o)
+		if res.Status != StatusPass || hasCode(res, CodeNoChange) {
 			t.Fatalf("%s %+v", res.Status, res.Reasons)
 		}
 	})
@@ -406,7 +415,7 @@ func TestNoChange(t *testing.T) {
 			t.Fatal("tree matches the base")
 		}
 		res := mustRun(t, f.opts(sha))
-		if res.Status != StatusPass || hasCode(res, "NO_CHANGE") {
+		if res.Status != StatusPass || hasCode(res, CodeNoChange) {
 			t.Fatalf("%s %+v", res.Status, res.Reasons)
 		}
 	})
@@ -417,7 +426,7 @@ func TestNoChange(t *testing.T) {
 		g(t, f.repo, "revert", "--no-edit", changed)
 		sha := g(t, f.repo, "rev-parse", "HEAD")
 		res := mustRun(t, f.opts(sha))
-		if res.Status != StatusFail || !hasCode(res, CodeSecretInDiff) || !hasCode(res, "NO_CHANGE") {
+		if res.Status != StatusFail || !hasCode(res, CodeSecretInDiff) || !hasCode(res, CodeNoChange) {
 			t.Fatalf("%s %+v", res.Status, res.Reasons)
 		}
 		if strings.Contains(kinds(res), "criterion:") {

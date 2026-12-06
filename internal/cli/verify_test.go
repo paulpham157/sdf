@@ -125,6 +125,37 @@ func TestVerifyPassAndFailExitCodes(t *testing.T) {
 	}
 }
 
+func TestVerifyNoChangeExit(t *testing.T) {
+	repo := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("SDF_LEDGER", "")
+	if err := os.MkdirAll(filepath.Join(repo, "tests"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "tests", "run.sh"), []byte("#!/bin/sh\nexit 0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "init", "-q", "-b", "main")
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "base")
+	base := gitIn(t, repo, "rev-parse", "HEAD")
+	if r := run(t, "task", "declare", "--repo", repo, "--write", "--id", "feat", "--title", "Feature",
+		"--check", "unit=true", "--designated", "unit=tests/*.sh"); r.code != 0 {
+		t.Fatalf("declare: %d %q", r.code, r.stderr)
+	}
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "declare")
+
+	r := run(t, "verify", base, "--task", "feat", "--task-ref", "main", "--repo", repo)
+	if r.code != 3 || !strings.Contains(r.stderr, "NO_CHANGE") || !strings.Contains(r.stdout, `"status": "ERROR"`) {
+		t.Fatalf("base: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	r = run(t, "verify", base, "--task", "feat", "--task-ref", "main", "--repo", repo, "--allow-no-change")
+	if r.code != 0 || !strings.Contains(r.stderr, "verdict PASS") || strings.Contains(r.stderr, "NO_CHANGE") {
+		t.Fatalf("allow: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+}
+
 // fromJSON turns decoded JSON (with json.Number) into the canonical subset.
 func fromJSON(v any) any {
 	switch x := v.(type) {

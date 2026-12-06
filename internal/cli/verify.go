@@ -20,7 +20,7 @@ const verifyUsage = `usage: sdf verify SHA --task ID [--task-ref REF] [--task-ha
                   [--go-cache DIR] [--go-mod-cache DIR] [--expect-prefix SEQ:HASH]
                   [--allow-unisolated] [--allow-network NAME]...
                   [--writable-checkout NAME]...
-                  [--allow-tamper-capable] [--keep]
+                  [--allow-tamper-capable] [--allow-no-change] [--keep]
 
 Runs task ID's checks against commit SHA (a full id) in a fresh checkout
 outside the repository. The task is read from --task-ref (the protected
@@ -53,6 +53,11 @@ root with --path (default: this PATH, relative entries dropped) as their
 only PATH, a new HOME, and new Go caches unless --go-cache/--go-mod-cache
 name ones the agent cannot write.
 
+A revision with the same tree as the task's base (the base commit
+itself, an empty commit, or a revert back to that tree) is ERROR
+(NO_CHANGE). --allow-no-change runs the checks anyway and can PASS. A
+FAIL from another check still makes the verdict FAIL.
+
 --ledger PATH (or $SDF_LEDGER) also reads the task from that ledger and
 appends the evidence and then the verdict to it in one transaction; with
 neither set no ledger is used. A ledger that cannot be written is exit 3,
@@ -83,6 +88,9 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 			continue
 		case "--allow-tamper-capable":
 			opt.AllowTamperCapable = true
+			continue
+		case "--allow-no-change":
+			opt.AllowNoChange = true
 			continue
 		}
 		if v, ok, err := flagValue("--allow-network", &i, args); ok {
