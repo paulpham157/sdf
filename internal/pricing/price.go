@@ -466,7 +466,7 @@ func bucketsFor(source string, tokens map[string]float64) ([]bucket, string, str
 			"cache_read":  "cache_read",
 			"cache_write": "cache_write",
 			"reasoning":   "reasoning",
-		}, "", "Live Grok Build 1.0.92 (2026-11-23) token types: cache_read is a subset of input and reasoning is a subset of output. OpenRouter base rates matched grok_code.cost.usage / api_request cost_usd_micros only under that overlap. Reasoning uses internal_reasoning when the catalog row has it, otherwise completion")
+		}, "", "Live Grok Build 1.0.92 (2026-11-23) token types: cache_read is a subset of input and reasoning is a subset of output. 2.0.13 (Cursor login) confirmed those token types and metric names; cost.usage and cost_usd_micros were absent there, so sdf computes cost. OpenRouter base rates matched grok_code.cost.usage / api_request cost_usd_micros only under that overlap. Reasoning uses internal_reasoning when the catalog row has it, otherwise completion")
 	case "logs grok_code.api_request":
 		return codexBuckets(tokens, map[string]string{
 			"input_tokens":          "input",

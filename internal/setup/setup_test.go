@@ -381,6 +381,50 @@ func TestGrokConfiguredReadsEnvAndFile(t *testing.T) {
 	}
 }
 
+// Grok's env_bool for GROK_EXTERNAL_OTEL is 1/true/yes/on (any case, trimmed).
+// 2.0.13 turns the external stream on for those values (live check 2026-12-07).
+func TestGrokConfiguredAcceptsGrokEnvTrueValues(t *testing.T) {
+	home := t.TempDir()
+	grokHome := filepath.Join(home, "grok")
+	if err := os.MkdirAll(grokHome, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	req := Request{Agent: "grok", Home: home, GrokHome: grokHome, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}}
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
+	t.Setenv("OTEL_LOGS_EXPORTER", "otlp")
+	t.Setenv("OTEL_METRICS_EXPORTER", "otlp")
+	for _, v := range []string{"1", "true", "TRUE", " yes ", "On", "yes", "on"} {
+		t.Setenv("GROK_EXTERNAL_OTEL", v)
+		text, err := Configured(req)
+		if err != nil || !strings.Contains(text, "process env points at http://127.0.0.1:4318: true") {
+			t.Fatalf("GROK_EXTERNAL_OTEL=%q should be on: err=%v\n%s", v, err, text)
+		}
+		if strings.Contains(text, "config.toml alone may not be enough") {
+			t.Fatalf("GROK_EXTERNAL_OTEL=%q should satisfy grokExporterEnv:\n%s", v, text)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(grokHome, "config.toml"), []byte("[telemetry]\notel_endpoint = \"http://127.0.0.1:4318\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{"yes", "on", "TRUE"} {
+		t.Setenv("GROK_EXTERNAL_OTEL", v)
+		text, err := Configured(req)
+		if err != nil || strings.Contains(text, "config.toml alone may not be enough") {
+			t.Fatalf("GROK_EXTERNAL_OTEL=%q with [telemetry] should satisfy grokExporterEnv: err=%v\n%s", v, err, text)
+		}
+	}
+	for _, v := range []string{"", "0", "false", "FALSE", "no", " off ", "Off", "2", "enabled"} {
+		t.Setenv("GROK_EXTERNAL_OTEL", v)
+		text, err := Configured(req)
+		if err != nil || !strings.Contains(text, "process env points at http://127.0.0.1:4318: false") {
+			t.Fatalf("GROK_EXTERNAL_OTEL=%q should be off: err=%v\n%s", v, err, text)
+		}
+		if !strings.Contains(text, "config.toml alone may not be enough") {
+			t.Fatalf("GROK_EXTERNAL_OTEL=%q should not satisfy grokExporterEnv:\n%s", v, text)
+		}
+	}
+}
+
 func TestInstallFlagIsPiOnly(t *testing.T) {
 	_, err := Run(Request{Agent: "codex", Install: true, Home: t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), "--install") {

@@ -44,6 +44,9 @@ func TestGrokPrintDoesNotWrite(t *testing.T) {
 		"custom model and no xAI login",
 		"18 logs and 62 metrics",
 		"no traces",
+		"2.0.13",
+		"Cursor login",
+		"computes cost",
 	} {
 		if !strings.Contains(res.Text, want) {
 			t.Fatalf("missing %q in\n%s", want, res.Text)

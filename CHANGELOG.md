@@ -37,6 +37,8 @@ This file covers the first public release of the current product: a vendor-neutr
 
 ### Docs
 
+- Grok Build: also checked with 2.0.13 (Cursor login). The external stream is still logs and metrics (`service.name=grok-cli`); events, tokens, and session attribution work. That login had no `grok_code.cost.usage` or `api_request` `cost_usd_micros`, so sdf computes cost, and no internal spans arrived (they may need an xAI login with trace upload). `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is deprecated for Grok in favour of `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` / `GROK_INTERNAL_OTLP_HEADERS`; 2.0.13 refuses the external stream if the internal trace pipeline already consumed the older `OTEL_EXPORTER_OTLP_*` vars. Span-name mapping is unchanged.
+
 - Document Antigravity CLI (`agy`) in `docs/agents.md` (summary row, session/Stop tables, section on hook export, `sdf-agy` paths, Stop `continue` polarity, unknown interactive tokens/cost, trusted workspaces), list `agy` in the README `sdf init` agent list and supported-agents table, and keep ADR 0003 / `GLOSSARY.md` aligned with shipped Stop polarity ([#390](https://github.com/paulpham157/sdf/issues/390)).
 
 - Move the CLI usage section and the build-from-source steps from the README into CONTRIBUTING, and add an agent-guidance section there (agents are the primary builders; read AGENTS.md, the README, then `docs/`). The README keeps the overview, quickstart, decision recall, and configuration, and links to CONTRIBUTING for the command list and a clone build.
@@ -69,6 +71,8 @@ This file covers the first public release of the current product: a vendor-neutr
 - The sticky sidebar title no longer lays its shadow across the current-page chip. The chip sits fully below the title in light and dark, on a nested page as well as Home, and the on-this-page title gets the same treatment. One 8px gradient under the sticky titles fades links that scroll beneath them. Its opacity is 0 unless the browser supports scroll-driven animations, and then it eases in over the first 8px of scroll. Firefox before 159 and Safari before 26 keep the hard edge. The title stays sticky while the nav scrolls. The phone drawer keeps its own title; in light its current page is the same charcoal chip ([#363](https://github.com/paulpham157/sdf/pull/363), [#365](https://github.com/paulpham157/sdf/pull/365), [#369](https://github.com/paulpham157/sdf/pull/369)).
 
 ### Fixes
+
+- `sdf init grok --check` treats `GROK_EXTERNAL_OTEL` as on for the same values Grok does (`1`/`true`/`yes`/`on`, any case), not only `1` and `true`. Checked against Grok Build 2.0.13.
 
 - `sdf verify --task-ref` that names a local branch, a tag, `HEAD`, or a remote-tracking ref (`refs/remotes/...`, including `origin/main`) is ERROR `TASK_REF_UNTRUSTED` (exit 3) and cannot PASS. Those names are files in the local repository, so the agent can move them, including with `git update-ref` on `refs/remotes/*`. The checks still run. A full commit id, which is what the Action passes, still can, and so can `--task-hash` ([#401](https://github.com/paulpham157/sdf/issues/401), [#402](https://github.com/paulpham157/sdf/issues/402)).
 
