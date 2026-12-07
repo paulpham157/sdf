@@ -67,6 +67,11 @@ findings); `check` exits 1 when an in-force decision forbids `push`,
 a SessionStart hook that runs `sdf decision brief` (no flags, 2s timeout,
 fail-open). Other agents run the command or use the `sdf-decisions` skill
 ([Decisions at session start](docs/agents.md#decisions-at-session-start)).
+Claude Code's `sdf init` also installs a SessionStart hook that sets
+`SDF_TASK` from `.sdf/tasks` when that is unambiguous
+([SDF_TASK and the agent skill](docs/tasks.md#sdf_task-and-the-agent-skill)).
+Other agents `export SDF_TASK=<id>` in the launching shell. The
+`sdf-task` skill is unproven.
 The `pre-push` git hook from `sdf init --git-hooks --db PATH` warns
 about pushed commits that implement no decision
 ([pre-push decision check](docs/receiver.md#pre-push-decision-check)).
@@ -245,6 +250,7 @@ check decisions. Record user-visible changes in `CHANGELOG.md` under
 | [design/tokens.md](design/tokens.md) | Shared cream, charcoal, and rust tokens, and how the UI, the docs site, and the landing page use them. Sits beside `design/tokens.json`, `design/tokens.py`, and `design/tokens.css`. |
 | [dev-docs/gaps.md](dev-docs/gaps.md) | Known limits of the collector and the summary |
 | [dev-docs/openrouter-pricing-audit.md](dev-docs/openrouter-pricing-audit.md) | Audit of the bundled OpenRouter prices against vendor pages (#435), rerun with `go run ./tools/pricingaudit`. |
+| [dev-docs/sdf-task-manual-run.md](dev-docs/sdf-task-manual-run.md) | One manual Grok Build run against the `sdf-task` skill (#405): did the agent edit a designated file. Two samples, not a measurement. |
 | [GLOSSARY.md](GLOSSARY.md) | Shared domain terms (agents, hook export, session open, stop reminder) |
 | [dev-docs/research/session-boundary.md](dev-docs/research/session-boundary.md) | How each agent marks session open and close |
 | [dev-docs/research/user-prompt-extraction.md](dev-docs/research/user-prompt-extraction.md) | How to separate user-typed prompt text from harness text. Local transcript shapes were checked live on 2026-11-27 (Linux, non-interactive); some rows remain needs verification. The experimental filter is `internal/promptextract`. |

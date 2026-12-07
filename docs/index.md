@@ -73,7 +73,7 @@ The GitHub Action runs `sdf verify`; it does not open a ledger today.
 | [Summary](summary.md) | How a session is summarized, and how cost is computed |
 | [Outcomes](outcomes.md) | Linking a session to a commit or pull request, decision records, and the local budget |
 | [File permissions](security.md) | Permissions on the SQLite store and ledger files |
-| [Agent skills](skills/README.md) | The `sdf-decisions` skill: record choices with `sdf decision`, run `scripts/brief` at session start, and run `scripts/check` before a push, merge, release, deploy, or architecture change |
+| [Agent skills](skills/README.md) | The `sdf-decisions` skill (record choices with `sdf decision`, `scripts/brief` at session start, `scripts/check` before a push, merge, release, deploy, or architecture change) and the `sdf-task` skill (the task is `$SDF_TASK`, criteria run with `sdf verify`, do not edit `.sdf/tasks` or designated files; the prompt is unproven) |
 | [Check the summary](check.md) | `sdf check` and its cases |
 | [Ledger](ledger.md) | The hash-chained ledger, its encoding, `sdf audit verify` and `sdf audit head`, and what it does not protect against |
 | [Tasks](tasks.md) | `sdf task declare` and `sdf task show`: a task's acceptance criteria, hashed before an agent runs |

@@ -68,6 +68,8 @@ func eventCommands(t *testing.T, path, event string) []string {
 			cmd := h.Command
 			if isSdfDecisionBriefHook(map[string]any{"type": "command", "command": cmd}) {
 				cmd = "sdf-brief"
+			} else if isSdfTaskHook(map[string]any{"type": "command", "command": cmd}) {
+				cmd = "sdf-task"
 			} else if isSdfStopHook(map[string]any{"type": "command", "command": cmd}) {
 				cmd = "sdf-stop"
 			} else if isSdfSessionHook(map[string]any{"type": "command", "command": cmd}, "claude-code") || isSdfSessionHook(map[string]any{"type": "command", "command": cmd}, "codex") {
@@ -97,7 +99,7 @@ func TestClaudeInitKeepsUserHooksAndOrder(t *testing.T) {
 		t.Fatal(res.Text)
 	}
 	sameList(t, "SessionStart", eventCommands(t, path, "SessionStart"), []string{
-		"startup|echo user-start-1", "|echo user-start-2", "|sdf http://127.0.0.1:4318/v1/sessions", "|sdf-brief",
+		"startup|echo user-start-1", "|echo user-start-2", "|sdf http://127.0.0.1:4318/v1/sessions", "|sdf-brief", "|sdf-task",
 	})
 	sameList(t, "SessionEnd", eventCommands(t, path, "SessionEnd"), []string{
 		"logout|echo user-end", "|sdf http://127.0.0.1:4318/v1/sessions",
@@ -118,7 +120,7 @@ func TestClaudeInitRerunIsANoOp(t *testing.T) {
 	if string(before) != string(after) {
 		t.Fatal("second run changed settings.json")
 	}
-	if n := len(eventCommands(t, path, "SessionStart")); n != 4 {
+	if n := len(eventCommands(t, path, "SessionStart")); n != 5 {
 		t.Fatalf("SessionStart has %d hooks after a rerun", n)
 	}
 }
@@ -151,7 +153,7 @@ func TestClaudeInitUpdatesAnOldSdfHookInPlace(t *testing.T) {
 		t.Fatal(res.Text)
 	}
 	sameList(t, "SessionStart", eventCommands(t, path, "SessionStart"), []string{
-		"startup|echo user-start", "startup|sdf http://127.0.0.1:4318/v1/sessions", "resume|echo resume", "|sdf-brief",
+		"startup|echo user-start", "startup|sdf http://127.0.0.1:4318/v1/sessions", "resume|echo resume", "|sdf-brief", "|sdf-task",
 	})
 	sameList(t, "SessionEnd", eventCommands(t, path, "SessionEnd"), []string{
 		"|sdf http://127.0.0.1:4318/v1/sessions", "clear|echo clear",

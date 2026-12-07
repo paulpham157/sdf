@@ -74,3 +74,39 @@ You can also paste the same instructions into `QWEN.md` or `AGENTS.md` if you wa
 ### After installing
 
 `sdf` must be on `PATH`, and the agent should run the commands against the same store `sdf serve` is using (default `sdf-telemetry.sqlite` in the current directory, or `--db PATH`). The SessionStart hook installed by `sdf init --write` stays an inline `sdf decision brief` command; it does not call these skill scripts, so init still works when the skill folder is not installed.
+
+## sdf-task
+
+Tells an agent that the task is `$SDF_TASK`, to read the objective and criteria with `sdf task show`, to run them with `sdf verify` as [docs/verify.md](../docs/verify.md) documents, and not to edit `.sdf/tasks/` or a file listed as designated (`sdf task show --json`). If `SDF_TASK` is unset, the skill lists `.sdf/tasks` and stops. It does not declare a task and it does not guess another id. See [SDF_TASK and the agent skill](../docs/tasks.md).
+
+The prompt is unproven. It has not been measured. The decisions skill's recall on the labeled set is 0 ([#284](https://github.com/paulpham157/sdf/issues/284)). Do not treat this file as evidence that an agent will follow it.
+
+The skill lives at [`sdf-task/SKILL.md`](sdf-task/SKILL.md). Install paths are the same folders as sdf-decisions, with `sdf-task` as the directory name.
+
+```bash
+# Claude Code, personal
+mkdir -p ~/.claude/skills
+cp -R skills/sdf-task ~/.claude/skills/
+
+# Claude Code, project (run from the repository root)
+mkdir -p .claude/skills
+cp -R skills/sdf-task .claude/skills/
+
+# Codex, personal
+mkdir -p ~/.agents/skills
+cp -R skills/sdf-task ~/.agents/skills/
+
+# Codex, project
+mkdir -p .agents/skills
+cp -R skills/sdf-task .agents/skills/
+
+# Qwen Code, personal
+mkdir -p ~/.qwen/skills
+cp -R skills/sdf-task ~/.qwen/skills/
+
+# Qwen Code, project
+mkdir -p .qwen/skills
+cp -R skills/sdf-task .qwen/skills/
+```
+
+Claude Code's SessionStart hook from `sdf init` sets `SDF_TASK` when the project has exactly one task file. Other agents `export SDF_TASK=<id>` in the launching shell. The hook does not read this skill file, so init still works when the folder is not installed.
