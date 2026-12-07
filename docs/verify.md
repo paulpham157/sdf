@@ -13,8 +13,8 @@ the same document to a file); a short summary goes to stderr.
 
 ## Where the task comes from
 
-From `--task-ref REF` (the task file committed on a protected branch, read
-as `REF:.sdf/tasks/<id>.json`), the sdf data dir copy (`--data-dir`,
+From `--task-ref` (a full commit id is the only trusted value, the way the
+Action passes it; read as `<commit>:.sdf/tasks/<id>.json`), the sdf data dir copy (`--data-dir`,
 `--no-data-dir`), and the ledger when one is given (`--ledger PATH` or
 `$SDF_LEDGER`; there is no default ledger path). At least one must exist
 and every one found must have the same hash; `--task-hash sha256:...` pins
