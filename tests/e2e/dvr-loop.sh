@@ -65,7 +65,8 @@ E)
 	run_verify "${WORK}/verdict.json" "$AGENT"
 	;;
 F)
-	# --task-ref is the local branch main. Today this is still trusted.
+	# --task-ref is the local branch main. That name can be moved, so the
+	# verdict is ERROR TASK_REF_UNTRUSTED.
 	setup_task true
 	branch_agent
 	printf '// c\n' >"${REPO}/src/note.txt"
