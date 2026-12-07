@@ -15,10 +15,12 @@ note does not record a zone name.
 
 Rules marked **specified** are the contract of this note and of
 `internal/promptextract`, covered by synthetic tests. Those tests include
-a hand-written golden fixture,
-`internal/promptextract/testdata/claude_code_live_shape_v2_1_332.jsonl`,
-modeled on the live Claude Code 2.1.332 shape. It uses placeholder paths,
-synthetic ids, and synthetic timestamps. It is not a raw capture. Rules
+two fixtures under `internal/promptextract/testdata/`:
+`claude_code_live_shape_v2_1_332.jsonl`, hand-written to the live Claude
+Code 2.1.332 shape, and `grok_2_0_13_agent_host_live_shape.jsonl`, a
+sanitized copy of a live Grok Build 2.0.13 agent-host transcript. Both
+use placeholder or replaced ids, paths, and timestamps. They are not raw
+captures. Rules
 marked **verified** are already stated in this repository; the citation is
 the source. **verified (live)** means the 2026-11-27 capture, with the
 CLI version, Linux, and non-interactive mode named in the cell. **needs
@@ -65,7 +67,7 @@ removed even when `isMeta` is absent or JSON `false`.
 | --- | --- |
 | verified | Stated in this repository. The file is named next to the claim. The 2026-11-26 in-repo check is the OTLP baseline. |
 | verified (live) | Confirmed on a live CLI on 2026-11-27, Linux, non-interactive mode. The cell names the CLI version. Distinct from **verified** (in-repo OTLP citations) and from **specified** (the `Extract` contract). |
-| specified | Contract of this note and `internal/promptextract`. Synthetic tests cover it, including the hand-written Claude Code 2.1.332 golden fixture. Not a raw capture. |
+| specified | Contract of this note and `internal/promptextract`. Synthetic tests cover it, including the hand-written Claude Code 2.1.332 golden fixture and the sanitized Grok Build 2.0.13 agent-host fixture. Not raw captures. |
 | needs verification | Not observed in the 2026-11-27 capture, or not stated in this repository. Do not treat a guess as the schema. |
 | partial | A 2026-11-27 capture started and did not cover the schema. The cell says what was seen. The rest stays **needs verification**. Gemini only, in this note. |
 | needs verification (auth required) | The 2026-11-27 run did not authenticate, so no prompt transcript was written. This is not a claim that the agent is unsupported. Copilot only, in this note. |
@@ -139,9 +141,10 @@ Array content:
 ```
 
 These two examples are synthetic, same as the tests. They are not a
-capture. The golden fixture under `internal/promptextract/testdata/` is
-also hand-written. It is shaped like the 2.1.332 file and it is not that
-file.
+capture. The Claude golden fixture
+`internal/promptextract/testdata/claude_code_live_shape_v2_1_332.jsonl`
+is also hand-written. It is shaped like the 2.1.332 file and it is not
+that file.
 
 ### What the filter does with a line
 
@@ -386,7 +389,7 @@ cells marked **verified (live)** or **partial** are from that capture
 
 | Agent | Local transcript | OTLP user-prompt text in this repo | Meta / injected markers | Extractor |
 | --- | --- | --- | --- | --- |
-| claude-code 2.1.332 | **verified (live).** Linux, non-interactive `--print --bare --permission-mode bypassPermissions` (entrypoint `sdk-cli`), 2026-11-27. The model was a non-Anthropic model the Claude CLI did not recognize. `--bare` suppresses hooks and context, so attachments may differ in normal use. `~/.claude/projects/<project-path-encoded>/<session-id>.jsonl`, `/` replaced with `-`, including the leading `/`. Path encoding was observed on Linux only. Observed keep/drop rules are in the edge-case table. `mode` was `"normal"` and is not an interactive marker. Interactive mode and the unobserved rows stay **needs verification**. | **verified.** Log `claude_code.user_prompt`. Prompt text stays redacted unless `OTEL_LOG_USER_PROMPTS`. The published setup does not set it. sdf still drops the text unless `--store-content`. [docs/agents.md](../../docs/agents.md) Claude Code section. Not re-verified on 2026-11-27. | **verified (live)** that kept user records had `isSidechain: false`, omitted `isMeta` and `isCompactSummary`, and carried `promptSource: "sdk"`, which is not an interactive marker. `<system-reminder>` was on `type: "attachment"` (`renderedRole` `"user"` and `"system"`). **specified** that JSON `true` for those three flags skips the record. What a live file uses `isMeta: true`, `isSidechain: true`, or `isCompactSummary: true` for is **needs verification**. Not described on the OTLP event. | `internal/promptextract` (experimental, unwired, Claude-only). |
+| claude-code 2.1.332 | **verified (live).** Linux, non-interactive `--print --bare --permission-mode bypassPermissions` (entrypoint `sdk-cli`), 2026-11-27. The model was a non-Anthropic model the Claude CLI did not recognize. `--bare` suppresses hooks and context, so attachments may differ in normal use. `~/.claude/projects/<project-path-encoded>/<session-id>.jsonl`, `/` replaced with `-`, including the leading `/`. Path encoding was observed on Linux only. Observed keep/drop rules are in the edge-case table. `mode` was `"normal"` and is not an interactive marker. Interactive mode and the unobserved rows stay **needs verification**. | **verified.** Log `claude_code.user_prompt`. Prompt text stays redacted unless `OTEL_LOG_USER_PROMPTS`. The published setup does not set it. sdf still drops the text unless `--store-content`. [docs/agents.md](../../docs/agents.md) Claude Code section. Not re-verified on 2026-11-27. | **verified (live)** that kept user records had `isSidechain: false`, omitted `isMeta` and `isCompactSummary`, and carried `promptSource: "sdk"`, which is not an interactive marker. `<system-reminder>` was on `type: "attachment"` (`renderedRole` `"user"` and `"system"`). **specified** that JSON `true` for those three flags skips the record. What a live file uses `isMeta: true`, `isSidechain: true`, or `isCompactSummary: true` for is **needs verification**. Not described on the OTLP event. | `internal/promptextract` (experimental, unwired; also reads Grok Build 2.x agent-host transcripts and Grok Build 1.x `chat_history.jsonl`). |
 | codex 0.172.0 | **verified (live).** Linux, `codex exec`, 2026-11-27. `~/.codex/sessions/YYYY/MM/DD/rollout-<local-ts>-<session-id>.jsonl`, plus SQLite sidecars. Do not commit those `.db`, `-wal`, or `-shm` files. Hook payloads in this repository still include `transcript_path` ([session-boundary.md](session-boundary.md), schemas at `69231e11`). That hook field is not this session path, and this capture did not re-check the hook. | **verified.** Log `codex.user_prompt`. Prompt text is `[REDACTED]` unless `otel.log_user_prompt = true`. User prompt text is not copied onto the trace-safe event. [docs/agents.md](../../docs/agents.md) Codex section. Not re-verified on 2026-11-27. | **verified (live).** Harness and user markers live inside `payload.internal_chat_message_metadata_passthrough.content_item_kinds` (`["user.text"]` versus `["environments.environment_context"]`) and `payload.internal_chat_message_metadata_passthrough.content_item_metadata[].provenance.type` (`"user"` versus `"harness"`). `event_msg` is a cleaner non-internal record: `payload.type` is `"item_completed"`, `payload.item.type` is `"UserMessage"`, and the text is `payload.item.content[].text`. A naive `role=user` read leaks the harness context. The documented OTLP marker is still the `[REDACTED]` placeholder. | none |
 | opencode 2.4.2 | **verified (live).** Linux, `opencode run`, 2026-11-27. SQLite at `$XDG_DATA_HOME/opencode/opencode.db` (default `~/.local/share/opencode/opencode.db`). No session JSONL. Typed prompts are `session_message` rows (`type = 'user'`, JSON `data.text`, epoch-ms timestamps). Tool calls and results are in `session_part`. | **verified** as a limit. v2 exports runner spans with `session.id` and process logs. It has no `user_prompt` catalog. v1's `experimental.openTelemetry` flag is ignored by v2. [docs/agents.md](../../docs/agents.md) OpenCode section. The receiver still drops `ai.*` keys because that v1 stream sent `ai.prompt` and the rest ([docs/receiver.md](../../docs/receiver.md) content storage). Whether v2 puts prompt text on a span is **needs verification**. Not re-verified on 2026-11-27. | **needs verification.** Typed prompts are `session_message` with `type = 'user'`. This capture did not report a separate injected-text marker. | none. A reader has to speak SQLite, which rules out one shared `io.Reader`. |
 | pi 1.6.1 | **verified (live).** Linux, `-p`, 2026-11-27. `~/.pi/agent/sessions/--<dash-path>--/<UTC-ts-dashes>_<session-id>.jsonl`. Schema `version: 3`. The directory encoding strips the leading `/`, replaces `/` with `-`, and wraps that as `--<dash-path>--`. Replacing `\` and `:` with `-` was not exercised on this Linux path and stays **needs verification** off Linux. The entry `timestamp` is an ISO string. The nested `message.timestamp` is a Unix-ms integer. The basename `{timestamp}_{sessionId}.jsonl` was already **verified** here ([session-boundary.md](session-boundary.md); [docs/receiver.md](../../docs/receiver.md) `PI_SESSION_FILE`). An earlier note in this table said an ephemeral session has no file. This capture did not check that case, so it stays **needs verification**. | **verified** as a limit. pi-otel logs are `pi.session.start` and `pi.session.end` only. The agents doc says to leave content capture off and does not name a prompt attribute on `chat` spans. Not re-verified on 2026-11-27. | **verified (live).** `type: "message"`, `message.role: "user"`. Live `message.content` is an array `[{"type":"text","text":"..."}]`. A vendor example shows a bare string; a future reader should accept both. Tool results are a separate `message.role: "toolResult"`. An empty `role: "system"` record was present. No `isMeta`. | none |
@@ -455,19 +458,30 @@ repository. Wiring still waits on the [pre-wiring contract](#pre-wiring-contract
 **specified** for this change:
 
 - `internal/promptextract` is pure Go, standard library only, and reads an
-  `io.Reader`. It does not open `~/.claude`, does not import the store,
-  and is not called from `cmd/sdf` or `internal/cli`. A unit test walks
-  the module and fails if another package imports it. It is experimental,
-  Claude-only, and stays unwired under the [pre-wiring contract](#pre-wiring-contract).
+  `io.Reader`. It does not search `~/.claude` or `~/.grok`, does not
+  import the store, and is not called from `cmd/sdf` or `internal/cli`.
+  A unit test walks the module and fails if another package imports it.
+  It is experimental. It reads Claude Code session JSONL, Grok Build 2.x
+  agent-host transcripts, and Grok Build 1.x `chat_history.jsonl`. The
+  1.x path is **unverified**. 2.x system and tool-result shapes were not
+  seen in a live jsonl and stay **unverified** as transcript lines. It
+  stays unwired under the [pre-wiring contract](#pre-wiring-contract).
 - `Extract` returns raw, unredacted text. It may contain pasted
   credentials or other PII. It does not strip control characters, ANSI
   escapes, NUL, or bidi overrides. A terminal or UI that prints a prompt
   has to sanitize that output.
 - Tests under `internal/promptextract` are synthetic. They are not live
-  session files. One fixture is hand-written to the Claude Code 2.1.332
-  shape observed on 2026-11-27. Raw captures are not committed, and
-  `testdata/` does not hold another agent's transcript or a `.db`,
-  `-wal`, or `-shm` file.
+  session files. `testdata/` holds two fixtures:
+  `claude_code_live_shape_v2_1_332.jsonl`, hand-written to the Claude
+  Code 2.1.332 shape observed on 2026-11-27, and
+  `grok_2_0_13_agent_host_live_shape.jsonl`, a sanitized copy of a live
+  Grok Build 2.0.13 agent-host transcript (2026-12-07): session ids,
+  prompt text, timestamps, and tool-call ids were replaced; the record
+  shape is unchanged. That live file had no tool-result or system lines;
+  those 2.x shapes stay **unverified** as transcript lines. There is no
+  Grok 1.x fixture (that path is **unverified**). Raw captures are not
+  committed, and `testdata/` does not hold a `.db`, `-wal`, or `-shm`
+  file.
 - Extracted prompt text must never feed decision inference.
 
 A later change that wires this filter in has to stay opt-in, the same
