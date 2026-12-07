@@ -5,10 +5,31 @@ import (
 	"strings"
 )
 
+// grokBuildAliases are names the Cursor CLI and Grok Build 2.x answer to.
+// Grok Build 2.0 installs one binary under grok, agent, cursor-agent, and
+// gork (cursor-agent --version prints "grok 2.0.13 ..."), and Cursor's CLI
+// became the Grok Build TUI. None of them is an sdf init target of its own:
+// they all set up as grok.
+var grokBuildAliases = []string{"cursor", "cursor-agent", "agent", "gork"}
+
+func isGrokBuildAlias(arg string) bool {
+	in := strings.ToLower(strings.TrimSpace(arg))
+	for _, a := range grokBuildAliases {
+		if in == a {
+			return true
+		}
+	}
+	return false
+}
+
 // unknownAgentMessage explains an sdf init argument that is not a flag and
 // not an agent: the closest agent name, when one is close, and the list.
+// Cursor's CLI names get a pointer to grok instead of a guess.
 func unknownAgentMessage(arg string) string {
 	msg := fmt.Sprintf("sdf init: unknown agent %q.", arg)
+	if isGrokBuildAlias(arg) {
+		return msg + " Cursor's CLI is now Grok Build (grok 2.0+; the same binary is also installed as agent, cursor-agent, and gork): run `sdf init grok`. Agents: " + strings.Join(initAgents, ", ") + "."
+	}
 	if s := suggestAgent(arg); s != "" {
 		msg += fmt.Sprintf(" Did you mean %s?", s)
 	}

@@ -37,6 +37,7 @@ This file covers the first public release of the current product: a vendor-neutr
 
 ### Docs
 
+- Grok Build 2.0.13, checked live: the agent-host transcript layout (`~/.grok/agent-host/projects/<slug>/agent-transcripts/<id>/<id>.jsonl`, with `~/.grok/sessions/<cwd>/` holding only `prompt_history.jsonl`) is recorded in the prompt-extraction research note; `CURSOR_CONVERSATION_ID` is documented as an alias of `GROK_SESSION_ID` that the git hook does not count (a test now pins it); and the recall live adapter's isolated `GROK_HOME` plus `[model.recall]` run was confirmed on 2.0.13 and is pinned by a test. No code reads the transcript, and no behavior changed.
 - Grok Build: also checked with 2.0.13 (Cursor login). The external stream is still logs and metrics (`service.name=grok-cli`); events, tokens, and session attribution work. That login had no `grok_code.cost.usage` or `api_request` `cost_usd_micros`, so sdf computes cost, and no internal spans arrived (they may need an xAI login with trace upload). `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is deprecated for Grok in favour of `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` / `GROK_INTERNAL_OTLP_HEADERS`; 2.0.13 refuses the external stream if the internal trace pipeline already consumed the older `OTEL_EXPORTER_OTLP_*` vars. Span-name mapping is unchanged.
 
 - Document Antigravity CLI (`agy`) in `docs/agents.md` (summary row, session/Stop tables, section on hook export, `sdf-agy` paths, Stop `continue` polarity, unknown interactive tokens/cost, trusted workspaces), list `agy` in the README `sdf init` agent list and supported-agents table, and keep ADR 0003 / `GLOSSARY.md` aligned with shipped Stop polarity ([#390](https://github.com/paulpham157/sdf/issues/390)).
@@ -72,6 +73,7 @@ This file covers the first public release of the current product: a vendor-neutr
 
 ### Fixes
 
+- `sdf init cursor`, `cursor-agent`, `agent`, and `gork` still exit 2 as unknown agents, but the message now says Cursor's CLI is Grok Build (2.0+) and to run `sdf init grok`, instead of guessing a name. These are four names of one Grok Build 2.0 binary. Nothing else about `sdf init` changed.
 - `sdf init grok --check` treats `GROK_EXTERNAL_OTEL` as on for the same values Grok does (`1`/`true`/`yes`/`on`, any case), not only `1` and `true`. Checked against Grok Build 2.0.13.
 
 - `sdf verify --task-ref` that names a local branch, a tag, `HEAD`, or a remote-tracking ref (`refs/remotes/...`, including `origin/main`) is ERROR `TASK_REF_UNTRUSTED` (exit 3) and cannot PASS. Those names are files in the local repository, so the agent can move them, including with `git update-ref` on `refs/remotes/*`. The checks still run. A full commit id, which is what the Action passes, still can, and so can `--task-hash` ([#401](https://github.com/paulpham157/sdf/issues/401), [#402](https://github.com/paulpham157/sdf/issues/402)).
