@@ -324,9 +324,10 @@ func makeRecord(p recordParts) record.Record {
 		// Grok Build's internal spans (GROK_INTERNAL_OTLP_TRACES_ENDPOINT) put the
 		// session in a snake_case session_id attribute, not session.id. Seen on
 		// agent.prompt, session.*, tools.execute, and tool.execution from grok
-		// 1.0.92 (live capture 2026-11-23). Scoped to Grok's service names so
-		// another tool's unrelated session_id is never read. The stored
-		// service.name stays whatever the export sent.
+		// 1.0.92 (live capture 2026-11-23). A 2.0.13 Cursor login sent no
+		// internal spans, so this attribute was not rechecked. Scoped to
+		// Grok's service names so another tool's unrelated session_id is
+		// never read. The stored service.name stays whatever the export sent.
 		session = record.OTLPText(p.attributes[grokSpanSessionKey])
 	}
 	return record.Record{
@@ -428,6 +429,7 @@ func eventName(body *string, attributes, resource map[string]any, eventField str
 	// OTEL LogRecord.event_name (JSON eventName) is a first-class field.
 	// A live Grok Build 1.0.92 session on 2026-11-23 exported logs with an
 	// empty body and no event.name attribute; the event id belongs here.
+	// 2.0.13 (Cursor login) still attributed grok_code.* events this way.
 	field := emptyAsNil(eventField)
 	attr := record.OTLPText(attributes["event.name"])
 	if body != nil && (strings.HasPrefix(*body, "claude_code.") || strings.HasPrefix(*body, "codex.") || strings.HasPrefix(*body, "grok_code.")) {

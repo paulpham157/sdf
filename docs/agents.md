@@ -12,7 +12,7 @@ What each tool exports:
 | Claude Code | Beta spans when `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1` and `OTEL_TRACES_EXPORTER=otlp` | Event catalog when `OTEL_LOGS_EXPORTER=otlp` | Counters, including tokens and cost, with `session.id` by default, when `OTEL_METRICS_EXPORTER=otlp` | Nothing is exported until `CLAUDE_CODE_ENABLE_TELEMETRY=1`. Traces also need both trace flags. HTTP is port 4318. gRPC is port 4317. |
 | Codex CLI | Process spans when `otel.trace_exporter` is an OTLP/HTTP URL | Session record (`codex.sse_event`, `codex.tool_result`, and the other `codex.*` events) | Large catalog. Turn metrics carry `conversation.id` only when every tag is valid | Does not read `OTEL_*`. `metrics_exporter` defaults to `statsig`. A model id containing `:` drops the turn metrics. |
 | Qwen Code (`@qwen-code/qwen-code`) | Built in. `qwen-code.interaction`, `qwen-code.llm_request`, `qwen-code.tool` (with `blocked_on_user` and `execution` children), `qwen-code.subagent`, and `qwen-code.hook` spans with `session.id` and `gen_ai.*` | `qwen-code.*` events (`api_response`, `tool_call`, `user_prompt`, ...) with `session.id`. Prompts and request/response text when `logPrompts` is on, which is the default. Every `tool_call` carries the full tool arguments and error text whatever `logPrompts` says. sdf stores none of that text unless `sdf serve --store-content` | `qwen-code.*` cumulative counters, including `qwen-code.token.usage`. No session id unless `telemetry.metrics.includeSessionId` | Off until `telemetry.enabled`. Default protocol is gRPC on port 4317. No cost metric. `sdf init qwen` sets `logPrompts: false`. Mapping is from the docs and source (v0.28.4), not a live capture. |
-| Grok Build (`grok`) | The external stream has no traces. Internal spans are a separate pipeline, mapped from a signed-in 1.0.92 run (`agent.prompt`, `tool.execution`, ...), when `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` points here and `GROK_INTERNAL_OTLP_HEADERS` replaces the xAI token. One custom-model run with no xAI login sent no traces | `grok_code.*` events (`user_prompt`, `api_request`, `tool_result`, `session_end`, ...) with `session.id`, when `GROK_EXTERNAL_OTEL=1` and `OTEL_LOGS_EXPORTER=otlp`. Prompt text and tool bodies are off by default | `grok_code.*` delta counters, including `grok_code.token.usage` and `grok_code.cost.usage` (USD), with `session.id` by default. Startup metrics have none | Off until `GROK_EXTERNAL_OTEL=1` and an exporter are both set. HTTP protobuf uses port 4318; gRPC uses port 4317. No working directory on the events; the session hook from `sdf init grok --write` supplies it, and `--repo` is the fallback. A literal space in the token header always works; 1.0.92 was also seen live to accept `%20`. Mapped from a live 1.0.92 session; `sdf init grok --write`, its session hook (with the working directory), and the git-hook session id were also checked live with 1.0.92. |
+| Grok Build (`grok`) | The external stream has no traces. Internal spans are a separate pipeline, mapped from a signed-in 1.0.92 run (`agent.prompt`, `tool.execution`, ...), when `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` points here and `GROK_INTERNAL_OTLP_HEADERS` replaces the xAI token. One custom-model run with no xAI login sent no traces. Also checked with 2.0.13 (Cursor login): no internal spans arrived | `grok_code.*` events (`user_prompt`, `api_request`, `tool_result`, `session_end`, ...) with `session.id`, when `GROK_EXTERNAL_OTEL=1` and `OTEL_LOGS_EXPORTER=otlp`. Prompt text and tool bodies are off by default | `grok_code.*` delta counters, including `grok_code.token.usage` and `grok_code.cost.usage` (USD), with `session.id` by default. Startup metrics have none. A 2.0.13 Cursor login had no `grok_code.cost.usage` or `cost_usd_micros`, so sdf computes cost | Off until `GROK_EXTERNAL_OTEL=1` and an exporter are both set. HTTP protobuf uses port 4318; gRPC uses port 4317. No working directory on the events; the session hook from `sdf init grok --write` supplies it, and `--repo` is the fallback. A literal space in the token header always works; 1.0.92 was also seen live to accept `%20`. Mapped from a live 1.0.92 session; `sdf init grok --write`, its session hook (with the working directory), and the git-hook session id were also checked live with 1.0.92. Also checked with 2.0.13 (Cursor login). |
 | OpenCode v2 (`@opencode/cli`) | Built in. Chunked OTLP/HTTP JSON when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Runner spans set `session.id` | Process logs only (`cli starting`, watcher, shutdown). No `session.id` | Not exported | No per-session log catalog and no metrics. npm `opencode-ai` is v1, not this CLI. |
 | Gemini CLI (`@google/gemini-cli`) | Built in. `llm_call` and `tool_call` spans with `gen_ai.conversation.id`. Prompt and tool payloads only with `telemetry.traces=true`; sdf drops them before storing unless `sdf serve --store-content` | `gemini_cli.*` events (`config`, `user_prompt`, `api_request`, `api_response`, `api_error`, `tool_call`, ...) with `session.id` | Cumulative counters, including `gemini_cli.token.usage`, with `session.id` | Off until `telemetry.enabled`. Default protocol is gRPC on port 4317. No cost metric. `logPrompts` defaults to true; sdf drops the prompt text it adds unless `--store-content`. Mapping is from the docs and source, not a live capture. |
 | Antigravity CLI (`agy`) | None. No native OTLP exporter | None | None | Hook export only. `sdf init agy --write` merges named bundle `sdf-agy` into `~/.gemini/config/hooks.json` (SessionStart open + decision brief, Stop reminder). Does not write `~/.gemini/settings.json` (that file is Gemini CLI). Interactive tokens and cost stay unknown. Restart after init. Distinct from Gemini CLI even though both use `~/.gemini/`. Live [#391](https://github.com/paulpham157/sdf/issues/391) print-mode probe (agy 1.5.23) confirmed SessionStart `conversationId`, Stop `continuationActive`/`executionNum`, and refuse-stop via `continue`. |
@@ -972,7 +972,8 @@ wrote that file, so the hook posts `grok` once.
 > Mapping below was first sketched from the public xAI guide
 > [Monitoring Usage (External OpenTelemetry)](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/24-monitoring-usage.md)
 > (`grok_code.schema.version = v1`, status alpha) and then corrected against
-> an authenticated `grok` 1.0.92 session on 2026-11-23 (Asia/Bangkok).
+> an authenticated `grok` 1.0.92 session on 2026-11-23 (Asia/Bangkok). Also
+> checked with 2.0.13 (Cursor login) on 2026-12-07.
 
 A custom model is in [Grok Build through a gateway](#grok-build-through-a-gateway).
 
@@ -1007,11 +1008,13 @@ too unless `OTEL_METRICS_INCLUDE_SESSION_ID=0`. Startup metrics
 (`grok_code.startup.*`) in the live capture had no `session.id` and stay
 unattributed even when they overlap a session window.
 
-The published guide said there was no cost metric. The live session exported
-`grok_code.cost.usage` in USD (sum of delta points). `grok_code.api_request`
-also carried `cost_usd_micros` and, on some events, `cache_creation_tokens`
-(0 in that session), which the public field list omitted. Agent-reported
-cost prefers the metric, then the sum of `cost_usd_micros / 1_000_000`.
+The published guide said there was no cost metric. The live 1.0.92 session
+exported `grok_code.cost.usage` in USD (sum of delta points).
+`grok_code.api_request` also carried `cost_usd_micros` and, on some events,
+`cache_creation_tokens` (0 in that session), which the public field list
+omitted. Agent-reported cost prefers the metric, then the sum of
+`cost_usd_micros / 1_000_000`. A 2.0.13 Cursor login had neither
+`grok_code.cost.usage` nor `cost_usd_micros`, so sdf computes cost.
 
 Token counts come from `grok_code.token.usage` (`type` = `input` \| `output`
 \| `reasoning` \| `cache_read`) or, if those points are missing, from
@@ -1089,10 +1092,16 @@ export GROK_INTERNAL_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4318/v1/traces
 export GROK_INTERNAL_OTLP_HEADERS="Authorization=Bearer $SDF_OTLP_TOKEN"
 ```
 
-- The endpoint is used verbatim and wins over the legacy `OTEL_EXPORTER_OTLP_*`
-  fallback, which applies only while `GROK_EXTERNAL_OTEL` is off
-  ([endpoints.rs L68-L71](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-config/src/endpoints.rs#L68-L71),
-  [L159-L177](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-config/src/endpoints.rs#L159-L177)).
+- Point the internal pipeline with `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` (used
+  verbatim) and `GROK_INTERNAL_OTLP_HEADERS`. Repointing it via
+  `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is
+  deprecated; use the `GROK_INTERNAL_OTLP_*` variables instead (wording from
+  the 2.0.13 binary). Older releases could share `OTEL_EXPORTER_OTLP_*` with
+  the product's analytics pipeline. That fallback is not "only while
+  `GROK_EXTERNAL_OTEL` is off." In 2.0.13, when `GROK_EXTERNAL_OTEL` is set,
+  product analytics ignores those vars, and the CLI refuses to activate the
+  external stream if the internal trace pipeline already consumed them
+  (bundled monitoring guide, migration note).
 - Without the header override every export carries `Authorization: Bearer`
   with the user's xAI token. `GROK_INTERNAL_OTLP_HEADERS` is applied after
   it and replaces it ([xai-grok-otel config.rs L87-L93](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-otel/src/config.rs#L87-L93)).
@@ -1108,8 +1117,12 @@ export GROK_INTERNAL_OTLP_HEADERS="Authorization=Bearer $SDF_OTLP_TOKEN"
   without `GROK_TELEMETRY_ENABLED=true`. Turning Grok telemetry on also sends
   Grok's own analytics to xAI. `OTEL_TRACES_EXPORTER=none` turns these spans
   off ([endpoints.rs L212-L219](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-config/src/endpoints.rs#L212-L219)).
+  A Cursor login with 2.0.13 sent no internal spans; they may need an xAI
+  login with trace upload (`[telemetry] trace_upload` /
+  `GROK_TELEMETRY_TRACE_UPLOAD`).
 - This schema is internal to Grok and undocumented. The names below are what
-  1.0.92 sent; a newer release can change them.
+  1.0.92 sent; a newer release can change them. 2.0.13 (Cursor login) sent
+  none, so the span-name mapping was not rechecked and is unchanged.
 
 Resource: `service.version` (`1.0.92 (b06756fd6256)`),
 `client.name` (`grok-pager`), `client.version`, `app.entrypoint`
