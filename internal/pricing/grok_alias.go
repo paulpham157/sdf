@@ -17,28 +17,30 @@ import (
 //	  https://dev.meta.ai/docs/muse-wonder
 //	  https://dev.meta.ai/docs/pricing-rate-limits
 //	  The bundled OpenRouter row is meta/muse-wonder at the same rates.
-//	glm-5p3 / glm-5p3-flash: Fireworks publishes GLM-5.3 as glm-5p3; the
-//	  bundled OpenRouter ids are z-ai/glm-5.3 and z-ai/glm-5.3-flash.
-//	deepseek-v41-flash-1017: dotted catalog id deepseek/deepseek-v4.1-flash-1017.
+//	glm-5p3-flash: official GLM-5.3-Flash rates on
+//	  https://docs.z.ai/guides/overview/pricing ($0.15 / $0.03 / $0.50
+//	  per 1M) match the bundled z-ai/glm-5.3-flash row. The non-flash
+//	  Grok id glm-5p3 is not in this table: the bundled z-ai/glm-5.3 row
+//	  is a cheaper OpenRouter endpoint, so official rates live on the
+//	  sourced id z-ai/glm-5p3 instead.
 //	gemini-3.1-pro: official Gemini API id is gemini-3.1-pro-preview
 //	  https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/3-1-pro
 //	gemini-3-flash: official Gemini API id is gemini-3-flash-preview
 //	  https://aistudio.google.com/docs/models/gemini-3-flash-preview
 var grokAliases = map[string]string{
-	"muse-wonder-1.0":         "meta/muse-wonder",
-	"glm-5p3":                 "z-ai/glm-5.3",
-	"glm-5p3-flash":           "z-ai/glm-5.3-flash",
-	"deepseek-v41-flash-1017": "deepseek/deepseek-v4.1-flash-1017",
-	"gemini-3.1-pro":          "google/gemini-3.1-pro-preview",
-	"gemini-3-flash":          "google/gemini-3-flash-preview",
+	"muse-wonder-1.0": "meta/muse-wonder",
+	"glm-5p3-flash":   "z-ai/glm-5.3-flash",
+	"gemini-3.1-pro":  "google/gemini-3.1-pro-preview",
+	"gemini-3-flash":  "google/gemini-3-flash-preview",
 }
 
 // unpricedGrokIDs are `grok models` ids that sdf will not invent a price for.
 // They are consulted only after a direct catalog match misses, so a user
 // catalog passed with --prices can still price them.
 var unpricedGrokIDs = map[string]string{
-	"default":      "model \"default\" is Grok Build's Auto alias and points at the account default (grok-4.7 on 2026-12-07); sdf does not price it because that target can change",
-	"composer-2.5": "no single public price for model \"composer-2.5\": Cursor/Grok Composer 2.5 publishes Standard ($0.50/$2.50 per 1M input/output) and Fast default ($3.00/$15.00 per 1M) (https://cursor.com/changelog/composer-2-5); the variant the TUI used is not in the OTEL stream, so sdf does not guess. Pass --prices with a catalog row to override",
+	"default":                 "model \"default\" is Grok Build's Auto alias and points at the account default (grok-4.7 on 2026-12-07); sdf does not price it because that target can change",
+	"composer-2.5":            "no single public price for model \"composer-2.5\": Cursor/Grok Composer 2.5 publishes Standard ($0.50/$2.50 per 1M input/output) and Fast default ($3.00/$15.00 per 1M) (https://cursor.com/changelog/composer-2-5); the variant the TUI used is not in the OTEL stream, so sdf does not guess. Pass --prices with a catalog row to override",
+	"deepseek-v41-flash-1017": "no single public price for model \"deepseek-v41-flash-1017\": DeepSeek V4.1 Flash (1017) publishes different peak and off-peak rates (cache miss $0.15 off-peak or $0.30 peak, cache hit $0.003 or $0.006, output $0.60 or $1.20 per 1M) (https://api-docs.deepseek.com/quick_start/pricing); sdf does not guess. Pass --prices with a catalog row to override",
 }
 
 // trailingDashVersion rewrites Grok-style dash versions such as

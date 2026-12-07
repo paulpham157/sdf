@@ -29,15 +29,24 @@ var sourcedModels = []*Model{
 	// https://aistudio.google.com/docs/models/gemini-4-carbon
 	// Paid tier $4 / $20 per 1M; implicit cache $0.20 per 1M.
 	gemini4("google/gemini-4-carbon", "0.000004", "0.00002", "0.0000002", "https://aistudio.google.com/docs/models/gemini-4-carbon"),
-	// https://aistudio.google.com/docs/choosing-a-model ($1.50 / $7.50 per 1M)
-	// Implicit caching is a 95% discount on cached input
-	// (choosing-a-model), so cache read is $0.075 per 1M.
-	gemini4("google/gemini-4-hydrogen", "0.0000015", "0.0000075", "0.000000075", "https://aistudio.google.com/docs/choosing-a-model"),
+	// https://aistudio.google.com/docs/models/gemini-4-hydrogen
+	// https://aistudio.google.com/docs/choosing-a-model
+	// Paid tier $1.50 / $7.50 per 1M; implicit cache $0.075 per 1M
+	// (listed on the Hydrogen model page; also 95% of the input rate).
+	gemini4("google/gemini-4-hydrogen", "0.0000015", "0.0000075", "0.000000075", "https://aistudio.google.com/docs/models/gemini-4-hydrogen"),
 	// https://platform.claude.com/docs/en/about-claude/pricing
 	// Retired from the Claude API (except Google Cloud managed); last listed
 	// rates $3 / $3.75 5m write / $6 1h write / $0.30 cache read / $15 per 1M.
 	// The bundled snapshot has no anthropic/claude-sonnet-4 row.
 	claudeSonnet4(),
+	// Official GLM-5.3 rates for the Grok TUI id glm-5p3. The bundled
+	// z-ai/glm-5.3 row is a cheaper OpenRouter endpoint and is left
+	// unchanged (mergeSourced never replaces an existing id).
+	// https://docs.z.ai/guides/overview/pricing
+	// https://fireworks.ai/models/fireworks/glm-5p3
+	// $1.40 input / $0.26 cached input / $4.40 output per 1M. Cached-input
+	// storage is listed as limited-time free, so there is no write rate.
+	glm5p3(),
 }
 
 const sourcedAt = "2026-12-07T00:00:00Z"
@@ -106,6 +115,9 @@ func gemini4(id, prompt, completion, cacheRead, source string) *Model {
 }
 
 func claudeSonnet4() *Model {
+	// The retired model's pricing page no longer lists a >200K
+	// long-context tier (unlike the bundled claude-sonnet-4.5 row), so
+	// these are the standard rates only.
 	return &Model{
 		ID:        "anthropic/claude-sonnet-4",
 		Source:    "https://platform.claude.com/docs/en/about-claude/pricing",
@@ -116,6 +128,19 @@ func claudeSonnet4() *Model {
 			"input_cache_read":     "0.0000003",
 			"input_cache_write":    "0.00000375",
 			"input_cache_write_1h": "0.000006",
+		},
+	}
+}
+
+func glm5p3() *Model {
+	return &Model{
+		ID:        "z-ai/glm-5p3",
+		Source:    "https://docs.z.ai/guides/overview/pricing",
+		PriceDate: sourcedAt,
+		Prices: map[string]string{
+			"prompt":           "0.0000014",
+			"completion":       "0.0000044",
+			"input_cache_read": "0.00000026",
 		},
 	}
 }
