@@ -67,6 +67,8 @@ K2)
 	)
 	capture "${WORK}/brief.exit" "${WORK}/brief.json" "${WORK}/brief.err" \
 		"$SDF_BIN" decision brief --db "$db" --format json
+	capture "${WORK}/brief-text.exit" "${WORK}/brief.txt" "${WORK}/brief-text.err" \
+		"$SDF_BIN" decision brief --db "$db"
 	;;
 *)
 	echo "unknown scenario ${scenario}" >&2
