@@ -15,7 +15,9 @@ const unpricedOpenRouterReason = "no single public price for model %q: DeepSeek 
 // publishes peak and off-peak rates. applyCatalogPolicy removes them from
 // table "bundled" and "cache" (and from the suffix index) before Resolve.
 // A --prices file that contains the id still prices it: that table skips
-// the policy, and Resolve consults this map only after resolveDirect misses.
+// the policy, and resolveDirect matches the exact id and an openrouter/
+// prefix before this map. The map is checked before a unique suffix or an
+// alias, so another row that shares the suffix cannot price the bare id.
 //
 // The suffix index keeps ":batch" on the key, so a bare id such as
 // "deepseek-v4.1-flash-1017" does not select

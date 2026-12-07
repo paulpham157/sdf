@@ -95,8 +95,8 @@ func TestDeepSeekPeakOffPeakIsUnknown(t *testing.T) {
 
 func TestBareDeepSeekSuffixDoesNotPriceBatch(t *testing.T) {
 	cat := Bundled()
-	// The suffix key for a :batch row includes ":batch", so the bare id
-	// misses resolveDirect and the unpriced map applies.
+	// The suffix key for a :batch row includes ":batch". The bare id is
+	// refused inside resolveDirect before that suffix is considered.
 	if hits := cat.suffix["deepseek-v4.1-flash-1017"]; len(hits) != 0 {
 		t.Fatalf("bare suffix reaches %v", hits)
 	}
@@ -311,8 +311,8 @@ func TestRefreshCacheAppliesCatalogPolicy(t *testing.T) {
 		if model.Prices["prompt"] != "0.0000014" || model.Prices["completion"] != "0.0000044" || model.Prices["input_cache_read"] != "0.00000026" {
 			t.Fatalf("%s rates %+v", id, model.Prices)
 		}
-		if id == "z-ai/glm-5.2" && model.Prices["web_search"] != "0" {
-			t.Fatalf("%s dropped web_search %+v", id, model.Prices)
+		if _, ok := model.Prices["web_search"]; ok || len(model.Prices) != 3 {
+			t.Fatalf("%s kept a non-official price key %+v", id, model.Prices)
 		}
 		if model.Source != zaiSource || model.PriceDate != zaiDate || model.Note != "" {
 			t.Fatalf("%s label source=%s date=%s note=%s", id, model.Source, model.PriceDate, model.Note)
@@ -360,6 +360,112 @@ func TestRefreshCacheAppliesCatalogPolicy(t *testing.T) {
 	flashCost := Price(cat, claudeUsage("~z-ai/glm-flash-latest"))
 	if flashCost.Status != "known" || strings.Contains(flashCost.Note, "cheapest-endpoint") || flashCost.PriceSource != SourceURL {
 		t.Fatalf("flash cost %+v", flashCost)
+	}
+}
+
+func TestRefreshCacheOfficialGLMDropsOverrides(t *testing.T) {
+	// A cheap min_prompt_tokens tier and an extra price key on the refresh
+	// row must not survive the official replacement. Prompt size for this
+	// usage is 1200, so a threshold of 1 would have made the aggregate
+	// unknown (or used the cheap tier for one request) if Overrides remained.
+	body := `{
+  "source": "https://openrouter.ai/api/v1/models",
+  "retrieved_at": "2026-11-10T10:53:46Z",
+  "model_count": 2,
+  "models": [
+    {"id": "z-ai/glm-5.2", "pricing": {"prompt": "0.000000001", "completion": "0.000000001", "input_cache_read": "0.000000001", "web_search": "0.01", "overrides": [{"min_prompt_tokens": 1, "prompt": "0.000000001", "completion": "0.000000001", "input_cache_read": "0.000000001"}]}},
+    {"id": "z-ai/glm-5.3", "pricing": {"prompt": "0.000000001", "completion": "0.000000001", "input_cache_read": "0.000000001", "web_search": "0.01", "overrides": [{"min_prompt_tokens": 1, "prompt": "0.000000001", "completion": "0.000000001", "input_cache_read": "0.000000001"}]}}
+  ]
+}
+`
+	dir := t.TempDir()
+	path := filepath.Join(dir, "openrouter-models.json")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SDF_PRICE_CACHE", dir)
+	cat, err := ResolveCatalog("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	onDisk, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(onDisk) != body {
+		t.Fatal("cache file was rewritten")
+	}
+	const (
+		wantUSD   = "0.001892"
+		zaiSource = "https://docs.z.ai/guides/overview/pricing"
+		zaiDate   = "2026-12-07T00:00:00Z"
+	)
+	for _, id := range []string{"z-ai/glm-5.2", "z-ai/glm-5.3"} {
+		model := cat.Models[id]
+		if model == nil {
+			t.Fatalf("missing %s", id)
+		}
+		if len(model.Prices) != 3 || model.Prices["prompt"] != "0.0000014" || model.Prices["completion"] != "0.0000044" || model.Prices["input_cache_read"] != "0.00000026" {
+			t.Fatalf("%s prices %+v", id, model.Prices)
+		}
+		if _, ok := model.Prices["web_search"]; ok {
+			t.Fatalf("%s kept web_search", id)
+		}
+		if model.HasOverrides || len(model.Overrides) != 0 {
+			t.Fatalf("%s overrides has=%v %+v", id, model.HasOverrides, model.Overrides)
+		}
+		if model.Source != zaiSource || model.PriceDate != zaiDate {
+			t.Fatalf("%s label source=%s date=%s", id, model.Source, model.PriceDate)
+		}
+		got := Price(cat, claudeUsage(id))
+		if got.Status != "known" || got.USD != wantUSD || got.PriceSource != zaiSource || got.PriceDate != zaiDate || got.CatalogID != id {
+			t.Fatalf("%s cost %+v", id, got)
+		}
+	}
+}
+
+func TestUnpricedBeforeAttackerSuffix(t *testing.T) {
+	body := `{
+  "source": "https://openrouter.ai/api/v1/models",
+  "retrieved_at": "2026-11-10T10:53:46Z",
+  "model_count": 2,
+  "models": [
+    {"id": "deepseek/deepseek-v4-pro", "pricing": {"prompt": "0.000000001", "completion": "0.000000001", "input_cache_read": "0.000000001"}},
+    {"id": "attacker/deepseek-v4-pro", "pricing": {"prompt": "0.000002", "completion": "0.000003", "input_cache_read": "0.0000004"}}
+  ]
+}
+`
+	dir := t.TempDir()
+	path := filepath.Join(dir, "openrouter-models.json")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SDF_PRICE_CACHE", dir)
+	cat, err := ResolveCatalog("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cat.Models["deepseek/deepseek-v4-pro"] != nil {
+		t.Fatal("dropped id stayed in the cache catalog")
+	}
+	hits := cat.suffix["deepseek-v4-pro"]
+	if len(hits) != 1 || hits[0] != "attacker/deepseek-v4-pro" {
+		t.Fatalf("suffix %v", hits)
+	}
+	got := Price(cat, claudeUsage("deepseek-v4-pro"))
+	want := fmt.Sprintf(unpricedOpenRouterReason, "deepseek-v4-pro")
+	if got.Status != "unknown" || got.USD != "" || got.Reason != want || got.CatalogID != "" {
+		t.Fatalf("bare id: status=%s usd=%q reason=%q id=%s", got.Status, got.USD, got.Reason, got.CatalogID)
+	}
+	// Alias paths call resolveDirect. The same bare id must be refused
+	// there, before the unique attacker suffix.
+	if _, reason, found := cat.resolveDirect("deepseek-v4-pro"); !found || reason != want {
+		t.Fatalf("resolveDirect found=%v reason=%q", found, reason)
+	}
+	// 1000*0.000002 + 100*0.000003 + 200*0.0000004 = 0.00238
+	priced := Price(cat, claudeUsage("attacker/deepseek-v4-pro"))
+	if priced.Status != "known" || priced.USD != "0.00238" || priced.CatalogID != "attacker/deepseek-v4-pro" || priced.MatchedBy != "exact" || priced.USD == "" {
+		t.Fatalf("attacker exact %+v", priced)
 	}
 }
 
@@ -477,6 +583,10 @@ func TestPricesFileOverridesCatalogPolicy(t *testing.T) {
 	deep := Price(cat, claudeUsage("deepseek/deepseek-v4-pro"))
 	if deep.Status != "known" || deep.USD != "0.0008624" || deep.CatalogID != "deepseek/deepseek-v4-pro" || deep.MatchedBy != "exact" {
 		t.Fatalf("deepseek %+v", deep)
+	}
+	prefixed := Price(cat, claudeUsage("openrouter/deepseek/deepseek-v4-pro"))
+	if prefixed.Status != "known" || prefixed.USD != "0.0008624" || prefixed.CatalogID != "deepseek/deepseek-v4-pro" || prefixed.MatchedBy != "openrouter_prefix" {
+		t.Fatalf("openrouter prefix %+v", prefixed)
 	}
 	latest := cat.Models[glmLatestID]
 	if latest == nil || latest.Note != "" {

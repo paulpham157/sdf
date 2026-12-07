@@ -8,8 +8,10 @@ import (
 
 // grokAliases maps a Grok Build TUI model id (`grok models`) onto a catalog
 // id for the same model when punctuation or a preview suffix differs. Entries
-// are used only after exact, openrouter/ prefix, and unique-suffix matching
-// miss, and only when the target resolves uniquely.
+// are used only after resolveDirect misses. That match is exact, then an
+// openrouter/ prefix, then an unpriced id, then a unique suffix. The target
+// is used only when it resolves uniquely. An unpriced target is refused
+// inside resolveDirect, before its suffix.
 //
 // Sources (fetched 2026-12-07):
 //
@@ -59,8 +61,13 @@ func dashVersionToDot(id string) string {
 	return m[1] + "-" + m[2] + "." + m[3]
 }
 
-// resolveDirect is the original exact / openrouter/ / unique-suffix match.
-// found is false only when there is no match and no ambiguity reason.
+// resolveDirect matches an exact id, then an openrouter/ prefix, then
+// refuses an unpriced OpenRouter id, then matches a unique suffix.
+// The unpriced check runs before the suffix so a different row that shares
+// the suffix cannot price a peak/off-peak id. Exact and openrouter/ prefix
+// still win, so a --prices file that contains the catalog id prices that
+// id. Alias paths call this function and get the same order.
+// found is false only when there is no match and no reason.
 func (c *Catalog) resolveDirect(reported string) (Match, string, bool) {
 	if model, ok := c.Models[reported]; ok {
 		return Match{Model: model, By: "exact", Reported: reported}, "", true
@@ -69,6 +76,9 @@ func (c *Catalog) resolveDirect(reported string) (Match, string, bool) {
 		if model, ok := c.Models[rest]; ok {
 			return Match{Model: model, By: "openrouter_prefix", Reported: reported}, "", true
 		}
+	}
+	if reason, ok := unpricedOpenRouter(reported); ok {
+		return Match{}, reason, true
 	}
 	if !strings.Contains(reported, "/") {
 		hits := c.suffix[reported]

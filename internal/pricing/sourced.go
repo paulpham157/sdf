@@ -52,11 +52,13 @@ var sourcedModels = []*Model{
 
 // officialOverrides are the vendor's single published price for catalog ids
 // whose OpenRouter rate is not that price. applyCatalogPolicy copies these
-// onto table "bundled" and "cache" only. An existing row keeps its other
-// price keys. A row missing from a cache snapshot is inserted so a refresh
-// that dropped the id still prices at the official rate. A --prices file
-// (table "file") is not repriced or relabeled. Fetch writes the OpenRouter
-// snapshot unchanged.
+// onto table "bundled" and "cache" only. An existing row is replaced with
+// only the official prompt, completion, and input_cache_read keys.
+// HasOverrides is cleared and Overrides is nil, so a refresh cache cannot
+// keep a cheaper min_prompt_tokens tier or an extra price key. A row missing
+// from a cache snapshot is inserted the same way, so a refresh that dropped
+// the id still prices at the official rate. A --prices file (table "file")
+// is not repriced or relabeled. Fetch writes the OpenRouter snapshot unchanged.
 //
 // https://docs.z.ai/guides/overview/pricing checked 2026-12-07.
 // GLM-5.2 and GLM-5.3: $1.40 input / $0.26 cached input / $4.40 output per 1M.
@@ -104,18 +106,21 @@ func applyCatalogPolicy(cat *Catalog) {
 					"completion":       ov.completion,
 					"input_cache_read": ov.cacheRead,
 				},
-				Source:    ov.source,
-				PriceDate: ov.priceDate,
+				HasOverrides: false,
+				Overrides:    nil,
+				Source:       ov.source,
+				PriceDate:    ov.priceDate,
 			}
 			indexSuffix(cat, id)
 			continue
 		}
-		if model.Prices == nil {
-			model.Prices = map[string]string{}
+		model.Prices = map[string]string{
+			"prompt":           ov.prompt,
+			"completion":       ov.completion,
+			"input_cache_read": ov.cacheRead,
 		}
-		model.Prices["prompt"] = ov.prompt
-		model.Prices["completion"] = ov.completion
-		model.Prices["input_cache_read"] = ov.cacheRead
+		model.HasOverrides = false
+		model.Overrides = nil
 		model.Source = ov.source
 		model.PriceDate = ov.priceDate
 	}

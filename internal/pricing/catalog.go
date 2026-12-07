@@ -23,8 +23,9 @@
 // GLM-5.3 rates, DeepSeek peak/off-peak ids dropped, and ~z-ai/glm-latest
 // noted as an OpenRouter cheapest-endpoint fallback. A --prices file is
 // not repriced, relabeled, or stripped. Ids in unpricedOpenRouterIDs are
-// unknown after a direct miss. A --prices file that contains the id still
-// prices it; a refresh cache does not. The bundled z-ai/glm-5.2 and
+// unknown before a suffix or alias match. A --prices file that contains
+// the exact id still prices it; a refresh cache does not. Another row that
+// only shares the suffix cannot price it. The bundled z-ai/glm-5.2 and
 // z-ai/glm-5.3 rows are the official Z.AI rates, the same schedule as the
 // sourced id z-ai/glm-5p3, not a cheaper OpenRouter endpoint.
 package pricing
@@ -282,15 +283,17 @@ type Match struct {
 
 // Resolve maps one reported model id onto a catalog row.
 // An ambiguous or missing id returns a reason and a nil model.
-// After exact, openrouter/ prefix, and unique-suffix matching miss,
-// unpricedOpenRouterIDs supply a reason (the reported id, that id with an
-// openrouter/ prefix removed, or a bare id equal to the part after the
-// vendor slash). A --prices file that contains the id still prices it,
-// because this runs only after resolveDirect misses and a file catalog
-// skips catalog policy. A refresh cache drops these ids in
-// applyCatalogPolicy, so they miss and stay unknown. The suffix key keeps
-// ":batch", so a bare id does not select a priced batch row. Grok Build
-// TUI ids are then tried as aliases (dash-to-dot versions and grokAliases)
+// resolveDirect tries an exact id, then an openrouter/ prefix, then
+// unpricedOpenRouterIDs (the reported id, that id with an openrouter/
+// prefix removed, or a bare id equal to the part after the vendor slash),
+// then a unique suffix. The unpriced check is before the suffix. Alias
+// paths call resolveDirect, so neither a suffix nor an alias can price an
+// unpriced id. A --prices file that contains the catalog id still prices
+// the exact id and the openrouter/ prefix form: those matches run first
+// and a file catalog skips catalog policy. A refresh cache drops these
+// ids in applyCatalogPolicy. The suffix key keeps ":batch", so a bare id
+// does not select a priced batch row. Grok Build TUI ids that are not
+// unpriced are then tried as aliases (dash-to-dot versions and grokAliases)
 // and recorded as matched by grok_alias.
 func (c *Catalog) Resolve(reported string) (Match, string) {
 	reported = strings.TrimSpace(reported)
@@ -299,9 +302,6 @@ func (c *Catalog) Resolve(reported string) (Match, string) {
 	}
 	if m, reason, found := c.resolveDirect(reported); found {
 		return m, reason
-	}
-	if reason, ok := unpricedOpenRouter(reported); ok {
-		return Match{}, reason
 	}
 	if reason, ok := unpricedGrokIDs[reported]; ok {
 		return Match{}, reason
