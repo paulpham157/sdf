@@ -81,7 +81,7 @@ func TestWritePushTextQuietUnlessSomethingWasRecorded(t *testing.T) {
 		t.Fatalf("%v %q", err, buf.String())
 	}
 	if err := WritePushText(&buf, PushReport{Pushed: 4, Recorded: 2, Covered: 2}, "", false); err != nil ||
-		buf.String() != "sdf: pre-push: 2 of 4 pushed commits are recorded in SDF, and each implements a decision.\n" {
+		buf.String() != "sdf: pre-push: 2 of 4 pushed commits are recorded in SDF, and each has a stored decision link or an SDF-Decision trailer claim.\n" {
 		t.Fatalf("%v %q", err, buf.String())
 	}
 	buf.Reset()
