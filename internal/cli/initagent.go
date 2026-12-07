@@ -39,7 +39,7 @@ func unknownAgentMessage(arg string) string {
 // suggestAgent returns the agent name closest to arg, or "" when none is
 // close. An agent name that arg starts (at least three letters: claude,
 // gem) wins, as does arg being an agent name plus a "-" or "_" suffix
-// (opencode-v2). Otherwise the agent at the smallest edit distance is
+// (claude-extra). Otherwise the agent at the smallest edit distance is
 // suggested if that distance is at most a third of the agent's name, so a
 // two-letter name such as pi is never suggested for unrelated input.
 func suggestAgent(arg string) string {

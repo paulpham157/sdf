@@ -110,8 +110,8 @@ func Format(report Report) string {
 			}
 		}
 	}
-	if report.CostPerAccepted != nil {
-		lines = append(lines, "cost_per_accepted_outcome_usd: "+formatPerAccepted(report.CostPerAccepted))
+	if report.MergedSessionCost != nil {
+		lines = append(lines, "merged_session_cost_usd: "+formatMergedSessionCost(report.MergedSessionCost))
 	}
 	if report.Budget != nil {
 		lines = append(lines, "budget: "+formatBudget(report.Budget))
@@ -311,19 +311,26 @@ func formatBudget(budget *BudgetStatus) string {
 	return text
 }
 
-func formatPerAccepted(cost *CostPerAccepted) string {
-	if cost.Status != "known" {
+func formatMergedSessionCost(cost *MergedSessionCost) string {
+	policy := cost.Policy
+	switch cost.Status {
+	case "known":
+		text := cost.USD + " (policy=" + policy + ", merged_sessions=" + itoa(cost.MergedSessions) + ", merged_cost_usd=" + cost.MergedCostUSD + ")"
+		if cost.Note != "" {
+			text += "; " + cost.Note
+		}
+		return text
+	case "partial":
+		return "partial " + cost.PartialUSD + " (policy=" + policy + ", merged_sessions=" + itoa(cost.MergedSessions) + ", unknown_count=" + itoa(cost.UnknownCount) + ")"
+	case "none":
+		return "none (policy=" + policy + ", no merged sessions)"
+	default:
 		reason := cost.Reason
 		if reason == "" {
 			reason = "unknown"
 		}
-		return "unknown (" + reason + ")"
+		return "unknown (" + reason + ") (policy=" + policy + ")"
 	}
-	text := cost.USD + " (accepted_outcomes=" + itoa(cost.AcceptedOutcomes) + ", accepted_cost_usd=" + cost.AcceptedCostUSD + ")"
-	if cost.Note != "" {
-		text += "; " + cost.Note
-	}
-	return text
 }
 
 func formatCall(call ToolCall) string {

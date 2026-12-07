@@ -42,7 +42,7 @@ names one local ceiling file; without it the page has no budget.
 `GET /health` on the OTLP/HTTP port (`http://127.0.0.1:4318/health`)
 returns `{"status":"ok"}`. The UI port does not serve it. HTTP exports are
 `POST /v1/traces`, `POST /v1/metrics`, and `POST /v1/logs`. The body may use `Content-Length` or
-`Transfer-Encoding: chunked`. OpenCode trace batches and pi-otel HTTP posts
+`Transfer-Encoding: chunked`. pi-otel HTTP posts
 are chunked and omit `Content-Length`. When both headers are present, chunked
 encoding wins. `Content-Encoding: gzip` is inflated after the body is
 framed, and the decompressed size is capped at the per-request body limit
@@ -291,9 +291,9 @@ decides what sdf keeps. What is dropped (`record.Redact`):
   `gen_ai.system_instructions`, `gen_ai.tool.call.arguments`,
   `gen_ai.tool.call.result`, `gen_ai.tool.definitions`, `llm.input_messages`,
   `llm.output_messages`, `llm.prompts`, `input.value`, `output.value`,
-  `tool.input`, `tool.output`, and `ai` (the Vercel AI SDK spans opencode
-  sends with `experimental.openTelemetry`: `ai.prompt`, `ai.response.text`,
-  `ai.toolCall.args`, and the rest). So the indexed `gen_ai.prompt.0.content`
+  `tool.input`, `tool.output`, and `ai` (Vercel AI SDK keys a stored row may
+  still carry: `ai.prompt`, `ai.response.text`, `ai.toolCall.args`, and the
+  rest). So the indexed `gen_ai.prompt.0.content`
   goes too. Only text is dropped: a number or bool under one of these keys
   (a token count named `input`, `ai.usage.promptTokens`) is kept.
 - Error text on logs and spans, at any depth: `error`, `error.message`,
@@ -306,12 +306,12 @@ decides what sdf keeps. What is dropped (`record.Redact`):
   is a short token (`^[A-Za-z0-9_.:/-]{1,64}$`, or a list of them); free
   text there is dropped.
 - A log body other than an event name (`claude_code.api_request` stays;
-  Gemini's "API response from ..." sentence goes). A log with no event name
+  a prose sentence does not). A log with no event name
   gets its body as its name, so that name goes with the body.
 - A span status message. On an ERROR span sdf writes its own from the kept
   fields only: "hook error" on hook spans, "tool error" on tool spans (by
   the words of the span name in any case, such as `execute_tool bash`,
-  `Tool.execute`, `tool_call`, `Qwen-Code.Hook`, or a tool name attribute),
+  `tool_call`, `Qwen-Code.Hook`, or a tool name attribute),
   "error" elsewhere, followed by the error class and HTTP or gRPC code when
   they are kept: `tool error: FileNotFoundError`,
   `error: HTTP 429 Too Many Requests` (the reason phrase is Go's, not the
@@ -337,9 +337,10 @@ SDF_STORE_CONTENT=1 sdf serve                  # same as --store-content
 SDF_STORE_CONTENT=qwen sdf serve               # a list works here too
 ```
 
-Agent names are `claude-code` (`claude`), `codex`, `opencode`, `pi`,
-`gemini-cli` (`gemini`), `qwen-code` (`qwen`), `grok`, and
-`copilot-cli` (`copilot`); an unknown name is an error. The flag wins over
+Agent names are `claude-code` (`claude`), `codex`, `pi`, `qwen-code`
+(`qwen`), and `grok`. An unknown name is an error, including a legacy name
+this release dropped (`copilot`, `opencode`, `agy`, `gemini`, and their
+aliases). The flag wins over
 the variable, and `0`, `false`, or `off` turns it off. `sdf serve` prints a
 line saying whose content it stores, and those rows carry
 `sdf.content=kept`. The text then sits in the local SQLite file.
@@ -438,7 +439,7 @@ settings are in [docs/agents.md](agents.md#optional-receiver-token).
 
 ### Hooks and the token
 
-The session hooks (`sdf init claude-code`, `codex`, `grok`, `opencode`, and
+The session hooks (`sdf init claude-code`, `codex`, `grok`, `qwen`, and
 `pi` with `--write`) and the git hooks (`sdf init --git-hooks`) read the
 token when they run, from the same variables `sdf serve` reads:
 `SDF_OTLP_TOKEN`, else the file named by `SDF_OTLP_TOKEN_FILE`, with
@@ -452,8 +453,8 @@ token is never written into a hook file, a settings file, or a repository's
 `.git/hooks`. curl gets the header on stdin (`-H @-`), and the git hook's
 wget fallback gets it from a temporary wgetrc that is removed after the
 post, and by a trap if the hook is interrupted or killed with SIGTERM (only
-SIGKILL can leave it behind, in `$TMPDIR` with mode 0600), so the token is not on a command line. The JavaScript hooks (OpenCode,
-Pi) read the same variables with `process.env` and `node:fs`.
+SIGKILL can leave it behind, in `$TMPDIR` with mode 0600), so the token is not on a command line. The JavaScript hook (Pi)
+reads the same variables with `process.env` and `node:fs`.
 
 The token is only sent to a loopback receiver (`localhost`, `127.0.0.0/8`,
 or `::1`), because the hooks post plain HTTP. `sdf init AGENT --host`
@@ -506,8 +507,8 @@ trigger the `--github` lookups. The listener limits header reads to 5s,
 request reads to 30s, writes (including a GitHub lookup) to 3 minutes, and
 idle connections to 90s.
 
-The page has three views. Overview is the total across sessions and the cost
-per accepted outcome, including that figure per agent, plus charts of
+The page has three views. Overview is the total across sessions and the
+merged session cost, including that figure per agent, plus charts of
 decision-link recall over time, unlinked commits and unlinked decisions
 (the same gaps `sdf decision audit` reports), and sessions and computed
 cost by UTC day. The charts are inline SVG with a data table under each
@@ -565,9 +566,11 @@ total still shown as a session total.
 
 `--github` asks whether a linked commit's pull request merged, on each
 refresh, the same way `sdf summary --github` does. Without it, accepted
-stays unknown because merge status was not requested. The cost per accepted
-outcome uses that answer. It is unknown, not zero, when nothing merged or
-when a session has no known outcome.
+stays unknown because merge status was not requested. Merged session cost
+uses that answer. It is unknown when a session has no known outcome. When
+every outcome is known and nothing merged, the status is `none`, not zero.
+A merged session with no price makes the status `partial` and keeps the sum
+of the costs that are known. The number is not yet checked against a verdict.
 
 The UI is on by default, so `sdf serve` and a browser are all it takes.
 `--no-ui` leaves the OTLP ports only. It is a second listener, embedded in
@@ -609,14 +612,11 @@ sdf init claude-code
 sdf init claude-code --write
 sdf init codex --write
 sdf init qwen --write
-sdf init opencode --write
-sdf init copilot --write
 sdf init pi --write
 sdf init pi --write --global
 sdf init pi --install
 sdf init grok
 sdf init grok --write
-sdf init gemini --write
 sdf init --git-template --set-template-dir
 sdf init --check
 ```
@@ -648,8 +648,8 @@ reading is offered. An IPv4 address written as IPv6 (`::ffff:127.0.0.1`, or
 the deprecated `::127.0.0.1`) is refused with a hint to pass the IPv4
 address, or `::1` for IPv6 loopback. `--git-hooks` takes
 `::1` with or without brackets. Those values end up in files other programs run
-(`opencode.env` is sourced by a shell, the Claude Code and Codex session
-hooks are shell commands), and the URL is single-quoted in both.
+(the Claude Code and Codex session hooks are shell commands), and the URL
+is single-quoted.
 
 `sdf init qwen` (alias `qwen-code`) merges `enabled: true`, `otlpEndpoint`
 (the HTTP receiver), `otlpProtocol: "http"`, and `logPrompts: false` into
@@ -763,67 +763,18 @@ value is not an array, `null` included, is refused and the file is left as it
 was. The hook exits
 without effect when the collector is not running, so it never blocks the
 agent. Codex posts only for the root thread, because a descendant's hook
-reports the shared session id while its spans carry the thread id. OpenCode
-has no close event, so only the open is posted. Pi reads the session id from
+reports the shared session id while its spans carry the thread id. Pi reads the session id from
 the session manager rather than from the file name pi-otel exports. Grok
 posts both edges and reads `GROK_SESSION_ID`, then `sessionId`.
 
-For Claude Code, Codex, and Antigravity CLI (`agy`), `--write` also appends
-a SessionStart hook that runs `sdf decision brief` with no flags, a 2
-second timeout, and fail-open exit. Claude Code and Codex inject the brief
-from stdout; `agy` wraps it as `injectSteps` with a `systemMessage` in the
-`sdf-agy` bundle. The hook reads `sdf-telemetry.sqlite` in the session
+For Claude Code and Codex, `--write` also appends a SessionStart hook that
+runs `sdf decision brief` with no flags, a 2 second timeout, and fail-open
+exit. Claude Code and Codex inject the brief from stdout. The hook reads
+`sdf-telemetry.sqlite` in the session
 working directory (there is no environment variable); start the session
 from the directory that holds the store, or the hook injects nothing.
 Other agents do not get that hook; run the command or use the skill. See
 [Decisions at session start](agents.md#decisions-at-session-start).
-
-GitHub Copilot CLI is configured by environment only (see
-[docs/agents.md](agents.md#github-copilot-cli)); it reads no settings-file
-key for the endpoint. `sdf init copilot` (alias `copilot-cli`) prints the
-lines of `~/.config/sdf/copilot.env` that sdf manages (never your other
-lines, which can hold tokens; it says how many it keeps):
-`OTEL_EXPORTER_OTLP_ENDPOINT` (the HTTP receiver),
-`OTEL_EXPORTER_OTLP_PROTOCOL=http/json`, and
-`OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=NO_CONTENT`, each value in
-single quotes. `--host` must be a host name, an IPv4 address, or an IPv6
-address (bracketed or bare) and `--port` must be 1-65535, so nothing in the
-file can run when it is sourced. Copilot does not load the file; run
-copilot through `sh` so the variables do not stay in your shell (this also
-works from fish, which has no POSIX subshell):
-`sh -c '. "$1" && exec copilot' sh ~/.config/sdf/copilot.env`. `--write`
-merges in place: line order and unrelated lines are kept, the endpoint and
-protocol lines are replaced (with a warning when the old value differed),
-and a capture-content line you already set is kept, with a warning when it
-puts content on spans (`SPAN_ONLY`, `SPAN_AND_EVENT`). That setting decides
-what Copilot CLI sends; sdf still drops the content before storing it unless
-`sdf serve --store-content` is on ([content storage](#content-storage)). The write goes to a temp file in the same directory,
-is fsynced, keeps the file mode (and the owner and group when the process
-may set them), and is renamed into place. Because the file is replaced,
-other hard links keep the old contents (a note is printed) and extended
-attributes and ACLs are not copied. A file that exists but that sdf may not
-write, or that has no write bit (`0400`, even for root), is refused before
-anything else. A symlinked file is written through to its target; a link
-to a file that does not exist yet (stow-style, relative links read from the
-link's directory) creates that file, and creates its missing parent
-directories with mode 0700. The write uses the same helper as the other
-agents: the old file is copied to a `.sdf-bak` sibling of the path sdf was
-given (next to the link, for a symlink); an existing `.sdf-bak` is never
-overwritten (the copy goes to `.sdf-bak.<UTC timestamp>` instead), and a
-backup made by a failed write is removed. A link that leads outside its
-directory and `$HOME` gets a warning, and is refused when sdf runs as root.
-
-What wins: the environment of the `copilot` process. Per-signal variables
-(`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`,
-and the `_PROTOCOL` pair) override the generic ones, and
-`COPILOT_OTEL_EXPORTER_TYPE=file` or `COPILOT_OTEL_FILE_EXPORTER_PATH` sends
-export to a file instead. Any OTLP certificate or client key variable makes
-Copilot drop an `http://` endpoint. Organization or device managed settings
-can also configure export; sdf cannot read them. `sdf init copilot` and
-`sdf init --check copilot` warn about each of these that is set in the
-current environment or the snippet, and `--check` reports whether the
-process environment and the snippet point at this receiver. There is no
-session hook for Copilot CLI, so its window is inferred from the records.
 
 For Grok Build, `--write` writes `$GROK_HOME/hooks/sdf-session.json` (default
 `~/.grok/hooks/`). sdf owns that file: a different one is replaced and the
@@ -872,9 +823,7 @@ from the [monitoring doc](https://code.claude.com/docs/en/monitoring-usage)
 and are written to `~/.claude/settings.json`, not to a repository settings
 file. Codex's `[otel]` table is from the
 [config reference](https://developers.openai.com/codex/config-reference) and
-is written to `$CODEX_HOME/config.toml`. OpenCode v2 only needs
-`OTEL_EXPORTER_OTLP_ENDPOINT`; `--write` saves a snippet you source, because
-OpenCode does not load that file itself. Pi needs `pi install npm:pi-otel`
+is written to `$CODEX_HOME/config.toml`. Pi needs `pi install npm:pi-otel`
 (the extension checked here is 0.3.0). `--install` is what runs that command.
 `--write` updates `.pi/settings.json` in the current directory. `--write
 --global` updates `~/.pi/agent/settings.json` instead and leaves the project
@@ -886,83 +835,13 @@ protocol in that file is `http/json`. pi-otel's own default is gRPC on port
 the process environment, the project file, and the global file point at this
 receiver.
 
-Gemini CLI's settings are from its
-[telemetry doc](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/telemetry.md).
-`sdf init gemini --write` (alias `gemini-cli`) merges `enabled: true`,
-`target: "local"`, `otlpEndpoint` (the HTTP receiver), and
-`otlpProtocol: "http"` into the `telemetry` object of
-`~/.gemini/settings.json`. Other keys keep their values and their order, and
-the keys it adds go after them. Numbers keep every digit and `&`, `<`, `>`
-are not escaped. The file is re-indented (with the indentation of its first
-indented line) and an unneeded `\u` escape becomes the plain character. It
-sets `logPrompts: false` only when the file does not already set
-`logPrompts`; Gemini CLI's own default is `true`, and an existing
-`logPrompts: true` is kept with a warning. Replacing an existing `target`,
-`otlpEndpoint`, or `otlpProtocol` prints the old and new value. Without
-`--write` it prints the `telemetry` keys sdf manages as they would be
-written, and the same warnings. It never prints the rest of the file
-(`mcpServers` env, `otlpHeaders`, and the like can hold secrets); it only says
-how many other top-level keys are kept.
-
-An existing file is copied to a `.sdf-bak` sibling first. A backup that is
-already there is never overwritten: the copy goes to
-`.sdf-bak.<UTC timestamp>` instead (with `-2`, `-3` if that is taken too).
-The new bytes go to a temp file in the same directory, which is synced and
-then renamed over the old file, so a crash leaves either the old or the new
-file. The file mode is kept, and so are its owner and group when the process
-may set them (as root, or for a group you belong to); otherwise the new file
-belongs to you. Because the file is replaced, not rewritten in place, other
-hard links to it keep the old contents (sdf prints a note when the file had
-more than one link), and extended attributes and ACLs are not copied. When
-`settings.json` is a symlink, sdf writes through it: the link stays and its
-target is replaced, and the backup sits next to the link. A link to a file
-that does not exist yet (a stow-style dotfile) creates that file, with a
-relative link read from the link's directory. A file that exists but that
-sdf may not write, or that has no write bit at all (`0400`, `0444`, even for
-root), is refused before any backup or write. sdf also checks that it can
-create files in the directories the write uses (it creates and removes a
-probe file there): the target's directory, the link's directory for the
-backup, and, for a file that does not exist yet, the nearest existing parent
-directory. A `0555` directory is refused with its mode in the message. A
-symlink that resolves outside its own directory and `$HOME` is written
-through with a warning; as root it is refused. If the write fails, the temp
-file and the backup it just made are removed. The same checks, backup, and
-atomic write apply to every file `sdf init --write` changes, the Codex
-`config.toml` included. When one agent needs two files (Codex `config.toml`
-and `hooks.json`, Pi settings and its extension, OpenCode's env file and
-plugin), both are checked before either is written. The check runs before
-the write, not under a lock: if another process changes a mode, directory,
-or link in between, that write fails without changing its file, but a file
-already written by the same init stays written.
-
-A file that is not plain JSON (Gemini CLI also accepts comments) is left
-untouched, and the printed `GEMINI_TELEMETRY_*` variables can be used
-instead. A `telemetry.outfile` already in the file wins over the endpoint in
-Gemini CLI, so it is reported, not removed.
-
-Gemini CLI layers its settings files: the user file, then a workspace
-`.gemini/settings.json` (only when the folder is trusted), then the system
-file `/etc/gemini-cli/settings.json` (or `GEMINI_CLI_SYSTEM_SETTINGS_PATH`),
-which wins over both. `GEMINI_TELEMETRY_*` overrides every file, and
-`OTEL_EXPORTER_OTLP_ENDPOINT` overrides `telemetry.otlpEndpoint` when
-`GEMINI_TELEMETRY_OTLP_ENDPOINT` is unset. There is no session hook for
-Gemini CLI yet, so its window is inferred from the records.
-`sdf init --check gemini` reports whether `GEMINI_TELEMETRY_OTLP_ENDPOINT` or
-the user settings file point at this receiver. It warns when
-`OTEL_EXPORTER_OTLP_ENDPOINT` points elsewhere (and
-`GEMINI_TELEMETRY_OTLP_ENDPOINT` is unset), when the system file sets
-telemetry that would keep records from sdf (`enabled: false`, another
-`target`, `otlpEndpoint`, or `otlpProtocol`, or an `outfile`), and when the
-current directory's `.gemini/settings.json` does, noting it applies only in a
-trusted folder.
-
 ## Git hooks
 
 [![Git hooks from sdf init --git-hooks: post-commit, post-rewrite, prepare-commit-msg, and pre-push.](diagrams/10-git-hooks.png)](diagrams/10-git-hooks.png)
 
 Source: [10-git-hooks.tldr](diagrams/10-git-hooks.tldr) (open in [tldraw](https://www.tldraw.com); the official file extension is `.tldr`).
 
-Pi, OpenCode, Codex, Grok Build, and Qwen Code do not export a commit SHA, and
+Pi, Codex, Grok Build, and Qwen Code do not export a commit SHA, and
 Claude Code exports one only with `OTEL_LOG_TOOL_DETAILS=1`. `sdf init --git-hooks`
 installs `post-commit`, `post-rewrite`, `prepare-commit-msg`, and `pre-push`
 (the [pre-push decision check](#pre-push-decision-check)) into the
@@ -1082,8 +961,7 @@ The id has to be the one the agent's telemetry already uses:
 | Agent | Variable | Stored session id |
 | --- | --- | --- |
 | Pi | `PI_SESSION_FILE` | File name with a trailing `.jsonl` removed. pi-otel 0.3.0 does `basename(file, ".jsonl")`. `PI_SESSION_ID` is only the short trailing id and is not used. An ephemeral session has no file, exports no session id, and is not linked. |
-| OpenCode | `OPENCODE_SESSION_ID` | `session.id` on runner spans. Taken from the OpenCode shell-tool change; not run live here. |
-| Grok Build | `GROK_SESSION_ID` | `session.id`. The git hook sets `sdf.git.agent` and its resource `service.name` to `grok`. Re-run `sdf init --git-hooks` to replace a hook installed by an older sdf. sdf reads an older hook event as `grok` and does not rewrite stored rows. Grok adds `GROK_SESSION_ID` to its session environment, which its shell tool passes to each command (grok-build `xai-grok-shell/src/session/agent_rebuild.rs` and `xai-grok-tools/src/implementations/grok_build/bash/mod.rs` at `2bdd1d6`), and hooks receive the same variable (`user-guide/10-hooks.md`). Checked live with grok 1.0.92 on 2026-11-23: a commit made by Grok's shell tool carried an `SDF-Session` trailer equal to the exported `session.id`. A Pi, OpenCode, or Codex process started from a Grok shell inherits `GROK_SESSION_ID`, so its commits have two ids and are not attributed. Checked live with grok 2.0.13 on 2026-12-07: its shell tool, run by the agent-host runtime, also sets `CURSOR_CONVERSATION_ID` to the same id (and `GROK_AGENT=1`). The hook does not read `CURSOR_CONVERSATION_ID`, so it is not counted as a second agent, and it attributes nothing on its own. |
+| Grok Build | `GROK_SESSION_ID` | `session.id`. The git hook sets `sdf.git.agent` and its resource `service.name` to `grok`. Re-run `sdf init --git-hooks` to replace a hook installed by an older sdf. sdf reads an older hook event as `grok` and does not rewrite stored rows. Grok adds `GROK_SESSION_ID` to its session environment, which its shell tool passes to each command (grok-build `xai-grok-shell/src/session/agent_rebuild.rs` and `xai-grok-tools/src/implementations/grok_build/bash/mod.rs` at `2bdd1d6`), and hooks receive the same variable (`user-guide/10-hooks.md`). Checked live with grok 1.0.92 on 2026-11-23: a commit made by Grok's shell tool carried an `SDF-Session` trailer equal to the exported `session.id`. A Pi or Codex process started from a Grok shell inherits `GROK_SESSION_ID`, so its commits have two ids and are not attributed. Checked live with grok 2.0.13 on 2026-12-07: its shell tool, run by the agent-host runtime, also sets `CURSOR_CONVERSATION_ID` to the same id (and `GROK_AGENT=1`). The hook does not read `CURSOR_CONVERSATION_ID`, so it is not counted as a second agent, and it attributes nothing on its own. |
 | Claude Code | `CLAUDE_CODE_SESSION_ID` | `session.id`, with `service.name` `claude-code`. Claude Code (v2.1.132 and later) sets the variable in its Bash and PowerShell tool and hook subprocesses, and its [environment variable reference](https://code.claude.com/docs/en/env-vars) says the value matches the hook `session_id` and changes on `/clear`. That hook `session_id` is the id sdf's Claude Code session hook already posts for the telemetry's `session.id`. When Claude Code also exports the commit SHA (`OTEL_LOG_TOOL_DETAILS=1`), the session links as `exact` and the hook event is not used. Not run live here. |
 | Qwen Code | `QWEN_CODE_SESSION_ID` | `session.id`, with `service.name` `qwen-code`. Qwen Code v0.28.4 sets `process.env.QWEN_CODE_SESSION_ID` to `Config.getSessionId()` (`packages/core/src/config/config.ts`, also on `/clear`) and passes it to its shell tool (`packages/core/src/services/shellContextEnv.ts`, from QwenLM/qwen-code#4649); `telemetry/loggers.ts` puts the same `getSessionId()` in `session.id`. A Qwen started from Claude Code's Bash tool inherits `CLAUDE_CODE_SESSION_ID`, so its commits have two ids and are not attributed. From the source, not run live here. |
 | Codex | `CODEX_THREAD_ID` | `conversation.id`, the emitting thread. On Codex 0.167.0, `CODEX_SESSION_ID` equaled `CODEX_THREAD_ID` for a live `codex exec` (`SessionId::from(thread_id)` in `codex-rs/core/src/session/session.rs` on tag `rust-v0.167.0` sets them equal on a root thread). A subagent can set `CODEX_SESSION_ID` to the root id instead, so the hook reads `CODEX_THREAD_ID` and does not read `CODEX_SESSION_ID`. |
@@ -1095,14 +973,14 @@ its database in this directory:
 
 ```bash
 sdf init --git-hooks
-export OPENCODE_SESSION_ID=ses_example
+export CLAUDE_CODE_SESSION_ID=ses_example
 git commit --allow-empty -m "try sdf git hook"
-unset OPENCODE_SESSION_ID
+unset CLAUDE_CODE_SESSION_ID
 sdf summary
 ```
 
-Summary shows session `ses_example`, tool `opencode`, match `hook`. That commit
-is the whole session until OpenCode exports a trace with the same
+Summary shows session `ses_example`, tool `claude-code`, match `hook`. That commit
+is the whole session until Claude Code exports a trace with the same
 `session.id`; the trace joins it. A later commit in this shell with the
 variable unset is not linked to it. For Pi, set `PI_SESSION_FILE` to the
 session JSONL path (the stem is what pi-otel exports) rather than only

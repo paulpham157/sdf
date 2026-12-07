@@ -57,7 +57,7 @@ func TestDryRunWritesNothing(t *testing.T) {
 		resource_json TEXT NOT NULL, body TEXT)`,
 		`INSERT INTO records (received_at, signal, service_name, name, attributes_json, resource_json, body) VALUES
 		('t', 'logs', 'qwen-code', 'qwen-code.api_request', '{"prompt":"SDF-LEAK-old"}', '{}', NULL),
-		('t', 'logs', 'opencode', 'user typed SDF-LEAK-name', '{}', '{}', 'user typed SDF-LEAK-name'),
+		('t', 'logs', 'pi', 'user typed SDF-LEAK-name', '{}', '{}', 'user typed SDF-LEAK-name'),
 		('t', 'logs', 'claude-code', 'claude_code.api_request', '{}', '{}', 'claude_code.api_request')`)
 	other := filepath.Join(dir, "other.sqlite")
 	rawExec(t, other, `CREATE TABLE notes (x TEXT)`, `INSERT INTO notes VALUES ('mine')`)
@@ -127,7 +127,7 @@ func TestScrubBatchesAndCleansTheName(t *testing.T) {
 	var recs []record.Record
 	for i := 0; i < n; i++ {
 		text := fmt.Sprintf("the user typed SDF-LEAK-%d", i)
-		recs = append(recs, record.Record{Signal: "logs", ServiceName: record.Str("opencode"), Name: record.Str(text), Body: record.Str(text),
+		recs = append(recs, record.Record{Signal: "logs", ServiceName: record.Str("pi"), Name: record.Str(text), Body: record.Str(text),
 			Attributes: map[string]any{}, Resource: map[string]any{}})
 	}
 	if _, err := s.Insert(recs); err != nil {

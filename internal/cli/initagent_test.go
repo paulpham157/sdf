@@ -10,9 +10,6 @@ func TestInitUnknownAgentSuggestsAndLists(t *testing.T) {
 		{"claude", "Did you mean claude-code?"},
 		{"claudecode", "Did you mean claude-code?"},
 		{"Claude-Code", "Did you mean claude-code?"},
-		{"gemni", "Did you mean gemini?"},
-		{"copliot", "Did you mean copilot?"},
-		{"opencode-v2", "Did you mean opencode?"},
 		{"claud", "Did you mean claude-code?"},
 		{"codx", "Did you mean codex?"},
 		{"grk", "Did you mean grok?"},
@@ -47,7 +44,7 @@ func TestInitUnknownAgentSuggestsAndLists(t *testing.T) {
 		}
 	}
 	far := run(t, "init", "cursor")
-	for _, agent := range []string{"claude-code", "codex", "opencode", "pi", "qwen", "grok", "gemini", "copilot", "agy"} {
+	for _, agent := range []string{"claude-code", "codex", "pi", "qwen", "grok"} {
 		if !strings.Contains(far.stderr, agent) {
 			t.Fatalf("list lacks %s: %q", agent, far.stderr)
 		}

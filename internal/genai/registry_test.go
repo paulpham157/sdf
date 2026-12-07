@@ -36,13 +36,12 @@ var notInRegistry = map[string]string{
 	"AttrSystem":                                   "gen_ai.system was replaced by gen_ai.provider.name before v0.1.0; Pi still sends it and the git hook emits it for Pi",
 	"AttrTokenType":                                "gen_ai.token.type was removed with gen_ai.client.token.usage; Pi's token metric still carries it",
 	"MetricClientTokenUsage":                       "gen_ai.client.token.usage was removed in v0.1.0 (replaced by gen_ai.client.inference.operation.{input,output}_tokens); Pi still emits it",
-	"UsageLabelCacheCreationInputTokens":           "renamed to cache_write.input_tokens in v0.1.0; OpenCode and Qwen Code still send it",
-	"AttrUsageCacheCreationInputTokens":            "renamed to gen_ai.usage.cache_write.input_tokens in v0.1.0; OpenCode and Qwen Code still send it",
-	"UsageLabelCacheCreationInputTokensUnderscore": "underscore spelling of cache_creation.input_tokens sent by some OpenCode builds; never in semconv",
-	"UsageLabelCacheReadInputTokensUnderscore":     "underscore spelling of cache_read.input_tokens sent by some OpenCode builds; never in semconv",
+	"UsageLabelCacheCreationInputTokens":           "renamed to cache_write.input_tokens in v0.1.0; Qwen Code still sends it",
+	"AttrUsageCacheCreationInputTokens":            "renamed to gen_ai.usage.cache_write.input_tokens in v0.1.0; Qwen Code still sends it",
+	"UsageLabelCacheCreationInputTokensUnderscore": "underscore spelling of cache_creation.input_tokens; never in semconv; pricing still folds it",
+	"UsageLabelCacheReadInputTokensUnderscore":     "underscore spelling of cache_read.input_tokens; never in semconv; pricing still folds it",
 	"UsageLabelCacheWriteInputTokensUnderscore":    "underscore spelling of cache_write.input_tokens; never in semconv",
 	"UsageLabelReasoningTokens":                    "pre-v0.1.0 spelling of reasoning.output_tokens",
-	"UsageLabelReasoningOutputTokensUnderscore":    "underscore spelling of reasoning.output_tokens sent by Copilot CLI before 1.0.64; never in semconv",
 	"ModalityVideo":                                "not a gen_ai.token.modality member in v0.1.0; accepted ahead of the spec",
 }
 

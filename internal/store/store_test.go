@@ -139,13 +139,13 @@ func TestStatusColumnsMigrateAndMissingMeansUnset(t *testing.T) {
 	opened.KeepContent(func(record.Record) bool { return true })
 	if _, err := opened.Insert([]record.Record{{
 		Signal:        "traces",
-		ServiceName:   record.Str("opencode"),
+		ServiceName:   record.Str("pi"),
 		SessionID:     record.Str("new"),
-		Name:          record.Str("Tool.execute"),
+		Name:          record.Str("execute_tool"),
 		StatusCode:    "ERROR",
 		StatusMessage: record.Str("write failed"),
 		Attributes:    map[string]any{},
-		Resource:      map[string]any{"service.name": "opencode"},
+		Resource:      map[string]any{"service.name": "pi"},
 	}}); err != nil {
 		t.Fatal(err)
 	}

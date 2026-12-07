@@ -411,8 +411,8 @@ func TestTaskHookRecognizerAndClaudeInstall(t *testing.T) {
 	if !isSdfTaskHook(map[string]any{"type": "command", "command": claudeGuard + taskEnvCommandV1}) {
 		t.Fatal("previous task command is not recognized")
 	}
-	if strings.Contains(decisionBriefCommand, "SDF_TASK") || strings.Contains(agyDecisionBriefCommand, "SDF_TASK") {
-		t.Fatal("codex or agy brief command mentions SDF_TASK")
+	if strings.Contains(decisionBriefCommand, "SDF_TASK") {
+		t.Fatal("decision brief command mentions SDF_TASK")
 	}
 	if !strings.HasPrefix(taskHookCommand, claudeGuard) || !strings.Contains(taskHookCommand, "SDF_TASK") {
 		t.Fatal("claude task hook lost the guard or SDF_TASK")
@@ -465,7 +465,7 @@ func jsonQuote(s string) string {
 }
 
 func TestTaskSkillNoteOnEveryAgent(t *testing.T) {
-	for _, agent := range []string{"claude-code", "codex", "opencode", "pi", "qwen", "grok", "gemini", "copilot", "agy"} {
+	for _, agent := range []string{"claude-code", "codex", "pi", "qwen", "grok"} {
 		t.Run(agent, func(t *testing.T) {
 			home := t.TempDir()
 			res, err := Run(Request{

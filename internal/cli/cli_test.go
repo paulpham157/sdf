@@ -723,8 +723,8 @@ func TestUISummaryMatchesTheSummaryCommandOnSamples(t *testing.T) {
 		assertCostField(t, id, summarySession["computed_cost_usd"], view["computed_cost_usd"])
 		assertAgentField(t, id, summarySession["agent_reported_cost_usd"], view["agent_reported_cost_usd"])
 	}
-	if !reflectDeepEqual(report["cost_per_accepted_outcome"], snap["cost_per_accepted_outcome"]) {
-		t.Fatalf("cost per accepted\napi %#v\nsummary %#v", snap["cost_per_accepted_outcome"], report["cost_per_accepted_outcome"])
+	if !reflectDeepEqual(report["merged_session_cost"], snap["merged_session_cost"]) {
+		t.Fatalf("merged session cost\napi %#v\nsummary %#v", snap["merged_session_cost"], report["merged_session_cost"])
 	}
 }
 
@@ -772,8 +772,6 @@ func loadSamples(t *testing.T, db *store.Store) {
 		{"traces", "claude_traces.json"},
 		{"metrics", "codex_metrics.json"},
 		{"logs", "codex_logs.json"},
-		{"logs", "opencode_logs.json"},
-		{"traces", "opencode_traces.json"},
 		{"logs", "pi_logs.json"},
 		{"metrics", "pi_metrics.json"},
 		{"traces", "pi_traces.json"},

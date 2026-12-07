@@ -66,7 +66,7 @@ func loopbackURL(u string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// jsTokenHeaders is the OpenCode and Pi header builder for a loopback
+// jsTokenHeaders is the Pi header builder for a loopback
 // receiver. jsPlainHeaders, for any other host, never reads the token.
 const jsTokenHeaders = `import { readFileSync } from "node:fs"
 
@@ -142,11 +142,8 @@ const decisionBriefTimeout = 2
 
 // stopHookTimeout is the Stop hook budget in seconds for agents that count
 // timeout in seconds (Claude Code, Codex, Qwen, Grok). The command itself
-// fails open well inside it. Gemini counts timeout in milliseconds and uses
-// stopHookTimeoutMS.
+// fails open well inside it.
 const stopHookTimeout = 2
-
-const stopHookTimeoutMS = 2000
 
 // decisionBriefCommandV1 is the first unreleased command this branch wrote
 // (no capture, with `|| exit 0`). The recognizer still matches it so re-init
@@ -249,43 +246,6 @@ func codexHookCommands(url string) map[string]string {
 func insertGuard(command, guard string) string {
 	const marker = `[ -n "$sid" ] || exit 0; `
 	return strings.Replace(command, marker, marker+guard, 1)
-}
-
-// opencodePlugin is a V2 OpenCode plugin: a default export with an id and a
-// setup function. V2 refuses any other shape ("Plugin must export a default
-// definition with an id and an effect or setup function"), so a V1 named
-// export never runs (#290; https://opencode.ai/docs/build/plugins/migrate-v1/).
-// setup subscribes to session.created on the in-process event bus, which does
-// not drop events the way the /api/event stream does, and posts the open. In
-// V2 ctx.event.subscribe returns an async iterable, and the id is
-// ev.data.sessionID (checked live with @opencode/cli 2.4.1 on 2026-11-23).
-// The cleanup setup returns aborts the subscription when the plugin unloads.
-//
-// OpenCode has no event for the close: session.deleted fires when a session is
-// deleted, session.idle and session.status going idle are the gap between
-// turns, and the cleanup runs on unload, not when a session ends.
-func opencodePlugin(url string) string {
-	return fmt.Sprintf(`// Reports a session opening to the local sdf collector.
-%s
-export default {
-  id: "sdf-session",
-  setup(ctx) {
-    const controller = new AbortController()
-    void (async () => {
-      for await (const ev of ctx.event.subscribe({ types: ["session.created"], signal: controller.signal })) {
-        const id = ev && ev.data && ev.data.sessionID
-        if (!id) continue
-        fetch(%q, {
-          method: "POST",
-          headers: sdfHeaders(),
-          body: JSON.stringify({ tool: "opencode", session_id: id, edge: "open", reason: "" }),
-        }).catch(() => {})
-      }
-    })().catch(() => {})
-    return () => controller.abort()
-  },
-}
-`, jsHeaders(url), url)
 }
 
 // grokHooks is $GROK_HOME/hooks/sdf-session.json. Grok's hook JSON matches

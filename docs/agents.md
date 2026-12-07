@@ -1,9 +1,9 @@
 # Agents
 
 Checked against the docs and the Codex sources below on 2026-11-09. Codex
-source citations are from `openai/codex` commit `8703d32`. OpenCode and Pi
-attribute names were checked on 2026-11-10 against `@opencode/cli` 2.2.6 and
-`pi-otel` 0.3.0 on `@earendil-works/pi-coding-agent` 1.5.1.
+source citations are from `openai/codex` commit `8703d32`. Pi attribute
+names were checked on 2026-11-10 against `pi-otel` 0.3.0 on
+`@earendil-works/pi-coding-agent` 1.5.1.
 
 What each tool exports:
 
@@ -13,11 +13,7 @@ What each tool exports:
 | Codex CLI | Process spans when `otel.trace_exporter` is an OTLP/HTTP URL | Session record (`codex.sse_event`, `codex.tool_result`, and the other `codex.*` events) | Large catalog. Turn metrics carry `conversation.id` only when every tag is valid | Does not read `OTEL_*`. `metrics_exporter` defaults to `statsig`. A model id containing `:` drops the turn metrics. |
 | Qwen Code (`@qwen-code/qwen-code`) | Built in. `qwen-code.interaction`, `qwen-code.llm_request`, `qwen-code.tool` (with `blocked_on_user` and `execution` children), `qwen-code.subagent`, and `qwen-code.hook` spans with `session.id` and `gen_ai.*` | `qwen-code.*` events (`api_response`, `tool_call`, `user_prompt`, ...) with `session.id`. Prompts and request/response text when `logPrompts` is on, which is the default. Every `tool_call` carries the full tool arguments and error text whatever `logPrompts` says. sdf stores none of that text unless `sdf serve --store-content` | `qwen-code.*` cumulative counters, including `qwen-code.token.usage`. No session id unless `telemetry.metrics.includeSessionId` | Off until `telemetry.enabled`. Default protocol is gRPC on port 4317. No cost metric. `sdf init qwen` sets `logPrompts: false`. Mapping is from the docs and source (v0.28.4), not a live capture. |
 | Grok Build (`grok`) | The external stream has no traces. Internal spans are a separate pipeline, mapped from a signed-in 1.0.92 run (`agent.prompt`, `tool.execution`, ...), when `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` points here and `GROK_INTERNAL_OTLP_HEADERS` replaces the xAI token. One custom-model run with no xAI login sent no traces. Also checked with 2.0.13 (Cursor login): no internal spans arrived | `grok_code.*` events (`user_prompt`, `api_request`, `tool_result`, `session_end`, ...) with `session.id`, when `GROK_EXTERNAL_OTEL=1` and `OTEL_LOGS_EXPORTER=otlp`. Prompt text and tool bodies are off by default | `grok_code.*` delta counters, including `grok_code.token.usage` and `grok_code.cost.usage` (USD), with `session.id` by default. Startup metrics have none. A 2.0.13 Cursor login had no `grok_code.cost.usage` or `cost_usd_micros`, so sdf computes cost | Off until `GROK_EXTERNAL_OTEL=1` and an exporter are both set. HTTP protobuf uses port 4318; gRPC uses port 4317. No working directory on the events; the session hook from `sdf init grok --write` supplies it, and `--repo` is the fallback. A literal space in the token header always works; 1.0.92 was also seen live to accept `%20`. Mapped from a live 1.0.92 session; `sdf init grok --write`, its session hook (with the working directory), and the git-hook session id were also checked live with 1.0.92. Also checked with 2.0.13 (Cursor login). |
-| OpenCode v2 (`@opencode/cli`) | Built in. Chunked OTLP/HTTP JSON when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Runner spans set `session.id` | Process logs only (`cli starting`, watcher, shutdown). No `session.id` | Not exported | No per-session log catalog and no metrics. npm `opencode-ai` is v1, not this CLI. |
-| Gemini CLI (`@google/gemini-cli`) | Built in. `llm_call` and `tool_call` spans with `gen_ai.conversation.id`. Prompt and tool payloads only with `telemetry.traces=true`; sdf drops them before storing unless `sdf serve --store-content` | `gemini_cli.*` events (`config`, `user_prompt`, `api_request`, `api_response`, `api_error`, `tool_call`, ...) with `session.id` | Cumulative counters, including `gemini_cli.token.usage`, with `session.id` | Off until `telemetry.enabled`. Default protocol is gRPC on port 4317. No cost metric. `logPrompts` defaults to true; sdf drops the prompt text it adds unless `--store-content`. Mapping is from the docs and source, not a live capture. |
-| Antigravity CLI (`agy`) | None. No native OTLP exporter | None | None | Hook export only. `sdf init agy --write` merges named bundle `sdf-agy` into `~/.gemini/config/hooks.json` (SessionStart open + decision brief, Stop reminder). Does not write `~/.gemini/settings.json` (that file is Gemini CLI). Interactive tokens and cost stay unknown. Restart after init. Distinct from Gemini CLI even though both use `~/.gemini/`. Live [#391](https://github.com/paulpham157/sdf/issues/391) print-mode probe (agy 1.5.23) confirmed SessionStart `conversationId`, Stop `continuationActive`/`executionNum`, and refuse-stop via `continue`. |
 | Pi (`@earendil-works/pi-coding-agent`) plus `pi-otel` | Extension spans (`invoke_agent`, `pi.turn`, `chat`, `execute_tool`) with `session.id` | `pi.session.start` and `pi.session.end` only, and only with `PI_OTEL_LOGS=1`. The id is `pi.session.id` | Counters and one duration histogram, only with `PI_OTEL_METRICS=1`. No session id | Not built in. Metrics and logs default off. Default protocol is gRPC on port 4317, which this receiver accepts. |
-| GitHub Copilot CLI (`@github/copilot`) | Built in. `invoke_agent`, `chat {model}`, and `execute_tool {tool}` spans with `gen_ai.conversation.id`. Lifecycle events are span events | None. Copilot CLI has no OTLP log signal | GenAI histograms and counters (`gen_ai.client.inference.usage.*`) plus `github.copilot.*`. No session id | On when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. OTLP/HTTP only (`http/json` default). No USD cost; AI units and premium requests instead. Content capture is off by default. Mapping is from the docs and `copilot help monitoring` (1.0.114), not a live capture. |
 
 The sections below cover settings, signal catalogs, and how to point each tool at the receiver.
 
@@ -25,13 +21,9 @@ The sections below cover settings, signal catalogs, and how to point each tool a
 
 `sdf init --write` still installs the session-edge hooks that post open and
 close to `POST /v1/sessions` (see [One-step setup](receiver.md#one-step-setup)).
-For Claude Code, Codex, and Antigravity CLI (`agy`) it also adds a second
-SessionStart hook that runs `sdf decision brief` with no flags. Claude Code
-and Codex print the brief on stdout (their SessionStart path takes that text).
-agy wraps a non-empty brief as
-`{"injectSteps":[{"systemMessage":{"systemMessage":"…"}}]}` — live
-[#391](https://github.com/paulpham157/sdf/issues/391) showed plain SessionStart
-stdout is not injected there. The Claude/Codex command is
+For Claude Code and Codex it also adds a second SessionStart hook that runs
+`sdf decision brief` with no flags. Claude Code and Codex print the brief on
+stdout (their SessionStart path takes that text). The Claude/Codex command is
 `command -v sdf >/dev/null 2>&1 || exit 0; sdf_out=$(sdf decision brief </dev/null 2>/dev/null) || exit 0; [ -n "$sdf_out" ] && printf '%s\n' "$sdf_out"; exit 0`,
 with a 2 second hook timeout. The hook captures stdout so a non-zero `sdf`
 (an old binary, a usage error, or a crash) cannot leak text or a non-zero
@@ -40,9 +32,8 @@ not on `PATH`, the store is missing, nothing matched, or the command fails,
 the hook exits 0 and injects nothing. When the store exists but cannot be
 read, `sdf decision brief` prints
 `sdf decision brief unavailable: run sdf decision list` on stdout and exits
-0; that is the line Claude Code and Codex inject (agy puts the same text
-inside `injectSteps` when the brief is non-empty). If agy's inject fails
-open or `sdf` is missing, use the `sdf-decisions` skill. The hook reads
+0; that is the line Claude Code and Codex inject. If `sdf` is missing, use
+the `sdf-decisions` skill. The hook reads
 `sdf-telemetry.sqlite` in the session working directory, the same default
 as `sdf serve` and the other `sdf decision` commands (there is no
 environment variable, and the installed command does not pass `--db`).
@@ -71,13 +62,9 @@ and [Checking an action](outcomes.md#checking-an-action).
 | --- | --- | --- | --- |
 | Claude Code | `SessionStart` and `SessionEnd` in `~/.claude/settings.json` post open and close | Yes, after `sdf init claude-code --write`: a second SessionStart hook runs `sdf decision brief` (2s timeout, fail-open) | If the hook is not installed, or `sdf` is not on `PATH`, run `sdf decision brief` or use the `sdf-decisions` skill |
 | Codex CLI | `SessionStart` and `SessionEnd` in `$CODEX_HOME/hooks.json` post open and close | Yes, after `sdf init codex --write`: a second SessionStart hook runs `sdf decision brief` (2s timeout, fail-open) | If the hook is not installed, or `sdf` is not on `PATH`, run `sdf decision brief` or use the `sdf-decisions` skill |
-| Antigravity CLI (`agy`) | `SessionStart` in `~/.gemini/config/hooks.json` under named bundle `sdf-agy` posts open only (no SessionEnd). Tool id is `agy`; session id is stdin `conversationId` | Yes, after `sdf init agy --write`: a second SessionStart hook runs `sdf decision brief` and wraps stdout as `injectSteps` with a nested `systemMessage` (2s timeout, fail-open). Live [#391](https://github.com/paulpham157/sdf/issues/391): plain brief stdout is **not** injected | If the hook is not installed, inject fails open, or `sdf` is not on `PATH`, use the `sdf-decisions` skill or run `sdf decision brief` |
 | Grok Build | `$GROK_HOME/hooks/sdf-session.json` posts open and close (and `cwd`). Grok may also run Claude's `SessionStart` hooks, but sdf's brief hook and `SDF_TASK` hook exit because `GROK_HOOK_EVENT` is set | Not injected | The `sdf-decisions` skill, or run `sdf decision brief` |
-| OpenCode v2 | `~/.config/opencode/plugins/sdf-session.js` posts open only | Not injected | The `sdf-decisions` skill, or run `sdf decision brief` |
 | Pi | `.pi/extensions/sdf-session.js` (or `~/.pi/agent/extensions` with `--global`) posts open and close | Not injected | The `sdf-decisions` skill, or run `sdf decision brief` |
 | Qwen Code | None. The session window is inferred from the records | Not injected | The `sdf-decisions` skill (install path in [skills/README.md](../skills/README.md)), or run `sdf decision brief` |
-| Gemini CLI | None. The session window is inferred from the records | Not injected | The `sdf-decisions` skill, or run `sdf decision brief` |
-| GitHub Copilot CLI | None. Environment only | Not injected | Run `sdf decision brief` |
 | Cursor | No `sdf init` target and no session hook to install | Not injected | Run `sdf decision brief` in the session, or install the skill if the agent will load it |
 
 ## Task at session start
@@ -99,7 +86,7 @@ cp -R skills/sdf-task ~/.claude/skills/
 The hook's rules (one task, none, several, a preset id, a deleted task,
 a name that is not a task id, and what happens when `CLAUDE_ENV_FILE` is
 unset) are in [SDF_TASK and the agent skill](tasks.md#sdf_task-and-the-agent-skill).
-Codex and agy decision-brief commands are unchanged. The skill text is
+Codex decision-brief commands are unchanged. The skill text is
 unproven, the same way the decisions skill's measured recall is 0
 ([#284](https://github.com/paulpham157/sdf/issues/284)). It does not show
 that an agent will follow it.
@@ -115,51 +102,27 @@ session or from one of those commits. A `claude_code.tool_result` commit
 does not count. The store is opened read-only (`store.OpenReadOnlyBusy`,
 200ms). A missing session id, a missing or unreadable store, a payload that
 is not JSON, or a stop the agent already continued (`stop_hook_active`,
-Grok's `stopHookActive`, a Grok `reason` other than `end_turn`, Cursor's
-`loop_count` above 0 or a status of `aborted` or `error`, or agy's
-`executionNum` above 0 / `continuationActive` true) prints nothing and exits 0. The once-per-session
+Grok's `stopHookActive`, a Grok `reason` other than `end_turn`, or Cursor's
+`loop_count` above 0 or a status of `aborted` or `error`) prints nothing and exits 0. The once-per-session
 marker is `<db>.stop-reminded`, mode 0600, next to the store file (default
 `sdf-telemetry.sqlite` in the working directory). The hook never creates
 the store.
 
 `sdf init --write` installs that command for the agents whose config it
 already writes. A second run does not add a second copy, and the existing
-SessionStart and SessionEnd hooks stay. OpenCode has no Stop gate, so its
-plugin is unchanged and the reminder there is the skill or `sdf decision
-list`. Copilot and Cursor have a Stop gate, and `sdf hook stop` speaks it,
-but `sdf init` does not write their hook files (Copilot's env snippet is
-not a hook file, and Cursor is not an `sdf init` agent). The command for
-those two is below so it can be installed by hand.
+SessionStart and SessionEnd hooks stay. Cursor has a Stop gate, and
+`sdf hook stop` speaks it, but `sdf init` does not write Cursor's hook file
+(Cursor is not an `sdf init` agent). The command is below so it can be
+installed by hand.
 
 | Agent | Event `sdf init` installs | Block JSON | Session id | Doc checked |
 | --- | --- | --- | --- | --- |
 | Claude Code | `Stop` in `~/.claude/settings.json`, 2s timeout, guarded so a Grok process that also reads that file exits | `{"decision":"block","reason":"..."}` | payload `session_id`, else `CLAUDE_CODE_SESSION_ID` | [Hooks reference](https://code.claude.com/docs/en/hooks) (Stop decision, `stop_hook_active`; cap 8) |
 | Codex CLI | `Stop` in `$CODEX_HOME/hooks.json`, 2s timeout | same `decision`/`reason` (the reason is the next prompt) | `CODEX_THREAD_ID`, else payload `session_id` | [codex-rs Stop input/output](https://github.com/openai/codex/blob/main/codex-rs/hooks/src/schema.rs) (`stop_hook_active`, `decision: block`) |
-| Gemini CLI | `AfterAgent` in `~/.gemini/settings.json`, matcher `*`, timeout 2000 (milliseconds) | same `decision`/`reason` (`block` is an alias of `deny`) | payload `session_id`, else `GEMINI_SESSION_ID` | [Hooks reference](https://geminicli.com/docs/hooks/reference/) |
-| Antigravity CLI (`agy`) | `Stop` in `~/.gemini/config/hooks.json` under named bundle `sdf-agy`, timeout 2 (seconds) | `{"decision":"continue","reason":"..."}` (agy refuse-stop polarity; `"block"` would allow exit — [ADR 0003](adr/0003-agy-stop-polarity.md)) | payload `conversationId` | [Hooks](https://antigravity.google/docs/hooks.md) (`executionNum` / `continuationActive`; any decision other than `continue` allows stop; live [#391](https://github.com/paulpham157/sdf/issues/391) gates on `executionNum`) |
 | Qwen Code | `Stop` in the user `settings.json`, timeout 2 (seconds) | same `decision`/`reason` | payload `session_id`, else `QWEN_CODE_SESSION_ID` | [Qwen Code hooks](https://qwenlm.github.io/qwen-code-docs/en/users/features/hooks/) |
 | Grok Build | `Stop` in `$GROK_HOME/hooks/sdf-session.json`, timeout 2 | same `decision`/`reason` | `GROK_SESSION_ID`, else `sessionId` | [Grok hooks](https://grokbook.dev/chapter/10-hooks) (`stopHookActive`, gate only `reason: end_turn`, cap 8) |
 | Pi | `agent_before_settle` in the sdf session extension | `{"continue":true,"entries":[{"type":"custom_message",...}]}`, appended after the entries earlier handlers proposed | payload `session_id` (`getSessionId()`), else `PI_SESSION_ID` | [Extensions](https://docs.pi.dev/latest/extensions) |
-| Copilot CLI | not installed (hook files live under `~/.copilot/hooks/` or `$COPILOT_HOME/hooks/`, which `sdf init` does not write) | same `decision`/`reason` | payload `sessionId` | [Copilot hooks](https://docs.github.com/en/copilot/reference/hooks-reference) (`agentStop`, cap 8) |
 | Cursor | not installed (no `sdf init` target; hooks are `~/.cursor/hooks.json` or `.cursor/hooks.json`) | `{"followup_message":"..."}` | payload `conversation_id` | [Cursor hooks](https://cursor.com/docs/hooks) (`stop`, `loop_count`, default cap 5) |
-| OpenCode | nothing (no Stop gate) | — | — | [Plugins](https://opencode.ai/docs/plugins/) |
-
-Copilot, by hand, in `~/.copilot/hooks/sdf-stop.json`:
-
-```json
-{
-  "version": 1,
-  "hooks": {
-    "agentStop": [
-      {
-        "type": "command",
-        "command": "command -v sdf >/dev/null 2>&1 || exit 0; sdf hook stop --agent copilot || exit 0",
-        "timeoutSec": 2
-      }
-    ]
-  }
-}
-```
 
 Cursor, by hand, in `~/.cursor/hooks.json` (the `stop` value is an array of
 command objects, not Claude's matcher groups). Grok also runs the hooks in
@@ -391,40 +354,6 @@ the check. Process metrics that do not carry the model tag, such as
 `total_tokens` in `session_telemetry.rs` at the cited commit. The summary
 does not add that field on top of the input and output counts.
 
-## OpenCode v2
-
-OpenCode v2 is the `@opencode/cli` package, not npm `opencode-ai` (that package
-is still v1). v1's `experimental.openTelemetry` flag is ignored by v2. A custom
-gateway is in [OpenCode through a gateway](#opencode-through-a-gateway). Export
-turns on when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. `sdf init opencode --write`
-also installs a plugin that posts when a session is created. OpenCode has no
-event for a session ending. The plugin is a V2 plugin, a default export with
-an `id` and `setup`. V2 refuses a V1 named export with "Plugin must export a
-default definition with an id and an effect or setup function" and never runs
-it. Checked live with `@opencode/cli` 2.4.1 on 2026-11-23.
-
-The bundled exporter posts traces to `${endpoint}/v1/traces` and logs to
-`${endpoint}/v1/logs` as `application/json`. Trace batches use
-`Transfer-Encoding: chunked` and omit `Content-Length`. There is no metrics
-exporter. `service.name` is `opencode`.
-
-Session spans (`SessionRunner.drain`, `SessionRunner.runStep`,
-`SessionStep.attempt`, `Tool.execute`) carry `session.id`. Session error
-logs such as `Failed to drain Session` carry camelCase `sessionID`, which
-the collector treats as an alias of `session.id`, so those logs are
-attributed to the session. Startup spans and process, CLI, and watcher
-logs that have no session id stay unattributed instead of being attached
-because the timestamps overlap. `SessionStep.attempt` carries
-`gen_ai.request.model` and `gen_ai.usage.*`. One attempt span is one provider
-request: OpenCode annotates it with the finish usage of that single
-`llm.stream` call (`packages/core/src/session/runner/step.ts`), not a
-session running total. Every request is billed its full input, including the
-resent conversation prefix, and its own cache reads and writes, so the
-summary sums input, cache, output, and reasoning across attempts (issue
-#200). A span stored twice (same trace and span id) counts once. OpenCode does not emit a cost attribute. `Tool.execute` carries
-`gen_ai.tool.name` and `gen_ai.tool.call.id` and no success flag, so the tool
-call is `unknown`.
-
 ## Pi
 
 A custom gateway is in [Pi through a gateway](#pi-through-a-gateway).
@@ -484,7 +413,7 @@ When `sdf serve` is started with `--otlp-token` or `SDF_OTLP_TOKEN`, exporters
 must send the same value as `Authorization: Bearer <token>`.
 
 For agents that honor the standard OpenTelemetry environment variables
-(Claude Code, OpenCode v2, and Pi with pi-otel):
+(Claude Code and Pi with pi-otel):
 
 ```bash
 export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20$SDF_OTLP_TOKEN"
@@ -648,7 +577,7 @@ sqlite3 sdf-telemetry.sqlite \
 `session_id` in that table is the first present key among `session.id`,
 `conversation.id`, `pi.session.id`, and `gen_ai.conversation.id`, taken from
 the datapoint attributes or the resource. Codex uses `conversation.id`.
-Claude Code and OpenCode use `session.id`. Pi logs set only `pi.session.id`.
+Claude Code uses `session.id`. Pi logs set only `pi.session.id`.
 
 ## Qwen Code
 
@@ -664,8 +593,8 @@ Source: [14-qwen-spans.tldr](diagrams/14-qwen-spans.tldr) (open in [tldraw](http
 
 A custom gateway is in [Qwen Code through a gateway](#qwen-code-through-a-gateway).
 
-Qwen Code forked Gemini CLI's telemetry and renamed it: events, metrics,
-and spans use `qwen-code.*` and `service.name` is `qwen-code`. It is off
+Qwen Code's events, metrics, and spans use `qwen-code.*` and `service.name`
+is `qwen-code`. A record that only carries `gemini_cli.*` is not Qwen. It is off
 until `telemetry.enabled` is true. The default protocol is gRPC on port
 4317; `otlpProtocol: "http"` sends OTLP/JSON and appends `/v1/traces`,
 `/v1/logs`, and `/v1/metrics` to `otlpEndpoint`. `telemetry.outfile` turns
@@ -734,7 +663,7 @@ error type, and records `function_args_bytes`, `error_bytes`, and
   told apart the tokens are unknown (see [known gaps](https://github.com/paulpham157/sdf/blob/main/dev-docs/gaps.md)). Input
   includes cached tokens. With OpenAI-compatible providers (the default)
   output includes thoughts, which Qwen estimates from text when the provider
-  does not report them; with Gemini-native responses it does not. The totals
+  does not report them; with the provider's native content API it does not. The totals
   include subagents and the background memory extractor (its spans are
   separate single-span traces with `llm_request.context=standalone`); Qwen
   does not split them out.
@@ -748,13 +677,10 @@ error type, and records `function_args_bytes`, `error_bytes`, and
   exact copy (same session, log time, body, and every attribute).
 - Cost: Qwen Code exports none. Computed cost is unknown until
   `internal/pricing` has a rule for the Qwen token sources.
-- Differences from Gemini CLI: `qwen-code.*` instead of `gemini_cli.*`; no
-  `tool_token_count` and no `tool` token type; metrics drop `session.id` by
-  default; span names follow Claude Code's shape (`interaction`,
-  `llm_request`, `tool`, `blocked_on_user`, `execution`, `hook`) with
-  `gen_ai.operation.name`; `QWEN_TELEMETRY_*` instead of
-  `GEMINI_TELEMETRY_*`, and `OTEL_EXPORTER_OTLP_ENDPOINT` also sets the
-  endpoint.
+- Names are `qwen-code.*`. Metrics drop `session.id` by default. Span names
+  follow Claude Code's shape (`interaction`, `llm_request`, `tool`,
+  `blocked_on_user`, `execution`, `hook`) with `gen_ai.operation.name`.
+  `QWEN_TELEMETRY_*` and `OTEL_EXPORTER_OTLP_ENDPOINT` set the endpoint.
 - Qwen Code 0.29.0 marks a `qwen-code.hook` span ERROR, with status message
   "hook runner returned no output without error detail" and `error.type`
   `hook_error`, when the hook runner returns no output. That text is also
@@ -828,28 +754,6 @@ the colon reason above. The summary says so and uses `run_turn` for duration
 and `codex.sse_event` / `response.completed` for tokens. No `codex.turn_cost`
 log was emitted for this model in the 2026-11-10 capture, so cost stays unset.
 
-## Point OpenCode v2 at it
-
-```bash
-npm install -g @opencode/cli
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
-opencode models                      # the ids your configured providers offer
-opencode run --model "<provider/model>" "..."
-```
-
-`OTEL_EXPORTER_OTLP_ENDPOINT` is the only variable this receiver needs when
-no token is set. If the receiver has a token set, also export
-`OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20$SDF_OTLP_TOKEN"`.
-
-Pick the model id from `opencode models`. On `@opencode/cli` 2.3.2 (checked
-2026-11-23) the OpenRouter id this page used to show,
-`openrouter/recursive/flint-v1.0:free`, is reported as `Model unavailable`
-unless OpenRouter is configured as an OpenCode provider. The free ids 2.3.2
-lists without that are OpenCode-hosted, such as `opencode/flint-40b-free`,
-and they need an OpenCode account and its free quota. The export is the same
-either way; a run that fails at the provider still sends its process traces
-and logs.
-
 ## Point Pi at it
 
 ```bash
@@ -874,103 +778,6 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/json
 ```
 
-
-## GitHub Copilot CLI
-
-> Mapping below is from the
-> [Copilot CLI OpenTelemetry reference](https://docs.github.com/en/copilot/reference/enterprise-administrators/opentelemetry-reference),
-> `copilot help monitoring` in `@github/copilot` 1.0.114, and the
-> [copilot-cli changelog](https://github.com/github/copilot-cli/blob/main/changelog.md),
-> checked 2026-11-23. It was not checked against a live session: a live run
-> needs a Copilot subscription. `tests/samples/copilot_*.json` are built
-> from those documents.
-
-A custom gateway is in [Copilot CLI through a gateway](#copilot-cli-through-a-gateway).
-
-Copilot CLI exports **traces and metrics, no logs**. Export turns on when
-`OTEL_EXPORTER_OTLP_ENDPOINT` is set (or `COPILOT_OTEL_ENABLED=true`, or a
-file exporter path). It speaks OTLP/HTTP only: `OTEL_EXPORTER_OTLP_PROTOCOL`
-is `http/json` (default) or `http/protobuf` (1.0.61 and later). `grpc` is not
-supported and falls back with a warning, so use port 4318.
-
-```bash
-npm install -g @github/copilot
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
-export OTEL_EXPORTER_OTLP_PROTOCOL=http/json
-export OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=NO_CONTENT
-copilot
-```
-
-These `export` lines stay in that shell after `copilot` exits, so other
-OTel programs started there will send to sdf too. To scope them to one run,
-run copilot through `sh`, which works from bash, zsh, and fish:
-`sh -c '. "$1" && exec copilot' sh ~/.config/sdf/copilot.env`.
-
-`sdf init copilot --write` merges these lines into
-`~/.config/sdf/copilot.env` for you to source (details and precedence in
-[docs/receiver.md](receiver.md#one-step-setup)). Copilot CLI has no
-settings-file key for the endpoint; the process environment wins, and
-per-signal `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` /
-`OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` override the generic endpoint.
-Organization or device managed settings can also configure export.
-A plain `http://` endpoint such as this receiver exports normally. The
-warning in the docs that an `http://` endpoint disables export sits in the
-Transport security section and applies when one of the certificate or
-client-key variables (`OTEL_EXPORTER_OTLP_*CERTIFICATE`, `*CLIENT_KEY`) is
-set; changelog 1.0.107 says the same for `copilot help monitoring`.
-`sdf init copilot` warns when one is set. Content capture
-(`OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT`) defaults to `NO_CONTENT`; only
-`SPAN_ONLY` and `SPAN_AND_EVENT` put prompts and responses on spans
-(`EVENT_ONLY` puts them on span events, which sdf does not store). The legacy
-`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` counts only when the
-standard variable is empty or unset, though it alone still adds tool schemas
-(`gen_ai.tool.definitions`). Whatever these say, sdf drops the span content
-(`gen_ai.input.messages`, `gen_ai.output.messages`,
-`gen_ai.system_instructions`, `gen_ai.tool.call.arguments`,
-`gen_ai.tool.call.result`, `gen_ai.tool.definitions`) before storing it
-unless `sdf serve --store-content` is on; see [content storage](receiver.md#content-storage). The user id is the pseudonymous
-`enduser.pseudo.id`.
-
-`service.name` is `github-copilot` (override with `OTEL_SERVICE_NAME`; the
-summary also recognizes `gen_ai.agent.id` = `github.copilot.*`). Each user
-message is one `invoke_agent` span carrying `gen_ai.conversation.id`, with a
-`chat {model}` CLIENT span per model request and an `execute_tool {tool}`
-span per tool call. Subagents (`explore`, `task`) are nested `invoke_agent`
-spans in the same trace. Tool and subagent spans are attributed through the
-trace id.
-
-- Top-level `invoke_agent` spans are the ones with `server.address` (the
-  docs say subagents have none), else `gen_ai.agent.id` =
-  `github.copilot.default`, else those with no `invoke_agent` above them.
-  In fleet mode (`invoke_workflow`), the subagents directly under a workflow
-  that no top-level `invoke_agent` contains are counted like top-level ones.
-- Duration is the union of the time covered by top-level `invoke_agent`
-  and `invoke_workflow` spans, so parallel runs count once (0-10 s and
-  5-15 s is 15 s). Nested subagent spans are inside them.
-- Tokens are the sum of `gen_ai.usage.input_tokens`, `output_tokens`,
-  `cache_read.input_tokens`, `cache_write.input_tokens`, and
-  `reasoning.output_tokens` on `chat` spans (compaction requests included).
-  Input includes cache read and write; output includes reasoning. Without
-  chat usage the top-level `invoke_agent` totals are used, then the
-  `gen_ai.client.inference.usage.*` counters. 1.0.64 named the cache write
-  count `cache_creation.input_tokens`, and earlier builds used underscore
-  names (`cache_read_input_tokens`, `cache_creation_input_tokens`,
-  `reasoning_output_tokens`); they are read too, and only the first name
-  present on a span counts. A span stored twice (same trace id and span
-  id, for example after an OTLP export retry) counts once.
-- Tool calls come from `execute_tool` spans. There is no success flag:
-  `error.type` or an ERROR status is a failure, anything else a success.
-- Cost: Copilot reports no USD. `github.copilot.cost` is a billing
-  multiplier, not money. `github.copilot.nano_aiu` (AI units / 1e9) is read
-  from top-level `invoke_agent` spans only and shown on the `agent cost`
-  missing line. Computed cost is always unknown: Copilot is billed in
-  premium requests and AI units, not per token, so sdf never prices its
-  token counts (a test in `internal/summary` keeps it that way).
-- `github.copilot.session.shutdown` (`total_premium_requests`, lines
-  added/removed), `gen_ai.client.operation.exception`, hook and compaction
-  events are span events. sdf does not store span events yet.
-- Metrics carry no session id. A point is attached to a session only when it
-  falls inside exactly one Copilot session window.
 
 ## Grok Build
 
@@ -1230,204 +1037,6 @@ and metrics POSTs returned 200 with a receiver token set), so 1.0.92 decodes
 `%20` there. A literal space always works (see
 [Optional receiver token](#optional-receiver-token)).
 
-## Gemini CLI
-
-> Mapping below is from Gemini CLI's published
-> [telemetry doc](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/telemetry.md)
-> and its telemetry source (`packages/core/src/telemetry`) at
-> google-gemini/gemini-cli `eecccfcd5aff25de5e78135ca20f7abe3f566955`
-> (0.71.0-nightly, 2026-11-20 UTC). It has not been checked against a live,
-> signed-in session.
-
-A custom gateway is in [Gemini CLI through a gateway](#gemini-cli-through-a-gateway).
-
-Gemini CLI exports traces, logs, and metrics once `telemetry.enabled` is
-true. Settings live in the `telemetry` object of `~/.gemini/settings.json`. A
-workspace `.gemini/settings.json` overrides it, but only when Gemini CLI
-trusts the folder; in an untrusted folder the workspace file is not loaded.
-The system settings file (`/etc/gemini-cli/settings.json` on Linux,
-`/Library/Application Support/GeminiCli/settings.json` on macOS,
-`C:\ProgramData\gemini-cli\settings.json` on Windows, or
-`GEMINI_CLI_SYSTEM_SETTINGS_PATH`) is applied after both and wins over them.
-`GEMINI_TELEMETRY_*` variables override every file, and
-`OTEL_EXPORTER_OTLP_ENDPOINT` overrides `telemetry.otlpEndpoint` when
-`GEMINI_TELEMETRY_OTLP_ENDPOINT` is unset
-([configuration layers](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md)).
-The default exporter is gRPC at
-`http://localhost:4317`, which reaches `sdf serve` as is. With
-`otlpProtocol: "http"` it posts OTLP/HTTP JSON to `<otlpEndpoint>/v1/traces`,
-`/v1/logs`, and `/v1/metrics`. `telemetry.outfile` replaces the endpoint, so
-nothing reaches the receiver while it is set. `target: "gcp"` without
-`useCollector` sends to Google Cloud instead.
-
-`service.name` is `gemini-cli` (`service.version` is the Node.js version).
-Every log and metric data point carries `session.id`, `installation.id`,
-`interactive`, and, when known, `auth_type` and `user.email` (when you are
-signed in with Google). Logs name themselves in the `event.name` attribute
-(`gemini_cli.config`, `gemini_cli.user_prompt`, `gemini_cli.api_request`,
-`gemini_cli.api_response`, `gemini_cli.api_error`, `gemini_cli.tool_call`,
-`gemini_cli.file_operation`, `gemini_cli.conversation_finished`, and more).
-The body is a sentence such as `Tool call: read_file. Decision: auto_accept.
-Success: true. Duration: 14ms.` Each `api_request`, `api_response`, and
-`api_error` is followed by a `gen_ai.client.inference.operation.details` log
-with the same counts under `gen_ai.usage.*`.
-
-Spans are named for the operation (`llm_call`, `tool_call`, `agent_call`,
-...). They carry `gen_ai.conversation.id` (the session id),
-`gen_ai.operation.name`, and `gen_ai.agent.name=gemini-cli`, and `llm_call`
-adds `gen_ai.request.model`. Prompts, outputs, and tool definitions are on
-spans only with `telemetry.traces=true`; sdf drops them before storing
-unless `sdf serve --store-content` is on.
-
-Metrics are cumulative and exported every 10 seconds:
-`gemini_cli.session.count`, `gemini_cli.token.usage` (`model`, `type` =
-`input` | `output` | `thought` | `cache` | `tool`), `gemini_cli.api.request.count`,
-`gemini_cli.tool.call.count` (`function_name`, `success`, `decision`,
-`tool_type`), latency histograms, and the GenAI
-`gen_ai.client.token.usage` and `gen_ai.client.operation.duration`.
-
-What the summary takes from it:
-
-| Summary field | Gemini CLI source |
-| --- | --- |
-| session id | `session.id` on logs and metrics; `gen_ai.conversation.id` on spans |
-| tool | `gemini-cli` (from `service.name`, or a `gemini_cli.*` name) |
-| model | `model` on `config`, `api_request`, `api_response`, `api_error`, and metric points; `gen_ai.request.model` on spans |
-| tokens | `gemini_cli.token.usage` by `type`, else the sum of `api_response` `*_token_count` fields (an exact copy of a log, same time, body, and attributes, counts once) |
-| duration | min-to-max of the session's logs and spans (no session or turn duration is exported) |
-| tool calls | `gemini_cli.tool_call` logs: `function_name`, `success`, `duration_ms` (no call id) |
-| errors | `gemini_cli.api_error` in the log events; failed tools as `success=false`; `ERROR` status on spans |
-| agent-reported cost | not exported |
-| computed cost | unknown: there is no pricing rule for the Gemini token sources yet |
-
-`input` (`input_token_count`) is Gemini's `promptTokenCount`, which includes
-the `cache` count. `output` excludes `thought`. `tool` is the tool-use prompt
-count. Prompts are in the logs by default: `telemetry.logPrompts` defaults to
-`true`, and it adds `prompt`, `request_text`, `response_text`, and
-`function_args`. sdf drops those keys before storing them unless
-`sdf serve --store-content` is on (see [content storage](receiver.md#content-storage)), but setting
-`logPrompts` to `false` keeps the text off the wire too. `sdf init gemini
---write` does that when the file has no `logPrompts` yet.
-
-## Point Gemini CLI at it
-
-```bash
-sdf init gemini --write
-gemini
-```
-
-Or without touching the settings file:
-
-```bash
-export GEMINI_TELEMETRY_ENABLED=true
-export GEMINI_TELEMETRY_TARGET=local
-export GEMINI_TELEMETRY_OTLP_ENDPOINT=http://127.0.0.1:4318
-export GEMINI_TELEMETRY_OTLP_PROTOCOL=http
-export GEMINI_TELEMETRY_LOG_PROMPTS=false
-gemini
-```
-
-gRPC works too: leave the protocol at its default and set
-`GEMINI_TELEMETRY_OTLP_ENDPOINT=http://127.0.0.1:4317`.
-
-## Antigravity CLI
-
-> Checked against Antigravity CLI (`agy`) 1.5.23 research in
-> [`dev-docs/research/antigravity-cli.md`](https://github.com/paulpham157/sdf/blob/main/dev-docs/research/antigravity-cli.md)
-> and the public [Hooks](https://antigravity.google/docs/hooks.md) page
-> (2026-12-04). Interactive sessions have **no native OTLP**. Upstream
-> [google-antigravity/antigravity-cli#366](https://github.com/google-antigravity/antigravity-cli/issues/366)
-> is still open. Do not confuse product "Enable Telemetry" with Gemini CLI's
-> `telemetry` settings block.
-
-`agy` is Google Antigravity's terminal coding agent. It is not Gemini CLI
-(`@google/gemini-cli`), even though both products use paths under
-`~/.gemini/`. Canonical `sdf init` name is `agy`; aliases `antigravity` and
-`antigravity-cli` resolve to the same install and always post tool id `agy`.
-
-There is no agent-native OTLP path today. SDF's export for agy is a **hook
-export**: lifecycle hooks that talk to the local receiver. `sdf init agy
---write` merges a named bundle `sdf-agy` into
-`~/.gemini/config/hooks.json` and leaves sibling named hooks alone. It does
-**not** modify `~/.gemini/settings.json` (Gemini CLI's telemetry and
-`AfterAgent` hooks live there). It does not write project
-`.agents/hooks.json` in this release, and it does not edit
-`trustedWorkspaces`.
-
-| Path | Role for agy |
-| --- | --- |
-| `~/.gemini/config/hooks.json` | Global hooks. Named top-level keys are bundles; `sdf-agy` is SDF's |
-| `~/.gemini/settings.json` | Gemini CLI. Left alone by `sdf init agy` |
-| `~/.gemini/antigravity-cli/settings.json` | CLI settings, including `trustedWorkspaces`. Hooks are not loaded from this file |
-
-agy may skip some customizations for untrusted workspaces. Live
-[#391](https://github.com/paulpham157/sdf/issues/391) still saw workspace
-`.agents/hooks.json` fire under an empty session `trustedWorkspaces` list;
-if global hooks are skipped, add the workspace path to `trustedWorkspaces`
-in `~/.gemini/antigravity-cli/settings.json`. Restart `agy` after init so it
-reloads hooks. Inspect loaded hooks in the TUI with `/hooks`.
-
-**SessionStart.** Two handlers in `sdf-agy` (2s timeout each; a user-tuned
-positive larger timeout is kept on update):
-
-1. Post a session **open** to `POST /v1/sessions` with tool `agy` and
-   session id from stdin `conversationId` (fail-open). Live [#391](https://github.com/paulpham157/sdf/issues/391)
-   confirmed that field on print-mode SessionStart (and matching
-   `rootConversationId` on root turns).
-2. Run `sdf decision brief` (fail-open) and wrap non-empty stdout as
-   `{"injectSteps":[{"systemMessage":{"systemMessage":"…"}}]}` (public
-   hooks schema). Live [#391](https://github.com/paulpham157/sdf/issues/391):
-   plain SessionStart stdout is **not** injected; this `injectSteps` shape
-   is. If inject is missing or `sdf` is not on `PATH`, use the
-   `sdf-decisions` skill.
-
-There is no `SessionEnd` hook. SDF does not post a close on every `Stop`
-(ordinary turn ends would spam close edges). The session window is inferred
-like other open-only agents.
-
-**Stop reminder.** A third handler runs `sdf hook stop --agent agy`. agy's
-refuse-stop polarity is inverted relative to Claude/Codex/Gemini: any
-decision other than `"continue"` **allows** the stop.
-`{"decision":"continue","reason":"…"}` re-enters the loop and surfaces
-`reason` as a system message ([ADR 0003](adr/0003-agy-stop-polarity.md);
-live [#391](https://github.com/paulpham157/sdf/issues/391) confirmed
-refuse-stop). Emitting SDF's usual `"block"` would silently allow exit. The
-reminder is skipped when `executionNum` is above 0 (or
-`continuationActive` is true), when the once-per-session marker already
-fired, or when the store cannot be read. Live dumps kept
-`continuationActive` false after a successful `continue` while
-`executionNum` advanced, so the gate prefers `executionNum`.
-
-What the summary takes from it:
-
-| Summary field | Antigravity CLI source |
-| --- | --- |
-| session id | SessionStart open post: stdin `conversationId` |
-| tool | `agy` (from the open post) |
-| model | not exported on the hook path |
-| tokens | unknown (no interactive OTLP; print-mode JSON usage is not wired) |
-| duration | inferred from the open edge and later records when present |
-| tool calls | not exported (PostToolUse inventory is out of this release) |
-| errors | not exported on the hook path |
-| agent-reported cost | not exported |
-| computed cost | unknown |
-
-Re-check upstream #366 before claiming interactive cost or token totals.
-Conversation DB or protobuf scraping is out of scope.
-
-## Point Antigravity CLI at it
-
-```bash
-sdf serve
-sdf init agy --write
-# ensure the workspace is in trustedWorkspaces, then restart agy
-agy
-```
-
-`sdf init --check` reports whether the `sdf-agy` SessionStart open points at
-the receiver and repeats the trusted-workspace / restart notes. Aliases
-work the same way: `sdf init antigravity --write`.
-
 ## Using a custom or OpenAI-compatible gateway
 
 These notes are how each agent was pointed at an OpenAI-compatible gateway
@@ -1496,31 +1105,6 @@ PostToolUse span whose runner returned no output is labeled
 `hook returned no output` when the summary is read. The stored span stays
 `status=ERROR`. See the Qwen Code section above.
 
-### OpenCode through a gateway
-
-OpenCode loads `@ai-sdk/openai-compatible` from `opencode.json`. The key is
-`{env:TOKENROUTER_API_KEY}`, which reads the variable. It is not the key.
-
-```json
-{
-  "provider": {
-    "tokenrouter": {
-      "npm": "@ai-sdk/openai-compatible",
-      "name": "TokenRouter",
-      "options": {
-        "baseURL": "https://api.tokenrouter.com/v1",
-        "apiKey": "{env:TOKENROUTER_API_KEY}"
-      },
-      "models": {
-        "<model id>": {
-          "name": "<model id>"
-        }
-      }
-    }
-  }
-}
-```
-
 ### Pi through a gateway
 
 Pi reads `~/.pi/agent/models.json`. `api` is `openai-completions` for
@@ -1555,23 +1139,6 @@ is sent as the key and the gateway returns 401. The working run set
 }
 ```
 
-### Copilot CLI through a gateway
-
-Copilot CLI bring-your-own-key mode uses `COPILOT_PROVIDER_*`. The base
-includes `/v1`. `COPILOT_PROVIDER_TYPE` is `openai` (the default), `azure`,
-or `anthropic`. A `~/.copilot/providers.json` that already has entries
-overrides these variables. Do not put a key in that file.
-
-```bash
-export COPILOT_PROVIDER_BASE_URL=https://api.tokenrouter.com/v1
-export COPILOT_PROVIDER_API_KEY="$TOKENROUTER_API_KEY"
-export COPILOT_MODEL="<model id>"
-```
-
-GitHub's docs say a model call in this mode does not need `copilot login`.
-Telemetry without that login was not observed in the run these notes come
-from. Treat that as unconfirmed.
-
 ### Grok Build through a gateway
 
 Grok reads a custom model from `[model.<name>]` in `~/.grok/config.toml`
@@ -1592,16 +1159,6 @@ One run with this kind of model and no xAI login exported 18 logs and 62
 metrics, and no traces, once `GROK_EXTERNAL_OTEL=1`,
 `OTEL_LOGS_EXPORTER=otlp`, and `OTEL_METRICS_EXPORTER=otlp` were set in the
 shell. See the Grok Build section above.
-
-### Gemini CLI through a gateway
-
-Gemini CLI reads `GOOGLE_GEMINI_BASE_URL`. The gateway has to serve
-Gemini's native `/v1beta` API. An OpenAI-compatible `/v1/chat/completions`
-endpoint is not enough, and these notes do not add a key variable for it.
-
-```bash
-export GOOGLE_GEMINI_BASE_URL=https://api.tokenrouter.com
-```
 
 Computed cost for every agent above is `unknown` when `<model id>` is
 missing from the price table. See [Computed cost](summary.md#computed-cost).

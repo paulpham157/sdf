@@ -13,9 +13,8 @@ import (
 )
 
 const (
-	opencodeSession = "ses_sampleopencode0001"
-	piSession       = "2026-01-01T00-00-00-000Z_sample-pi-session"
-	freeModel       = "recursive/flint-v1.0:free"
+	piSession = "2026-01-01T00-00-00-000Z_sample-pi-session"
+	freeModel = "recursive/flint-v1.0:free"
 )
 
 func loadSignal(t *testing.T, signal, name string) []record.Record {
@@ -31,18 +30,13 @@ func loadSignal(t *testing.T, signal, name string) []record.Record {
 	return rows
 }
 
-func opencodeRows(t *testing.T) []record.Record {
-	t.Helper()
-	return append(loadSignal(t, "traces", "opencode_traces.json"), loadSignal(t, "logs", "opencode_logs.json")...)
-}
-
 func piRows(t *testing.T) []record.Record {
 	t.Helper()
 	return append(append(loadSignal(t, "traces", "pi_traces.json"), loadSignal(t, "logs", "pi_logs.json")...), loadSignal(t, "metrics", "pi_metrics.json")...)
 }
 
 func TestFixturesAreMarkedSampleAndHaveNoSecrets(t *testing.T) {
-	for _, name := range []string{"opencode_traces.json", "opencode_logs.json", "pi_traces.json", "pi_logs.json", "pi_metrics.json"} {
+	for _, name := range []string{"pi_traces.json", "pi_logs.json", "pi_metrics.json"} {
 		text, err := os.ReadFile(filepath.Join(samplepath.Dir(), name))
 		if err != nil {
 			t.Fatal(err)
@@ -72,78 +66,6 @@ func TestFixturesAreMarkedSampleAndHaveNoSecrets(t *testing.T) {
 		}
 		if values["sdf.fixture"] != "sample" {
 			t.Fatal(name, values)
-		}
-	}
-}
-
-func TestOpencodeSessionSumsSpanTokensPerRequest(t *testing.T) {
-	report := Summarize(opencodeRows(t), false)
-	if len(report.Sessions) != 1 || report.Sessions[0].SessionID != opencodeSession {
-		t.Fatalf("%+v", report.Sessions)
-	}
-	session := report.Sessions[0]
-	in, _ := session.Tokens.Get("input_tokens")
-	out, _ := session.Tokens.Get("output_tokens")
-	cache, _ := session.Tokens.Get("cache_read.input_tokens")
-	if session.Tool != "opencode" || strings.Join(session.ServiceNames, ",") != "opencode" || strings.Join(session.Models, ",") != freeModel {
-		t.Fatalf("%+v", session)
-	}
-	if session.Traces != 13 || session.Logs != 0 || session.Metrics != 0 {
-		t.Fatalf("signals %d %d %d", session.Traces, session.Logs, session.Metrics)
-	}
-	if session.DurationMS == nil || !near(*session.DurationMS, 3437.29) || deref(session.DurationSource) != "traces SessionRunner.drain" {
-		t.Fatalf("duration %v %s", session.DurationMS, deref(session.DurationSource))
-	}
-	// One SessionStep.attempt span is one request; input and cache are
-	// per-request counts and are summed, not maxed (issue #200).
-	if in != 5601+5822 || out != 212+94 || cache != 256+5760 {
-		t.Fatalf("tokens %v", session.Tokens.Vals)
-	}
-	if deref(session.TokensSource) != "traces SessionStep.attempt" || !strings.Contains(deref(session.TokensMethod), "sum") || session.CostUSD != nil {
-		t.Fatalf("source %s method %s cost %v", deref(session.TokensSource), deref(session.TokensMethod), session.CostUSD)
-	}
-	if len(session.ToolCalls) != 1 || deref(session.ToolCalls[0].Name) != "write" || deref(session.ToolCalls[0].CallID) != "call_samplewrite0001" || deref(session.ToolCalls[0].Success) != "unknown" || session.ToolCalls[0].DurationMS == nil || !near(*session.ToolCalls[0].DurationMS, 3.602) || session.ToolCalls[0].Source != "traces Tool.execute" {
-		t.Fatalf("%+v", session.ToolCalls)
-	}
-	if session.SpansHidden != 4 {
-		t.Fatal(session.SpansHidden)
-	}
-	shown := names(session.Spans)
-	for _, name := range []string{"SessionRunner.drain", "SessionRunner.runStep", "SessionStep.attempt", "POST", "Tool.execute", "FileWrite.write"} {
-		if !shown[name] {
-			t.Fatal("missing", name, shown)
-		}
-	}
-	for _, name := range []string{"LLM.compile", "OpenAIChat.fromRequest", "FileWrite.commit", "Plugin.load", "FileSystem.readFileStringSafe"} {
-		if shown[name] {
-			t.Fatal("shown", name)
-		}
-	}
-	attempt := session.Spans[0].Children[0].Children[0]
-	if attempt.Name != "SessionStep.attempt" {
-		t.Fatal(attempt.Name)
-	}
-	var kids []string
-	for _, child := range attempt.Children {
-		kids = append(kids, child.Name)
-	}
-	if strings.Join(kids, ",") != "POST,Tool.execute" || deref(attempt.Children[1].ToolName) != "write" || attempt.Children[1].Children[0].Name != "FileWrite.write" {
-		t.Fatalf("%+v", attempt)
-	}
-	reasons := map[string]string{}
-	for _, item := range session.Missing {
-		reasons[item.Signal] = item.Reason
-	}
-	if !strings.Contains(reasons["logs"], "session.id") || !strings.Contains(reasons["logs"], "sessionID") || !strings.Contains(reasons["logs"], "attributed") || reasons["metrics"] != "OpenCode v2 does not export OTLP metrics." || reasons["traces"] != "" {
-		t.Fatal(reasons)
-	}
-	if len(report.Unattributed) != 1 || report.Unattributed[0].Tool != "opencode" || report.Unattributed[0].Traces != 1 || report.Unattributed[0].Logs != 1 {
-		t.Fatalf("%+v", report.Unattributed)
-	}
-	text := Format(report)
-	for _, want := range []string{"tool: opencode", "Tool.execute write call_id=call_samplewrite0001", "success=unknown", "input_tokens=11423"} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("missing %q\n%s", want, text)
 		}
 	}
 }
@@ -306,10 +228,6 @@ func TestPiSessionSumsTurnTokensAndDoesNotAddTheMetric(t *testing.T) {
 	if _, ok := hidden.Attributes["session.id"]; ok || deref(hidden.SessionID) != piSession {
 		t.Fatalf("%v %s", hidden.Attributes, deref(hidden.SessionID))
 	}
-	drain := loadSignal(t, "traces", "opencode_traces.json")
-	if deref(drain[0].SpanID) != "a100000000000001" || deref(drain[0].TraceID) != strings.Repeat("1", 32) {
-		t.Fatalf("span id %s trace %s", deref(drain[0].SpanID), deref(drain[0].TraceID))
-	}
 }
 
 func TestPiToolErrorFlagInvertsAndSystemNameIsEnough(t *testing.T) {
@@ -409,21 +327,49 @@ func TestSessionIDAcceptsPiAndGenAIConversationKeys(t *testing.T) {
 	}
 }
 
-func TestOpencodeAndPiSessionsStaySeparate(t *testing.T) {
-	report := Summarize(append(opencodeRows(t), piRows(t)...), false)
-	var ids []string
-	for _, item := range report.Sessions {
-		ids = append(ids, item.SessionID)
+func TestIssue200PiDuplicateChatSpanIsCountedOnce(t *testing.T) {
+	rows := piRows(t)
+	for _, row := range rows {
+		if row.Signal == "traces" && spanHead(deref(row.Name)) == "chat" {
+			dup := row
+			dup.ID += 100000
+			rows = append(rows, dup)
+		}
 	}
-	if strings.Join(ids, ",") != opencodeSession+","+piSession {
-		t.Fatal(ids)
+	sessions := Summarize(rows, false).Sessions
+	if len(sessions) != 1 || deref(sessions[0].TokensSource) != "traces chat" {
+		t.Fatalf("%+v", sessions)
 	}
-	var tools []string
-	for _, item := range report.Unattributed {
-		tools = append(tools, item.Tool)
+	for key, value := range map[string]float64{"input_tokens": 1245, "output_tokens": 832} {
+		if got, ok := sessions[0].Tokens.Get(key); !ok || got != value {
+			t.Fatalf("%s = %v (present %v), tokens %v", key, got, ok, sessions[0].Tokens.Vals)
+		}
 	}
-	if strings.Join(tools, ",") != "opencode,pi" {
-		t.Fatal(tools)
+}
+
+func TestGenAIUsageFoldsLegacyCacheNames(t *testing.T) {
+	rec := record.Record{
+		Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str("pi-alias"),
+		Name: record.Str("chat m"), TraceID: record.Str(strings.Repeat("a", 32)), SpanID: record.Str(strings.Repeat("b", 16)),
+		Attributes: map[string]any{
+			"gen_ai.usage.input_tokens":                int64(10),
+			"gen_ai.usage.cache_creation.input_tokens": int64(4),
+			"gen_ai.usage.cache_write.input_tokens":    int64(4),
+			"gen_ai.usage.reasoning_tokens":            int64(3),
+		},
+	}
+	totals, ok := genAIUsage([]record.Record{rec}, func(string) bool { return true }, nil)
+	if !ok {
+		t.Fatal("no usage")
+	}
+	if got, _ := totals.Get("cache_write.input_tokens"); got != 4 {
+		t.Fatalf("cache write %v", totals.Vals)
+	}
+	if _, present := totals.Get("cache_creation.input_tokens"); present {
+		t.Fatal("legacy cache name kept")
+	}
+	if got, _ := totals.Get("reasoning.output_tokens"); got != 3 {
+		t.Fatalf("reasoning %v", totals.Vals)
 	}
 }
 

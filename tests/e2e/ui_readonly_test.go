@@ -84,11 +84,8 @@ func TestUIReadsAlongsideIngest(t *testing.T) {
 	for _, id := range []string{
 		`"session_id": "sample-claude-1"`,
 		`"session_id": "sample-codex-conv-1"`,
-		`"session_id": "sample-copilot-1"`,
-		`"session_id": "ses_sampleopencode0001"`,
 		`"session_id": "sample-qwen-1"`,
 		`"session_id": "2026-01-01T00-00-00-000Z_sample-pi-session"`,
-		`"session_id": "sample-gemini-1"`,
 	} {
 		if !strings.Contains(string(body), id) {
 			t.Fatalf("/api/summary missing %s\n%s", id, body)

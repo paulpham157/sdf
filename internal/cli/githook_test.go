@@ -38,7 +38,7 @@ func TestSummaryLinksCommitsFromGitHooks(t *testing.T) {
 		t.Fatalf("%d %s %s", installed.code, installed.stdout, installed.stderr)
 	}
 	const (
-		opencodeID = "ses_summary"
+		claudeID   = "ses_summary"
 		piStem     = "2026-01-01T00-00-00-000Z_sample-pi-session"
 		piShort    = "sample-pi-session"
 		threadID   = "019d2bae-7c39-7c73-b058-7b45e6aabef7"
@@ -46,13 +46,13 @@ func TestSummaryLinksCommitsFromGitHooks(t *testing.T) {
 		commitText = "commit-message-not-posted"
 	)
 	base := "http://" + srv.HTTPAddress()
-	postSpan(t, base, "opencode", "session.id", opencodeID, "11111111111111111111111111111111", "2222222222222222")
+	postSpan(t, base, "claude-code", "session.id", claudeID, "11111111111111111111111111111111", "2222222222222222")
 	postSpan(t, base, "pi", "session.id", piStem, "33333333333333333333333333333333", "4444444444444444")
 	postSpan(t, base, "pi", "session.id", piShort, "55555555555555555555555555555555", "6666666666666666")
 	postSpan(t, base, "codex", "conversation.id", threadID, "77777777777777777777777777777777", "8888888888888888")
 	postSpan(t, base, "codex", "conversation.id", rootID, "99999999999999999999999999999999", "aaaaaaaaaaaaaaaa")
 
-	oc := hookCommit(t, dir, commitText, false, "OPENCODE_SESSION_ID="+opencodeID)
+	oc := hookCommit(t, dir, commitText, false, "CLAUDE_CODE_SESSION_ID="+claudeID)
 	pi := hookCommit(t, dir, "pi change", false, "PI_SESSION_FILE=/tmp/pi dir/"+piStem+".jsonl", "PI_SESSION_ID="+piShort)
 	cx := hookCommit(t, dir, "codex change", false, "CODEX_THREAD_ID="+threadID, "CODEX_SESSION_ID="+rootID)
 	human := hookCommit(t, dir, "human change", false)
@@ -82,7 +82,7 @@ func TestSummaryLinksCommitsFromGitHooks(t *testing.T) {
 	for _, session := range report.Sessions {
 		byID[session.SessionID] = session
 	}
-	assertHook(t, byID[opencodeID], oc, commitText)
+	assertHook(t, byID[claudeID], oc, commitText)
 	assertHook(t, byID[piStem], pi, "pi change")
 	assertHook(t, byID[threadID], cx, "codex change")
 	if byID[piShort].Outcome == nil || byID[piShort].Outcome.Status != "unlinked" {
@@ -98,8 +98,8 @@ func TestSummaryLinksCommitsFromGitHooks(t *testing.T) {
 			}
 		}
 	}
-	if report.CostPerAccepted == nil || report.CostPerAccepted.Status != "unknown" || report.CostPerAccepted.USD != "" {
-		t.Fatalf("cost %+v", report.CostPerAccepted)
+	if report.MergedSessionCost == nil || report.MergedSessionCost.Status != "unknown" || report.MergedSessionCost.USD != "" || report.MergedSessionCost.Policy != "merged_pr" {
+		t.Fatalf("cost %+v", report.MergedSessionCost)
 	}
 }
 
@@ -126,9 +126,9 @@ func TestSummaryReplacesAnAmendedHookCommit(t *testing.T) {
 		t.Fatal(installed.stderr)
 	}
 	const id = "ses_amend"
-	postSpan(t, "http://"+srv.HTTPAddress(), "opencode", "session.id", id, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccd")
-	first := hookCommit(t, dir, "first message", false, "OPENCODE_SESSION_ID="+id)
-	second := hookCommit(t, dir, "amended message", true, "OPENCODE_SESSION_ID="+id)
+	postSpan(t, "http://"+srv.HTTPAddress(), "claude-code", "session.id", id, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccd")
+	first := hookCommit(t, dir, "first message", false, "CLAUDE_CODE_SESSION_ID="+id)
+	second := hookCommit(t, dir, "amended message", true, "CLAUDE_CODE_SESSION_ID="+id)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -231,14 +231,14 @@ func isolateAgentGit(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
-	for _, key := range []string{"PI_SESSION_FILE", "PI_SESSION_ID", "OPENCODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "GROK_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "QWEN_CODE_SESSION_ID", "AI_AGENT"} {
+	for _, key := range []string{"PI_SESSION_FILE", "PI_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "GROK_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "QWEN_CODE_SESSION_ID", "AI_AGENT"} {
 		t.Setenv(key, "")
 	}
 }
 
 func agentGitEnv(extra ...string) []string {
 	drop := map[string]bool{
-		"PI_SESSION_FILE": true, "PI_SESSION_ID": true, "OPENCODE_SESSION_ID": true,
+		"PI_SESSION_FILE": true, "PI_SESSION_ID": true,
 		"CODEX_THREAD_ID": true, "CODEX_SESSION_ID": true, "GROK_SESSION_ID": true, "AI_AGENT": true,
 		"CLAUDE_CODE_SESSION_ID": true, "QWEN_CODE_SESSION_ID": true,
 	}

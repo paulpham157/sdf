@@ -122,11 +122,10 @@ func mergeInitHooks(root map[string]any, tool string, commands map[string]string
 }
 
 // mergeStopHook adds sdf's decision-reminder command to one hook event
-// (Claude/Codex/Qwen Stop, Gemini AfterAgent) without touching the user's
-// own entries or the session-edge hooks. An existing sdf stop command is
-// updated in place. A user-tuned positive timeout is kept. A second run
-// with the same command changes nothing. matcher and name are set only on
-// a group this call appends; Gemini's AfterAgent examples use both.
+// (Claude, Codex, and Qwen Stop) without touching the user's own entries or
+// the session-edge hooks. An existing sdf stop command is updated in place.
+// A user-tuned positive timeout is kept. A second run with the same command
+// changes nothing. matcher and name are set only on a group this call appends.
 func mergeStopHook(root map[string]any, event, command string, timeout int, matcher, name string) (bool, error) {
 	raw, present := root["hooks"]
 	hooks, ok := raw.(map[string]any)
@@ -210,7 +209,7 @@ func isSdfStopHook(hook map[string]any) bool {
 	}
 	command, _ := hook["command"].(string)
 	command = strings.TrimPrefix(command, claudeGuard)
-	for _, agent := range []string{"claude-code", "codex", "gemini", "qwen", "grok", "pi", "copilot", "cursor", "agy"} {
+	for _, agent := range []string{"claude-code", "codex", "qwen", "grok", "pi", "cursor"} {
 		if command == strings.TrimPrefix(stopHookCommand(agent), claudeGuard) {
 			return true
 		}
@@ -233,7 +232,7 @@ func mergeDecisionBriefHooks(root map[string]any, command string) (bool, error) 
 
 // mergeTaskHooks adds Claude Code's SDF_TASK SessionStart command. It is a
 // separate hook from the decision brief so a slow brief cannot skip it, and
-// so Codex and agy keep their brief commands. An earlier text in
+// so Codex keeps its brief command. An earlier text in
 // sdfTaskCommands is updated in place.
 func mergeTaskHooks(root map[string]any, command string) (bool, error) {
 	return mergeMatchedSessionStart(root, command, isSdfTaskHook)

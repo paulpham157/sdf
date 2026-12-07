@@ -41,7 +41,7 @@ func Summarize(records []record.Record, cat *pricing.Catalog, opt Options) summa
 	return report
 }
 
-// Attach fills Outcome on each session and CostPerAccepted on the report.
+// Attach fills Outcome on each session and MergedSessionCost on the report.
 // It reads the local git directory only. Lookup is the only network path.
 func Attach(report *summary.Report, opt Options) {
 	if report == nil {
@@ -68,8 +68,8 @@ func Attach(report *summary.Report, opt Options) {
 		}
 		report.Sessions[i].Outcome = linked[i]
 	}
-	rolled := CostPerAccepted(report.Sessions)
-	report.CostPerAccepted = &rolled
+	rolled := MergedSessionCost(report.Sessions)
+	report.MergedSessionCost = &rolled
 }
 
 func offlineReason(opt Options) string {
@@ -142,22 +142,31 @@ func otherIDs(ids []string, self string) []string {
 	return out
 }
 
-// CostPerAccepted divides the computed cost of merged sessions by how many
-// there are. A missing outcome or a missing cost on an accepted session
-// makes the ratio unknown. Zero merged sessions is unknown, not zero.
-func CostPerAccepted(sessions []summary.SessionSummary) summary.CostPerAccepted {
-	out := summary.CostPerAccepted{Status: "unknown", Sessions: len(sessions)}
+// mergedPRPolicy is the only policy: a session counts when its linked pull
+// request is merged.
+const mergedPRPolicy = "merged_pr"
+
+// MergedSessionCost divides the computed cost of merged sessions by how many
+// there are. Policy is merged_pr. A missing outcome, a duplicate commit, or a
+// non-decimal cost leaves the figure unknown. A merged session with an
+// unknown cost, and no other problem, is partial: the known sum is kept and
+// nothing is divided. Zero merged sessions, when every outcome is known, is
+// none, not zero.
+func MergedSessionCost(sessions []summary.SessionSummary) summary.MergedSessionCost {
+	out := summary.MergedSessionCost{Status: "unknown", Policy: mergedPRPolicy, Sessions: len(sessions)}
 	if len(sessions) == 0 {
 		out.Reason = "no sessions"
 		return out
 	}
 	var (
-		acceptedCost big.Rat
-		accepted     int
-		shas         = map[string]int{}
+		mergedCost    big.Rat
+		merged        int
+		unknownMerged int
+		shas          = map[string]int{}
 	)
 	for _, session := range sessions {
-		if session.ComputedCost == nil || session.ComputedCost.Status != "known" || session.ComputedCost.USD == "" {
+		usd, knownCost := summary.KnownComputedUSD(session.ComputedCost)
+		if !knownCost {
 			out.UnknownCost++
 		}
 		if session.Outcome == nil || session.Outcome.Accepted == nil {
@@ -167,47 +176,61 @@ func CostPerAccepted(sessions []summary.SessionSummary) summary.CostPerAccepted 
 		if !*session.Outcome.Accepted {
 			continue
 		}
-		accepted++
-		if session.ComputedCost == nil || session.ComputedCost.Status != "known" || session.ComputedCost.USD == "" {
+		merged++
+		if !knownCost {
+			unknownMerged++
+			for _, commit := range session.Outcome.Commits {
+				shas[commit.SHA]++
+			}
 			continue
 		}
-		part, ok := new(big.Rat).SetString(session.ComputedCost.USD)
+		part, ok := new(big.Rat).SetString(usd)
 		if !ok {
-			out.Reason = "accepted session " + session.SessionID + " has a computed cost that is not a decimal"
-			out.Status = "unknown"
-			out.USD = ""
+			out.Reason = "merged session " + session.SessionID + " has a computed cost that is not a decimal"
+			out.UnknownCount = unknownMerged
 			return out
 		}
-		acceptedCost.Add(&acceptedCost, part)
+		mergedCost.Add(&mergedCost, part)
 		for _, commit := range session.Outcome.Commits {
 			shas[commit.SHA]++
 		}
 	}
-	if unknownAccepted := countAcceptedUnknown(sessions); unknownAccepted > 0 {
-		out.Reason = acceptedSessionsHave(unknownAccepted, "unknown computed cost")
-		out.USD = ""
-		return out
-	}
+	out.UnknownCount = unknownMerged
 	if out.UnknownOutcome > 0 {
 		out.Reason = sessionsHave(out.UnknownOutcome, "no known outcome", "no known outcome")
 		return out
 	}
 	for _, n := range shas {
 		if n > 1 {
-			out.Reason = "the same commit is linked to more than one accepted session"
+			out.Reason = "the same commit is linked to more than one merged session"
 			return out
 		}
 	}
-	if accepted == 0 {
-		out.Reason = "no merged outcome"
+	if unknownMerged > 0 {
+		total, ok := decimalString(&mergedCost)
+		if !ok {
+			out.Reason = "merged cost is not a terminating decimal"
+			return out
+		}
+		out.Status = "partial"
+		out.USD = ""
+		out.PartialUSD = total
+		out.MergedSessions = merged
+		out.Reason = mergedUnknownCostReason(unknownMerged)
 		return out
 	}
-	total, ok := decimalString(&acceptedCost)
+	if merged == 0 {
+		out.Status = "none"
+		out.Reason = "no merged sessions"
+		out.USD = ""
+		return out
+	}
+	total, ok := decimalString(&mergedCost)
 	if !ok {
-		out.Reason = "accepted cost is not a terminating decimal"
+		out.Reason = "merged cost is not a terminating decimal"
 		return out
 	}
-	each := new(big.Rat).Quo(&acceptedCost, big.NewRat(int64(accepted), 1))
+	each := new(big.Rat).Quo(&mergedCost, big.NewRat(int64(merged), 1))
 	text, exact := decimalString(each)
 	if !exact {
 		text = roundDecimal(each, 12)
@@ -215,8 +238,8 @@ func CostPerAccepted(sessions []summary.SessionSummary) summary.CostPerAccepted 
 	}
 	out.Status = "known"
 	out.USD = text
-	out.AcceptedOutcomes = accepted
-	out.AcceptedCostUSD = total
+	out.MergedSessions = merged
+	out.MergedCostUSD = total
 	out.Reason = ""
 	if out.UnknownCost > 0 {
 		out.Note = joinNote(out.Note, sessionsAreNotAccepted(out.UnknownCost))
@@ -231,11 +254,11 @@ func sessionsHave(n int, singular, plural string) string {
 	return fmt.Sprintf("%d sessions have %s", n, plural)
 }
 
-func acceptedSessionsHave(n int, rest string) string {
+func mergedUnknownCostReason(n int) string {
 	if n == 1 {
-		return "1 accepted session has " + rest
+		return "1 merged session has unknown computed cost; partial total only"
 	}
-	return fmt.Sprintf("%d accepted sessions have %s", n, rest)
+	return fmt.Sprintf("%d merged sessions have unknown computed cost; partial total only", n)
 }
 
 func sessionsAreNotAccepted(n int) string {
@@ -243,19 +266,6 @@ func sessionsAreNotAccepted(n int) string {
 		return "1 session has unknown computed cost and is not accepted"
 	}
 	return fmt.Sprintf("%d sessions have unknown computed cost and are not accepted", n)
-}
-
-func countAcceptedUnknown(sessions []summary.SessionSummary) int {
-	n := 0
-	for _, session := range sessions {
-		if session.Outcome == nil || session.Outcome.Accepted == nil || !*session.Outcome.Accepted {
-			continue
-		}
-		if session.ComputedCost == nil || session.ComputedCost.Status != "known" || session.ComputedCost.USD == "" {
-			n++
-		}
-	}
-	return n
 }
 
 func joinNote(a, b string) string {

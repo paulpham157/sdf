@@ -16,7 +16,7 @@ import (
 	"github.com/paulpham157/sdf/internal/ui"
 )
 
-// deepChain stores one OpenCode session whose Tool.execute spans form a
+// deepChain stores one Pi session whose execute_tool spans form a
 // single parent->child chain, the shape TestSessionPageRendersDeepSpanTrees
 // uses. The leaf is an ERROR span.
 func deepChain(t *testing.T, db *store.Store, session string, depth int) {
@@ -26,8 +26,8 @@ func deepChain(t *testing.T, db *store.Store, session string, depth int) {
 	for i := 0; i < depth; i++ {
 		id := "d" + strconv.Itoa(i)
 		rec := record.Record{
-			Signal: "traces", ServiceName: record.Str("opencode"), SessionID: record.Str(session),
-			Name: record.Str("Tool.execute"), SpanID: record.Str(id), ParentSpanID: parent,
+			Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str(session),
+			Name: record.Str("execute_tool"), SpanID: record.Str(id), ParentSpanID: parent,
 			StartUnixNano: record.Int64(int64(i) * 1_000_000), EndUnixNano: record.Int64(int64(i+1) * 1_000_000),
 			StatusCode: "OK",
 			Attributes: map[string]any{"gen_ai.tool.name": "read", "gen_ai.tool.call.id": id},
@@ -233,7 +233,7 @@ func TestSessionPageDrawsAChainPastTheEncoderLimit(t *testing.T) {
 	if !strings.Contains(page.Text, "Deeper spans not shown (depth limit 32).") || !strings.Contains(page.Text, "call_id=d0") {
 		t.Fatalf("expected the root and the depth-limit note:\n%.2000s", page.Text)
 	}
-	if !strings.Contains(page.Markup, `<p class="span-error-message">Tool.execute: tool error</p>`) {
+	if !strings.Contains(page.Markup, `<p class="span-error-message">execute_tool: tool error</p>`) {
 		t.Fatalf("banner lost the deep ERROR leaf:\n%.2000s", page.Text)
 	}
 	if strings.Contains(page.Text, "call_id=d34 ") || strings.Contains(page.Text, "call_id=d5499") {

@@ -13,11 +13,12 @@ import (
 )
 
 // sessionEvent is what an agent hook posts to /v1/sessions. Tool is the agent
-// name the summary already classifies on (claude-code, codex, opencode, pi,
-// grok). A hook file installed by an older sdf still posts grok-cli. That
-// value is accepted and stored as sent so the session is not dropped; the
-// summary maps it to grok when the row is read. The error text does not
-// list it.
+// name the summary already classifies on (claude-code, codex, pi, grok). A
+// hook file installed by an older sdf still posts grok-cli. That value is
+// accepted and stored as sent so the session is not dropped; the summary
+// maps it to grok when the row is read. The error text does not list it.
+// A post whose tool is a removed agent is rejected. Rows already stored
+// under that service name stay in the database.
 // Edge is open or close. Reason is whatever the agent said about why, and is
 // empty when the agent has nothing to say.
 type sessionEvent struct {
@@ -84,9 +85,9 @@ func sessionRecord(body []byte, now time.Time) (record.Record, error) {
 	ev.Reason = strings.TrimSpace(ev.Reason)
 	ev.Cwd = strings.TrimSpace(ev.Cwd)
 	switch ev.Tool {
-	case "claude-code", "codex", "opencode", "pi", "grok", "grok-cli":
+	case "claude-code", "codex", "pi", "grok", "grok-cli":
 	default:
-		return record.Record{}, &bodyStatus{400, "session event tool must be claude-code, codex, opencode, pi, or grok"}
+		return record.Record{}, &bodyStatus{400, "session event tool must be claude-code, codex, pi, or grok"}
 	}
 	if ev.SessionID == "" {
 		return record.Record{}, &bodyStatus{400, "session event requires a session_id"}

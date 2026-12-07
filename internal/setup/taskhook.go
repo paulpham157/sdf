@@ -2,7 +2,7 @@ package setup
 
 // taskEnvCommand resolves SDF_TASK for the Claude Code SessionStart hook.
 // It is a separate hook from the decision brief (taskHookCommand prefixes
-// the Grok guard). Codex and agy do not install it.
+// the Grok guard). Other agents do not install it.
 //
 // Project dir is ${CLAUDE_PROJECT_DIR:-.}; task files are .sdf/tasks/<id>.json
 // there. An id is 1 to 128 ASCII letters, digits, ".", "_", or "-", starting

@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-var allAgents = []string{"claude-code", "codex", "opencode", "pi", "qwen", "grok", "gemini", "copilot"}
+var allAgents = []string{"claude-code", "codex", "pi", "qwen", "grok"}
 
 func repoFile(t *testing.T, rel string) string {
 	t.Helper()

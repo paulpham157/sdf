@@ -204,7 +204,7 @@ they are drawn as siblings.
 
 `sdf summary` reads the local store, derives duration and tokens by
 agent-specific precedence, prices them from the OpenRouter catalog, and
-can attach GitHub outcomes, cost per accepted, and a local budget.
+can attach GitHub outcomes, merged session cost, and a local budget.
 
 - Source: `docs/summary.md`; `docs/outcomes.md` (`--github`, `--budget`); `internal/summary/summary.go`; `internal/pricing/price.go`
 - Files: [15-summary-cost.tldr](../docs/diagrams/15-summary-cost.tldr), [15-summary-cost.png](../docs/diagrams/15-summary-cost.png)
@@ -213,7 +213,7 @@ can attach GitHub outcomes, cost per accepted, and a local budget.
 ### 16 Session outcomes
 
 How a session is linked to a commit, a pull request, a decision, and
-cost per accepted outcome.
+merged session cost.
 
 - Source: `docs/outcomes.md` (Linking a session to a commit); git hook events
 - Files: [16-session-outcomes.tldr](../docs/diagrams/16-session-outcomes.tldr), [16-session-outcomes.png](../docs/diagrams/16-session-outcomes.png)
@@ -233,5 +233,5 @@ cost per accepted outcome.
 Topics covered only in prose, and not given a separate drawing, include
 `sdf check`, security file modes, known gaps, the verify and Action
 threat models, full per-agent token-precedence lists, and span catalogs
-for Codex, OpenCode, Pi, Gemini, and Copilot. Only Claude, Grok, and
+for Codex and Pi. Only Claude, Grok, and
 Qwen had a clear tree in the docs.

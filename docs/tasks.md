@@ -151,8 +151,7 @@ same kind of `cp -R` command as the sdf-decisions skill.
 Claude Code gets that resolution as its own SessionStart hook, next to the
 decision-brief hook, with the same 2 second timeout and the same
 `GROK_HOOK_EVENT` guard. A Grok session that also reads
-`~/.claude/settings.json` exits before any task file is read. Codex and
-agy keep their decision-brief commands; this hook is not added to them.
+`~/.claude/settings.json` exits before any task file is read. Codex keeps its decision-brief command; this hook is not added to other agents.
 The hook does not run `sdf`. It only looks at file names.
 
 An id is the task id from above: 1 to 128 ASCII letters, digits, `.`,

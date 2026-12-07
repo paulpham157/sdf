@@ -294,8 +294,6 @@ func TestChunkedBodies(t *testing.T) {
 	base, db := start(t)
 	dir := samplepath.Dir()
 	chunkPosts := [][2]string{
-		{"/v1/traces", "opencode_traces.json"},
-		{"/v1/logs", "opencode_logs.json"},
 		{"/v1/traces", "pi_traces.json"},
 		{"/v1/logs", "pi_logs.json"},
 		{"/v1/metrics", "pi_metrics.json"},
@@ -315,15 +313,6 @@ func TestChunkedBodies(t *testing.T) {
 		t.Fatalf("content-length override %d %q", status, resp)
 	}
 	rows := mustLoad(t, db)
-	opencode := map[string]bool{}
-	for _, row := range rows {
-		if deref(row.ServiceName) == "opencode" && row.Signal == "traces" {
-			opencode[deref(row.SessionID)] = true
-		}
-	}
-	if len(opencode) != 2 || !opencode["ses_sampleopencode0001"] || !opencode[""] {
-		t.Fatalf("opencode sessions %#v", opencode)
-	}
 	var piLogs int
 	for _, row := range rows {
 		if deref(row.Name) == "pi.session.start" {
@@ -355,15 +344,6 @@ func TestChunkedBodies(t *testing.T) {
 	sessions := map[string]summary.SessionSummary{}
 	for _, item := range report.Sessions {
 		sessions[item.SessionID] = item
-	}
-	oc := sessions["ses_sampleopencode0001"]
-	if oc.Tool != "opencode" {
-		t.Fatal(oc.Tool)
-	}
-	in, _ := oc.Tokens.Get("input_tokens")
-	out, _ := oc.Tokens.Get("output_tokens")
-	if in != 5601+5822 || out != 306 || oc.Logs != 0 {
-		t.Fatalf("opencode tokens %v logs %d", oc.Tokens, oc.Logs)
 	}
 	pi := sessions["2026-01-01T00-00-00-000Z_sample-pi-session"]
 	if pi.Tool != "pi" || pi.Metrics != 6 || pi.Logs != 2 {

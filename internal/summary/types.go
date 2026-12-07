@@ -1,6 +1,6 @@
 // Package summary turns collected telemetry into one block per session.
 //
-// Claude Code, Codex, OpenCode, and Pi do not emit the same signals. Every
+// Claude Code, Codex, Qwen Code, Grok Build, and Pi do not emit the same signals. Every
 // number names the signal it came from. A signal that did not arrive is
 // listed as missing, with the reason when the telemetry itself explains it.
 package summary
@@ -189,18 +189,36 @@ type BudgetStatus struct {
 	Reason      string `json:"reason,omitempty"`
 }
 
-// CostPerAccepted is computed cost divided by the number of merged outcomes.
-// Status "unknown" leaves USD empty.
-type CostPerAccepted struct {
-	Status           string `json:"status"`
-	USD              string `json:"usd,omitempty"`
-	Reason           string `json:"reason,omitempty"`
-	Note             string `json:"note,omitempty"`
-	AcceptedOutcomes int    `json:"accepted_outcomes,omitempty"`
-	AcceptedCostUSD  string `json:"accepted_cost_usd,omitempty"`
-	Sessions         int    `json:"sessions"`
-	UnknownCost      int    `json:"unknown_cost"`
-	UnknownOutcome   int    `json:"unknown_outcome"`
+// MergedSessionCost is the computed cost of sessions whose linked pull
+// request merged, divided by how many such sessions there are.
+// Policy is "merged_pr": a session counts when that pull request is merged.
+// It is set whenever the value is produced.
+//
+// Status "known" means every merged session has a known cost. USD is that
+// quotient (the same number as before this field was renamed).
+// MergedSessions is the count and MergedCostUSD is the sum.
+// Status "partial" means at least one merged session has an unknown cost,
+// every outcome is known, and the same commit is not linked twice. USD is
+// empty, PartialUSD is the sum of the known costs, and UnknownCount is how
+// many merged sessions have no price.
+// Status "none" means sessions exist and every outcome is known, but nothing
+// merged. The reason is "no merged sessions". Nothing is divided by zero.
+// Status "unknown" is everything else: no sessions, an unknown outcome, a
+// duplicate commit, or a non-decimal cost. USD is empty unless Status is
+// "known". This number is not yet checked against a verdict.
+type MergedSessionCost struct {
+	Status         string `json:"status"`
+	USD            string `json:"usd,omitempty"`
+	Reason         string `json:"reason,omitempty"`
+	Note           string `json:"note,omitempty"`
+	Policy         string `json:"policy"`
+	MergedSessions int    `json:"merged_sessions,omitempty"`
+	MergedCostUSD  string `json:"merged_cost_usd,omitempty"`
+	PartialUSD     string `json:"partial_usd,omitempty"`
+	UnknownCount   int    `json:"unknown_count"`
+	Sessions       int    `json:"sessions"`
+	UnknownCost    int    `json:"unknown_cost"`
+	UnknownOutcome int    `json:"unknown_outcome"`
 }
 
 // Unattributed is records that could not be joined to exactly one session.
@@ -215,9 +233,9 @@ type Unattributed struct {
 
 // Report is the full summary.
 type Report struct {
-	Sessions        []SessionSummary `json:"sessions"`
-	Unattributed    []Unattributed   `json:"unattributed"`
-	CostPerAccepted *CostPerAccepted `json:"cost_per_accepted_outcome,omitempty"`
+	Sessions          []SessionSummary   `json:"sessions"`
+	Unattributed      []Unattributed     `json:"unattributed"`
+	MergedSessionCost *MergedSessionCost `json:"merged_session_cost,omitempty"`
 	// Budget is set only when a budget file was passed in. Nil leaves the
 	// report identical to a report with no budget configured.
 	Budget *BudgetStatus `json:"budget,omitempty"`

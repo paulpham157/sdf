@@ -15,7 +15,7 @@ func cloneReport(r summary.Report) summary.Report {
 	out := r
 	out.Sessions = cloneSlice(r.Sessions, cloneSession)
 	out.Unattributed = cloneSlice(r.Unattributed, cloneUnattributed)
-	out.CostPerAccepted = cloneVal(r.CostPerAccepted)
+	out.MergedSessionCost = cloneVal(r.MergedSessionCost)
 	out.Budget = cloneVal(r.Budget)
 	return out
 }

@@ -1,0 +1,1634 @@
+{
+  "description": "Official vendor list prices per 1M tokens (USD) used by tools/pricingaudit. Each entry cites its source page and retrieval date. Do not edit prices without re-checking the page.",
+  "retrieved": "2026-12-07",
+  "entries": [
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Fable 5.2",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-fable-5.2"
+      ],
+      "input": 8,
+      "output": 40,
+      "cache_read": 0.2
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Fable 5.2 (Batch API)",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-fable-5.2:batch"
+      ],
+      "input": 4,
+      "output": 20,
+      "note": "Batch API: 50% off input and output; page gives no batch cache-read rate"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Fable 5.1",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-fable-5.1"
+      ],
+      "input": 10,
+      "output": 50,
+      "cache_read": 0.25
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Fable 5.1 (Batch API)",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-fable-5.1:batch"
+      ],
+      "input": 5,
+      "output": 25,
+      "note": "Batch API: 50% off input and output; page gives no batch cache-read rate"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Fable 5",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-fable-5"
+      ],
+      "input": 10,
+      "output": 50,
+      "cache_read": 1
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Fable 5 (Batch API)",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-fable-5:batch"
+      ],
+      "input": 5,
+      "output": 25,
+      "note": "Batch API: 50% off input and output; page gives no batch cache-read rate"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Opus 5.5",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-opus-5.5"
+      ],
+      "input": 4,
+      "output": 20,
+      "cache_read": 0.2
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Opus 5.5 (Batch API)",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-opus-5.5:batch"
+      ],
+      "input": 2,
+      "output": 10,
+      "note": "Batch API: 50% off input and output; page gives no batch cache-read rate"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Opus 5",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-opus-5"
+      ],
+      "input": 5,
+      "output": 25,
+      "cache_read": 0.5
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Opus 5 (Batch API)",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-opus-5:batch"
+      ],
+      "input": 2.5,
+      "output": 12.5,
+      "note": "Batch API: 50% off input and output; page gives no batch cache-read rate"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Opus 4.8",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-opus-4.8"
+      ],
+      "input": 5,
+      "output": 25,
+      "cache_read": 0.5
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Opus 4.8 (Batch API)",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-opus-4.8:batch"
+      ],
+      "input": 2.5,
+      "output": 12.5,
+      "note": "Batch API: 50% off input and output; page gives no batch cache-read rate"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Opus 4.7",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-opus-4.7"
+      ],
+      "input": 5,
+      "output": 25,
+      "cache_read": 0.5
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Opus 4.7 (Batch API)",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-opus-4.7:batch"
+      ],
+      "input": 2.5,
+      "output": 12.5,
+      "note": "Batch API: 50% off input and output; page gives no batch cache-read rate"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Opus 4.6",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-opus-4.6"
+      ],
+      "input": 5,
+      "output": 25,
+      "cache_read": 0.5
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Opus 4.6 (Batch API)",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-opus-4.6:batch"
+      ],
+      "input": 2.5,
+      "output": 12.5,
+      "note": "Batch API: 50% off input and output; page gives no batch cache-read rate"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Opus 4.5",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-opus-4.5"
+      ],
+      "input": 5,
+      "output": 25,
+      "cache_read": 0.5
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Opus 4.5 (Batch API)",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-opus-4.5:batch"
+      ],
+      "input": 2.5,
+      "output": 12.5,
+      "note": "Batch API: 50% off input and output; page gives no batch cache-read rate"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Opus 4.1",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-opus-4.1"
+      ],
+      "input": 15,
+      "output": 75,
+      "cache_read": 1.5
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Opus 4.1 (Batch API)",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-opus-4.1:batch"
+      ],
+      "input": 7.5,
+      "output": 37.5,
+      "note": "Batch API: 50% off input and output; page gives no batch cache-read rate"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Sonnet 5.5",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-sonnet-5.5"
+      ],
+      "input": 2,
+      "output": 10,
+      "cache_read": 0.1
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Sonnet 5.5 (Batch API)",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-sonnet-5.5:batch"
+      ],
+      "input": 1,
+      "output": 5,
+      "note": "Batch API: 50% off input and output; page gives no batch cache-read rate"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Sonnet 5",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-sonnet-5"
+      ],
+      "input": 2,
+      "output": 10,
+      "cache_read": 0.2
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Sonnet 5 (Batch API)",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-sonnet-5:batch"
+      ],
+      "input": 1,
+      "output": 5,
+      "note": "Batch API: 50% off input and output; page gives no batch cache-read rate"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Sonnet 4.6",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-sonnet-4.6"
+      ],
+      "input": 3,
+      "output": 15,
+      "cache_read": 0.3
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Sonnet 4.6 (Batch API)",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-sonnet-4.6:batch"
+      ],
+      "input": 1.5,
+      "output": 7.5,
+      "note": "Batch API: 50% off input and output; page gives no batch cache-read rate"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Sonnet 4.5",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-sonnet-4.5"
+      ],
+      "input": 3,
+      "output": 15,
+      "cache_read": 0.3
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Sonnet 4.5 (Batch API)",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-sonnet-4.5:batch"
+      ],
+      "input": 1.5,
+      "output": 7.5,
+      "note": "Batch API: 50% off input and output; page gives no batch cache-read rate"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Haiku 5.5 (prompts up to 100k tokens)",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-haiku-5.5"
+      ],
+      "input": 0.1,
+      "output": 0.5,
+      "cache_read": 0.01
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Haiku 5.5 (prompts up to 100k tokens) (Batch API)",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-haiku-5.5:batch"
+      ],
+      "input": 0.05,
+      "output": 0.25,
+      "note": "Batch API: 50% off input and output; page gives no batch cache-read rate"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Haiku 4.5",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-haiku-4.5"
+      ],
+      "input": 1,
+      "output": 5,
+      "cache_read": 0.1
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "Claude Haiku 4.5 (Batch API)",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "anthropic/claude-haiku-4.5:batch"
+      ],
+      "input": 0.5,
+      "output": 2.5,
+      "note": "Batch API: 50% off input and output; page gives no batch cache-read rate"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6-astra",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-6-astra"
+      ],
+      "input": 10,
+      "output": 50,
+      "cache_read": 1,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6-astra (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-6-astra:batch"
+      ],
+      "input": 5,
+      "output": 25,
+      "cache_read": 0.5,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6.1-sol",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-6.1-sol"
+      ],
+      "input": 2,
+      "output": 10,
+      "cache_read": 0.1,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6.1-sol (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-6.1-sol:batch"
+      ],
+      "input": 1,
+      "output": 5,
+      "cache_read": 0.05,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6.1-terra",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-6.1-terra"
+      ],
+      "input": 1,
+      "output": 5,
+      "cache_read": 0.05,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6.1-terra (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-6.1-terra:batch"
+      ],
+      "input": 0.5,
+      "output": 2.5,
+      "cache_read": 0.025,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6-luna",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-6-luna"
+      ],
+      "input": 0.1,
+      "output": 0.5,
+      "cache_read": 0.01,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6-luna (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-6-luna:batch"
+      ],
+      "input": 0.05,
+      "output": 0.25,
+      "cache_read": 0.005,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6-sol",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-6-sol"
+      ],
+      "input": 2,
+      "output": 10,
+      "cache_read": 0.2,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6-sol (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-6-sol:batch"
+      ],
+      "input": 1,
+      "output": 5,
+      "cache_read": 0.1,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.6-sol",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.6-sol"
+      ],
+      "input": 5,
+      "output": 30,
+      "cache_read": 0.5,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.6-sol (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.6-sol:batch"
+      ],
+      "input": 2.5,
+      "output": 15,
+      "cache_read": 0.25,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.6-terra",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.6-terra"
+      ],
+      "input": 2,
+      "output": 12,
+      "cache_read": 0.2,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.6-terra (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.6-terra:batch"
+      ],
+      "input": 1,
+      "output": 6,
+      "cache_read": 0.1,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.6-luna",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.6-luna"
+      ],
+      "input": 0.2,
+      "output": 1.2,
+      "cache_read": 0.02,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.6-luna (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.6-luna:batch"
+      ],
+      "input": 0.1,
+      "output": 0.6,
+      "cache_read": 0.01,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.5",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.5"
+      ],
+      "input": 5,
+      "output": 30,
+      "cache_read": 0.5,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.5 (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.5:batch"
+      ],
+      "input": 2.5,
+      "output": 15,
+      "cache_read": 0.25,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.5-pro",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.5-pro"
+      ],
+      "input": 30,
+      "output": 180,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.5-pro (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.5-pro:batch"
+      ],
+      "input": 15,
+      "output": 90,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.4",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.4"
+      ],
+      "input": 2.5,
+      "output": 15,
+      "cache_read": 0.25,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.4 (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.4:batch"
+      ],
+      "input": 1.25,
+      "output": 7.5,
+      "cache_read": 0.13,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.4-pro",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.4-pro"
+      ],
+      "input": 30,
+      "output": 180,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.4-pro (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.4-pro:batch"
+      ],
+      "input": 15,
+      "output": 90,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.4-mini",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.4-mini"
+      ],
+      "input": 0.75,
+      "output": 4.5,
+      "cache_read": 0.075,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.4-mini (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.4-mini:batch"
+      ],
+      "input": 0.375,
+      "output": 2.25,
+      "cache_read": 0.0375,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.4-nano",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.4-nano"
+      ],
+      "input": 0.2,
+      "output": 1.25,
+      "cache_read": 0.02,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.4-nano (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.4-nano:batch"
+      ],
+      "input": 0.1,
+      "output": 0.625,
+      "cache_read": 0.01,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.2",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.2"
+      ],
+      "input": 1.75,
+      "output": 14,
+      "cache_read": 0.175,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.2 (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.2:batch"
+      ],
+      "input": 0.875,
+      "output": 7,
+      "cache_read": 0.0875,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.2-pro",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.2-pro"
+      ],
+      "input": 21,
+      "output": 168,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.2-pro (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.2-pro:batch"
+      ],
+      "input": 10.5,
+      "output": 84,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.1",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.1"
+      ],
+      "input": 1.25,
+      "output": 10,
+      "cache_read": 0.125,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5.1 (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5.1:batch"
+      ],
+      "input": 0.625,
+      "output": 5,
+      "cache_read": 0.0625,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5"
+      ],
+      "input": 1.25,
+      "output": 10,
+      "cache_read": 0.125,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5 (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5:batch"
+      ],
+      "input": 0.625,
+      "output": 5,
+      "cache_read": 0.0625,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5-mini",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5-mini"
+      ],
+      "input": 0.25,
+      "output": 2,
+      "cache_read": 0.025,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5-mini (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5-mini:batch"
+      ],
+      "input": 0.125,
+      "output": 1,
+      "cache_read": 0.0125,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5-nano",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5-nano"
+      ],
+      "input": 0.05,
+      "output": 0.4,
+      "cache_read": 0.005,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5-nano (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5-nano:batch"
+      ],
+      "input": 0.025,
+      "output": 0.2,
+      "cache_read": 0.0025,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5-pro",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5-pro"
+      ],
+      "input": 15,
+      "output": 120,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-5-pro (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-5-pro:batch"
+      ],
+      "input": 7.5,
+      "output": 60,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-4.1",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-4.1"
+      ],
+      "input": 2,
+      "output": 8,
+      "cache_read": 0.5,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-4.1 (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-4.1:batch"
+      ],
+      "input": 1,
+      "output": 4,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-4.1-mini",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-4.1-mini"
+      ],
+      "input": 0.4,
+      "output": 1.6,
+      "cache_read": 0.1,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-4.1-mini (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-4.1-mini:batch"
+      ],
+      "input": 0.2,
+      "output": 0.8,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-4o",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-4o"
+      ],
+      "input": 2.5,
+      "output": 10,
+      "cache_read": 1.25,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-4o (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-4o:batch"
+      ],
+      "input": 1.25,
+      "output": 5,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-4o-mini",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-4o-mini"
+      ],
+      "input": 0.15,
+      "output": 0.6,
+      "cache_read": 0.075,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-4o-mini (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/gpt-4o-mini:batch"
+      ],
+      "input": 0.075,
+      "output": 0.3,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "o3-pro",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/o3-pro"
+      ],
+      "input": 20,
+      "output": 80,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "o3",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/o3"
+      ],
+      "input": 2,
+      "output": 8,
+      "cache_read": 0.5,
+      "note": "short-context (<=272K) standard tier"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "o3 (Batch)",
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "openai/o3:batch"
+      ],
+      "input": 1,
+      "output": 4,
+      "note": "short-context batch tier"
+    },
+    {
+      "vendor": "xAI",
+      "model": "grok-4.7",
+      "source_url": "https://docs.x.ai/docs/models",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "x-ai/grok-4.7"
+      ],
+      "input": 2,
+      "output": 6,
+      "cache_read": 0.5,
+      "note": "under-200k-prompt tier; >=200k tier is 2x"
+    },
+    {
+      "vendor": "xAI",
+      "model": "grok-4.6",
+      "source_url": "https://docs.x.ai/docs/models",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "x-ai/grok-4.6"
+      ],
+      "input": 2,
+      "output": 6,
+      "cache_read": 0.5,
+      "note": "under-200k-prompt tier; >=200k tier is 2x"
+    },
+    {
+      "vendor": "xAI",
+      "model": "grok-4.5",
+      "source_url": "https://docs.x.ai/docs/models",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "x-ai/grok-4.5"
+      ],
+      "input": 2,
+      "output": 6,
+      "cache_read": 0.3,
+      "note": "under-200k-prompt tier; >=200k tier is 2x"
+    },
+    {
+      "vendor": "xAI",
+      "model": "grok-4.3",
+      "source_url": "https://docs.x.ai/docs/models",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "x-ai/grok-4.3"
+      ],
+      "input": 1.25,
+      "output": 2.5,
+      "cache_read": 0.2,
+      "note": "under-200k-prompt tier; >=200k tier is 2x"
+    },
+    {
+      "vendor": "xAI",
+      "model": "grok-4.20-0309-reasoning",
+      "source_url": "https://docs.x.ai/docs/models",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "x-ai/grok-4.20"
+      ],
+      "input": 1.25,
+      "output": 2.5,
+      "cache_read": 0.2,
+      "note": "under-200k-prompt tier; >=200k tier is 2x"
+    },
+    {
+      "vendor": "xAI",
+      "model": "grok-4.20-multi-agent-0309",
+      "source_url": "https://docs.x.ai/docs/models",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "x-ai/grok-4.20-multi-agent"
+      ],
+      "input": 1.25,
+      "output": 2.5,
+      "cache_read": 0.2,
+      "note": "under-200k-prompt tier; >=200k tier is 2x"
+    },
+    {
+      "vendor": "Z.AI",
+      "model": "GLM-5.3",
+      "source_url": "https://docs.z.ai/guides/overview/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "z-ai/glm-5.3"
+      ],
+      "input": 1.4,
+      "output": 4.4,
+      "cache_read": 0.26
+    },
+    {
+      "vendor": "Z.AI",
+      "model": "GLM-5.3-Flash",
+      "source_url": "https://docs.z.ai/guides/overview/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "z-ai/glm-5.3-flash"
+      ],
+      "input": 0.15,
+      "output": 0.5,
+      "cache_read": 0.03
+    },
+    {
+      "vendor": "Z.AI",
+      "model": "GLM-5.3-FlashX",
+      "source_url": "https://docs.z.ai/guides/overview/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "z-ai/glm-5.3-flashx"
+      ],
+      "input": 0.37,
+      "output": 1.25,
+      "cache_read": 0.075
+    },
+    {
+      "vendor": "Z.AI",
+      "model": "GLM-5.3-FlashX-Legal",
+      "source_url": "https://docs.z.ai/guides/overview/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "z-ai/glm-5.3-flashx-legal"
+      ],
+      "input": 0.37,
+      "output": 1.25,
+      "cache_read": 0.075
+    },
+    {
+      "vendor": "Z.AI",
+      "model": "GLM-5.2",
+      "source_url": "https://docs.z.ai/guides/overview/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "z-ai/glm-5.2"
+      ],
+      "input": 1.4,
+      "output": 4.4,
+      "cache_read": 0.26
+    },
+    {
+      "vendor": "Z.AI",
+      "model": "GLM-5.1",
+      "source_url": "https://docs.z.ai/guides/overview/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "z-ai/glm-5.1"
+      ],
+      "input": 1.4,
+      "output": 4.4,
+      "cache_read": 0.26
+    },
+    {
+      "vendor": "Z.AI",
+      "model": "GLM-5",
+      "source_url": "https://docs.z.ai/guides/overview/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "z-ai/glm-5"
+      ],
+      "input": 1,
+      "output": 3.2,
+      "cache_read": 0.2
+    },
+    {
+      "vendor": "Z.AI",
+      "model": "GLM-4.7",
+      "source_url": "https://docs.z.ai/guides/overview/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "z-ai/glm-4.7"
+      ],
+      "input": 0.6,
+      "output": 2.2,
+      "cache_read": 0.11
+    },
+    {
+      "vendor": "Z.AI",
+      "model": "GLM-4.6",
+      "source_url": "https://docs.z.ai/guides/overview/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "z-ai/glm-4.6"
+      ],
+      "input": 0.6,
+      "output": 2.2,
+      "cache_read": 0.11
+    },
+    {
+      "vendor": "Z.AI",
+      "model": "GLM-4.5",
+      "source_url": "https://docs.z.ai/guides/overview/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "z-ai/glm-4.5"
+      ],
+      "input": 0.6,
+      "output": 2.2,
+      "cache_read": 0.11
+    },
+    {
+      "vendor": "Z.AI",
+      "model": "GLM-4.5-Air",
+      "source_url": "https://docs.z.ai/guides/overview/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "z-ai/glm-4.5-air"
+      ],
+      "input": 0.2,
+      "output": 1.1,
+      "cache_read": 0.03
+    },
+    {
+      "vendor": "Z.AI",
+      "model": "GLM-4.6V",
+      "source_url": "https://docs.z.ai/guides/overview/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "z-ai/glm-4.6v"
+      ],
+      "input": 0.3,
+      "output": 0.9,
+      "cache_read": 0.05
+    },
+    {
+      "vendor": "Z.AI",
+      "model": "GLM-4.5V",
+      "source_url": "https://docs.z.ai/guides/overview/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "z-ai/glm-4.5v"
+      ],
+      "input": 0.6,
+      "output": 1.8,
+      "cache_read": 0.11
+    },
+    {
+      "vendor": "DeepSeek",
+      "model": "DeepSeek-V4.1-Flash-1017 (deepseek-flash)",
+      "source_url": "https://api-docs.deepseek.com/quick_start/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "deepseek/deepseek-v4.1-flash-1017",
+        "deepseek/deepseek-v4.1-flash"
+      ],
+      "input": 0.15,
+      "output": 0.6,
+      "cache_read": 0.003,
+      "note": "Peak 01:00-04:00 and 06:00-10:00 UTC Mon-Fri excl. Chinese public holidays; off-peak is half the peak rate",
+      "variants": [
+        {
+          "label": "off-peak",
+          "kind": "peak_offpeak",
+          "input": 0.15,
+          "cache_read": 0.003,
+          "output": 0.6
+        },
+        {
+          "label": "peak",
+          "kind": "peak_offpeak",
+          "input": 0.3,
+          "cache_read": 0.006,
+          "output": 1.2
+        }
+      ]
+    },
+    {
+      "vendor": "DeepSeek",
+      "model": "deepseek-v4-flash (legacy name, served and billed as V4.1-Flash)",
+      "source_url": "https://api-docs.deepseek.com/quick_start/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "deepseek/deepseek-v4-flash",
+        "deepseek/deepseek-v4-flash-vision-exp"
+      ],
+      "input": 0.15,
+      "output": 0.6,
+      "cache_read": 0.003,
+      "note": "Page footnote 1: legacy names are served by V4.1-Flash-1017 and billed at the Flash price. Peak 01:00-04:00 and 06:00-10:00 UTC Mon-Fri excl. Chinese public holidays; off-peak is half the peak rate",
+      "variants": [
+        {
+          "label": "off-peak",
+          "kind": "peak_offpeak",
+          "input": 0.15,
+          "cache_read": 0.003,
+          "output": 0.6
+        },
+        {
+          "label": "peak",
+          "kind": "peak_offpeak",
+          "input": 0.3,
+          "cache_read": 0.006,
+          "output": 1.2
+        }
+      ]
+    },
+    {
+      "vendor": "DeepSeek",
+      "model": "DeepSeek-V4-Pro-0813",
+      "source_url": "https://api-docs.deepseek.com/quick_start/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "deepseek/deepseek-v4-pro-0813",
+        "deepseek/deepseek-v4-pro"
+      ],
+      "input": 0.66,
+      "output": 1.98,
+      "cache_read": 0.022,
+      "note": "Peak 01:00-04:00 and 06:00-10:00 UTC Mon-Fri excl. Chinese public holidays; off-peak is half the peak rate",
+      "variants": [
+        {
+          "label": "off-peak",
+          "kind": "peak_offpeak",
+          "input": 0.66,
+          "cache_read": 0.022,
+          "output": 1.98
+        },
+        {
+          "label": "peak",
+          "kind": "peak_offpeak",
+          "input": 1.32,
+          "cache_read": 0.044,
+          "output": 3.96
+        }
+      ]
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-4-argon",
+      "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "google/gemini-4-argon"
+      ],
+      "input": 4,
+      "output": 20,
+      "cache_read": 0.2,
+      "note": "paid tier, standard, text/image/video input, <=200k prompt where tiered"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-3.5-flash-lite",
+      "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "google/gemini-3.5-flash-lite"
+      ],
+      "input": 0.3,
+      "output": 2.5,
+      "cache_read": 0.03,
+      "note": "paid tier, standard, text/image/video input, <=200k prompt where tiered"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-3.1-flash-lite",
+      "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "google/gemini-3.1-flash-lite",
+        "google/gemini-3.1-flash-lite-preview"
+      ],
+      "input": 0.25,
+      "output": 1.5,
+      "cache_read": 0.025,
+      "note": "paid tier, standard, text/image/video input, <=200k prompt where tiered"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-3.1-pro-preview",
+      "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "google/gemini-3.1-pro-preview",
+        "google/gemini-3.1-pro-preview-customtools"
+      ],
+      "input": 2,
+      "output": 12,
+      "cache_read": 0.2,
+      "note": "paid tier, standard, text/image/video input, <=200k prompt where tiered"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-3-flash-preview",
+      "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "google/gemini-3-flash-preview"
+      ],
+      "input": 0.5,
+      "output": 3,
+      "cache_read": 0.05,
+      "note": "paid tier, standard, text/image/video input, <=200k prompt where tiered"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-2.5-flash-lite",
+      "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "google/gemini-2.5-flash-lite"
+      ],
+      "input": 0.1,
+      "output": 0.4,
+      "cache_read": 0.01,
+      "note": "paid tier, standard, text/image/video input, <=200k prompt where tiered"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-3.1-flash-image",
+      "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "google/gemini-3.1-flash-image",
+        "google/gemini-3.1-flash-image-preview"
+      ],
+      "input": 0.5,
+      "output": 3,
+      "note": "paid tier, standard, text/image/video input, <=200k prompt where tiered"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-3.1-flash-lite-image",
+      "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "google/gemini-3.1-flash-lite-image"
+      ],
+      "input": 0.25,
+      "output": 1.5,
+      "note": "paid tier, standard, text/image/video input, <=200k prompt where tiered"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-3-pro-image",
+      "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "google/gemini-3-pro-image",
+        "google/gemini-3-pro-image-preview"
+      ],
+      "input": 2,
+      "output": 12,
+      "note": "paid tier, standard, text/image/video input, <=200k prompt where tiered"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-nano-banana-2.1",
+      "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "google/gemini-nano-banana-2.1"
+      ],
+      "input": 1.5,
+      "output": 7.5,
+      "note": "paid tier, standard, text/image/video input, <=200k prompt where tiered"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-omni-1.1-flash",
+      "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "google/gemini-omni-1.1-flash"
+      ],
+      "input": 1.5,
+      "output": 9,
+      "note": "paid tier, standard, text/image/video input, <=200k prompt where tiered"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-omni-1.2-flash",
+      "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "google/gemini-omni-1.2-flash"
+      ],
+      "input": 1.5,
+      "output": 9,
+      "note": "paid tier, standard, text/image/video input, <=200k prompt where tiered"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-3.8-flash",
+      "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "google/gemini-3.8-flash"
+      ],
+      "input": 0.75,
+      "output": 3.75,
+      "cache_read": 0.075,
+      "note": "Promotional price through 2026-12-31, doubles from 2027-01-01",
+      "variants": [
+        {
+          "label": "through 2026-12-31",
+          "kind": "scheduled_change",
+          "input": 0.75,
+          "cache_read": 0.075,
+          "output": 3.75
+        },
+        {
+          "label": "from 2027-01-01",
+          "kind": "scheduled_change",
+          "input": 1.5,
+          "cache_read": 0.15,
+          "output": 7.5
+        }
+      ]
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-3.6-flash",
+      "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "google/gemini-3.6-flash"
+      ],
+      "input": 0.75,
+      "output": 3.75,
+      "cache_read": 0.075,
+      "note": "Promotional price through 2026-12-31, doubles from 2027-01-01",
+      "variants": [
+        {
+          "label": "through 2026-12-31",
+          "kind": "scheduled_change",
+          "input": 0.75,
+          "cache_read": 0.075,
+          "output": 3.75
+        },
+        {
+          "label": "from 2027-01-01",
+          "kind": "scheduled_change",
+          "input": 1.5,
+          "cache_read": 0.15,
+          "output": 7.5
+        }
+      ]
+    },
+    {
+      "vendor": "MiniMax",
+      "model": "MiniMax-M3 (<=512k input, standard)",
+      "source_url": "https://platform.minimax.io/docs/guides/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "minimax/minimax-m3"
+      ],
+      "input": 0.3,
+      "output": 1.2,
+      "cache_read": 0.06,
+      "note": "Page shows $0.60 struck to $0.30 as 'Permanent 50% off'; the discounted rate is used"
+    },
+    {
+      "vendor": "MiniMax",
+      "model": "MiniMax-M3.1-Flash",
+      "source_url": "https://platform.minimax.io/docs/guides/pricing",
+      "retrieved": "2026-12-07",
+      "ids": [
+        "minimax/minimax-m3.1-flash"
+      ],
+      "input": 0.15,
+      "output": 0.6,
+      "cache_read": 0.015
+    }
+  ],
+  "no_source_reasons": {
+    "qwen/": "Alibaba Model Studio price page (https://www.alibabacloud.com/help/en/model-studio/model-pricing) is region- and input-tier-specific and was not mapped to OpenRouter ids; open-weight Qwen sizes have no first-party API price",
+    "moonshotai/": "Moonshot/Kimi price tables (https://platform.kimi.ai/docs/pricing/chat) are rendered client-side and came back empty from a plain fetch",
+    "mistralai/": "https://mistral.ai/pricing lists consumer plans only in the static page; API per-token rates were not readable",
+    "amazon/": "https://aws.amazon.com/nova/pricing/ shows unresolved price placeholders in a plain fetch",
+    "~": "Floating 'latest' alias; has no vendor price of its own"
+  },
+  "default_no_source_reason": "No first-party price page was checked for this id (third-party hosted open weights, a vendor not covered, or a model absent from the vendor page)"
+}

@@ -2,7 +2,7 @@
 
 A local OpenTelemetry collector and decision ledger for coding agents.
 
-The distinctive figure is cost per accepted outcome. SDF links each
+The distinctive figure is merged session cost. SDF links each
 agent's OTLP traces to commits, and with `--github` to the pull
 requests for those commits and whether they merged or were closed
 without merging. Without `--github`, accepted stays unknown. That
@@ -41,7 +41,7 @@ and serves the UI at <http://127.0.0.1:4320/>. Leave it running. In
 another terminal:
 
 ```bash
-sdf init claude-code --write   # or codex, opencode, pi, qwen, grok, gemini, copilot
+sdf init claude-code --write   # or codex, pi, qwen, grok
 sdf init --check
 ```
 

@@ -11,16 +11,16 @@ import (
 
 func TestErrorStatusMarksTheTreeAndFailsAToolCallWithoutAFlag(t *testing.T) {
 	tool := record.Record{
-		Signal: "traces", ServiceName: record.Str("opencode"), SessionID: record.Str("s"),
-		Name: record.Str("Tool.execute"), SpanID: record.Str("tool"),
+		Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str("s"),
+		Name: record.Str("execute_tool write"), SpanID: record.Str("tool"),
 		StartUnixNano: record.Int64(0), EndUnixNano: record.Int64(1_000_000),
 		StatusCode: "ERROR", StatusMessage: record.Str("write failed"),
 		Attributes: map[string]any{"gen_ai.tool.name": "write", "gen_ai.tool.call.id": "call_1"},
 		Resource:   map[string]any{},
 	}
 	parent := record.Record{
-		Signal: "traces", ServiceName: record.Str("opencode"), SessionID: record.Str("s"),
-		Name: record.Str("SessionStep.attempt"), SpanID: record.Str("step"),
+		Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str("s"),
+		Name: record.Str("pi.turn"), SpanID: record.Str("step"),
 		StartUnixNano: record.Int64(0), EndUnixNano: record.Int64(2_000_000),
 		StatusCode: "ERROR", StatusMessage: record.Str("turn failed"),
 		Attributes: map[string]any{}, Resource: map[string]any{},
@@ -28,7 +28,7 @@ func TestErrorStatusMarksTheTreeAndFailsAToolCallWithoutAFlag(t *testing.T) {
 	tool.ParentSpanID = record.Str("step")
 	report := Summarize([]record.Record{parent, tool}, false)
 	session := report.Sessions[0]
-	if session.Spans[0].Name != "SessionStep.attempt" || session.Spans[0].StatusCode != "ERROR" {
+	if session.Spans[0].Name != "pi.turn" || session.Spans[0].StatusCode != "ERROR" {
 		t.Fatalf("%+v", session.Spans[0])
 	}
 	if session.Spans[0].Success != nil {
@@ -43,7 +43,7 @@ func TestErrorStatusMarksTheTreeAndFailsAToolCallWithoutAFlag(t *testing.T) {
 		t.Fatalf("%+v", child)
 	}
 	text := Format(report)
-	if !strings.Contains(text, "SessionStep.attempt 2ms status=ERROR (turn failed)") {
+	if !strings.Contains(text, "pi.turn 2ms status=ERROR (turn failed)") {
 		t.Fatalf("%s", text)
 	}
 	if !strings.Contains(text, "status=ERROR (write failed)") || !strings.Contains(text, "success=false (traces status)") {
@@ -118,8 +118,8 @@ func TestUnsetStatusIsTheDefault(t *testing.T) {
 func TestSpanErrorTypeIsShownOnceInTheTree(t *testing.T) {
 	span := func(id, msg, typ string) record.Record {
 		return record.Record{
-			Signal: "traces", ServiceName: record.Str("opencode"), SessionID: record.Str("s"),
-			Name: record.Str("Tool.execute"), SpanID: record.Str(id),
+			Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str("s"),
+			Name: record.Str("execute_tool"), SpanID: record.Str(id),
 			StartUnixNano: record.Int64(0), EndUnixNano: record.Int64(1_000_000),
 			StatusCode: "ERROR", StatusMessage: record.Str(msg),
 			Attributes: map[string]any{"exception.type": typ, "gen_ai.tool.call.id": id}, Resource: map[string]any{},
@@ -145,8 +145,8 @@ func TestSpanErrorTypeIsShownOnceInTheTree(t *testing.T) {
 func TestErrorTypeIsOnlyAToken(t *testing.T) {
 	span := func(id string, typ any) record.Record {
 		return record.Record{
-			Signal: "traces", ServiceName: record.Str("opencode"), SessionID: record.Str("s"),
-			Name: record.Str("Tool.execute"), SpanID: record.Str(id),
+			Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str("s"),
+			Name: record.Str("execute_tool"), SpanID: record.Str(id),
 			StartUnixNano: record.Int64(0), EndUnixNano: record.Int64(1_000_000),
 			StatusCode: "ERROR",
 			Attributes: map[string]any{"error.type": typ, "gen_ai.tool.call.id": id}, Resource: map[string]any{},

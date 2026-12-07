@@ -25,7 +25,7 @@ func TestGzipJSONAndProtobuf(t *testing.T) {
 	base, db := start(t)
 	// The status message is error text, dropped unless content is kept.
 	db.KeepContent(func(record.Record) bool { return true })
-	trace := []byte(`{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"opencode"}},{"key":"sdf.fixture","value":{"stringValue":"sample"}}]},"scopeSpans":[{"spans":[{"name":"Tool.execute","traceId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","spanId":"bbbbbbbbbbbbbbbb","startTimeUnixNano":"1000000","endTimeUnixNano":"2000000","status":{"code":"STATUS_CODE_ERROR","message":"write failed"},"attributes":[{"key":"session.id","value":{"stringValue":"gzip-session"}},{"key":"gen_ai.tool.name","value":{"stringValue":"write"}},{"key":"gen_ai.tool.call.id","value":{"stringValue":"call_gz"}}]}]}]}]}`)
+	trace := []byte(`{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"pi"}},{"key":"sdf.fixture","value":{"stringValue":"sample"}}]},"scopeSpans":[{"spans":[{"name":"execute_tool","traceId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","spanId":"bbbbbbbbbbbbbbbb","startTimeUnixNano":"1000000","endTimeUnixNano":"2000000","status":{"code":"STATUS_CODE_ERROR","message":"write failed"},"attributes":[{"key":"session.id","value":{"stringValue":"gzip-session"}},{"key":"gen_ai.tool.name","value":{"stringValue":"write"}},{"key":"gen_ai.tool.call.id","value":{"stringValue":"call_gz"}}]}]}]}]}`)
 	resp := postEncoded(t, base+"/v1/traces", "application/json", gzipBytes(t, trace), "gzip")
 	if resp.status != 200 || resp.body != "{}" {
 		t.Fatalf("json gzip %+v", resp)
@@ -43,7 +43,7 @@ func TestGzipJSONAndProtobuf(t *testing.T) {
 	rows := mustLoad(t, db)
 	found := false
 	for _, row := range rows {
-		if deref(row.Name) != "Tool.execute" {
+		if deref(row.Name) != "execute_tool" {
 			continue
 		}
 		found = true
