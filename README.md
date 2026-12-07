@@ -98,7 +98,10 @@ Without `--write`, `sdf init` only prints the exporter settings.
 
 The tools do not emit the same signals. A field the summary cannot find
 is reported as not present. Computed cost comes from the token counts
-the summary already derived and a price table copied from OpenRouter.
+the summary already derived. The price uses the official vendor rate when
+that vendor publishes one rate, OpenRouter's cheapest-endpoint rate when
+no first-party price exists, and is unknown when the vendor publishes
+peak and off-peak rates or the sources disagree.
 
 | Agent | Notes |
 | --- | --- |

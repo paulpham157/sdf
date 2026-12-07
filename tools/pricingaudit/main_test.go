@@ -374,8 +374,8 @@ func TestRealBundleReferenceIDsExist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.bundled == 0 || rep.withOfficial+rep.noSourceTotal() != rep.bundled {
-		t.Fatalf("bundle=%d official=%d nosource=%d", rep.bundled, rep.withOfficial, rep.noSourceTotal())
+	if rep.bundled == 0 || rep.withOfficial+rep.noSourceTotal()+len(rep.unpricedPresent) != rep.bundled {
+		t.Fatalf("bundle=%d official=%d nosource=%d unpriced=%d", rep.bundled, rep.withOfficial, rep.noSourceTotal(), len(rep.unpricedPresent))
 	}
 	under, over := rep.underOver()
 	if under+over != len(rep.mismatches) {
@@ -389,11 +389,16 @@ func TestRealBundleReferenceIDsExist(t *testing.T) {
 	if len(refIDs) == 0 {
 		t.Fatal("official.json has no ids")
 	}
+	unpriced := unpricedRefIDs(t, refPath)
 	var missing []string
 	for id := range refIDs {
-		if _, ok := bundleIDs[id]; !ok {
-			missing = append(missing, id)
+		if _, ok := bundleIDs[id]; ok {
+			continue
 		}
+		if _, ok := unpriced[id]; ok {
+			continue
+		}
+		missing = append(missing, id)
 	}
 	sort.Strings(missing)
 	if strings.Join(missing, "\n") != strings.Join(rep.absent, "\n") {
@@ -402,6 +407,19 @@ func TestRealBundleReferenceIDsExist(t *testing.T) {
 	for _, id := range rep.absent {
 		if _, ok := bundleIDs[id]; ok {
 			t.Fatalf("reference id %s is in the bundle", id)
+		}
+		if _, ok := unpriced[id]; ok {
+			t.Fatalf("unpriced id %s was reported absent", id)
+		}
+	}
+	for id := range unpriced {
+		if _, ok := bundleIDs[id]; ok {
+			t.Fatalf("unpriced id %s is priced in the bundle", id)
+		}
+		for _, absent := range rep.absent {
+			if absent == id {
+				t.Fatalf("unpriced id %s was reported absent", id)
+			}
 		}
 	}
 }
@@ -438,7 +456,7 @@ func TestFormatsAndWarning(t *testing.T) {
 	}
 
 	var stdout, stderr bytes.Buffer
-	if code := run(append(args, "-format", "text"), &stdout, &stderr); code != 0 {
+	if code := run(append(args, "-format", "text"), &stdout, &stderr); code != 1 {
 		t.Fatalf("text exit %d\n%s", code, stderr.String())
 	}
 	text := stdout.String()
@@ -474,7 +492,7 @@ func TestFormatsAndWarning(t *testing.T) {
 
 	stdout.Reset()
 	stderr.Reset()
-	if code := run(append(args, "-format", "markdown"), &stdout, &stderr); code != 0 {
+	if code := run(append(args, "-format", "markdown"), &stdout, &stderr); code != 1 {
 		t.Fatalf("markdown exit %d", code)
 	}
 	md := stdout.String()
@@ -499,7 +517,7 @@ func TestFormatsAndWarning(t *testing.T) {
 
 	stdout.Reset()
 	stderr.Reset()
-	if code := run(append(args, "-format", "json"), &stdout, &stderr); code != 0 {
+	if code := run(append(args, "-format", "json"), &stdout, &stderr); code != 1 {
 		t.Fatalf("json exit %d", code)
 	}
 	var doc outJSON
@@ -593,8 +611,8 @@ func mustAudit(t *testing.T, bundle, ref string, threshold float64) report {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.withOfficial+rep.noSourceTotal() != rep.bundled {
-		t.Fatalf("official %d + nosource %d != bundled %d", rep.withOfficial, rep.noSourceTotal(), rep.bundled)
+	if rep.withOfficial+rep.noSourceTotal()+len(rep.unpricedPresent) != rep.bundled {
+		t.Fatalf("official %d + nosource %d + unpriced %d != bundled %d", rep.withOfficial, rep.noSourceTotal(), len(rep.unpricedPresent), rep.bundled)
 	}
 	under, over := rep.underOver()
 	if under+over != len(rep.mismatches) {
@@ -673,6 +691,166 @@ func idSet(t *testing.T, path string, bundle bool) map[string]struct{} {
 		t.Fatal(err)
 	}
 	for _, e := range rf.Entries {
+		for _, id := range e.IDs {
+			out[id] = struct{}{}
+		}
+	}
+	return out
+}
+
+func TestExitCodes(t *testing.T) {
+	within := `{
+		"models": [
+			{"id": "m/ok", "pricing": {"prompt": "0.000001", "completion": "0.000002"}}
+		]
+	}`
+	withinRef := `{
+		"entries": [
+			{"ids": ["m/ok"], "input": 1, "output": 2, "source_url": "https://example.test/ok", "retrieved": "2026-12-07"},
+			{"ids": ["missing/plain"], "input": 1, "output": 1, "source_url": "https://example.test/m", "retrieved": "2026-12-07"}
+		]
+	}`
+	dir := writeFixture(t, within, withinRef)
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"-bundle", filepath.Join(dir, "bundle.json"), "-ref", filepath.Join(dir, "ref.json"), "-format", "text"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("within threshold exit %d\n%s\n%s", code, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "warning: reference id not in bundle: missing/plain") {
+		t.Fatalf("stderr: %s", stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "rows > threshold: 0") {
+		t.Fatalf("report:\n%s", stdout.String())
+	}
+
+	drift := `{
+		"models": [
+			{"id": "m/low", "pricing": {"prompt": "0.000001", "completion": "0.000001"}}
+		]
+	}`
+	driftRef := `{
+		"entries": [
+			{"ids": ["m/low"], "input": 8, "output": 1, "source_url": "https://example.test/low", "retrieved": "2026-12-07"}
+		]
+	}`
+	dir = writeFixture(t, drift, driftRef)
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"-bundle", filepath.Join(dir, "bundle.json"), "-ref", filepath.Join(dir, "ref.json"), "-format", "text"}, &stdout, &stderr)
+	if code != 1 {
+		t.Fatalf("drift exit %d\n%s", code, stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "id: m/low") || !strings.Contains(stdout.String(), "rows > threshold: 1") {
+		t.Fatalf("report printed before exit:\n%s", stdout.String())
+	}
+}
+
+func TestUnpricedReference(t *testing.T) {
+	bundle := `{
+		"models": [
+			{"id": "ds/back", "pricing": {"prompt": "0.00000015", "completion": "0.0000006"}},
+			{"id": "m/ok", "pricing": {"prompt": "0.000001", "completion": "0.000002"}}
+		]
+	}`
+	ref := `{
+		"entries": [
+			{"ids": ["ds/gone", "ds/back"], "unpriced": true, "input": 0.15, "output": 0.6, "source_url": "https://example.test/ds", "retrieved": "2026-12-07"},
+			{"ids": ["m/ok"], "input": 1, "output": 2, "source_url": "https://example.test/ok", "retrieved": "2026-12-07"},
+			{"ids": ["missing/plain"], "input": 1, "output": 1, "source_url": "https://example.test/m", "retrieved": "2026-12-07"}
+		]
+	}`
+	dir := writeFixture(t, bundle, ref)
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"-bundle", filepath.Join(dir, "bundle.json"), "-ref", filepath.Join(dir, "ref.json"), "-format", "text"}, &stdout, &stderr)
+	if code != 1 {
+		t.Fatalf("reappeared unpriced id exit %d\n%s\n%s", code, stdout.String(), stderr.String())
+	}
+	if strings.Contains(stderr.String(), "ds/gone") {
+		t.Fatalf("unpriced absence warned:\n%s", stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "warning: reference id not in bundle: missing/plain") {
+		t.Fatalf("plain absence: %s", stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "unpriced ids present in bundle: 1") || !strings.Contains(stdout.String(), "ds/back") {
+		t.Fatalf("report:\n%s", stdout.String())
+	}
+	if strings.Contains(stdout.String(), "ds/gone") {
+		t.Fatalf("absent unpriced id listed:\n%s", stdout.String())
+	}
+	// The reappeared row matches the documented rate, so the failure is
+	// presence, not a ratio.
+	if !strings.Contains(stdout.String(), "rows > threshold: 0") {
+		t.Fatalf("matching unpriced row was treated as a ratio drift:\n%s", stdout.String())
+	}
+
+	absentOnly := `{
+		"models": [
+			{"id": "m/ok", "pricing": {"prompt": "0.000001", "completion": "0.000002"}}
+		]
+	}`
+	dir = writeFixture(t, absentOnly, ref)
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"-bundle", filepath.Join(dir, "bundle.json"), "-ref", filepath.Join(dir, "ref.json"), "-format", "text"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("deliberately absent exit %d\n%s\n%s", code, stdout.String(), stderr.String())
+	}
+	if strings.Contains(stderr.String(), "ds/gone") || strings.Contains(stderr.String(), "ds/back") {
+		t.Fatalf("unpriced ids warned:\n%s", stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "unpriced ids present in bundle: 0") {
+		t.Fatalf("report:\n%s", stdout.String())
+	}
+}
+
+func TestRealBundleWithinThreshold(t *testing.T) {
+	const (
+		bundlePath = "../../internal/pricing/openrouter.json"
+		refPath    = "official.json"
+	)
+	rep, err := loadAndAudit(bundlePath, refPath, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.mismatches) != 0 {
+		t.Fatalf("%d rows over threshold: %v", len(rep.mismatches), idsOf(rep.mismatches))
+	}
+	if len(rep.unpricedPresent) != 0 {
+		t.Fatalf("unpriced ids priced in the bundle: %v", rep.unpricedPresent)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-bundle", bundlePath, "-ref", refPath, "-format", "text"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", code, stdout.String(), stderr.String())
+	}
+	for _, id := range []string{
+		"deepseek/deepseek-v4.1-flash",
+		"deepseek/deepseek-v4.1-flash-1017",
+		"deepseek/deepseek-v4-flash",
+		"deepseek/deepseek-v4-flash-vision-exp",
+		"deepseek/deepseek-v4-pro",
+		"deepseek/deepseek-v4-pro-0813",
+	} {
+		if strings.Contains(stderr.String(), id) {
+			t.Fatalf("unpriced id warned: %s\n%s", id, stderr.String())
+		}
+	}
+}
+
+func unpricedRefIDs(t *testing.T, path string) map[string]struct{} {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rf refFile
+	if err := json.Unmarshal(b, &rf); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]struct{}{}
+	for _, e := range rf.Entries {
+		if !e.Unpriced {
+			continue
+		}
 		for _, id := range e.IDs {
 			out[id] = struct{}{}
 		}

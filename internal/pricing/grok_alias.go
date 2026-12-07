@@ -8,8 +8,10 @@ import (
 
 // grokAliases maps a Grok Build TUI model id (`grok models`) onto a catalog
 // id for the same model when punctuation or a preview suffix differs. Entries
-// are used only after exact, openrouter/ prefix, and unique-suffix matching
-// miss, and only when the target resolves uniquely.
+// are used only after resolveDirect misses. That match is exact, then an
+// openrouter/ prefix, then an unpriced id, then a unique suffix. The target
+// is used only when it resolves uniquely. An unpriced target is refused
+// inside resolveDirect, before its suffix.
 //
 // Sources (fetched 2026-12-07):
 //
@@ -20,9 +22,11 @@ import (
 //	glm-5p3-flash: official GLM-5.3-Flash rates on
 //	  https://docs.z.ai/guides/overview/pricing ($0.15 / $0.03 / $0.50
 //	  per 1M) match the bundled z-ai/glm-5.3-flash row. The non-flash
-//	  Grok id glm-5p3 is not in this table: the bundled z-ai/glm-5.3 row
-//	  is a cheaper OpenRouter endpoint, so official rates live on the
-//	  sourced id z-ai/glm-5p3 instead.
+//	  Grok id glm-5p3 is not an alias of z-ai/glm-5.3: the catalog id is
+//	  spelled differently, so official rates for that spelling live on
+//	  the sourced id z-ai/glm-5p3. The bundled z-ai/glm-5.2 and
+//	  z-ai/glm-5.3 rows are those same official rates ($1.40 / $0.26 /
+//	  $4.40 per 1M), not a cheaper OpenRouter endpoint.
 //	gemini-3.1-pro: official Gemini API id is gemini-3.1-pro-preview
 //	  https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/3-1-pro
 //	gemini-3-flash: official Gemini API id is gemini-3-flash-preview
@@ -57,8 +61,13 @@ func dashVersionToDot(id string) string {
 	return m[1] + "-" + m[2] + "." + m[3]
 }
 
-// resolveDirect is the original exact / openrouter/ / unique-suffix match.
-// found is false only when there is no match and no ambiguity reason.
+// resolveDirect matches an exact id, then an openrouter/ prefix, then
+// refuses an unpriced OpenRouter id, then matches a unique suffix.
+// The unpriced check runs before the suffix so a different row that shares
+// the suffix cannot price a peak/off-peak id. Exact and openrouter/ prefix
+// still win, so a --prices file that contains the catalog id prices that
+// id. Alias paths call this function and get the same order.
+// found is false only when there is no match and no reason.
 func (c *Catalog) resolveDirect(reported string) (Match, string, bool) {
 	if model, ok := c.Models[reported]; ok {
 		return Match{Model: model, By: "exact", Reported: reported}, "", true
@@ -67,6 +76,9 @@ func (c *Catalog) resolveDirect(reported string) (Match, string, bool) {
 		if model, ok := c.Models[rest]; ok {
 			return Match{Model: model, By: "openrouter_prefix", Reported: reported}, "", true
 		}
+	}
+	if reason, ok := unpricedOpenRouter(reported); ok {
+		return Match{}, reason, true
 	}
 	if !strings.Contains(reported, "/") {
 		hits := c.suffix[reported]

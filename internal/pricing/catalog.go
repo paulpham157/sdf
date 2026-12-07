@@ -2,8 +2,13 @@
 // from OpenRouter's public models API.
 //
 // The bundled file is internal/pricing/openrouter.json. Each pricing string
-// is the value OpenRouter published for that model at retrieved_at. SDF does
-// not fill in a missing price. https://openrouter.ai/api/v1/models and
+// is the value OpenRouter published for that model at retrieved_at, except
+// rows replaced with one official vendor rate (officialOverrides in
+// sourced.go) and rows removed because the vendor publishes more than one
+// rate (unpriced.go). The same policy is applied when a refresh cache is
+// loaded. A missing official GLM row is inserted then. SDF does not fill in
+// any other missing price.
+// https://openrouter.ai/api/v1/models and
 // https://openrouter.ai/docs/guides/overview/models (USD per token; "0"
 // means that component is free; pricing.overrides are conditional rates).
 // Overrides that only use min_prompt_tokens are applied when the prompt
@@ -14,6 +19,15 @@
 // in grok_alias.go (dash-to-dot versions and a small same-model alias
 // table). Official vendor prices for models absent from the bundled
 // snapshot are merged in sourced.go and never replace an existing row.
+// Bundled and a refresh cache apply catalog policy: official GLM-5.2 and
+// GLM-5.3 rates, DeepSeek peak/off-peak ids dropped, and ~z-ai/glm-latest
+// noted as an OpenRouter cheapest-endpoint fallback. A --prices file is
+// not repriced, relabeled, or stripped. Ids in unpricedOpenRouterIDs are
+// unknown before a suffix or alias match. A --prices file that contains
+// the exact id still prices it; a refresh cache does not. Another row that
+// only shares the suffix cannot price it. The bundled z-ai/glm-5.2 and
+// z-ai/glm-5.3 rows are the official Z.AI rates, the same schedule as the
+// sourced id z-ai/glm-5p3, not a cheaper OpenRouter endpoint.
 package pricing
 
 import (
@@ -60,6 +74,10 @@ type Model struct {
 	// and retrieved_at apply.
 	Source    string
 	PriceDate string
+	// Note is copied onto a known Cost. Catalog policy sets it on
+	// ~z-ai/glm-latest for the bundled table and a refresh cache. It stays
+	// empty for every other row and for a --prices file.
+	Note string
 }
 
 // Override is one pricing.overrides entry from the OpenRouter row.
@@ -95,6 +113,7 @@ func Bundled() *Catalog {
 	bundledOnce.Do(func() {
 		bundled, bundledErr = Parse(bundledJSON, "bundled")
 		if bundledErr == nil {
+			applyCatalogPolicy(bundled)
 			mergeSourced(bundled)
 		}
 	})
@@ -141,15 +160,45 @@ func build(doc fileDoc, table string) (*Catalog, error) {
 			return nil, fmt.Errorf("price catalog: duplicate model %q", model.ID)
 		}
 		cat.Models[model.ID] = model
-		if slash := strings.IndexByte(model.ID, '/'); slash > 0 && strings.IndexByte(model.ID[slash+1:], '/') < 0 {
-			suffix := model.ID[slash+1:]
-			cat.suffix[suffix] = append(cat.suffix[suffix], model.ID)
-		}
+		// The suffix keeps a trailing ":batch" or ":free". A bare id such
+		// as "deepseek-v4.1-flash-1017" does not select the :batch row.
+		indexSuffix(cat, model.ID)
 	}
 	if doc.ModelCount != 0 && doc.ModelCount != len(cat.Models) {
 		return nil, fmt.Errorf("price catalog: model_count is %d, parsed %d", doc.ModelCount, len(cat.Models))
 	}
 	return cat, nil
+}
+
+// indexSuffix records id under the vendor suffix when the id has exactly
+// one slash. The suffix keeps a trailing ":batch" or ":free".
+func indexSuffix(cat *Catalog, id string) {
+	if slash := strings.IndexByte(id, '/'); slash > 0 && strings.IndexByte(id[slash+1:], '/') < 0 {
+		suffix := id[slash+1:]
+		cat.suffix[suffix] = append(cat.suffix[suffix], id)
+	}
+}
+
+// unindexSuffix removes id from that suffix list. An empty list is deleted
+// so a bare id does not resolve to a row the catalog no longer has.
+func unindexSuffix(cat *Catalog, id string) {
+	slash := strings.IndexByte(id, '/')
+	if slash <= 0 || strings.IndexByte(id[slash+1:], '/') >= 0 || cat.suffix == nil {
+		return
+	}
+	suffix := id[slash+1:]
+	hits := cat.suffix[suffix]
+	kept := make([]string, 0, len(hits))
+	for _, existing := range hits {
+		if existing != id {
+			kept = append(kept, existing)
+		}
+	}
+	if len(kept) == 0 {
+		delete(cat.suffix, suffix)
+		return
+	}
+	cat.suffix[suffix] = kept
 }
 
 func decodeModel(row fileModel) (*Model, error) {
@@ -234,8 +283,17 @@ type Match struct {
 
 // Resolve maps one reported model id onto a catalog row.
 // An ambiguous or missing id returns a reason and a nil model.
-// After exact, openrouter/ prefix, and unique-suffix matching miss, Grok
-// Build TUI ids are tried as aliases (dash-to-dot versions and grokAliases)
+// resolveDirect tries an exact id, then an openrouter/ prefix, then
+// unpricedOpenRouterIDs (the reported id, that id with an openrouter/
+// prefix removed, or a bare id equal to the part after the vendor slash),
+// then a unique suffix. The unpriced check is before the suffix. Alias
+// paths call resolveDirect, so neither a suffix nor an alias can price an
+// unpriced id. A --prices file that contains the catalog id still prices
+// the exact id and the openrouter/ prefix form: those matches run first
+// and a file catalog skips catalog policy. A refresh cache drops these
+// ids in applyCatalogPolicy. The suffix key keeps ":batch", so a bare id
+// does not select a priced batch row. Grok Build TUI ids that are not
+// unpriced are then tried as aliases (dash-to-dot versions and grokAliases)
 // and recorded as matched by grok_alias.
 func (c *Catalog) Resolve(reported string) (Match, string) {
 	reported = strings.TrimSpace(reported)
@@ -304,10 +362,7 @@ func NewFixture(retrievedAt string, models []*Model) (*Catalog, error) {
 			return nil, fmt.Errorf("fixture duplicate model %q", model.ID)
 		}
 		cat.Models[model.ID] = model
-		if slash := strings.IndexByte(model.ID, '/'); slash > 0 && strings.IndexByte(model.ID[slash+1:], '/') < 0 {
-			suffix := model.ID[slash+1:]
-			cat.suffix[suffix] = append(cat.suffix[suffix], model.ID)
-		}
+		indexSuffix(cat, model.ID)
 	}
 	return cat, nil
 }
@@ -338,6 +393,7 @@ func ResolveCatalog(spec string) (*Catalog, error) {
 		if err != nil {
 			return nil, fmt.Errorf("price cache %s: %w", path, err)
 		}
+		applyCatalogPolicy(cat)
 		mergeSourced(cat)
 		return cat, nil
 	default:

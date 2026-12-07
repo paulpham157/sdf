@@ -1,5 +1,5 @@
 {
-  "description": "Official vendor list prices per 1M tokens (USD) used by tools/pricingaudit. Each entry cites its source page and retrieval date. Do not edit prices without re-checking the page.",
+  "description": "Official vendor list prices per 1M tokens (USD) used by tools/pricingaudit. Each entry cites its source page and retrieval date. Do not edit prices without re-checking the page. An entry with \"unpriced\": true is deliberately absent from the bundle; its rates stay here as documentation.",
   "retrieved": "2026-12-07",
   "entries": [
     {
@@ -1300,6 +1300,7 @@
       "model": "DeepSeek-V4.1-Flash-1017 (deepseek-flash)",
       "source_url": "https://api-docs.deepseek.com/quick_start/pricing",
       "retrieved": "2026-12-07",
+      "unpriced": true,
       "ids": [
         "deepseek/deepseek-v4.1-flash-1017",
         "deepseek/deepseek-v4.1-flash"
@@ -1330,6 +1331,7 @@
       "model": "deepseek-v4-flash (legacy name, served and billed as V4.1-Flash)",
       "source_url": "https://api-docs.deepseek.com/quick_start/pricing",
       "retrieved": "2026-12-07",
+      "unpriced": true,
       "ids": [
         "deepseek/deepseek-v4-flash",
         "deepseek/deepseek-v4-flash-vision-exp"
@@ -1360,6 +1362,7 @@
       "model": "DeepSeek-V4-Pro-0813",
       "source_url": "https://api-docs.deepseek.com/quick_start/pricing",
       "retrieved": "2026-12-07",
+      "unpriced": true,
       "ids": [
         "deepseek/deepseek-v4-pro-0813",
         "deepseek/deepseek-v4-pro"

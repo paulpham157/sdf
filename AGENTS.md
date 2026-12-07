@@ -14,6 +14,7 @@ make staticcheck   # staticcheck 2026.2.2 (honnef.co/go/tools v0.8.2)
 make vet
 make race          # go test -race
 make e2e           # builds ./sdf, then tests/e2e over HTTP and gRPC
+make pricing-audit # go run ./tools/pricingaudit -format text
 ```
 
 `make e2e` needs the built binary. Plain `go test ./...` does not run it,

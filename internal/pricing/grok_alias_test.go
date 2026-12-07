@@ -158,12 +158,14 @@ func TestAlreadyPricedGrokIDsKeepUniqueSuffix(t *testing.T) {
 	if got != "0.000002" {
 		t.Fatalf("grok-4.7 prompt %s", got)
 	}
-	// The cheap bundled glm-5.3 / deepseek rows stay in place for direct
-	// catalog ids; Grok's glm-5p3 and deepseek-v41-flash-1017 no longer
-	// inherit them.
-	cheap := cat.Models["z-ai/glm-5.3"]
-	if cheap == nil || cheap.Prices["prompt"] != "0.0000000699" || cheap.Prices["completion"] != "0.0000014" {
-		t.Fatalf("bundled z-ai/glm-5.3 changed: %+v", cheap)
+	// z-ai/glm-5.2 and z-ai/glm-5.3 are the official Z.AI rates, the same
+	// schedule as the sourced glm-5p3 row. glm-5.3 is not cheaper.
+	glm := cat.Models["z-ai/glm-5.3"]
+	if glm == nil || glm.Prices["prompt"] != "0.0000014" || glm.Prices["completion"] != "0.0000044" || glm.Prices["input_cache_read"] != "0.00000026" {
+		t.Fatalf("bundled z-ai/glm-5.3: %+v", glm)
+	}
+	if cat.Models["z-ai/glm-5p3"] == nil || glm.Prices["prompt"] != cat.Models["z-ai/glm-5p3"].Prices["prompt"] {
+		t.Fatal("glm-5.3 is priced apart from glm-5p3")
 	}
 }
 

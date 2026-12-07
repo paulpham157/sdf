@@ -1,7 +1,7 @@
 {
   "source": "https://openrouter.ai/api/v1/models",
   "retrieved_at": "2026-11-10T10:53:46Z",
-  "model_count": 465,
+  "model_count": 459,
   "skipped": 0,
   "models": [
     {
@@ -676,14 +676,6 @@
       }
     },
     {
-      "id": "deepseek/deepseek-v4-flash",
-      "pricing": {
-        "prompt": "0.000000091",
-        "completion": "0.000000182",
-        "input_cache_read": "0.0000000182"
-      }
-    },
-    {
       "id": "deepseek/deepseek-v4-flash-0731",
       "pricing": {
         "prompt": "0.0000000434",
@@ -697,46 +689,6 @@
         "prompt": "0.000000048",
         "completion": "0.000000144",
         "input_cache_read": "0.000000012"
-      }
-    },
-    {
-      "id": "deepseek/deepseek-v4-flash-vision-exp",
-      "pricing": {
-        "prompt": "0.00000044",
-        "completion": "0.00000132",
-        "input_cache_read": "0.000000014"
-      }
-    },
-    {
-      "id": "deepseek/deepseek-v4-pro",
-      "pricing": {
-        "prompt": "0.00000095526",
-        "completion": "0.00000191052",
-        "input_cache_read": "0.000000079605"
-      }
-    },
-    {
-      "id": "deepseek/deepseek-v4-pro-0813",
-      "pricing": {
-        "prompt": "0.000000111",
-        "completion": "0.00000444",
-        "input_cache_read": "0.000000097"
-      }
-    },
-    {
-      "id": "deepseek/deepseek-v4.1-flash",
-      "pricing": {
-        "prompt": "0.000000006",
-        "completion": "0.0000005",
-        "input_cache_read": "0.000000005"
-      }
-    },
-    {
-      "id": "deepseek/deepseek-v4.1-flash-1017",
-      "pricing": {
-        "prompt": "0.000000006",
-        "completion": "0.0000005",
-        "input_cache_read": "0.000000005"
       }
     },
     {
@@ -4464,9 +4416,9 @@
     {
       "id": "z-ai/glm-5.2",
       "pricing": {
-        "prompt": "0.000000009",
-        "completion": "0.0000068",
-        "input_cache_read": "0.000000008"
+        "prompt": "0.0000014",
+        "completion": "0.0000044",
+        "input_cache_read": "0.00000026"
       }
     },
     {
@@ -4480,9 +4432,9 @@
     {
       "id": "z-ai/glm-5.3",
       "pricing": {
-        "prompt": "0.0000000699",
-        "completion": "0.0000014",
-        "input_cache_read": "0.0000000689"
+        "prompt": "0.0000014",
+        "completion": "0.0000044",
+        "input_cache_read": "0.00000026"
       }
     },
     {

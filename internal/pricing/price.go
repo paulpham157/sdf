@@ -141,7 +141,7 @@ func Price(cat *Catalog, usage Usage) Cost {
 		}
 	}
 	if len(usage.Requests) > 0 {
-		return priceRequests(out, match.Model, usage)
+		return withModelNote(priceRequests(out, match.Model, usage), match.Model)
 	}
 	out = priceTokens(out, match.Model, usage.Tool, usage.Source, usage.Tokens, false)
 	if out.Status == "unknown" && usage.RequestSkipReason != "" {
@@ -151,6 +151,17 @@ func Price(cat *Catalog, usage Usage) Cost {
 			out.Reason = usage.RequestSkipReason
 		}
 	}
+	return withModelNote(out, match.Model)
+}
+
+// withModelNote appends the row note on a known cost. ~z-ai/glm-latest uses
+// it for the OpenRouter cheapest-endpoint fallback label. price_source stays
+// the catalog URL.
+func withModelNote(out Cost, model *Model) Cost {
+	if out.Status != "known" || model == nil || model.Note == "" {
+		return out
+	}
+	out.Note = joinNotes(out.Note, []string{model.Note})
 	return out
 }
 

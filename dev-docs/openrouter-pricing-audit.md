@@ -1,13 +1,15 @@
 # OpenRouter pricing audit (#435)
 
-Read-only audit of `internal/pricing/openrouter.json` (OpenRouter snapshot,
+Audit of `internal/pricing/openrouter.json` (OpenRouter snapshot,
 `retrieved_at` 2026-11-10) against vendor price pages read on **2026-12-07**.
-No pricing row or pricing code was changed. Changing an already-priced row
-alters historical computed costs, so that is the owner's call.
+The [decision](#decision-owner-approved) below replaced two Z.AI rows with the
+official rate and removed six DeepSeek rows. The counts in this note are the
+audit after that change.
 
 Reproduce from the repo root (no network needed):
 
 ```bash
+make pricing-audit                             # text
 go run ./tools/pricingaudit -format markdown   # or text / json
 go test ./tools/pricingaudit
 ```
@@ -22,44 +24,36 @@ its worst field differs by strictly more than 2x in either direction.
 
 | Metric | Rows |
 | --- | ---: |
-| Bundled rows | 465 |
-| With an official source (in `official.json`) | 130 |
-| Differ by more than 2x | 8 (6 bundled too low, 2 too high) |
-| Official price varies by time | 8 (6 DeepSeek peak/off-peak, 2 Google scheduled change) |
+| Bundled rows | 459 |
+| With an official source (in `official.json`) | 124 |
+| Differ by more than 2x | 0 |
+| Official price varies by time | 2 (Google scheduled change) |
 | No official source / unverified | 335 |
 | Rows with `pricing.overrides` (base rate compared) | 83 |
 
-The other 122 sourced rows are within 2x of the vendor price. Anthropic (32 rows),
+All 124 sourced rows are within 2x of the vendor price. Anthropic (32 rows),
 OpenAI (53), xAI (6) and MiniMax (2) rows are all within 2x of their pages,
-standard and batch.
+standard and batch. `z-ai/glm-5.2` and `z-ai/glm-5.3` match the Z.AI page
+($1.40 / $0.26 / $4.40 per 1M). `z-ai/glm-5.3-flash`, `-flashx` and
+`-flashx-legal` match Z.AI. `gemini-4-argon` is exactly 2x low and is not
+flagged (strict threshold).
 
 ### Rows more than 2x off
 
-| Row | Worst field (bundled vs official, per 1M) | Ratio | Direction |
-| --- | --- | ---: | --- |
-| `z-ai/glm-5.2` | input $0.009 vs $1.40; cache read $0.008 vs $0.26 | 156x | too low |
-| `deepseek/deepseek-v4.1-flash`, `-1017` | input $0.006 vs $0.15 off-peak ($0.30 peak) | 25x | too low |
-| `z-ai/glm-5.3` | input $0.0699 vs $1.40; output $1.40 vs $4.40 | 20x | too low |
-| `deepseek/deepseek-v4-flash` | cache read $0.0182 vs $0.003; output $0.182 vs $0.60 | 6.1x | too high on cache, too low on output |
-| `deepseek/deepseek-v4-pro-0813` | input $0.111 vs $0.66 off-peak ($1.32 peak) | 5.9x | too low |
-| `deepseek/deepseek-v4-flash-vision-exp` | cache read $0.014 vs $0.006 peak | 2.3x | too high |
-| `deepseek/deepseek-v4-pro` | output $1.91 vs $3.96 peak | 2.1x | too low |
-
-`z-ai/glm-5.3-flash`, `-flashx` and `-flashx-legal` match Z.AI. The legacy
-DeepSeek names `deepseek-v4-flash` and `-vision-exp` are billed at the V4.1
-Flash price per the DeepSeek page footnote. `gemini-4-argon` is exactly 2x low
-and is not flagged (strict threshold). Rows differing only on cache read
-matter little in dollars; input and output dominate session cost.
+None.
 
 ### Time-varying official prices
 
-- DeepSeek (6 rows): peak is 01:00-04:00 and 06:00-10:00 UTC Mon-Fri, excluding
-  Chinese public holidays. Off-peak is half of peak. For these rows `official.json`
-  keeps the off-peak rate as the base and the peak rate as a variant, and the
-  tool reports the nearest one.
+- DeepSeek peak/off-peak (six ids) is not in the bundle. `official.json` keeps
+  the off-peak rate as the base and the peak rate as a variant, with
+  `"unpriced": true`, so the tool does not warn that the ids are missing and
+  fails if one of them is priced again. Peak is 01:00-04:00 and 06:00-10:00 UTC
+  Mon-Fri, excluding Chinese public holidays. Off-peak is half of peak. The
+  legacy names `deepseek-v4-flash` and `-vision-exp` are billed at the V4.1
+  Flash price per the DeepSeek page footnote.
 - Google `gemini-3.6-flash`, `gemini-3.8-flash`: $0.75 / $3.75 per 1M through
   2026-12-31, doubling from 2027-01-01. Bundled rows are within 1.1x of the
-  current price.
+  current price. These are the two time-varying rows the tool still reports.
 
 ### No official source (335 rows)
 
@@ -101,7 +95,8 @@ cover open-weight or aggregator-only models.
 
 **(b) Documented cheapest endpoint.** Keep the OpenRouter model-level rate and
 say plainly that it is the cheapest endpoint. Simple and complete, but it is a
-floor, not a cost: it is up to 156x low here and silently so.
+floor, not a cost: on the pre-change snapshot it was up to 156× low, and
+silently so.
 
 **(c) Unknown when sources disagree.** Report no cost when the official page
 and the bundled rate differ by more than 2x, or when the vendor has peak and
@@ -114,12 +109,54 @@ peak/off-peak rates or a first-party page disagrees with the bundle by more than
 2x and nothing sourced replaces it, and (b) only as the labelled fallback for
 models with no first-party price.**
 
-Why: the mismatch is narrow, not systemic. All 8 flagged rows are Z.AI or
-DeepSeek, and the 122 other sourced rows agree with vendors. A blanket switch to
-(a) or (c) would rewrite many good rows; keeping (b) everywhere keeps the 20-156x
-understatement. The hybrid fixes the bad rows and keeps the rest.
+Why: the mismatch was narrow, not systemic. The read-only pass flagged 8 rows,
+all Z.AI or DeepSeek, and the other 122 sourced rows agreed with vendors. A
+blanket switch to (a) or (c) would have rewritten many good rows; keeping (b)
+everywhere would have kept the 20–156× understatement. The hybrid fixes the
+bad rows and keeps the rest.
 
-Decisions that stay with the owner (not done here): whether to replace or
-unprice the 8 rows (this changes historical costs), and which DeepSeek rate to
-use if it is priced (peak, off-peak, or unknown). Rows added by the existing
-sourced-price path (`internal/pricing/sourced.go`) already follow (a).
+The owner approved that hybrid. See [Decision](#decision-owner-approved).
+Rows added by the existing sourced-price path (`internal/pricing/sourced.go`)
+already follow (a).
+
+## Decision (owner-approved)
+
+Official vendor rate where a first-party page gives one single rate; unknown
+for DeepSeek peak/off-peak rows and for rows off by more than 2× with no
+sourced replacement; OpenRouter's cheapest-endpoint rate only as a labelled
+fallback, and that fallback is a floor.
+
+What changed:
+
+- `z-ai/glm-5.2` and `z-ai/glm-5.3` use the official Z.AI rates, $1.40 input /
+  $0.26 cached input / $4.40 output per 1M
+  (https://docs.z.ai/guides/overview/pricing, checked 2026-12-07). On the
+  bundled table and after `sdf prices refresh`, `price_source` is that URL
+  and `price_date` is `2026-12-07T00:00:00Z`. The written cache file stays
+  the OpenRouter snapshot; the official rates are applied when that cache is
+  loaded. A `--prices` catalog overrides those rates and is not relabeled.
+  Official GLM rows keep only the three official rates, with no leftover
+  OpenRouter overrides or extra price keys.
+- These six ids are absent from the bundle and price as `unknown` (no USD),
+  including after refresh if a cache snapshot brings them back:
+  `deepseek/deepseek-v4.1-flash`, `deepseek/deepseek-v4.1-flash-1017`,
+  `deepseek/deepseek-v4-flash`, `deepseek/deepseek-v4-flash-vision-exp`,
+  `deepseek/deepseek-v4-pro`, `deepseek/deepseek-v4-pro-0813`. They stay
+  unknown after refresh unless a `--prices` catalog contains them. Their
+  peak and off-peak numbers stay in `official.json` with `"unpriced": true`.
+  A bare unpriced DeepSeek id stays unknown even when another catalog row
+  has the same suffix.
+- `~z-ai/glm-latest` keeps the OpenRouter cheapest-endpoint rate and is
+  labelled as that fallback, not an official vendor rate. It is not one of
+  the official GLM rows. `price_source` stays the OpenRouter models URL. A
+  `--prices` file that contains the id is not given that note.
+- `:batch` rows and other `~` aliases were left as published.
+- `make pricing-audit` exits 1, after printing the report, when any row with an
+  official source drifts by more than the threshold, or when an unpriced id is
+  priced in the bundle. Exit 0 when none do. Exit 2 for bad input. The tool
+  does not use the network.
+
+The audit now reports 0 rows over 2×. Bundled rows are 459 (was 465). Rows
+with an official source are 124 (was 130). The 6 DeepSeek rows are
+intentionally unpriced. The only time-varying rows still in the bundle are the
+2 Google scheduled-change rows. 335 rows still have no official source.

@@ -53,6 +53,8 @@ type Snapshot struct {
 
 // Fetch downloads SourceURL, or pageURL when that is not empty, and returns
 // a catalog of the same shape as the bundled file. It does not send a key.
+// Snapshot.Body is that OpenRouter snapshot. Catalog policy is applied
+// when the file is loaded as a cache, not while writing Body.
 func Fetch(ctx context.Context, client *http.Client, pageURL string) (*Snapshot, error) {
 	if pageURL == "" {
 		pageURL = SourceURL

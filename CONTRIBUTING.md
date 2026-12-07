@@ -159,6 +159,7 @@ make fmt-check
 make staticcheck
 make vet
 make test
+make pricing-audit
 ```
 
 `make staticcheck` compiles staticcheck 2026.2.2 (`honnef.co/go/tools`
@@ -249,8 +250,8 @@ check decisions. Record user-visible changes in `CHANGELOG.md` under
 | --- | --- |
 | [design/tokens.md](design/tokens.md) | Shared cream, charcoal, and rust tokens, and how the UI, the docs site, and the landing page use them. Sits beside `design/tokens.json`, `design/tokens.py`, and `design/tokens.css`. |
 | [dev-docs/gaps.md](dev-docs/gaps.md) | Known limits of the collector and the summary |
-| [dev-docs/openrouter-pricing-audit.md](dev-docs/openrouter-pricing-audit.md) | Audit of the bundled OpenRouter prices against vendor pages (#435), rerun with `go run ./tools/pricingaudit`. |
 | [dev-docs/sdf-task-manual-run.md](dev-docs/sdf-task-manual-run.md) | One manual Grok Build run against the `sdf-task` skill (#405): did the agent edit a designated file. Two samples, not a measurement. |
+| [dev-docs/openrouter-pricing-audit.md](dev-docs/openrouter-pricing-audit.md) | Audit of the bundled OpenRouter prices against vendor pages (#435), rerun with `make pricing-audit` or `go run ./tools/pricingaudit`. |
 | [GLOSSARY.md](GLOSSARY.md) | Shared domain terms (agents, hook export, session open, stop reminder) |
 | [dev-docs/research/session-boundary.md](dev-docs/research/session-boundary.md) | How each agent marks session open and close |
 | [dev-docs/research/user-prompt-extraction.md](dev-docs/research/user-prompt-extraction.md) | How to separate user-typed prompt text from harness text. Local transcript shapes were checked live on 2026-11-27 (Linux, non-interactive); some rows remain needs verification. The experimental filter is `internal/promptextract`. |
