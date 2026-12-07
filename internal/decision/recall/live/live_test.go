@@ -259,6 +259,58 @@ func TestAdapterFilesOmitKey(t *testing.T) {
 	}
 }
 
+// The Grok adapter's shape was run live on Grok Build 2.0.13 against a local
+// Chat Completions server (exit 0, request reached it with the configured
+// model and bearer token). This keeps the pieces that run depends on: the
+// isolated GROK_HOME, the [model.recall] table, and the argv.
+func TestGrokAdapterRunsInAnIsolatedGrokHome(t *testing.T) {
+	skill, err := findSkill("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	home := filepath.Join(root, "home")
+	if err := os.MkdirAll(repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var a agent
+	for _, c := range registry() {
+		if c.ID() == "grok" {
+			a = c
+		}
+	}
+	if a == nil {
+		t.Fatal("no grok adapter")
+	}
+	inv, err := a.Prepare(context.Background(), spec{
+		Repo: repo, Home: home, OpenAIBase: "http://127.0.0.1:9/v1", Model: "m-1",
+		OTLP: "http://127.0.0.1:8", SkillSrc: skill, Prompt: "record the decision",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grokHome := filepath.Join(home, ".grok")
+	if inv.Env["GROK_HOME"] != grokHome {
+		t.Fatalf("GROK_HOME %q, want %q", inv.Env["GROK_HOME"], grokHome)
+	}
+	if got := strings.Join(inv.Argv, " "); got != "grok --always-approve --model recall -p record the decision" {
+		t.Fatalf("argv %q", got)
+	}
+	cfg, err := os.ReadFile(filepath.Join(grokHome, "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"[model.recall]", `model = "m-1"`, `base_url = "http://127.0.0.1:9/v1"`, `name = "recall"`, `env_key = "` + localTokenEnv + `"`, `api_backend = "chat_completions"`} {
+		if !strings.Contains(string(cfg), want) {
+			t.Fatalf("config.toml lacks %s:\n%s", want, cfg)
+		}
+	}
+	if strings.Contains(string(cfg), "api_key") {
+		t.Fatalf("config.toml holds a key:\n%s", cfg)
+	}
+}
+
 func TestAgentProcessDoesNotSeeProviderKey(t *testing.T) {
 	const sentinel = "sk-sentinel-recall-SHOULD-NOT-LEAK"
 	const token = "recall-local"

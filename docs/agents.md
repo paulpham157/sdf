@@ -969,6 +969,19 @@ which sdf classifies as tool `grok`. Stored rows are not rewritten.
 `sdf init grok --write` replaces `hooks/sdf-session.json` when an older sdf
 wrote that file, so the hook posts `grok` once.
 
+Grok Build 2.0 and later installs one binary under four names: `grok`,
+`agent`, `cursor-agent`, and `gork` (`cursor-agent --version` prints
+`grok 2.0.13 ...`), and Cursor's CLI is now that Grok Build TUI. They are not
+separate `sdf init` targets. `sdf init cursor`, `cursor-agent`, `agent`, and
+`gork` are refused with a pointer to `sdf init grok`; sdf does not guess
+those names as agents. Grok 2.0's shell tool also sets `CURSOR_CONVERSATION_ID`
+to the same id as `GROK_SESSION_ID` (checked live on 2.0.13). The git hook
+reads `GROK_SESSION_ID` only, so a commit from that shell is attributed once,
+to `grok`, and `CURSOR_CONVERSATION_ID` on its own attributes nothing.
+Grok 2.0 keeps a session transcript, when it writes one, under
+`~/.grok/agent-host/projects/<slug>/agent-transcripts/<session-id>/`; sdf does
+not read it ([research note](https://github.com/paulpham157/sdf/blob/main/dev-docs/research/user-prompt-extraction.md)).
+
 > Mapping below was first sketched from the public xAI guide
 > [Monitoring Usage (External OpenTelemetry)](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/24-monitoring-usage.md)
 > (`grok_code.schema.version = v1`, status alpha) and then corrected against
