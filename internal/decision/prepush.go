@@ -175,7 +175,7 @@ func WritePushText(w io.Writer, r PushReport, dbFlag string, block bool) error {
 	}
 	var b strings.Builder
 	if len(r.Missing) == 0 {
-		fmt.Fprintf(&b, "sdf: pre-push: %d of %d pushed commits are recorded in SDF, and each implements a decision.\n", r.Recorded, r.Pushed)
+		fmt.Fprintf(&b, "sdf: pre-push: %d of %d pushed commits are recorded in SDF, and each has a stored decision link or an SDF-Decision trailer claim.\n", r.Recorded, r.Pushed)
 		_, err := io.WriteString(w, b.String())
 		return err
 	}
