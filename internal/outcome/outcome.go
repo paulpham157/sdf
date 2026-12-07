@@ -186,7 +186,7 @@ func MergedSessionCost(sessions []summary.SessionSummary) summary.MergedSessionC
 		}
 		part, ok := new(big.Rat).SetString(session.ComputedCost.USD)
 		if !ok {
-			out.Reason = "accepted session " + session.SessionID + " has a computed cost that is not a decimal"
+			out.Reason = "merged session " + session.SessionID + " has a computed cost that is not a decimal"
 			out.Status = "unknown"
 			out.USD = ""
 			out.UnknownCount = unknownMerged
@@ -205,7 +205,7 @@ func MergedSessionCost(sessions []summary.SessionSummary) summary.MergedSessionC
 	}
 	for _, n := range shas {
 		if n > 1 {
-			out.Reason = "the same commit is linked to more than one accepted session"
+			out.Reason = "the same commit is linked to more than one merged session"
 			out.USD = ""
 			return out
 		}
@@ -213,7 +213,7 @@ func MergedSessionCost(sessions []summary.SessionSummary) summary.MergedSessionC
 	if unknownMerged > 0 {
 		total, ok := decimalString(&mergedCost)
 		if !ok {
-			out.Reason = "accepted cost is not a terminating decimal"
+			out.Reason = "merged cost is not a terminating decimal"
 			out.Status = "unknown"
 			out.USD = ""
 			return out
@@ -233,7 +233,7 @@ func MergedSessionCost(sessions []summary.SessionSummary) summary.MergedSessionC
 	}
 	total, ok := decimalString(&mergedCost)
 	if !ok {
-		out.Reason = "accepted cost is not a terminating decimal"
+		out.Reason = "merged cost is not a terminating decimal"
 		return out
 	}
 	each := new(big.Rat).Quo(&mergedCost, big.NewRat(int64(merged), 1))

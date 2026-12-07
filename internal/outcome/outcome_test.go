@@ -906,7 +906,7 @@ func TestUnknownOutcomeAndDuplicateStayUnknown(t *testing.T) {
 			Outcome:      &summary.SessionOutcome{Status: "linked", Accepted: &yes, Commits: []summary.LinkedCommit{{SHA: sha}}},
 		},
 	})
-	if dup.Status != "unknown" || dup.PartialUSD != "" || dup.Reason != "the same commit is linked to more than one accepted session" {
+	if dup.Status != "unknown" || dup.PartialUSD != "" || dup.Reason != "the same commit is linked to more than one merged session" {
 		t.Fatalf("%+v", dup)
 	}
 }
