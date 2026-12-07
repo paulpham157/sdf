@@ -11,9 +11,11 @@ import (
 const unpricedOpenRouterReason = "no single public price for model %q: DeepSeek publishes different peak and off-peak rates (V4.1 Flash cache miss $0.15 off-peak or $0.30 peak, cache hit $0.003 or $0.006, output $0.60 or $1.20 per 1M; V4 Pro $0.66/$1.32, $0.022/$0.044, $1.98/$3.96) (https://api-docs.deepseek.com/quick_start/pricing, checked 2026-12-07); sdf does not guess. Pass --prices with a catalog row to override"
 
 // unpricedOpenRouterIDs are full catalog ids removed from the bundled
-// snapshot because DeepSeek publishes peak and off-peak rates. Resolve
-// consults this map only after resolveDirect misses, so a catalog that
-// contains the id (a --prices file, or any other table) still prices it.
+// snapshot, and dropped from an in-memory refresh cache, because DeepSeek
+// publishes peak and off-peak rates. applyCatalogPolicy removes them from
+// table "bundled" and "cache" (and from the suffix index) before Resolve.
+// A --prices file that contains the id still prices it: that table skips
+// the policy, and Resolve consults this map only after resolveDirect misses.
 //
 // The suffix index keeps ":batch" on the key, so a bare id such as
 // "deepseek-v4.1-flash-1017" does not select

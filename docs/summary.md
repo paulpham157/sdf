@@ -329,14 +329,24 @@ does not drop them and that merge does not replace an existing row.
 `z-ai/glm-5.2` and `z-ai/glm-5.3` use the official Z.AI rates, $1.40 input /
 $0.26 cached input / $4.40 output per 1M
 ([Z.AI pricing](https://docs.z.ai/guides/overview/pricing), checked
-2026-12-07). On the bundled table, `price_source` is that URL and
-`price_date` is `2026-12-07T00:00:00Z`. A cache file or a `--prices` catalog
-is not relabeled. `z-ai/glm-5.3` is not cheaper than `glm-5p3`: both are that
-official rate. `glm-5p3` remains a sourced id because the Grok TUI spells it
-that way; it is not an alias of the catalog id `z-ai/glm-5.3`.
+2026-12-07). On the bundled table and after `sdf prices refresh`,
+`price_source` is that URL and `price_date` is `2026-12-07T00:00:00Z`.
+The written cache file stays the OpenRouter snapshot; those official rates
+are applied when the cache is loaded, including when a refresh dropped the
+id. A `--prices` file overrides those rates and is not relabeled.
+`z-ai/glm-5.3` is not cheaper than `glm-5p3`: both are that official rate.
+`glm-5p3` remains a sourced id because the Grok TUI spells it that way; it
+is not an alias of the catalog id `z-ai/glm-5.3`.
 
-These six ids are `unknown` (no USD). DeepSeek publishes different peak and
-off-peak rates, and sdf does not guess: `deepseek/deepseek-v4.1-flash`,
+`~z-ai/glm-latest` is not one of those official rows. It keeps the OpenRouter
+cheapest-endpoint rate. On the bundled table and after refresh, the cost
+note says that rate is an OpenRouter cheapest-endpoint fallback, not an
+official vendor rate. `price_source` stays the OpenRouter models URL. A
+`--prices` file that contains the id is not given that note.
+
+These six ids are `unknown` (no USD) on the bundled table and after
+`sdf prices refresh`. DeepSeek publishes different peak and off-peak rates,
+and sdf does not guess: `deepseek/deepseek-v4.1-flash`,
 `deepseek/deepseek-v4.1-flash-1017`, `deepseek/deepseek-v4-flash`,
 `deepseek/deepseek-v4-flash-vision-exp`, `deepseek/deepseek-v4-pro`, and
 `deepseek/deepseek-v4-pro-0813`. The reason cites
@@ -344,7 +354,8 @@ off-peak rates, and sdf does not guess: `deepseek/deepseek-v4.1-flash`,
 V4.1 Flash cache miss $0.15 off-peak or $0.30 peak, cache hit $0.003 or
 $0.006, output $0.60 or $1.20 per 1M; V4 Pro $0.66/$1.32, $0.022/$0.044,
 $1.98/$3.96. A bare suffix such as `deepseek-v4.1-flash-1017`, and an
-`openrouter/` prefix on the catalog id, are the same unknown. A `--prices`
+`openrouter/` prefix on the catalog id, are the same unknown. They stay
+unknown after refresh even when the cache file contains the id. A `--prices`
 catalog that contains the id still prices it. The `:batch` rows stay at the
 OpenRouter rate. The suffix index keeps `:batch` on the suffix, so the bare
 id does not pick the batch row.

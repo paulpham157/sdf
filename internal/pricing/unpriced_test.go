@@ -1,7 +1,14 @@
 package pricing
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -193,14 +200,18 @@ func TestBatchRowsUnchanged(t *testing.T) {
 }
 
 func TestOfficialLabelsStayOffCacheAndFileCatalogs(t *testing.T) {
+	// Parse itself does not apply catalog policy. A raw "cache" or "file"
+	// document keeps the rates, rows, and labels it was given. Bundled and
+	// ResolveCatalog("") apply the policy.
 	raw := []byte(`{
 		"source": "https://openrouter.ai/api/v1/models",
 		"retrieved_at": "2026-11-10T10:53:46Z",
-		"model_count": 1,
-		"models": [{
-			"id": "z-ai/glm-5.3",
-			"pricing": {"prompt": "0.0000014", "completion": "0.0000044", "input_cache_read": "0.00000026"}
-		}]
+		"model_count": 3,
+		"models": [
+			{"id": "z-ai/glm-5.3", "pricing": {"prompt": "0.0000000699", "completion": "0.0000014", "input_cache_read": "0.0000000689"}},
+			{"id": "deepseek/deepseek-v4-pro", "pricing": {"prompt": "0.000000001", "completion": "0.000000001", "input_cache_read": "0.000000001"}},
+			{"id": "~z-ai/glm-latest", "pricing": {"prompt": "0.0000000699", "completion": "0.0000014", "input_cache_read": "0.0000000689"}}
+		]
 	}`)
 	for _, table := range []string{"cache", "file"} {
 		cat, err := Parse(raw, table)
@@ -208,16 +219,317 @@ func TestOfficialLabelsStayOffCacheAndFileCatalogs(t *testing.T) {
 			t.Fatal(err)
 		}
 		model := cat.Models["z-ai/glm-5.3"]
-		if model.Source != "" || model.PriceDate != "" {
-			t.Fatalf("%s labeled source=%s date=%s", table, model.Source, model.PriceDate)
+		if model.Prices["prompt"] != "0.0000000699" || model.Source != "" || model.PriceDate != "" || model.Note != "" {
+			t.Fatalf("%s glm %+v", table, model)
 		}
-		got := Price(cat, Usage{
-			Models: []string{"z-ai/glm-5.3"},
-			Source: "metrics claude_code.token.usage",
-			Tokens: map[string]float64{"input": 1000, "output": 100, "cacheRead": 200, "cacheCreation": 0},
-		})
+		if cat.Models["deepseek/deepseek-v4-pro"] == nil {
+			t.Fatalf("%s dropped deepseek", table)
+		}
+		latest := cat.Models["~z-ai/glm-latest"]
+		if latest == nil || latest.Note != "" || latest.Source != "" {
+			t.Fatalf("%s glm-latest %+v", table, latest)
+		}
+		got := Price(cat, claudeUsage("z-ai/glm-5.3"))
 		if got.Status != "known" || got.PriceSource != SourceURL || got.PriceDate != "2026-11-10T10:53:46Z" {
 			t.Fatalf("%s cost %+v", table, got)
 		}
+	}
+}
+
+func TestBundledGLMLatestIsFallback(t *testing.T) {
+	cat := Bundled()
+	model := cat.Models[glmLatestID]
+	if model == nil {
+		t.Fatal("missing ~z-ai/glm-latest")
+	}
+	if model.Prices["prompt"] != "0.0000000699" || model.Prices["completion"] != "0.0000014" || model.Prices["input_cache_read"] != "0.0000000689" {
+		t.Fatalf("rates %+v", model.Prices)
+	}
+	if model.Source != "" || model.PriceDate != "" || model.Note != glmLatestFallbackNote {
+		t.Fatalf("label source=%s date=%s note=%s", model.Source, model.PriceDate, model.Note)
+	}
+	flash := cat.Models["~z-ai/glm-flash-latest"]
+	if flash == nil || flash.Note != "" {
+		t.Fatalf("blanket label %+v", flash)
+	}
+	// 1000*0.0000000699 + 100*0.0000014 + 200*0.0000000689 = 0.00022368
+	got := Price(cat, claudeUsage(glmLatestID))
+	if got.Status != "known" || got.USD != "0.00022368" || got.PriceSource != SourceURL || got.CatalogID != glmLatestID {
+		t.Fatalf("%+v", got)
+	}
+	if !strings.Contains(got.Note, "OpenRouter cheapest-endpoint fallback") || !strings.Contains(got.Note, "not an official vendor rate") {
+		t.Fatalf("note %q", got.Note)
+	}
+}
+
+func TestRefreshCacheAppliesCatalogPolicy(t *testing.T) {
+	const retrieved = "2026-11-10T10:53:46Z"
+	body := `{
+  "source": "https://openrouter.ai/api/v1/models",
+  "retrieved_at": "2026-11-10T10:53:46Z",
+  "model_count": 5,
+  "models": [
+    {"id": "z-ai/glm-5.2", "pricing": {"prompt": "0.000000009", "completion": "0.0000068", "input_cache_read": "0.000000008", "web_search": "0"}},
+    {"id": "z-ai/glm-5.3", "pricing": {"prompt": "0.0000000699", "completion": "0.0000014", "input_cache_read": "0.0000000689"}},
+    {"id": "deepseek/deepseek-v4-pro", "pricing": {"prompt": "0.000000001", "completion": "0.000000001", "input_cache_read": "0.000000001"}},
+    {"id": "~z-ai/glm-latest", "pricing": {"prompt": "0.0000000699", "completion": "0.0000014", "input_cache_read": "0.0000000689"}},
+    {"id": "~z-ai/glm-flash-latest", "pricing": {"prompt": "0.0000000335", "completion": "0.000000083", "input_cache_read": "0.00000003"}}
+  ]
+}
+`
+	dir := t.TempDir()
+	path := filepath.Join(dir, "openrouter-models.json")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SDF_PRICE_CACHE", dir)
+	cat, err := ResolveCatalog("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cat.Table != "cache" {
+		t.Fatalf("table %s", cat.Table)
+	}
+	onDisk, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(onDisk) != body || !strings.Contains(string(onDisk), `"prompt": "0.000000009"`) {
+		t.Fatal("cache file was rewritten")
+	}
+
+	const (
+		wantUSD   = "0.001892"
+		zaiSource = "https://docs.z.ai/guides/overview/pricing"
+		zaiDate   = "2026-12-07T00:00:00Z"
+	)
+	for _, id := range []string{"z-ai/glm-5.2", "z-ai/glm-5.3"} {
+		model := cat.Models[id]
+		if model == nil {
+			t.Fatalf("missing %s", id)
+		}
+		if model.Prices["prompt"] != "0.0000014" || model.Prices["completion"] != "0.0000044" || model.Prices["input_cache_read"] != "0.00000026" {
+			t.Fatalf("%s rates %+v", id, model.Prices)
+		}
+		if id == "z-ai/glm-5.2" && model.Prices["web_search"] != "0" {
+			t.Fatalf("%s dropped web_search %+v", id, model.Prices)
+		}
+		if model.Source != zaiSource || model.PriceDate != zaiDate || model.Note != "" {
+			t.Fatalf("%s label source=%s date=%s note=%s", id, model.Source, model.PriceDate, model.Note)
+		}
+		got := Price(cat, claudeUsage(id))
+		if got.Status != "known" || got.USD != wantUSD || got.PriceSource != zaiSource || got.PriceDate != zaiDate || got.CatalogID != id {
+			t.Fatalf("%s cost %+v", id, got)
+		}
+	}
+
+	for _, id := range []string{
+		"deepseek/deepseek-v4-pro",
+		"deepseek-v4-pro",
+		"openrouter/deepseek/deepseek-v4-pro",
+	} {
+		if cat.Models[id] != nil {
+			t.Fatalf("%s still in cache catalog", id)
+		}
+		got := Price(cat, claudeUsage(id))
+		want := fmt.Sprintf(unpricedOpenRouterReason, id)
+		if got.Status != "unknown" || got.USD != "" || got.Reason != want || got.CatalogID != "" {
+			t.Fatalf("%s: status=%s usd=%q reason=%q id=%s", id, got.Status, got.USD, got.Reason, got.CatalogID)
+		}
+	}
+	if hits := cat.suffix["deepseek-v4-pro"]; len(hits) != 0 {
+		t.Fatalf("suffix %v", hits)
+	}
+
+	latest := cat.Models[glmLatestID]
+	if latest == nil || latest.Prices["prompt"] != "0.0000000699" || latest.Source != "" {
+		t.Fatalf("glm-latest %+v", latest)
+	}
+	// 1000*0.0000000699 + 100*0.0000014 + 200*0.0000000689 = 0.00022368
+	got := Price(cat, claudeUsage(glmLatestID))
+	if got.Status != "known" || got.USD != "0.00022368" || got.PriceSource != SourceURL || got.PriceDate != retrieved || got.CatalogID != glmLatestID {
+		t.Fatalf("glm-latest cost %+v", got)
+	}
+	if !strings.Contains(got.Note, "OpenRouter cheapest-endpoint fallback") || !strings.Contains(got.Note, "not an official vendor rate") {
+		t.Fatalf("note %q", got.Note)
+	}
+	flash := cat.Models["~z-ai/glm-flash-latest"]
+	if flash == nil || flash.Note != "" || flash.Prices["prompt"] != "0.0000000335" {
+		t.Fatalf("flash %+v", flash)
+	}
+	flashCost := Price(cat, claudeUsage("~z-ai/glm-flash-latest"))
+	if flashCost.Status != "known" || strings.Contains(flashCost.Note, "cheapest-endpoint") || flashCost.PriceSource != SourceURL {
+		t.Fatalf("flash cost %+v", flashCost)
+	}
+}
+
+func TestRefreshCacheInsertsMissingOfficialGLM(t *testing.T) {
+	body := `{
+  "source": "https://openrouter.ai/api/v1/models",
+  "retrieved_at": "2026-11-10T10:53:46Z",
+  "model_count": 2,
+  "models": [
+    {"id": "deepseek/deepseek-v4.1-flash", "pricing": {"prompt": "0.000000001", "completion": "0.000000001", "input_cache_read": "0.000000001"}},
+    {"id": "~z-ai/glm-latest", "pricing": {"prompt": "0.0000000699", "completion": "0.0000014", "input_cache_read": "0.0000000689"}}
+  ]
+}
+`
+	dir := t.TempDir()
+	path := filepath.Join(dir, "openrouter-models.json")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SDF_PRICE_CACHE", dir)
+	cat, err := ResolveCatalog("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	onDisk, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(onDisk) != body {
+		t.Fatal("cache file was rewritten")
+	}
+	for _, id := range []string{"z-ai/glm-5.2", "z-ai/glm-5.3"} {
+		model := cat.Models[id]
+		if model == nil || model.Prices["prompt"] != "0.0000014" || model.Source != "https://docs.z.ai/guides/overview/pricing" || model.PriceDate != "2026-12-07T00:00:00Z" {
+			t.Fatalf("inserted %s %+v", id, model)
+		}
+		suffix := id[len("z-ai/"):]
+		hits := cat.suffix[suffix]
+		if len(hits) != 1 || hits[0] != id {
+			t.Fatalf("%s suffix %v", id, hits)
+		}
+		got := Price(cat, claudeUsage(id))
+		if got.Status != "known" || got.USD != "0.001892" || got.PriceSource != model.Source {
+			t.Fatalf("%s cost %+v", id, got)
+		}
+	}
+	if cat.Models["deepseek/deepseek-v4.1-flash"] != nil {
+		t.Fatal("deepseek stayed in the cache catalog")
+	}
+	if hits := cat.suffix["deepseek-v4.1-flash"]; len(hits) != 0 {
+		t.Fatalf("suffix %v", hits)
+	}
+	unknown := Price(cat, claudeUsage("deepseek/deepseek-v4.1-flash"))
+	if unknown.Status != "unknown" || unknown.USD != "" || unknown.Reason != fmt.Sprintf(unpricedOpenRouterReason, "deepseek/deepseek-v4.1-flash") {
+		t.Fatalf("%+v", unknown)
+	}
+}
+
+func TestPricesFileOverridesCatalogPolicy(t *testing.T) {
+	body := `{
+  "source": "https://openrouter.ai/api/v1/models",
+  "retrieved_at": "2026-12-01T00:00:00Z",
+  "model_count": 3,
+  "models": [
+    {"id": "z-ai/glm-5.3", "pricing": {"prompt": "0.000009", "completion": "0.00001", "input_cache_read": "0.000001"}},
+    {"id": "deepseek/deepseek-v4-pro", "pricing": {"prompt": "0.00000066", "completion": "0.00000198", "input_cache_read": "0.000000022"}},
+    {"id": "~z-ai/glm-latest", "pricing": {"prompt": "0.0000000699", "completion": "0.0000014", "input_cache_read": "0.0000000689"}}
+  ]
+}
+`
+	dir := t.TempDir()
+	path := filepath.Join(dir, "prices.json")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A refresh cache is present and would reprice these ids. --prices wins.
+	cacheDir := t.TempDir()
+	cacheBody := `{
+  "source": "https://openrouter.ai/api/v1/models",
+  "retrieved_at": "2026-11-10T10:53:46Z",
+  "model_count": 1,
+  "models": [
+    {"id": "z-ai/glm-5.3", "pricing": {"prompt": "0.0000000699", "completion": "0.0000014", "input_cache_read": "0.0000000689"}}
+  ]
+}
+`
+	if err := os.WriteFile(filepath.Join(cacheDir, "openrouter-models.json"), []byte(cacheBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SDF_PRICE_CACHE", cacheDir)
+
+	cat, err := ResolveCatalog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cat.Table != "file" {
+		t.Fatalf("table %s", cat.Table)
+	}
+	model := cat.Models["z-ai/glm-5.3"]
+	if model == nil || model.Prices["prompt"] != "0.000009" || model.Prices["completion"] != "0.00001" || model.Prices["input_cache_read"] != "0.000001" {
+		t.Fatalf("glm %+v", model)
+	}
+	if model.Source != "" || model.PriceDate != "" || model.Note != "" {
+		t.Fatalf("glm labeled %+v", model)
+	}
+	if cat.Models["z-ai/glm-5.2"] != nil {
+		t.Fatal("file catalog gained an official glm-5.2 row")
+	}
+	// 1000*0.000009 + 100*0.00001 + 200*0.000001 = 0.0102
+	got := Price(cat, claudeUsage("z-ai/glm-5.3"))
+	if got.Status != "known" || got.USD != "0.0102" || got.PriceSource != SourceURL || got.PriceDate != "2026-12-01T00:00:00Z" || got.CatalogID != "z-ai/glm-5.3" {
+		t.Fatalf("glm cost %+v", got)
+	}
+	// 1000*0.00000066 + 100*0.00000198 + 200*0.000000022 = 0.0008624
+	deep := Price(cat, claudeUsage("deepseek/deepseek-v4-pro"))
+	if deep.Status != "known" || deep.USD != "0.0008624" || deep.CatalogID != "deepseek/deepseek-v4-pro" || deep.MatchedBy != "exact" {
+		t.Fatalf("deepseek %+v", deep)
+	}
+	latest := cat.Models[glmLatestID]
+	if latest == nil || latest.Note != "" {
+		t.Fatalf("glm-latest %+v", latest)
+	}
+	// 1000*0.0000000699 + 100*0.0000014 + 200*0.0000000689 = 0.00022368
+	fallback := Price(cat, claudeUsage(glmLatestID))
+	if fallback.Status != "known" || fallback.USD != "0.00022368" || fallback.PriceSource != SourceURL || strings.Contains(fallback.Note, "cheapest-endpoint") {
+		t.Fatalf("glm-latest %+v", fallback)
+	}
+}
+
+func TestFetchDoesNotApplyCatalogPolicy(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": []any{
+				map[string]any{"id": "z-ai/glm-5.3", "pricing": map[string]string{
+					"prompt": "0.0000000699", "completion": "0.0000014", "input_cache_read": "0.0000000689",
+				}},
+				map[string]any{"id": "deepseek/deepseek-v4-pro", "pricing": map[string]string{
+					"prompt": "0.000000001", "completion": "0.000000001", "input_cache_read": "0.000000001",
+				}},
+				map[string]any{"id": "~z-ai/glm-latest", "pricing": map[string]string{
+					"prompt": "0.0000000699", "completion": "0.0000014", "input_cache_read": "0.0000000689",
+				}},
+			},
+		})
+	}))
+	defer server.Close()
+	snap, err := Fetch(context.Background(), server.Client(), server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(snap.Body), `"prompt": "0.0000000699"`) || strings.Contains(string(snap.Body), zaiPricingURL) {
+		t.Fatalf("body %s", snap.Body)
+	}
+	glm := snap.Catalog.Models["z-ai/glm-5.3"]
+	if glm == nil || glm.Prices["prompt"] != "0.0000000699" || glm.Source != "" || glm.PriceDate != "" {
+		t.Fatalf("glm %+v", glm)
+	}
+	if snap.Catalog.Models["deepseek/deepseek-v4-pro"] == nil {
+		t.Fatal("fetch dropped deepseek")
+	}
+	latest := snap.Catalog.Models[glmLatestID]
+	if latest == nil || latest.Note != "" {
+		t.Fatalf("glm-latest %+v", latest)
+	}
+}
+
+func claudeUsage(id string) Usage {
+	return Usage{
+		Models: []string{id},
+		Source: "metrics claude_code.token.usage",
+		Tokens: map[string]float64{"input": 1000, "output": 100, "cacheRead": 200, "cacheCreation": 0},
 	}
 }

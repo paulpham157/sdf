@@ -131,14 +131,22 @@ What changed:
 - `z-ai/glm-5.2` and `z-ai/glm-5.3` use the official Z.AI rates, $1.40 input /
   $0.26 cached input / $4.40 output per 1M
   (https://docs.z.ai/guides/overview/pricing, checked 2026-12-07). On the
-  bundled table, `price_source` is that URL and `price_date` is
-  `2026-12-07T00:00:00Z`. A cache file or a `--prices` catalog is not relabeled.
-- These six ids are absent from the bundle and price as `unknown` (no USD):
+  bundled table and after `sdf prices refresh`, `price_source` is that URL
+  and `price_date` is `2026-12-07T00:00:00Z`. The written cache file stays
+  the OpenRouter snapshot; the official rates are applied when that cache is
+  loaded. A `--prices` catalog overrides those rates and is not relabeled.
+- These six ids are absent from the bundle and price as `unknown` (no USD),
+  including after refresh if a cache snapshot brings them back:
   `deepseek/deepseek-v4.1-flash`, `deepseek/deepseek-v4.1-flash-1017`,
   `deepseek/deepseek-v4-flash`, `deepseek/deepseek-v4-flash-vision-exp`,
-  `deepseek/deepseek-v4-pro`, `deepseek/deepseek-v4-pro-0813`. Their peak and
-  off-peak numbers stay in `official.json` with `"unpriced": true`.
-- `:batch` rows and `~` aliases were left as published.
+  `deepseek/deepseek-v4-pro`, `deepseek/deepseek-v4-pro-0813`. They stay
+  unknown after refresh unless a `--prices` catalog contains them. Their
+  peak and off-peak numbers stay in `official.json` with `"unpriced": true`.
+- `~z-ai/glm-latest` keeps the OpenRouter cheapest-endpoint rate and is
+  labelled as that fallback, not an official vendor rate. It is not one of
+  the official GLM rows. `price_source` stays the OpenRouter models URL. A
+  `--prices` file that contains the id is not given that note.
+- `:batch` rows and other `~` aliases were left as published.
 - `make pricing-audit` exits 1, after printing the report, when any row with an
   official source drifts by more than the threshold, or when an unpriced id is
   priced in the bundle. Exit 0 when none do. Exit 2 for bad input. The tool

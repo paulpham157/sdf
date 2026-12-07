@@ -1,7 +1,5 @@
 package pricing
 
-import "strings"
-
 // sourcedModels are official vendor prices for models missing from the
 // bundled OpenRouter snapshot (retrieved 2026-11-10). They are merged only
 // when the catalog does not already have the id, so a later `sdf prices
@@ -41,10 +39,10 @@ var sourcedModels = []*Model{
 	claudeSonnet4(),
 	// Official GLM-5.3 rates for the Grok TUI id glm-5p3. That spelling is
 	// not the catalog id z-ai/glm-5.3, so this row is still merged when
-	// the id is absent. The bundled z-ai/glm-5.2 and z-ai/glm-5.3 rows
-	// carry the same official rates (officialOverrides). glm-5.3 is not
-	// a cheaper OpenRouter endpoint. mergeSourced still does not replace
-	// an existing id.
+	// the id is absent. z-ai/glm-5.2 and z-ai/glm-5.3 carry the same
+	// official rates through officialOverrides on the bundled table and
+	// on a refresh cache. glm-5.3 is not a cheaper OpenRouter endpoint.
+	// mergeSourced still does not replace an existing id.
 	// https://docs.z.ai/guides/overview/pricing
 	// https://fireworks.ai/models/fireworks/glm-5p3
 	// $1.40 input / $0.26 cached input / $4.40 output per 1M. Cached-input
@@ -52,36 +50,94 @@ var sourcedModels = []*Model{
 	glm5p3(),
 }
 
-// officialOverrides label bundled rows whose OpenRouter rate was replaced
-// with the vendor's single published price. Bundled applies this only when
-// the catalog table is "bundled". A cache file and a --prices catalog keep
-// the source and date stored in that file.
+// officialOverrides are the vendor's single published price for catalog ids
+// whose OpenRouter rate is not that price. applyCatalogPolicy copies these
+// onto table "bundled" and "cache" only. An existing row keeps its other
+// price keys. A row missing from a cache snapshot is inserted so a refresh
+// that dropped the id still prices at the official rate. A --prices file
+// (table "file") is not repriced or relabeled. Fetch writes the OpenRouter
+// snapshot unchanged.
 //
 // https://docs.z.ai/guides/overview/pricing checked 2026-12-07.
 // GLM-5.2 and GLM-5.3: $1.40 input / $0.26 cached input / $4.40 output per 1M.
 var officialOverrides = map[string]struct {
-	source    string
-	priceDate string
+	source     string
+	priceDate  string
+	prompt     string
+	completion string
+	cacheRead  string
 }{
-	"z-ai/glm-5.2": {source: "https://docs.z.ai/guides/overview/pricing", priceDate: sourcedAt},
-	"z-ai/glm-5.3": {source: "https://docs.z.ai/guides/overview/pricing", priceDate: sourcedAt},
+	"z-ai/glm-5.2": {source: zaiPricingURL, priceDate: sourcedAt, prompt: glmPrompt, completion: glmCompletion, cacheRead: glmCacheRead},
+	"z-ai/glm-5.3": {source: zaiPricingURL, priceDate: sourcedAt, prompt: glmPrompt, completion: glmCompletion, cacheRead: glmCacheRead},
 }
 
-func applyOfficialOverrides(cat *Catalog) {
-	if cat == nil || cat.Table != "bundled" {
+// glmLatestID has no first-party page. On bundled and cache catalogs the
+// OpenRouter rate is kept and labelled as a cheapest-endpoint fallback.
+const (
+	glmLatestID           = "~z-ai/glm-latest"
+	glmLatestFallbackNote = "OpenRouter cheapest-endpoint fallback, not an official vendor rate"
+)
+
+// applyCatalogPolicy enforces the #435 rules on the bundled table and on a
+// refresh cache after Parse. It does not run for a --prices file, and it
+// does not change the JSON Fetch wrote.
+func applyCatalogPolicy(cat *Catalog) {
+	if cat == nil || (cat.Table != "bundled" && cat.Table != "cache") {
 		return
+	}
+	if cat.Models == nil {
+		cat.Models = map[string]*Model{}
+	}
+	if cat.suffix == nil {
+		cat.suffix = map[string][]string{}
 	}
 	for id, ov := range officialOverrides {
 		model := cat.Models[id]
 		if model == nil {
+			if cat.Table != "cache" {
+				continue
+			}
+			cat.Models[id] = &Model{
+				ID: id,
+				Prices: map[string]string{
+					"prompt":           ov.prompt,
+					"completion":       ov.completion,
+					"input_cache_read": ov.cacheRead,
+				},
+				Source:    ov.source,
+				PriceDate: ov.priceDate,
+			}
+			indexSuffix(cat, id)
 			continue
 		}
+		if model.Prices == nil {
+			model.Prices = map[string]string{}
+		}
+		model.Prices["prompt"] = ov.prompt
+		model.Prices["completion"] = ov.completion
+		model.Prices["input_cache_read"] = ov.cacheRead
 		model.Source = ov.source
 		model.PriceDate = ov.priceDate
 	}
+	for id := range unpricedOpenRouterIDs {
+		if cat.Models[id] == nil {
+			continue
+		}
+		delete(cat.Models, id)
+		unindexSuffix(cat, id)
+	}
+	if model := cat.Models[glmLatestID]; model != nil {
+		model.Note = glmLatestFallbackNote
+	}
 }
 
-const sourcedAt = "2026-12-07T00:00:00Z"
+const (
+	sourcedAt     = "2026-12-07T00:00:00Z"
+	zaiPricingURL = "https://docs.z.ai/guides/overview/pricing"
+	glmPrompt     = "0.0000014"
+	glmCompletion = "0.0000044"
+	glmCacheRead  = "0.00000026"
+)
 
 func gpt62sol() *Model {
 	long := int64(272000)
@@ -167,12 +223,12 @@ func claudeSonnet4() *Model {
 func glm5p3() *Model {
 	return &Model{
 		ID:        "z-ai/glm-5p3",
-		Source:    "https://docs.z.ai/guides/overview/pricing",
+		Source:    zaiPricingURL,
 		PriceDate: sourcedAt,
 		Prices: map[string]string{
-			"prompt":           "0.0000014",
-			"completion":       "0.0000044",
-			"input_cache_read": "0.00000026",
+			"prompt":           glmPrompt,
+			"completion":       glmCompletion,
+			"input_cache_read": glmCacheRead,
 		},
 	}
 }
@@ -189,9 +245,6 @@ func mergeSourced(cat *Catalog) {
 			continue
 		}
 		cat.Models[model.ID] = model
-		if slash := strings.IndexByte(model.ID, '/'); slash > 0 && strings.IndexByte(model.ID[slash+1:], '/') < 0 {
-			suffix := model.ID[slash+1:]
-			cat.suffix[suffix] = append(cat.suffix[suffix], model.ID)
-		}
+		indexSuffix(cat, model.ID)
 	}
 }
