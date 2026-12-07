@@ -1,0 +1,126 @@
+package decision
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+)
+
+// ErrCheckoutMissing, ErrCheckoutNotGit, and ErrCommitNotInCheckout are
+// the exists check on a manual commit link. Exists means the id is a
+// commit object in that directory: git cat-file -t prints "commit", and
+// git rev-parse --verify <id>^{commit} prints that same id. It does not
+// mean the commit is authentic, and it does not fetch the object.
+var (
+	ErrCheckoutMissing     = errors.New("checkout does not exist")
+	ErrCheckoutNotGit      = errors.New("checkout is not a git repository")
+	ErrCheckoutOtherOwner  = errors.New("checkout is owned by another user; git refuses it (safe.directory)")
+	ErrCommitNotInCheckout = errors.New("commit does not exist in checkout")
+)
+
+// FullCommitSHA reports whether ref is a full object id: 40 hex characters,
+// or 64 for sha256. Case and surrounding space are ignored. A shorter
+// prefix is not a full id and is not expanded. The result is lowercase.
+func FullCommitSHA(ref string) (string, bool) {
+	sha := strings.ToLower(strings.TrimSpace(ref))
+	if !fullIDPattern.MatchString(sha) {
+		return "", false
+	}
+	return sha, true
+}
+
+// CommitExists reports whether sha is a commit object in checkout.
+// sha must be the full id for that repository's object format. A blob,
+// tree, or tag is rejected. A prefix, including the first 40 hex
+// characters of a sha256 id, is rejected and is not expanded. Git is not
+// asked to fetch a missing object from a promisor remote.
+func CommitExists(checkout, sha string) error {
+	if checkout == "" || strings.HasPrefix(checkout, "-") {
+		return fmt.Errorf("refusing checkout %q", checkout)
+	}
+	sha = strings.ToLower(strings.TrimSpace(sha))
+	info, err := os.Stat(checkout)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("%w: %s", ErrCheckoutMissing, checkout)
+		}
+		return fmt.Errorf("checkout: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("checkout is not a directory: %s", checkout)
+	}
+	kind, stderr, err := gitInCheckout(checkout, "cat-file", "-t", "--end-of-options", sha)
+	if err != nil {
+		return mapExistsErr(err, stderr, sha, checkout)
+	}
+	if kind != "commit" {
+		return fmt.Errorf("%w: %s is a %s, not a commit (%s)", ErrCommitNotInCheckout, sha, kind, checkout)
+	}
+	// cat-file -t expands a unique prefix, so a 40-hex slice of a sha256
+	// id still prints "commit". The peeled id has to be the text the
+	// caller passed, which is only true for the full id.
+	id, stderr, err := gitInCheckout(checkout, "rev-parse", "--verify", "--end-of-options", sha+"^{commit}")
+	if err != nil {
+		return mapExistsErr(err, stderr, sha, checkout)
+	}
+	if id != sha {
+		return fmt.Errorf("%w: %s (%s)", ErrCommitNotInCheckout, sha, checkout)
+	}
+	return nil
+}
+
+func mapExistsErr(runErr error, stderr, sha, checkout string) error {
+	var execErr *exec.Error
+	if errors.As(runErr, &execErr) {
+		return fmt.Errorf("git: %w", runErr)
+	}
+	lower := strings.ToLower(stderr)
+	switch {
+	case strings.Contains(lower, "not a git repository"):
+		return fmt.Errorf("%w: %s", ErrCheckoutNotGit, checkout)
+	case strings.Contains(lower, "dubious ownership"):
+		return fmt.Errorf("%w: %s", ErrCheckoutOtherOwner, checkout)
+	}
+	// Any other git diagnostic stays off the terminal. The caller learns
+	// that this id is not a commit in the checkout, not what git printed.
+	return fmt.Errorf("%w: %s (%s)", ErrCommitNotInCheckout, sha, checkout)
+}
+
+func gitInCheckout(checkout string, args ...string) (string, string, error) {
+	cmd := exec.Command("git", append([]string{"-C", checkout}, args...)...)
+	cmd.Env = commitExistsEnv()
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	return strings.TrimSpace(stdout.String()), strings.TrimSpace(stderr.String()), err
+}
+
+func commitExistsEnv() []string {
+	skip := map[string]bool{
+		"GIT_DIR":                          true,
+		"GIT_WORK_TREE":                    true,
+		"GIT_OBJECT_DIRECTORY":             true,
+		"GIT_ALTERNATE_OBJECT_DIRECTORIES": true,
+		"GIT_COMMON_DIR":                   true,
+		"LC_ALL":                           true,
+		"LC_MESSAGES":                      true,
+		"LANG":                             true,
+	}
+	var env []string
+	for _, e := range os.Environ() {
+		key, _, _ := strings.Cut(e, "=")
+		if skip[key] {
+			continue
+		}
+		env = append(env, e)
+	}
+	return append(env,
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_NO_LAZY_FETCH=1",
+		"LC_ALL=C",
+	)
+}

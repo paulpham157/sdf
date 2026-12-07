@@ -774,17 +774,20 @@ func cmdDecisionAdd(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+const decisionLinkUsage = "usage: sdf decision link --relation REL --from KIND:REF --to KIND:REF [--db PATH] [--repo PATH]"
+
 func cmdDecisionLink(args []string, stdout, stderr io.Writer) int {
 	dbPath := "sdf-telemetry.sqlite"
 	relation := ""
 	from := ""
 	to := ""
-	relationSet, fromSet, toSet := false, false, false
+	repo := ""
+	relationSet, fromSet, toSet, repoSet := false, false, false, false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
 		case arg == "--help" || arg == "-h":
-			fmt.Fprintln(stdout, "usage: sdf decision link --relation REL --from KIND:REF --to KIND:REF [--db PATH]")
+			fmt.Fprintln(stdout, decisionLinkUsage)
 			return 0
 		case arg == "--db":
 			v, ok := take(&i, args)
@@ -795,6 +798,20 @@ func cmdDecisionLink(args []string, stdout, stderr io.Writer) int {
 			dbPath = v
 		case strings.HasPrefix(arg, "--db="):
 			dbPath = strings.TrimPrefix(arg, "--db=")
+		case arg == "--repo":
+			v, ok := take(&i, args)
+			if !ok || v == "" {
+				fmt.Fprintln(stderr, "sdf decision link: --repo requires a path")
+				return 2
+			}
+			repo, repoSet = v, true
+		case strings.HasPrefix(arg, "--repo="):
+			repo = strings.TrimPrefix(arg, "--repo=")
+			if repo == "" {
+				fmt.Fprintln(stderr, "sdf decision link: --repo requires a path")
+				return 2
+			}
+			repoSet = true
 		case arg == "--relation":
 			v, ok := take(&i, args)
 			if !ok {
@@ -828,7 +845,7 @@ func cmdDecisionLink(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if !relationSet || !fromSet || !toSet {
-		fmt.Fprintln(stderr, "usage: sdf decision link --relation REL --from KIND:REF --to KIND:REF [--db PATH]")
+		fmt.Fprintln(stderr, decisionLinkUsage)
 		return 2
 	}
 	fromEnd, err := parseEndpoint(from)
@@ -841,6 +858,11 @@ func cmdDecisionLink(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf decision link: --to %s\n", displayErr(err))
 		return 2
 	}
+	exists, cwdHint, err := linkCommitExists(fromEnd, toEnd, repo, repoSet)
+	if err != nil {
+		fmt.Fprintf(stderr, "sdf decision link: %s\n", displayErr(err))
+		return 1
+	}
 	db, err := store.Open(dbPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf decision link: %s\n", displayErr(err))
@@ -851,8 +873,16 @@ func cmdDecisionLink(args []string, stdout, stderr io.Writer) int {
 		Relation: relation,
 		From:     fromEnd,
 		To:       toEnd,
+		Exists:   exists,
 	})
 	if err != nil {
+		// The current directory is only a guess. It must not hide a SHA
+		// telemetry already named. When telemetry has not named it either,
+		// say that git refused the directory instead of "unknown reference".
+		if cwdHint != nil && errors.Is(err, decision.ErrUnknownRef) && strings.Contains(err.Error(), "commit ") {
+			fmt.Fprintf(stderr, "sdf decision link: %s\n", displayErr(cwdHint))
+			return 1
+		}
 		fmt.Fprintf(stderr, "sdf decision link: %s\n", displayErr(err))
 		return 1
 	}
@@ -860,6 +890,56 @@ func cmdDecisionLink(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf decision link: warning: %s\n", w)
 	}
 	return 0
+}
+
+// linkCommitExists confirms full commit ids in the checkout.
+// A SHA that exists in the checkout is returned so the link does not also
+// need telemetry. --repo makes a missing checkout, a missing object, or a
+// directory git refuses an error.
+//
+// Without --repo, the current directory is only a guess. A git failure
+// there, including dubious ownership or a getwd error, does not veto a
+// SHA telemetry already named. The returned hint is that failure, shown
+// only when telemetry has not named the commit either.
+func linkCommitExists(from, to decision.Endpoint, repo string, repoSet bool) ([]string, error, error) {
+	var shas []string
+	for _, end := range []decision.Endpoint{from, to} {
+		if end.Kind != decision.KindCommit {
+			continue
+		}
+		sha, ok := decision.FullCommitSHA(end.Ref)
+		if !ok {
+			continue
+		}
+		shas = append(shas, sha)
+	}
+	if len(shas) == 0 {
+		return nil, nil, nil
+	}
+	checkout := repo
+	if !repoSet {
+		wd, err := os.Getwd()
+		if err != nil {
+			return nil, nil, nil
+		}
+		checkout = wd
+	}
+	var exists []string
+	var hint error
+	for _, sha := range shas {
+		err := decision.CommitExists(checkout, sha)
+		if err == nil {
+			exists = append(exists, sha)
+			continue
+		}
+		if repoSet {
+			return nil, nil, err
+		}
+		if hint == nil && errors.Is(err, decision.ErrCheckoutOtherOwner) {
+			hint = err
+		}
+	}
+	return exists, hint, nil
 }
 
 const decisionListUsage = "usage: sdf decision list [--db PATH] [--json] [--session ID] [--category architecture|policy|product|implementation|operations|none]"

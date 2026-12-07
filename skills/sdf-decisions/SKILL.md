@@ -136,14 +136,15 @@ sdf decision add --id use-sqlite \
 ## Link a record
 
 ```bash
-sdf decision link --relation REL --from KIND:REF --to KIND:REF [--db PATH]
+sdf decision link --relation REL --from KIND:REF --to KIND:REF [--db PATH] [--repo PATH]
 ```
 
 `REL` is one of `constrains`, `implements`, `supersedes`, `validates`, `contradicts`, `blocks`, `conflicts_with`, or `refines`. `blocked_by` and `depends_on` are aliases of `blocks` with the ends swapped. Each endpoint is `KIND:REF` with `KIND` one of `decision`, `session`, or `commit`.
 
 - A `decision` ref must already exist in the store.
-- A `session` or `commit` endpoint is accepted only when the store already has telemetry for it. A missing one fails the link and does not alter the record; leave it unlinked and say so. You can link later once telemetry exists.
-- A commit `REF` must be the full 40-character SHA. Case is ignored and the stored ref is lowercase. Abbreviated SHAs are rejected.
+- A `session` endpoint is accepted only when the store already has telemetry for it. A missing one fails the link and does not alter the record; leave it unlinked and say so.
+- A `commit` ref must be the full id for that repository: 40 hex characters, or 64 for sha256. A shorter prefix is rejected with `commit ref must be 40 hex characters, or 64 for sha256` and is not expanded, including the first 40 hex characters of a sha256 id. Case is ignored and the stored ref is lowercase.
+- A full id is accepted when `git cat-file -t` prints `commit` and `git rev-parse --verify <id>^{commit}` prints that same id, even when telemetry has not named it. A blob, a tree, or a tag is rejected. The checkout is the current directory, or `--repo PATH`. That shows a commit object is in that directory. It does not show the commit is authentic, and it does not fetch from a promisor remote. The check needs git 2.45 or later. If `--repo` does not exist, is not a git repository, or does not contain that commit, the link is rejected and the message says which. When `--repo` is omitted and the object is not in the current directory, a SHA telemetry has already named is still accepted.
 
 Link rules. A rejected link stores nothing and exits 1 with one `sdf decision link: …` line on stderr:
 
@@ -199,7 +200,7 @@ sdf decision link --relation implements --from commit:SHA --to decision:ID
 sdf decision link --relation supersedes --from decision:NEW_ID --to decision:OLD_ID
 ```
 
-Link the current session when you know its id and the store already has it. Link a commit only after that SHA is in the store (an `sdf` git hook event, or a Claude Code tool result that exported the full SHA). Do not invent either endpoint.
+Link the current session when you know its id and the store already has it. Link a commit when that full SHA exists in the checkout, or when the store already has telemetry for it. Do not invent either endpoint. Do not pass a shortened SHA.
 
 ### Finding the current session id
 
@@ -273,6 +274,8 @@ When you see it: if that commit really implements a recorded decision (the warni
 
 - `sdf` not on `PATH`, or the command cannot be run: say so, and do not claim the record was written. The user needs `sdf` installed and on `PATH` (build it with `make build` in the sdf repo if needed).
 - `unknown reference: session …` or `unknown reference: commit …`: the add already succeeded; leave the record unlinked.
+- `checkout does not exist`, `checkout is not a git repository`, or `commit … does not exist in checkout`: `--repo` is not a checkout that contains that full SHA. Run the command from the checkout, or pass `--repo` pointing at it. Do not shorten the SHA.
+- `checkout is owned by another user; git refuses it (safe.directory)`: git will not read that directory. With `--repo`, the link stops. Without `--repo`, a SHA telemetry has already named is still linked; the line is printed only when telemetry has not named it. Do not mark the directory safe yourself unless the user asks.
 - `UNIQUE constraint failed: decisions.id`: choose a new id and add again.
 - `edge already recorded: …`: that link exists already; nothing to do.
 - `an edge cannot link an endpoint to itself`, `supersedes links a decision to a decision`, or `supersedes cycle: …`: the link is invalid and was not stored. `supersedes` takes two decision endpoints, from the new decision to the one it replaces; do not supersede back along an existing chain.
