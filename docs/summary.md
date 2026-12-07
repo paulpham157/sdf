@@ -339,6 +339,19 @@ once (OpenCode's `--model openrouter/...` form), or on a suffix that hits
 exactly one catalog id. Two hits is unknown. Two models that resolve to
 different rows are unknown.
 
+If that first pass misses, Grok Build TUI ids (`grok models`) are rewritten
+when they name the same model as a catalog row: dash-separated versions
+become dotted (`claude-opus-5-5` → `anthropic/claude-opus-5.5`), and a small
+alias table maps names such as `muse-wonder-1.0`, `glm-5p3`,
+`deepseek-v41-flash-1017`, `gemini-3.1-pro`, and `gemini-3-flash`. The match
+is recorded as `grok_alias`. Official vendor prices for models missing from
+the bundled OpenRouter snapshot (`gpt-6.2-sol`, `gpt-6.2-astra`,
+`gemini-4-neon` / `carbon` / `hydrogen`, retired `claude-sonnet-4`) are
+merged only when the id is absent, so existing snapshot rates do not change.
+`composer-2.5` and `default` stay `unknown` with a reason: Composer 2.5 has
+two published tiers and the TUI variant is not in the stream; `default` is
+a moving Auto alias. A `--prices` catalog can still price those ids.
+
 A row with `pricing.overrides` that only uses `min_prompt_tokens` (the shape
 on `x-ai/grok-4.6`, `x-ai/grok-4.7`, Claude Sonnet 4.5, Gemini 2.5 Pro, and
 other long-context rows in the bundled table) is priced at the base rates

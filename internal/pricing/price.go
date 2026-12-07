@@ -131,6 +131,12 @@ func Price(cat *Catalog, usage Usage) Cost {
 	out.Model = strings.Join(models, ", ")
 	out.CatalogID = match.Model.ID
 	out.MatchedBy = by
+	if match.Model.Source != "" {
+		out.PriceSource = match.Model.Source
+		if match.Model.PriceDate != "" {
+			out.PriceDate = match.Model.PriceDate
+		}
+	}
 	if len(usage.Requests) > 0 {
 		return priceRequests(out, match.Model, usage)
 	}
