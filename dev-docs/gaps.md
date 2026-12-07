@@ -31,8 +31,8 @@
   allowlist from the spans observed on Codex 0.167.0 (`run_turn`,
   `exec_command`, `codex.sampling`, `codex.tool_blocking`, and
   `unified_exec.exec_command`), not a promise that those names stay stable.
-  The OpenCode and Pi names in the default tree are the ones observed on
-  `@opencode/cli` 2.2.6 and `pi-otel` 0.3.0 with `PI_OTEL_SPAN_NAMING=genai`.
+  The Pi names in the default tree are the ones observed on
+  `pi-otel` 0.3.0 with `PI_OTEL_SPAN_NAMING=genai`.
   `--all-spans` shows the rest.
 - Codex session metrics are not emitted for a model id that contains `:`.
   That includes OpenRouter `:free` slugs. No config alias was found that
@@ -41,13 +41,9 @@
 - Records with no session id are attached by trace id, span id, or a
   timestamp that sits inside exactly one session of the same tool. The rest
   are unattributed. Two overlapping sessions leave an ambiguous record
-  unattributed. OpenCode process logs and startup spans are not attached by
-  timestamp; they have no session id and are not a session catalog. Pi
+  unattributed. Pi
   metrics have no session id and use that time window. Pi logs are attached
   by `pi.session.id`.
-- OpenCode v2.2.6 exports no OTLP metrics. Its logs are process events. The
-  summary says so on the `missing` lines instead of claiming the session
-  exported nothing.
 - Pi has no built-in OTLP exporter. `pi-otel` logs only session start and
   end, and only when `PI_OTEL_LOGS=1`. The summary keeps those two events
   and names that limit. Metrics stay unattributed when they do not fall
@@ -56,13 +52,6 @@
   (`grok_code.startup.*`) in the 2026-11-23 capture had no `session.id` and
   stay unattributed. The working directory and the internal spans are
   covered below.
-- GitHub Copilot CLI has no log signal; its lifecycle events
-  (`github.copilot.session.shutdown` with `total_premium_requests`,
-  exceptions, hooks) are span events, which sdf does not store. Its metrics
-  carry no session id. It reports AI units and a billing multiplier, not
-  USD, and sdf deliberately does not price its tokens, so both cost fields
-  are unknown. The mapping and the `copilot_*.json` samples come from
-  the docs and `copilot help monitoring` (1.0.114), not a live session.
 - Retried delta exports can be double-counted. Cumulative series use the
   latest point of each process run and add the runs up (see
   [docs/summary.md](../docs/summary.md)). That is still wrong in these cases:
@@ -78,8 +67,8 @@
     250).
   - A cumulative UpDownCounter without a start time that goes down reads as
     a reset.
-- Codex `response.completed` and OpenCode `SessionStep.attempt` counts are
-  per request and are summed (issues #204 and #200), as described in
+- Codex `response.completed` counts are
+  per request and are summed (issue #204), as described in
   [docs/summary.md](../docs/summary.md).
   Claude Code and Grok Build `api_request` logs stored twice count once
   (issue #214). The key is every id and timestamp the log carries plus its
@@ -87,10 +76,6 @@
   re-sent log whose attributes or log time differ from the first copy is
   still counted twice, and a log with no `event.timestamp` and no log time
   is never de-duplicated.
-  Copilot CLI spans stored twice (same trace and span id) and Gemini CLI
-  `gemini_cli.api_response` logs stored twice (same session, log time,
-  body, and every attribute) count once (issue #248). A re-sent Gemini log
-  that differs from the first copy in any attribute is still counted twice.
   Tool calls from a re-sent export are listed once (issue #258): spans by
   trace and span id, tool logs only as exact copies. A tool span without
   both ids, or a re-sent tool log that differs from the first copy, is
@@ -100,7 +85,7 @@
   `gen_ai.client.token.usage`.
 - The agent-reported cost is whatever the tool put on the wire (Claude USD,
   Codex micro-USD or `usage.estimated_usd`, Pi `pi.cost.usd`). It is not an
-  invoice. OpenCode does not emit one. `computed_cost_usd` is the bundled
+  invoice. `computed_cost_usd` is the bundled
   or refreshed OpenRouter token price for the same de-duplicated counts.
   It is not an invoice either: override conditions other than
   `min_prompt_tokens` are refused, a session total at or above a
@@ -121,19 +106,12 @@
   `input_cache_read` stays unknown when cache reads are reported), and
   per-request or web-search fees
   are not added.
-- Gemini CLI reports no cost, and `internal/pricing` has no rule for its
-  token sources yet, so both cost fields are unknown for a Gemini CLI session.
-  Its tool-call logs carry no call id, so a `tool_call` span and its log are
-  not joined; tool calls come from the logs. The Gemini CLI mapping and the
-  `gemini_*.json` samples come from the published docs and source, not from a
-  live session.
 - Content is dropped by default. Agents can send prompts, responses,
   messages, tool arguments and output, and error text: Qwen Code sends
   `function_args` and tool error text whatever `logPrompts` says, and a Qwen
   workspace or system settings file can turn `logPrompts` and
-  `includeSensitiveSpanAttributes` back on over what `sdf init qwen` wrote;
-  Copilot CLI puts messages on spans with `SPAN_ONLY` or `SPAN_AND_EVENT`;
-  Gemini CLI with `logPrompts` and `telemetry.traces`; Claude Code and Grok
+  `includeSensitiveSpanAttributes` back on over what `sdf init qwen` wrote.
+  Claude Code and Grok
   CLI with `OTEL_LOG_*`. sdf drops that text from every agent before it is
   stored, whatever those settings say, and keeps it only under
   `sdf serve --store-content`. The rules, what is kept, and how to scrub a
@@ -272,7 +250,7 @@ stays open.
   exporter header to an agent's telemetry settings.
 - No live capture is committed in this tree; the tests use the hand-written
   sample payloads (`tests/samples/grok_traces.json` follows the Grok Build
-  1.0.92 span shapes but is not a capture). OpenCode and Pi behavior above is from the 2026-11-10
+  1.0.92 span shapes but is not a capture). Pi behavior above is from the 2026-11-10
   checks of the named package versions, not from a fixture that was copied
   out of a live SQLite file.
 - Grok Build's telemetry has no working directory. Its resource is a fixed

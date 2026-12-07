@@ -404,22 +404,10 @@ func TestGrokInitDoesNotInstallADecisionBriefHook(t *testing.T) {
 	}
 }
 
-func TestOpenCodeAndPiPluginsAreUnchangedByTheBriefHook(t *testing.T) {
+func TestPiPluginIsUnchangedByTheBriefHook(t *testing.T) {
 	home := t.TempDir()
-	res, err := Run(Request{Agent: "opencode", Home: home, Write: true, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}})
-	if err != nil || !res.Wrote {
-		t.Fatal(err, res.Text)
-	}
-	plugin, err := os.ReadFile(filepath.Join(home, ".config", "opencode", "plugins", "sdf-session.js"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(plugin), "decision brief") {
-		t.Fatal("opencode plugin mentions decision brief")
-	}
-
 	dir := t.TempDir()
-	res, err = Run(Request{Agent: "pi", Home: home, ProjectDir: dir, Write: true, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}})
+	res, err := Run(Request{Agent: "pi", Home: home, ProjectDir: dir, Write: true, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}})
 	if err != nil || !res.Wrote {
 		t.Fatal(err, res.Text)
 	}

@@ -271,23 +271,14 @@ func TestDanglingSymlinkIntoMissingDirOutsideHomeIsRefused(t *testing.T) {
 		"grok hook": func(h string) (Request, string) {
 			return grokWriteReq(h), filepath.Join(h, ".grok", "hooks", "sdf-session.json")
 		},
-		"gemini": func(h string) (Request, string) {
-			return geminiRequest(h, true), filepath.Join(h, ".gemini", "settings.json")
-		},
 		"claude-code": func(h string) (Request, string) {
 			return Request{Agent: "claude-code", Home: h, Write: true, Endpoint: endpoint()}, filepath.Join(h, ".claude", "settings.json")
 		},
 		"codex": func(h string) (Request, string) {
 			return Request{Agent: "codex", Home: h, CodexHome: filepath.Join(h, ".codex"), Write: true, Endpoint: endpoint()}, filepath.Join(h, ".codex", "config.toml")
 		},
-		"opencode": func(h string) (Request, string) {
-			return Request{Agent: "opencode", Home: h, Write: true, Endpoint: endpoint()}, filepath.Join(h, ".config", "sdf", "opencode.env")
-		},
 		"pi": func(h string) (Request, string) {
 			return Request{Agent: "pi", Home: h, ProjectDir: h, Write: true, Endpoint: endpoint()}, filepath.Join(h, ".pi", "settings.json")
-		},
-		"copilot": func(h string) (Request, string) {
-			return Request{Agent: "copilot", Home: h, Write: true, Endpoint: endpoint()}, copilotEnvPath(h)
 		},
 		"qwen": func(h string) (Request, string) {
 			return qwenRequest(h, true), filepath.Join(h, ".qwen", "settings.json")
@@ -390,14 +381,8 @@ func TestSymlinkLoopHasAClearError(t *testing.T) {
 	clearQwenEnv(t)
 	cases := map[string]func(home string) (Request, string){
 		"grok": func(h string) (Request, string) { return grokWriteReq(h), filepath.Join(h, ".grok", "config.toml") },
-		"gemini": func(h string) (Request, string) {
-			return geminiRequest(h, true), filepath.Join(h, ".gemini", "settings.json")
-		},
 		"qwen": func(h string) (Request, string) {
 			return qwenRequest(h, true), filepath.Join(h, ".qwen", "settings.json")
-		},
-		"copilot": func(h string) (Request, string) {
-			return Request{Agent: "copilot", Home: h, Write: true, Endpoint: endpoint()}, copilotEnvPath(h)
 		},
 	}
 	for name, setup := range cases {

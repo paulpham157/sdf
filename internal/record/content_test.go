@@ -17,7 +17,7 @@ func TestIsContentKey(t *testing.T) {
 		"gen_ai.system_instructions", "gen_ai.tool.call.arguments", "gen_ai.tool.call.result",
 		"gen_ai.tool.definitions", "gen_ai.input.messages_ref", "llm.input_messages",
 		"llm.output_messages.0.message.content", "llm.prompts", "input.value", "output.value",
-		// Under the gen_ai.prompt prefix, so dropped too (Gemini's prompt name).
+		// Under the gen_ai.prompt prefix, so dropped too.
 		"gen_ai.prompt.name",
 	} {
 		if !IsContentKey(key) {

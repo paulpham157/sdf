@@ -98,6 +98,7 @@ func TestPerRequestTiersArePricedAndSummed(t *testing.T) {
 	low := map[string]float64{"input_tokens": 10, "output_tokens": 2}
 	high := map[string]float64{"input_tokens": 100, "output_tokens": 2}
 	got := Price(cat, Usage{
+		Tool:     "pi",
 		Models:   []string{"vendor/tiered"},
 		Source:   "traces chat",
 		Tokens:   map[string]float64{"input_tokens": 110, "output_tokens": 4},
@@ -125,6 +126,7 @@ func TestUnknownOverrideConditionIsUnknown(t *testing.T) {
 		}},
 	})
 	got := Price(cat, Usage{
+		Tool:   "pi",
 		Models: []string{"vendor/timed"},
 		Source: "traces chat",
 		Tokens: map[string]float64{"input_tokens": 1, "output_tokens": 1},
@@ -144,6 +146,7 @@ func TestBundledUTCOverridesStayUnknown(t *testing.T) {
 		t.Fatal("expected minimax/minimax-m3.1-flash to have overrides")
 	}
 	got := Price(cat, Usage{
+		Tool:   "pi",
 		Models: []string{"minimax/minimax-m3.1-flash"},
 		Source: "traces chat",
 		Tokens: map[string]float64{"input_tokens": 1, "output_tokens": 1},
@@ -168,14 +171,14 @@ func TestMultiTierMinPromptTokens(t *testing.T) {
 		},
 	})
 	below := Price(cat, Usage{
-		Models: []string{"vendor/multi"}, Source: "traces chat",
+		Tool: "pi", Models: []string{"vendor/multi"}, Source: "traces chat",
 		Tokens: map[string]float64{"input_tokens": 9, "output_tokens": 1},
 	})
 	if below.Status != "known" || below.USD != "11" { // 9*1 + 1*2
 		t.Fatalf("below %+v", below)
 	}
 	mid := Price(cat, Usage{
-		Models: []string{"vendor/multi"}, Source: "traces chat",
+		Tool: "pi", Models: []string{"vendor/multi"}, Source: "traces chat",
 		Tokens:   map[string]float64{"input_tokens": 15, "output_tokens": 1},
 		Requests: []map[string]float64{{"input_tokens": 15, "output_tokens": 1}},
 	})
@@ -183,7 +186,7 @@ func TestMultiTierMinPromptTokens(t *testing.T) {
 		t.Fatalf("mid %+v", mid)
 	}
 	high := Price(cat, Usage{
-		Models: []string{"vendor/multi"}, Source: "traces chat",
+		Tool: "pi", Models: []string{"vendor/multi"}, Source: "traces chat",
 		Tokens:   map[string]float64{"input_tokens": 20, "output_tokens": 1},
 		Requests: []map[string]float64{{"input_tokens": 20, "output_tokens": 1}},
 	})

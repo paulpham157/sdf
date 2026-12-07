@@ -32,75 +32,6 @@ func tomlString(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
 }
 
-// OpenCode speaks Chat Completions through a project opencode.json.
-// The provider schema is the one documented at opencode.ai/docs/providers:
-// package @opencode/ai/providers/openai-compatible and settings.baseURL.
-type opencodeAgent struct{}
-
-func (opencodeAgent) ID() string     { return "opencode" }
-func (opencodeAgent) Name() string   { return "OpenCode" }
-func (opencodeAgent) Binary() string { return "opencode" }
-func (opencodeAgent) Support() support {
-	return support{OK: true, Protocol: protocolChat}
-}
-func (opencodeAgent) InstallCommands() [][]string {
-	// postinstall downloads the platform binary. --ignore-scripts leaves a
-	// script with the wrong exec format.
-	return [][]string{{"npm", "install", "-g", "@opencode/cli@2.4.1"}}
-}
-func (opencodeAgent) IgnoreInstallScripts() bool { return false }
-func (opencodeAgent) InstallHint() string {
-	return "Install with npm install -g @opencode/cli, or pass --install."
-}
-func (opencodeAgent) Prepare(_ context.Context, spec spec) (invocation, error) {
-	if err := installSkills(spec,
-		filepath.Join(spec.Repo, ".opencode", "skills", "sdf-decisions"),
-		filepath.Join(spec.Repo, ".agents", "skills", "sdf-decisions"),
-		filepath.Join(spec.Home, ".config", "opencode", "skills", "sdf-decisions"),
-	); err != nil {
-		return invocation{}, err
-	}
-	cfg := map[string]any{
-		"$schema": "https://opencode.ai/config.json",
-		"model":   "tokenrouter/recall",
-		"permission": map[string]string{
-			"bash": "allow",
-			"edit": "allow",
-		},
-		"providers": map[string]any{
-			"tokenrouter": map[string]any{
-				"name":    "TokenRouter",
-				"env":     []string{localTokenEnv},
-				"package": "@opencode/ai/providers/openai-compatible",
-				"settings": map[string]any{
-					"baseURL": spec.OpenAIBase,
-				},
-				"models": map[string]any{
-					"recall": map[string]any{
-						"name":    "recall",
-						"modelID": spec.Model,
-						"capabilities": map[string]any{
-							"tools":  true,
-							"input":  []string{"text"},
-							"output": []string{"text"},
-						},
-					},
-				},
-			},
-		},
-	}
-	if err := writeJSON(filepath.Join(spec.Repo, "opencode.json"), cfg); err != nil {
-		return invocation{}, err
-	}
-	return invocation{
-		Argv: []string{"opencode", "run", "--standalone", "--model", "tokenrouter/recall", spec.Prompt},
-		Env: map[string]string{
-			"OTEL_EXPORTER_OTLP_ENDPOINT": spec.OTLP,
-			"OPENCODE_DISABLE_AUTOUPDATE": "1",
-		},
-	}, nil
-}
-
 // Pi reads ~/.pi/agent/models.json. api is openai-completions. apiKey is
 // the local placeholder itself, not an interpolation of SDF_RECALL_API_KEY.
 type piAgent struct{}
@@ -321,65 +252,6 @@ func (grokAgent) Prepare(_ context.Context, spec spec) (invocation, error) {
 	}, nil
 }
 
-// Copilot CLI takes an OpenAI-compatible provider. providers.json stores
-// apiKeyCommand, not the key. $VAR in that file would be literal text.
-type copilotAgent struct{}
-
-func (copilotAgent) ID() string     { return "copilot" }
-func (copilotAgent) Name() string   { return "Copilot CLI" }
-func (copilotAgent) Binary() string { return "copilot" }
-func (copilotAgent) Support() support {
-	return support{OK: true, Protocol: protocolChat}
-}
-func (copilotAgent) InstallCommands() [][]string {
-	return [][]string{{"npm", "install", "-g", "--ignore-scripts", "@github/copilot@1.0.114"}}
-}
-func (copilotAgent) IgnoreInstallScripts() bool { return true }
-func (copilotAgent) InstallHint() string {
-	return "Install with npm install -g @github/copilot, or pass --install."
-}
-func (copilotAgent) Prepare(_ context.Context, spec spec) (invocation, error) {
-	if err := installSkills(spec,
-		filepath.Join(spec.Home, ".copilot", "skills", "sdf-decisions"),
-		filepath.Join(spec.Repo, ".github", "skills", "sdf-decisions"),
-		filepath.Join(spec.Repo, ".agents", "skills", "sdf-decisions"),
-	); err != nil {
-		return invocation{}, err
-	}
-	cfg := map[string]any{
-		"providers": []any{
-			map[string]any{
-				"name":          "tokenrouter",
-				"type":          "openai",
-				"baseUrl":       spec.OpenAIBase,
-				"wireApi":       "completions",
-				"apiKeyCommand": "printenv " + localTokenEnv,
-			},
-		},
-		"models": []any{
-			map[string]any{
-				"id":        "recall",
-				"provider":  "tokenrouter",
-				"wireModel": spec.Model,
-			},
-		},
-	}
-	if err := writeJSON(filepath.Join(spec.Home, ".copilot", "providers.json"), cfg); err != nil {
-		return invocation{}, err
-	}
-	return invocation{
-		Argv: []string{"copilot", "--allow-all-tools", "--model", "tokenrouter/recall", "-p", spec.Prompt},
-		Env: map[string]string{
-			"COPILOT_PROVIDER_BASE_URL":                  spec.OpenAIBase,
-			"COPILOT_MODEL":                              "recall",
-			"OTEL_EXPORTER_OTLP_ENDPOINT":                spec.OTLP,
-			"OTEL_EXPORTER_OTLP_PROTOCOL":                "http/json",
-			"OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT": "NO_CONTENT",
-		},
-		SecretEnv: []string{"COPILOT_PROVIDER_API_KEY"},
-	}, nil
-}
-
 // Codex speaks the Responses API. TokenRouter returns HTTP 400 when that
 // request includes tool_choice or reasoning. Leaving model_reasoning_effort
 // unset does not stop Codex from sending those fields, and no provider flag
@@ -448,28 +320,6 @@ func (claudeAgent) Prepare(_ context.Context, spec spec) (invocation, error) {
 		},
 		SecretEnv: []string{"ANTHROPIC_AUTH_TOKEN"},
 	}, nil
-}
-
-// Gemini CLI is unsupported. TokenRouter's generateContent paths do not
-// succeed, and this runner does not retarget Gemini at Chat Completions.
-type geminiAgent struct{}
-
-func (geminiAgent) ID() string     { return "gemini" }
-func (geminiAgent) Name() string   { return "Gemini CLI" }
-func (geminiAgent) Binary() string { return "gemini" }
-func (geminiAgent) Support() support {
-	return support{
-		OK: false,
-		Reason: "Gemini CLI speaks the native Gemini generateContent protocol. " +
-			"TokenRouter has no working generateContent endpoint (the v1beta path returns HTTP 500 and the v1 path returns HTTP 404). " +
-			"This runner does not point Gemini CLI at the OpenAI Chat Completions endpoint.",
-	}
-}
-func (geminiAgent) InstallCommands() [][]string { return nil }
-func (geminiAgent) IgnoreInstallScripts() bool  { return true }
-func (geminiAgent) InstallHint() string         { return "" }
-func (geminiAgent) Prepare(context.Context, spec) (invocation, error) {
-	return invocation{}, errUnsupported
 }
 
 var errUnsupported = errors.New("agent is unsupported with this provider")

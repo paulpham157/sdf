@@ -49,7 +49,7 @@ func TestCheckHost(t *testing.T) {
 }
 
 func TestInitRefusesUnsafeHostOrPortForEveryAgent(t *testing.T) {
-	for _, agent := range []string{"claude-code", "codex", "opencode", "pi"} {
+	for _, agent := range []string{"claude-code", "codex", "pi", "qwen", "grok"} {
 		for _, host := range injections {
 			home := t.TempDir()
 			req := Request{Agent: agent, Home: home, ProjectDir: home, CodexHome: filepath.Join(home, ".codex"), Write: true, Endpoint: Endpoint{Host: host, HTTPPort: 4318}}
@@ -92,27 +92,6 @@ func TestShellQuoteRoundTripsInSh(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "PWNED")); !os.IsNotExist(err) {
 		t.Fatal("sourcing ran a command")
-	}
-}
-
-func TestOpenCodeSnippetSourcesForValidHosts(t *testing.T) {
-	sh, err := exec.LookPath("sh")
-	if err != nil {
-		t.Skip("no sh")
-	}
-	for host, want := range map[string]string{
-		"127.0.0.1":     "http://127.0.0.1:5318",
-		"collector.lan": "http://collector.lan:5318",
-		"[::1]":         "http://[::1]:5318",
-	} {
-		home := t.TempDir()
-		if _, err := Run(Request{Agent: "opencode", Home: home, Write: true, Endpoint: Endpoint{Host: host, HTTPPort: 5318}}); err != nil {
-			t.Fatal(host, err)
-		}
-		out, err := exec.Command(sh, "-c", `. "$1" && printf %s "$OTEL_EXPORTER_OTLP_ENDPOINT"`, "sh", filepath.Join(home, ".config", "sdf", "opencode.env")).Output()
-		if err != nil || string(out) != want {
-			t.Fatalf("%s: %q %v", host, out, err)
-		}
 	}
 }
 

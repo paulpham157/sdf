@@ -17,9 +17,7 @@
 // local token, not that key. The proxy checks the token and then adds the
 // provider key on the upstream request.
 //
-// Gemini CLI is unsupported with this provider: it speaks Gemini
-// generateContent, and TokenRouter has no working generateContent
-// endpoint. Codex is unsupported too: TokenRouter returns HTTP 400 when a
+// Codex is unsupported: TokenRouter returns HTTP 400 when a
 // Responses request includes tool_choice or reasoning, and Codex has no
 // setting that omits those fields. The runner reports those reasons and
 // does not invent a session.

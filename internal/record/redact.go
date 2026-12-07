@@ -15,9 +15,7 @@ import (
 // agent, whatever that agent's own settings say: Qwen Code sends
 // function_args whatever logPrompts says, a workspace or system Qwen
 // settings file can turn logPrompts and includeSensitiveSpanAttributes back
-// on over what sdf init writes, Copilot CLI puts messages on spans with
-// OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=SPAN_ONLY, and Gemini CLI puts
-// them on spans with telemetry.traces. sdf's summaries need none of that
+// on over what sdf init writes. sdf's summaries need none of that
 // text. sdf serve --store-content (RedactWith) is the only way to keep it.
 //
 // What goes (see IsContentKey for the key rules):
@@ -127,9 +125,9 @@ var contentPrefixes = []string{
 	"gen_ai.choice",
 	"tool.input",
 	"tool.output",
-	// Vercel AI SDK spans (opencode with experimental.openTelemetry):
-	// ai.prompt, ai.prompt.messages, ai.response.text, ai.toolCall.args,
-	// ai.toolCall.result, and the rest. Numbers (ai.usage.*) are kept.
+	// Vercel AI SDK keys (ai.prompt, ai.prompt.messages, ai.response.text,
+	// ai.toolCall.args, ai.toolCall.result, and the rest). Stored rows may
+	// still carry them. Numbers (ai.usage.*) are kept.
 	"ai",
 }
 
@@ -305,8 +303,8 @@ var RedactedKeys = func() []string {
 
 // errorKind is "hook error" for a hook span, "tool error" for a tool span,
 // and "error" otherwise. It reads the words of the span name in any case
-// and separator (Qwen-Code.Hook, execute_tool bash, Tool.execute,
-// tool_call), then gen_ai.operation.name and a tool name attribute.
+// and separator (Qwen-Code.Hook, execute_tool bash, tool_call), then
+// gen_ai.operation.name and a tool name attribute.
 func errorKind(rec Record) string {
 	words := strings.FieldsFunc(strings.ToLower(name(rec)), func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
@@ -385,6 +383,8 @@ func intOf(v any) (int, bool) {
 }
 
 // eventPrefixes are the agent event-name prefixes a log body may carry.
+// gemini_cli. stays so a stored log whose body is only that event name is
+// not treated as prompt text. Those rows are no longer classified as an agent.
 var eventPrefixes = []string{"claude_code.", "codex.", "grok_code.", "gemini_cli.", "qwen-code.", "pi.", "sdf."}
 
 func textual(v any) bool {

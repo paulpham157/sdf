@@ -2,7 +2,6 @@ package setup
 
 import (
 	"bytes"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,66 +94,17 @@ func TestInitStopHookIsIdempotentAndKeepsSessionEdges(t *testing.T) {
 	if after := readStopFile(t, qwen); after != before {
 		t.Fatalf("qwen settings changed on the second init")
 	}
-
-	if _, err := Run(Request{Agent: "gemini", Home: home, Write: true, Endpoint: ep}); err != nil {
-		t.Fatal(err)
-	}
-	gemini := filepath.Join(home, ".gemini", "settings.json")
-	before = readStopFile(t, gemini)
-	assertOneStop(t, before, "gemini", "AfterAgent")
-	if !strings.Contains(before, `"timeout": 2000`) {
-		t.Fatalf("gemini AfterAgent timeout is milliseconds:\n%s", before)
-	}
-	var root map[string]any
-	if err := json.Unmarshal([]byte(before), &root); err != nil {
-		t.Fatal(err)
-	}
-	tel, _ := root["telemetry"].(map[string]any)
-	if tel["enabled"] != true || tel["otlpEndpoint"] != "http://127.0.0.1:4318" {
-		t.Fatalf("telemetry %#v", tel)
-	}
-	if _, err := Run(Request{Agent: "gemini", Home: home, Write: true, Endpoint: ep}); err != nil {
-		t.Fatal(err)
-	}
-	if after := readStopFile(t, gemini); after != before {
-		t.Fatalf("gemini settings changed on the second init")
-	}
-
-	agy := filepath.Join(home, ".gemini", "config", "hooks.json")
-	if _, err := Run(Request{Agent: "agy", Home: home, Write: true, Endpoint: ep}); err != nil {
-		t.Fatal(err)
-	}
-	before = readStopFile(t, agy)
-	assertOneStop(t, before, "agy", "Stop")
-	if !strings.Contains(before, `"timeout": 2`) {
-		t.Fatalf("agy Stop timeout is seconds:\n%s", before)
-	}
-	if !strings.Contains(before, "sdf-agy") || !strings.Contains(before, "SessionStart") {
-		t.Fatalf("agy bundle missing session open:\n%s", before)
-	}
-	if _, err := Run(Request{Agent: "agy", Home: home, Write: true, Endpoint: ep}); err != nil {
-		t.Fatal(err)
-	}
-	if after := readStopFile(t, agy); after != before {
-		t.Fatalf("agy hooks changed on the second init")
-	}
 }
 
-func TestInitDoesNotInventAStopHookForOpenCodeOrCopilot(t *testing.T) {
-	home := t.TempDir()
+func TestRemovedAgentsAreNotInitialized(t *testing.T) {
 	ep := Endpoint{Host: "127.0.0.1", HTTPPort: 4318}
-	if _, err := Run(Request{Agent: "opencode", Home: home, Write: true, Endpoint: ep}); err != nil {
-		t.Fatal(err)
-	}
-	plugin := readStopFile(t, filepath.Join(home, ".config", "opencode", "plugins", "sdf-session.js"))
-	if strings.Contains(plugin, "hook stop") || strings.Contains(plugin, "agent_before_settle") || !strings.Contains(plugin, "session.created") {
-		t.Fatalf("opencode plugin:\n%s", plugin)
-	}
-	if _, err := Run(Request{Agent: "copilot", Home: home, Write: true, Endpoint: ep}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(home, ".copilot", "hooks")); !os.IsNotExist(err) {
-		t.Fatalf("copilot hooks dir: %v", err)
+	for _, name := range []string{"gemini", "copilot", "opencode", "agy"} {
+		home := t.TempDir()
+		_, err := Run(Request{Agent: name, Home: home, Write: true, Endpoint: ep})
+		want, _ := RemovedSupportError(name)
+		if err == nil || err.Error() != want {
+			t.Fatalf("%s: %v", name, err)
+		}
 	}
 }
 

@@ -87,7 +87,7 @@ func TestAttachJudgeKeepsDeterministic(t *testing.T) {
 			Provider: "openai",
 		},
 	}
-	got := attachJudge(context.Background(), opt, "opencode", db, fx, det, 0)
+	got := attachJudge(context.Background(), opt, "pi", db, fx, det, 0)
 	if got == nil || got.invalid || got.decisions.Hits != 1 {
 		t.Fatalf("%+v", got)
 	}
@@ -98,7 +98,7 @@ func TestAttachJudgeKeepsDeterministic(t *testing.T) {
 	if again.Decisions.Hits != 0 || again.Decisions.Recall != 0 {
 		t.Fatalf("deterministic score changed: %+v", again.Decisions)
 	}
-	saved, err := os.ReadFile(filepath.Join(dir, "cases", "opencode", "reject", "0.json"))
+	saved, err := os.ReadFile(filepath.Join(dir, "cases", "pi", "reject", "0.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestAttachJudgeKeepsDeterministic(t *testing.T) {
 		t.Fatal("secret in saved case")
 	}
 	opt.JudgeRunner = boomJudge{msg: "upstream " + secret}
-	bad := attachJudge(context.Background(), opt, "opencode", db, fx, det, 1)
+	bad := attachJudge(context.Background(), opt, "pi", db, fx, det, 1)
 	if bad == nil || !bad.invalid || strings.Contains(bad.reason, secret) || !strings.Contains(bad.reason, "[redacted]") {
 		t.Fatalf("%+v", bad)
 	}
@@ -115,7 +115,7 @@ func TestAttachJudgeKeepsDeterministic(t *testing.T) {
 func TestCLIJudgeCasesUsesFake(t *testing.T) {
 	dir := t.TempDir()
 	body, err := json.Marshal(savedCase{
-		Schema: schemaCase, Agent: "opencode", Scenario: "reject", Run: 0,
+		Schema: schemaCase, Agent: "pi", Scenario: "reject", Run: 0,
 		Case: rejectSavedCase(),
 	})
 	if err != nil {
@@ -290,7 +290,7 @@ func sampleReport(model string, decH, decL, linkH, linkL, k int) Report {
 		Model:  model,
 		K:      k,
 		Agents: []AgentReport{{
-			ID: "opencode", Name: "OpenCode", Status: statusMeasured,
+			ID: "pi", Name: "Pi", Status: statusMeasured,
 			Scenarios: []ScenarioReport{sc},
 			Overall:   &pair,
 		}},

@@ -233,5 +233,5 @@ cost per accepted outcome.
 Topics covered only in prose, and not given a separate drawing, include
 `sdf check`, security file modes, known gaps, the verify and Action
 threat models, full per-agent token-precedence lists, and span catalogs
-for Codex, OpenCode, Pi, Gemini, and Copilot. Only Claude, Grok, and
+for Codex and Pi. Only Claude, Grok, and
 Qwen had a clear tree in the docs.

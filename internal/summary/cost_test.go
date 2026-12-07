@@ -85,32 +85,6 @@ func TestPiFreeModelComputesZeroFromTheBundledTable(t *testing.T) {
 	}
 }
 
-func TestOpenCodeComputedCostUsesTheReducedTokenTotals(t *testing.T) {
-	cat := mustPrices(t, &pricing.Model{
-		ID: freeModel,
-		Prices: map[string]string{
-			"prompt": "0", "completion": "0", "input_cache_read": "0",
-		},
-	})
-	session := SummarizeWith(opencodeRows(t), false, cat).Sessions[0]
-	if session.CostUSD != nil {
-		t.Fatal(session.CostUSD)
-	}
-	if session.ComputedCost.Status != "known" || session.ComputedCost.USD != "0" {
-		t.Fatalf("%+v", session.ComputedCost)
-	}
-	var input string
-	for _, item := range session.ComputedCost.Components {
-		if item.Name == "input" {
-			input = item.Tokens
-		}
-	}
-	// Per-request sums (issue #200): 11423 input - 6016 cache read.
-	if input != "5407" {
-		t.Fatalf("input tokens %s components %+v", input, session.ComputedCost.Components)
-	}
-}
-
 func TestSeveralModelsAreNotPricedAsOne(t *testing.T) {
 	cat := mustPrices(t,
 		&pricing.Model{ID: "vendor/a", Prices: map[string]string{"prompt": "1", "completion": "1"}},

@@ -10,7 +10,7 @@ func TestMarkdownKeepsWarningsAndJudge(t *testing.T) {
 		Model: "m",
 		K:     1,
 		Agents: []AgentReport{{
-			ID:      "opencode",
+			ID:      "pi",
 			Status:  statusMeasured,
 			Warning: "warning: install failed",
 			Scenarios: []ScenarioReport{{

@@ -17,10 +17,6 @@ import (
 	"time"
 )
 
-// copilotModelAlias is the model id Copilot sends when --model is
-// tokenrouter/recall. The proxy rewrites it to the configured wire model.
-const copilotModelAlias = "tokenrouter/recall"
-
 // proxy is a localhost forwarder. Agent CLIs talk to it. It adds the API
 // key on the upstream request, retries 429 and 5xx, and stops a run that
 // crosses the turn or token cap. It does not log headers or bodies.
@@ -139,7 +135,6 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "body", http.StatusRequestEntityTooLarge)
 		return
 	}
-	body = rewriteModel(body, p.model)
 	stream := wantsStream(r.Header, body)
 	p.mu.Lock()
 	p.turns++
@@ -418,41 +413,10 @@ func wantsStream(h http.Header, body []byte) bool {
 	return json.Unmarshal(body, &m) == nil && m.Stream
 }
 
-func rewriteModel(body []byte, model string) []byte {
-	if model == "" || model == copilotModelAlias || !bytes.Contains(body, []byte(copilotModelAlias)) {
-		return body
-	}
-	var m map[string]json.RawMessage
-	if json.Unmarshal(body, &m) != nil {
-		return body
-	}
-	raw, ok := m["model"]
-	if !ok {
-		return body
-	}
-	var id string
-	if json.Unmarshal(raw, &id) != nil || id != copilotModelAlias {
-		return body
-	}
-	repl, err := json.Marshal(model)
-	if err != nil {
-		return body
-	}
-	m["model"] = repl
-	out, err := json.Marshal(m)
-	if err != nil {
-		return body
-	}
-	return out
-}
-
 func writeModels(w http.ResponseWriter, model string) {
 	var ids []string
 	if model != "" {
 		ids = append(ids, model)
-	}
-	if model != copilotModelAlias {
-		ids = append(ids, copilotModelAlias)
 	}
 	data := make([]map[string]string, 0, len(ids))
 	for _, id := range ids {

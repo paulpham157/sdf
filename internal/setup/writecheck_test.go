@@ -36,22 +36,6 @@ func chmodDir(t *testing.T, dir string, mode os.FileMode) {
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 }
 
-// OpenCode writes ~/.config/sdf/opencode.env, then the plugin under
-// ~/.config/opencode/plugins. The plugin does not exist and its parent is
-// 0555, so the precheck must refuse before the env file is written.
-func TestMissingSecondFileUnderUnwritableDirWritesNothing(t *testing.T) {
-	skipIfRoot(t)
-	home := t.TempDir()
-	chmodDir(t, filepath.Join(home, ".config", "opencode"), 0o555)
-	_, err := Run(Request{Agent: "opencode", Home: home, Write: true, Endpoint: endpoint()})
-	if err == nil || !strings.Contains(err.Error(), "is not writable (mode 0555") || !strings.Contains(err.Error(), "sdf-session.js") {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(home, ".config", "sdf", "opencode.env")); !os.IsNotExist(err) {
-		t.Fatal("opencode.env was written before the refused plugin", err)
-	}
-}
-
 func TestMissingSecondFileUnderUnwritableDirPiAndCodex(t *testing.T) {
 	skipIfRoot(t)
 	// Pi: project settings are fine, the extensions directory is missing
@@ -80,10 +64,10 @@ func TestMissingSecondFileUnderUnwritableDirPiAndCodex(t *testing.T) {
 func TestExistingFileInReadOnlyDirIsRefusedWithAFriendlyError(t *testing.T) {
 	skipIfRoot(t)
 	home := t.TempDir()
-	path := filepath.Join(home, ".gemini", "settings.json")
+	path := filepath.Join(home, ".qwen", "settings.json")
 	writeFileMode(t, path, "{}\n", 0o600)
 	chmodDir(t, filepath.Dir(path), 0o555)
-	_, err := Run(geminiRequest(home, true))
+	_, err := Run(qwenRequest(home, true))
 	if err == nil || !strings.Contains(err.Error(), "directory "+filepath.Dir(path)+" is not writable (mode 0555") || !strings.Contains(err.Error(), "fix its permissions") {
 		t.Fatal(err)
 	}
@@ -92,10 +76,10 @@ func TestExistingFileInReadOnlyDirIsRefusedWithAFriendlyError(t *testing.T) {
 
 func TestModeZeroFileHasAFriendlyError(t *testing.T) {
 	home := t.TempDir()
-	path := filepath.Join(home, ".gemini", "settings.json")
+	path := filepath.Join(home, ".qwen", "settings.json")
 	writeFileMode(t, path, "{}\n", 0)
 	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
-	_, err := Run(geminiRequest(home, true))
+	_, err := Run(qwenRequest(home, true))
 	// Non-root fails the read ("cannot be read"), root the mode check.
 	if err == nil || !strings.Contains(err.Error(), "mode 0000") || !strings.Contains(err.Error(), "chmod u+rw") {
 		t.Fatal(err)
@@ -110,7 +94,7 @@ func outsideLink(t *testing.T) (home, path, real string) {
 	t.Setenv("HOME", home)
 	real = filepath.Join(t.TempDir(), "elsewhere", "settings.json")
 	writeFileMode(t, real, "{}\n", 0o600)
-	path = filepath.Join(home, ".gemini", "settings.json")
+	path = filepath.Join(home, ".qwen", "settings.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +107,7 @@ func outsideLink(t *testing.T) (home, path, real string) {
 func TestSymlinkOutsideConfigAndHomeWarns(t *testing.T) {
 	notRoot(t)
 	home, _, real := outsideLink(t)
-	res, err := Run(geminiRequest(home, true))
+	res, err := Run(qwenRequest(home, true))
 	if err != nil || !res.Wrote {
 		t.Fatal(err, res.Text)
 	}
@@ -138,7 +122,7 @@ func TestSymlinkOutsideConfigAndHomeWarns(t *testing.T) {
 func TestSymlinkOutsideConfigAndHomeIsRefusedAsRoot(t *testing.T) {
 	asRoot(t, true)
 	home, path, real := outsideLink(t)
-	_, err := Run(geminiRequest(home, true))
+	_, err := Run(qwenRequest(home, true))
 	if err == nil || !strings.Contains(err.Error(), "refusing to write through it as root") {
 		t.Fatal(err)
 	}
@@ -169,16 +153,16 @@ func TestSymlinkInsideHomeOrConfigDirIsQuiet(t *testing.T) {
 	asRoot(t, true)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	real := filepath.Join(home, "dotfiles", "gemini.json")
+	real := filepath.Join(home, "dotfiles", "qwen.json")
 	writeFileMode(t, real, "{}\n", 0o600)
-	path := filepath.Join(home, ".gemini", "settings.json")
+	path := filepath.Join(home, ".qwen", "settings.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(real, path); err != nil {
 		t.Fatal(err)
 	}
-	res, err := Run(geminiRequest(home, true))
+	res, err := Run(qwenRequest(home, true))
 	if err != nil || strings.Contains(res.Text, "warning: ") {
 		t.Fatal(err, res.Text)
 	}

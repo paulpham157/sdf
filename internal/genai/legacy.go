@@ -21,17 +21,13 @@ const MetricClientTokenUsage = "gen_ai.client.token.usage"
 // Legacy gen_ai.usage.* labels.
 const (
 	// UsageLabelCacheCreationInputTokens was renamed to
-	// UsageLabelCacheWriteInputTokens in v0.1.0. OpenCode and Qwen Code
-	// still send it.
+	// UsageLabelCacheWriteInputTokens in v0.1.0. Qwen Code still sends it.
 	UsageLabelCacheCreationInputTokens = "cache_creation.input_tokens"
-	// Underscore spellings some OpenCode builds send. They were never in
-	// the semantic conventions.
+	// Underscore spellings that were never in the semantic conventions.
+	// Pricing still folds them when a token map carries them.
 	UsageLabelCacheCreationInputTokensUnderscore = "cache_creation_input_tokens"
 	UsageLabelCacheReadInputTokensUnderscore     = "cache_read_input_tokens"
 	UsageLabelCacheWriteInputTokensUnderscore    = "cache_write_input_tokens"
-	// UsageLabelReasoningOutputTokensUnderscore is the underscore spelling
-	// Copilot CLI builds before 1.0.64 sent.
-	UsageLabelReasoningOutputTokensUnderscore = "reasoning_output_tokens"
 	// UsageLabelReasoningTokens is the pre-v0.1.0 spelling of
 	// UsageLabelReasoningOutputTokens.
 	UsageLabelReasoningTokens = "reasoning_tokens"

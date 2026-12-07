@@ -92,7 +92,7 @@ func TestScrubRemovesStoredContent(t *testing.T) {
 			tokens++
 		}
 	}
-	if tokens != 5 {
+	if tokens != 4 {
 		t.Fatalf("%d log rows kept input_tokens", tokens)
 	}
 	again, err := s.Scrub(false)

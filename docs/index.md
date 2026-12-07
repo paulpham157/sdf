@@ -41,7 +41,7 @@ and serves the UI at <http://127.0.0.1:4320/>. Leave it running. In
 another terminal:
 
 ```bash
-sdf init claude-code --write   # or codex, opencode, pi, qwen, grok, gemini, copilot
+sdf init claude-code --write   # or codex, pi, qwen, grok
 sdf init --check
 ```
 

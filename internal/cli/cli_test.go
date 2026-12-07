@@ -772,8 +772,6 @@ func loadSamples(t *testing.T, db *store.Store) {
 		{"traces", "claude_traces.json"},
 		{"metrics", "codex_metrics.json"},
 		{"logs", "codex_logs.json"},
-		{"logs", "opencode_logs.json"},
-		{"traces", "opencode_traces.json"},
 		{"logs", "pi_logs.json"},
 		{"metrics", "pi_metrics.json"},
 		{"traces", "pi_traces.json"},

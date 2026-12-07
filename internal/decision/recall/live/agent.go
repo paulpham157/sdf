@@ -65,8 +65,8 @@ type agent interface {
 	Binary() string
 	Support() support
 	InstallCommands() [][]string
-	// IgnoreInstallScripts is false only for a package whose postinstall
-	// is required to produce a runnable binary. OpenCode is that package.
+	// IgnoreInstallScripts is true for every supported agent. npm installs
+	// pass --ignore-scripts.
 	IgnoreInstallScripts() bool
 	InstallHint() string
 	Prepare(ctx context.Context, spec spec) (invocation, error)
@@ -74,14 +74,11 @@ type agent interface {
 
 func registry() []agent {
 	return []agent{
-		opencodeAgent{},
 		piAgent{},
 		qwenAgent{},
 		grokAgent{},
-		copilotAgent{},
 		codexAgent{},
 		claudeAgent{},
-		geminiAgent{},
 	}
 }
 

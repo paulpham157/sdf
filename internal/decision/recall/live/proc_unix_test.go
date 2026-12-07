@@ -20,7 +20,8 @@ func TestAgentCancelKillsGrandchild(t *testing.T) {
 	pidfile := dir + "/pid"
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "sh", "-c", fmt.Sprintf("sleep 60 & echo $! > %q; wait", pidfile))
+	// Write via a temp file and mv so Stat only sees pidfile after the pid is fully written.
+	cmd := exec.CommandContext(ctx, "sh", "-c", fmt.Sprintf("sleep 60 & echo $! > %q && mv %q %q; wait", pidfile+".tmp", pidfile+".tmp", pidfile))
 	isolateAgentCommand(cmd)
 	cmd.WaitDelay = 2 * time.Second
 	cmd.Stdout = &bytes.Buffer{}

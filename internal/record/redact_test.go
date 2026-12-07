@@ -4,7 +4,7 @@ import "testing"
 
 func TestRedactDropsFunctionArgsEverywhere(t *testing.T) {
 	in := []Record{
-		{Signal: "logs", Name: Str("gemini_cli.tool_call"), Attributes: map[string]any{"event.name": "gemini_cli.tool_call", "function_name": "run_shell_command", "function_args": `{"command":"rm -rf /tmp/x"}`, "error.message": "boom secret", "error.type": "tool_error"}},
+		{Signal: "logs", Name: Str("execute_tool"), Attributes: map[string]any{"event.name": "execute_tool", "function_name": "run_shell_command", "function_args": `{"command":"rm -rf /tmp/x"}`, "error.message": "boom secret", "error.type": "tool_error"}},
 		{Signal: "logs", Name: Str("other.event"), Attributes: map[string]any{"function_args": "abc", "error.message": "kept"}},
 		{Signal: "logs", Name: Str("claude_code.api_error"), Attributes: map[string]any{"error": "rate limited"}},
 	}
@@ -14,10 +14,10 @@ func TestRedactDropsFunctionArgsEverywhere(t *testing.T) {
 	}
 	g := out[0].Attributes
 	if _, ok := g["function_args"]; ok {
-		t.Fatal("gemini function_args kept")
+		t.Fatal("function_args kept")
 	}
 	if _, ok := g["error.message"]; ok {
-		t.Fatal("gemini tool error text kept")
+		t.Fatal("tool error text kept")
 	}
 	if g["function_args_bytes"] != int64(27) || g["error_bytes"] != int64(11) || g["error.type"] != "tool_error" || g["sdf.redacted"] != "error.message,function_args" {
 		t.Fatalf("%v", g)

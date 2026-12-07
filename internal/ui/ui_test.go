@@ -31,8 +31,8 @@ func TestHookAndTrailerCountAsLinked(t *testing.T) {
 		{Tool: "codex", SessionID: "trailed", Outcome: &summary.SessionOutcome{Status: "linked", Match: "trailer", Reason: "SDF-Session"}},
 		{Tool: "pi", SessionID: "exact", Outcome: &summary.SessionOutcome{Status: "linked", Match: "exact", Reason: "exported sha"}},
 		{Tool: "pi", SessionID: "guessed", Outcome: &summary.SessionOutcome{Status: "linked", Match: "heuristic", Reason: "one commit in the window"}},
-		{Tool: "opencode", SessionID: "open", Outcome: &summary.SessionOutcome{Status: "unlinked", Reason: "no commit"}},
-		{Tool: "opencode", SessionID: "odd", Outcome: &summary.SessionOutcome{Status: "linked", Match: "guess", Reason: "not a link method"}},
+		{Tool: "qwen", SessionID: "open", Outcome: &summary.SessionOutcome{Status: "unlinked", Reason: "no commit"}},
+		{Tool: "qwen", SessionID: "odd", Outcome: &summary.SessionOutcome{Status: "linked", Match: "guess", Reason: "not a link method"}},
 	}}
 	snap := ui.BuildSnapshot(report, ui.SnapshotMeta{})
 	byID := map[string]string{}
@@ -61,9 +61,9 @@ func TestHookAndTrailerCountAsLinked(t *testing.T) {
 			if agent.Linked != 2 || agent.LinkedExact != 1 || agent.LinkedHeuristic != 1 || agent.LinkedHook != 0 || agent.LinkedTrailer != 0 {
 				t.Fatalf("pi %+v", agent)
 			}
-		case "opencode":
+		case "qwen":
 			if agent.Linked != 0 || agent.Unlinked != 2 {
-				t.Fatalf("opencode %+v", agent)
+				t.Fatalf("qwen %+v", agent)
 			}
 		default:
 			t.Fatalf("tool %s", agent.Tool)
@@ -655,22 +655,22 @@ func TestSessionPageShowsSpanTreeAndErrors(t *testing.T) {
 	xssName := "<script>alert(1)</script>"
 	xssMsg := "</li><img src=x onerror=alert(1)>"
 	parent := record.Record{
-		Signal: "traces", ServiceName: record.Str("opencode"), SessionID: record.Str("ses-error"),
-		Name: record.Str("SessionStep.attempt"), SpanID: record.Str("step"),
+		Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str("ses-error"),
+		Name: record.Str("pi.turn"), SpanID: record.Str("step"),
 		StartUnixNano: record.Int64(0), EndUnixNano: record.Int64(2_000_000),
 		StatusCode: "ERROR", StatusMessage: record.Str("turn failed"),
 		Attributes: map[string]any{}, Resource: map[string]any{},
 	}
 	child := record.Record{
-		Signal: "traces", ServiceName: record.Str("opencode"), SessionID: record.Str("ses-error"),
-		Name: record.Str("Tool.execute"), SpanID: record.Str("tool"), ParentSpanID: record.Str("step"),
+		Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str("ses-error"),
+		Name: record.Str("execute_tool"), SpanID: record.Str("tool"), ParentSpanID: record.Str("step"),
 		StartUnixNano: record.Int64(0), EndUnixNano: record.Int64(1_000_000),
 		StatusCode: "ERROR", StatusMessage: record.Str("write failed"),
 		Attributes: map[string]any{"gen_ai.tool.name": "write", "gen_ai.tool.call.id": "call_1", "error.type": "EACCES"},
 		Resource:   map[string]any{},
 	}
 	injected := record.Record{
-		Signal: "traces", ServiceName: record.Str("opencode"), SessionID: record.Str("ses-error"),
+		Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str("ses-error"),
 		Name: record.Str(xssName), SpanID: record.Str("xss"), ParentSpanID: record.Str("step"),
 		StartUnixNano: record.Int64(1_000_000), EndUnixNano: record.Int64(1_500_000),
 		StatusCode: "ERROR", StatusMessage: record.Str(xssMsg),
@@ -695,7 +695,7 @@ func TestSessionPageShowsSpanTreeAndErrors(t *testing.T) {
 		t.Fatalf("summary roots %+v", sumRoot)
 	}
 	sumNode, _ := sumRoot[0].(map[string]any)
-	if sumNode["name"] != "SessionStep.attempt" || sumNode["status_code"] != "ERROR" || sumNode["status_message"] != "turn failed" {
+	if sumNode["name"] != "pi.turn" || sumNode["status_code"] != "ERROR" || sumNode["status_message"] != "turn failed" {
 		t.Fatalf("summary root %+v", sumNode)
 	}
 	sumKids, _ := sumNode["children"].([]any)
@@ -708,7 +708,7 @@ func TestSessionPageShowsSpanTreeAndErrors(t *testing.T) {
 		t.Fatalf("snapshot sessions %d", len(snap.Sessions))
 	}
 	spans := snap.Sessions[0].Summary.Spans
-	if len(spans) != 1 || spans[0].Name != "SessionStep.attempt" || spans[0].StatusCode != "ERROR" || spanText(spans[0].StatusMessage) != "turn failed" {
+	if len(spans) != 1 || spans[0].Name != "pi.turn" || spans[0].StatusCode != "ERROR" || spanText(spans[0].StatusMessage) != "turn failed" {
 		t.Fatalf("snapshot root %+v", spans)
 	}
 	if len(spans[0].Children) != 2 {
@@ -718,7 +718,7 @@ func TestSessionPageShowsSpanTreeAndErrors(t *testing.T) {
 	for _, node := range spans[0].Children {
 		byName[node.Name] = node
 	}
-	tool := byName["Tool.execute"]
+	tool := byName["execute_tool"]
 	if tool.StatusCode != "ERROR" || spanText(tool.StatusMessage) != "write failed" || spanText(tool.ToolName) != "write" {
 		t.Fatalf("tool child %+v", tool)
 	}
@@ -740,8 +740,8 @@ func TestSessionPageShowsSpanTreeAndErrors(t *testing.T) {
 	page := renderedPageAt(t, srv, "#/sessions/ses-error")
 	for _, want := range []string{
 		"Spans",
-		"SessionStep.attempt",
-		"Tool.execute",
+		"pi.turn",
+		"execute_tool",
 		"status=ERROR (turn failed)",
 		"status=ERROR (write failed) error_type=EACCES",
 		"This session has 3 spans with status=ERROR.",
@@ -764,19 +764,19 @@ func TestSessionPageShowsErrorsWithoutContent(t *testing.T) {
 	db := openDB(t)
 	span := func(name, id, code, msg string, attrs map[string]any) record.Record {
 		return record.Record{
-			Signal: "traces", ServiceName: record.Str("opencode"), SessionID: record.Str("ses-default"),
+			Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str("ses-default"),
 			Name: record.Str(name), SpanID: record.Str(id), ParentSpanID: record.Str("step"),
 			StartUnixNano: record.Int64(0), EndUnixNano: record.Int64(1_000_000),
 			StatusCode: code, StatusMessage: record.Str(msg), Attributes: attrs, Resource: map[string]any{},
 		}
 	}
-	root := span("SessionStep.attempt", "step", "ERROR", "turn failed SDF-UI-SECRET-1", map[string]any{})
+	root := span("pi.turn", "step", "ERROR", "turn failed SDF-UI-SECRET-1", map[string]any{})
 	root.ParentSpanID = nil
 	recs := []record.Record{
 		root,
-		span("Tool.execute", "tool", "ERROR", "ENOENT: /home/me/SDF-UI-SECRET-2", map[string]any{"gen_ai.tool.name": "write", "gen_ai.tool.call.id": "call_1", "error.type": "FileNotFoundError", "error.message": "SDF-UI-SECRET-3"}),
+		span("execute_tool", "tool", "ERROR", "ENOENT: /home/me/SDF-UI-SECRET-2", map[string]any{"gen_ai.tool.name": "write", "gen_ai.tool.call.id": "call_1", "error.type": "FileNotFoundError", "error.message": "SDF-UI-SECRET-3"}),
 		span("chat m-1", "chat", "ERROR", "429 slow down SDF-UI-SECRET-4", map[string]any{"http.response.status_code": int64(429)}),
-		span("Tool.execute", "ok", "OK", "fine SDF-UI-SECRET-5", map[string]any{"gen_ai.tool.name": "read", "gen_ai.tool.call.id": "call_2"}),
+		span("execute_tool", "ok", "OK", "fine SDF-UI-SECRET-5", map[string]any{"gen_ai.tool.name": "read", "gen_ai.tool.call.id": "call_2"}),
 	}
 	if _, err := db.Insert(recs); err != nil {
 		t.Fatal(err)
@@ -794,13 +794,13 @@ func TestSessionPageShowsErrorsWithoutContent(t *testing.T) {
 	for _, node := range rootNode.Children {
 		got[spanText(node.CallID)+node.Name] = node
 	}
-	if n := got["call_1Tool.execute"]; n.StatusCode != "ERROR" || spanText(n.StatusMessage) != "tool error: FileNotFoundError" || spanText(n.ErrorType) != "FileNotFoundError" {
+	if n := got["call_1execute_tool"]; n.StatusCode != "ERROR" || spanText(n.StatusMessage) != "tool error: FileNotFoundError" || spanText(n.ErrorType) != "FileNotFoundError" {
 		t.Fatalf("tool %+v", n)
 	}
 	if n := got["chat m-1"]; n.StatusCode != "ERROR" || spanText(n.StatusMessage) != "error: HTTP 429 Too Many Requests" {
 		t.Fatalf("chat %+v", n)
 	}
-	if n := got["call_2Tool.execute"]; n.StatusCode != "OK" || n.StatusMessage != nil {
+	if n := got["call_2execute_tool"]; n.StatusCode != "OK" || n.StatusMessage != nil {
 		t.Fatalf("an OK span must not get an error message: %+v", n)
 	}
 	page := renderedPageAt(t, srv, "#/sessions/ses-default")
@@ -840,8 +840,8 @@ func TestSessionPageCountsAnErrorThatSaysHookReturnedNoOutput(t *testing.T) {
 		Resource: map[string]any{"service.name": "qwen-code"},
 	}
 	real := record.Record{
-		Signal: "traces", ServiceName: record.Str("opencode"), SessionID: record.Str("ses-real-hook-text"),
-		Name: record.Str("Tool.execute"), SpanID: record.Str("tool"),
+		Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str("ses-real-hook-text"),
+		Name: record.Str("execute_tool"), SpanID: record.Str("tool"),
 		StartUnixNano: record.Int64(1_000_000_000), EndUnixNano: record.Int64(1_100_000_000),
 		StatusCode: "ERROR", StatusMessage: record.Str("hook returned no output"),
 		Attributes: map[string]any{"gen_ai.tool.name": "write", "gen_ai.tool.call.id": "call_real"},
@@ -864,7 +864,7 @@ func TestSessionPageCountsAnErrorThatSaysHookReturnedNoOutput(t *testing.T) {
 			t.Fatalf("missing %q:\n%s", want, page.Text)
 		}
 	}
-	if !strings.Contains(page.Markup, `<p class="span-error-message">Tool.execute: hook returned no output</p>`) || !strings.Contains(page.Markup, `class="span-node span-error span-leaf"`) {
+	if !strings.Contains(page.Markup, `<p class="span-error-message">execute_tool: hook returned no output</p>`) || !strings.Contains(page.Markup, `class="span-node span-error span-leaf"`) {
 		t.Fatalf("error span dropped from the banner or the error class:\n%s", page.Markup)
 	}
 }
@@ -875,8 +875,8 @@ func TestSessionPageCapsLongSpanTrees(t *testing.T) {
 	for i := 0; i < 45; i++ {
 		id := "span" + strconv.Itoa(i)
 		recs = append(recs, record.Record{
-			Signal: "traces", ServiceName: record.Str("opencode"), SessionID: record.Str("ses-wide"),
-			Name: record.Str("Tool.execute"), SpanID: record.Str(id),
+			Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str("ses-wide"),
+			Name: record.Str("execute_tool"), SpanID: record.Str(id),
 			StartUnixNano: record.Int64(int64(i) * 1_000_000), EndUnixNano: record.Int64(int64(i+1) * 1_000_000),
 			StatusCode: "OK",
 			Attributes: map[string]any{"gen_ai.tool.name": "read", "gen_ai.tool.call.id": id},
@@ -915,8 +915,8 @@ func TestSessionPageRendersDeepSpanTrees(t *testing.T) {
 	for i := 0; i < depth; i++ {
 		id := "d" + strconv.Itoa(i)
 		rec := record.Record{
-			Signal: "traces", ServiceName: record.Str("opencode"), SessionID: record.Str("ses-deep"),
-			Name: record.Str("Tool.execute"), SpanID: record.Str(id), ParentSpanID: parent,
+			Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str("ses-deep"),
+			Name: record.Str("execute_tool"), SpanID: record.Str(id), ParentSpanID: parent,
 			StartUnixNano: record.Int64(int64(i) * 1_000_000), EndUnixNano: record.Int64(int64(i+1) * 1_000_000),
 			StatusCode: "OK",
 			Attributes: map[string]any{"gen_ai.tool.name": "read", "gen_ai.tool.call.id": id},
@@ -944,11 +944,11 @@ func TestSessionPageRendersDeepSpanTrees(t *testing.T) {
 	if !strings.Contains(page.Text, "call_id=d0") {
 		t.Fatalf("missing the root of the deep tree:\n%s", page.Text)
 	}
-	// The leaf's status message is redacted at insert (#224): a Tool.execute
+	// The leaf's status message is redacted at insert (#224): an execute_tool
 	// ERROR span keeps only "tool error", so the banner names the span and
 	// that text, never the sent message.
 	if !strings.Contains(page.Text, "This session has a span with status=ERROR.") ||
-		!strings.Contains(page.Markup, `<p class="span-error-message">Tool.execute: tool error</p>`) {
+		!strings.Contains(page.Markup, `<p class="span-error-message">execute_tool: tool error</p>`) {
 		t.Fatalf("banner should still report the deep ERROR, redacted:\n%s", page.Markup)
 	}
 	if strings.Contains(page.Text, "deep chain failed") {
@@ -960,41 +960,44 @@ func TestSessionPageOpensErrorAncestors(t *testing.T) {
 	db := openDB(t)
 	recs := []record.Record{
 		{
-			Signal: "traces", ServiceName: record.Str("opencode"), SessionID: record.Str("ses-open"),
-			Name: record.Str("SessionRunner.runStep"), SpanID: record.Str("root"),
+			Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str("ses-open"),
+			Name: record.Str("invoke_agent"), SpanID: record.Str("root"),
 			StartUnixNano: record.Int64(0), EndUnixNano: record.Int64(8_000_000),
 			StatusCode: "OK", Attributes: map[string]any{}, Resource: map[string]any{},
 		},
 		{
-			Signal: "traces", ServiceName: record.Str("opencode"), SessionID: record.Str("ses-open"),
-			Name: record.Str("SessionStep.attempt"), SpanID: record.Str("mid"), ParentSpanID: record.Str("root"),
+			Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str("ses-open"),
+			Name: record.Str("pi.turn"), SpanID: record.Str("mid"), ParentSpanID: record.Str("root"),
 			StartUnixNano: record.Int64(0), EndUnixNano: record.Int64(7_000_000),
 			StatusCode: "OK", Attributes: map[string]any{}, Resource: map[string]any{},
 		},
 		{
-			Signal: "traces", ServiceName: record.Str("opencode"), SessionID: record.Str("ses-open"),
+			Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str("ses-open"),
 			Name: record.Str("FileWrite.write"), SpanID: record.Str("err-parent"), ParentSpanID: record.Str("mid"),
 			StartUnixNano: record.Int64(0), EndUnixNano: record.Int64(3_000_000),
-			StatusCode: "OK", Attributes: map[string]any{}, Resource: map[string]any{},
+			StatusCode: "OK",
+			Attributes: map[string]any{"tool_name": "write"},
+			Resource:   map[string]any{},
 		},
 		{
-			Signal: "traces", ServiceName: record.Str("opencode"), SessionID: record.Str("ses-open"),
+			Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str("ses-open"),
 			Name: record.Str("POST"), SpanID: record.Str("err-leaf"), ParentSpanID: record.Str("err-parent"),
 			StartUnixNano: record.Int64(0), EndUnixNano: record.Int64(2_000_000),
 			StatusCode: "ERROR", StatusMessage: record.Str("boom"),
-			Attributes: map[string]any{}, Resource: map[string]any{},
+			Attributes: map[string]any{"tool_name": "post"},
+			Resource:   map[string]any{},
 		},
 		{
-			Signal: "traces", ServiceName: record.Str("opencode"), SessionID: record.Str("ses-open"),
-			Name: record.Str("Tool.execute"), SpanID: record.Str("ok-parent"), ParentSpanID: record.Str("mid"),
+			Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str("ses-open"),
+			Name: record.Str("execute_tool"), SpanID: record.Str("ok-parent"), ParentSpanID: record.Str("mid"),
 			StartUnixNano: record.Int64(4_000_000), EndUnixNano: record.Int64(6_000_000),
 			StatusCode: "OK",
 			Attributes: map[string]any{"gen_ai.tool.name": "read", "gen_ai.tool.call.id": "ok-parent"},
 			Resource:   map[string]any{},
 		},
 		{
-			Signal: "traces", ServiceName: record.Str("opencode"), SessionID: record.Str("ses-open"),
-			Name: record.Str("Tool.execute"), SpanID: record.Str("ok-leaf"), ParentSpanID: record.Str("ok-parent"),
+			Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str("ses-open"),
+			Name: record.Str("execute_tool"), SpanID: record.Str("ok-leaf"), ParentSpanID: record.Str("ok-parent"),
 			StartUnixNano: record.Int64(4_000_000), EndUnixNano: record.Int64(5_000_000),
 			StatusCode: "OK",
 			Attributes: map[string]any{"gen_ai.tool.name": "read", "gen_ai.tool.call.id": "ok-leaf"},
@@ -1006,7 +1009,7 @@ func TestSessionPageOpensErrorAncestors(t *testing.T) {
 	}
 	srv := startUI(t, db)
 	page := renderPage(t, srv, "#/sessions/ses-open", "")
-	for _, name := range []string{"SessionRunner.runStep", "SessionStep.attempt", "FileWrite.write"} {
+	for _, name := range []string{"invoke_agent", "pi.turn", "FileWrite.write"} {
 		open, found := detailsState(page.Markup, name)
 		if !found {
 			t.Fatalf("missing details for %s:\n%s", name, page.Markup)
