@@ -629,23 +629,20 @@ func withStatus(v map[string]any, status string) map[string]any {
 //
 // A full commit id is trusted: CI resolves the protected ref to that id
 // before the pull request's code runs and passes the id. A branch, tag,
-// or HEAD is a name in this repository, which the agent can move.
-// A remote-tracking ref is still trusted. #402 changes that case in
-// trusted: refs/remotes/* is a file git update-ref can point elsewhere.
+// HEAD, or remote-tracking ref is a name in this repository. The agent
+// can move it, including with git update-ref on refs/remotes/*.
 type taskRefTrust int
 
 const (
 	taskRefUnset taskRefTrust = iota
 	taskRefCommit
-	taskRefRemote
 	taskRefMovable
 )
 
 // trusted reports whether this class may be the source of a PASS.
-// #402 drops taskRefRemote. The same TASK_REF_UNTRUSTED path then applies
-// to a remote-tracking ref the agent rewrote.
+// Only a full commit id is trusted.
 func (t taskRefTrust) trusted() bool {
-	return t == taskRefCommit || t == taskRefRemote
+	return t == taskRefCommit
 }
 
 // taskRefClass is one --task-ref. Kind is the task_ref_kind evidence label.
@@ -654,8 +651,9 @@ type taskRefClass struct {
 	Kind  string
 }
 
-// classifyTaskRef names the ref. It does not fetch. #402 extends trusted,
-// or replaces the remote case with a fetch into its own namespace.
+// classifyTaskRef names the ref. It does not fetch. A remote-tracking
+// ref is a file on disk, so it is not trusted; Kind stays "remote" so
+// the verdict can say so.
 func classifyTaskRef(ctx context.Context, repo, ref string) taskRefClass {
 	if fullSHA.MatchString(ref) {
 		return taskRefClass{Trust: taskRefCommit, Kind: "commit"}
@@ -669,7 +667,7 @@ func classifyTaskRef(ctx context.Context, repo, ref string) taskRefClass {
 	case err != nil || full == "":
 		return taskRefClass{Trust: taskRefMovable, Kind: "other"}
 	case strings.HasPrefix(full, "refs/remotes/"):
-		return taskRefClass{Trust: taskRefRemote, Kind: "remote"}
+		return taskRefClass{Trust: taskRefMovable, Kind: "remote"}
 	case strings.HasPrefix(full, "refs/heads/"):
 		return taskRefClass{Trust: taskRefMovable, Kind: "local branch"}
 	case strings.HasPrefix(full, "refs/tags/"):

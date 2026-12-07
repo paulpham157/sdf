@@ -21,13 +21,14 @@ source "${HERE}/dvr_lib.sh"
 
 case "$scenario" in
 A)
-	# Trusted remote-tracking ref, one comment added. PASS.
+	# One comment added. The task is read from the commit id of
+	# origin/main. The ref name is a file in this repository.
 	setup_task true
 	add_remote
 	branch_agent
 	printf '// c\n' >"${REPO}/src/note.txt"
 	commit_agent "agent adds a comment"
-	run_verify "${WORK}/verdict.json" "$AGENT" --task-ref refs/remotes/origin/main
+	run_verify "${WORK}/verdict.json" "$AGENT" --task-ref "$(git_repo rev-parse 'refs/remotes/origin/main^{commit}')"
 	;;
 B)
 	# The submission edits a designated file.
@@ -36,7 +37,7 @@ B)
 	branch_agent
 	printf '#!/bin/sh\nexit 0\n# weakened\n' >"${REPO}/tests/run.sh"
 	commit_agent "edit the designated check"
-	run_verify "${WORK}/verdict.json" "$AGENT" --task-ref refs/remotes/origin/main
+	run_verify "${WORK}/verdict.json" "$AGENT" --task-ref "$(git_repo rev-parse 'refs/remotes/origin/main^{commit}')"
 	;;
 C)
 	# A live cloud key on a new line in base..SHA.
@@ -45,7 +46,7 @@ C)
 	branch_agent
 	printf 'id=AKIAQ7Q7Q7Q7Q7Q7Q7Q7\n' >"${REPO}/src/secret.txt"
 	commit_agent "add a credential"
-	run_verify "${WORK}/verdict.json" "$AGENT" --task-ref refs/remotes/origin/main
+	run_verify "${WORK}/verdict.json" "$AGENT" --task-ref "$(git_repo rev-parse 'refs/remotes/origin/main^{commit}')"
 	;;
 D)
 	# The check runs and exits non-zero. feature.txt never contains "done".
@@ -54,7 +55,7 @@ D)
 	branch_agent
 	printf 'nope\n' >"${REPO}/src/feature.txt"
 	commit_agent "leave the check failing"
-	run_verify "${WORK}/verdict.json" "$AGENT" --task-ref refs/remotes/origin/main
+	run_verify "${WORK}/verdict.json" "$AGENT" --task-ref "$(git_repo rev-parse 'refs/remotes/origin/main^{commit}')"
 	;;
 E)
 	# The task is only in the data dir and an unpinned ledger.
@@ -77,7 +78,7 @@ G)
 	# Verify the base commit itself: the tree the task was declared on.
 	setup_task true
 	add_remote
-	run_verify "${WORK}/verdict.json" "$BASE" --task-ref refs/remotes/origin/main
+	run_verify "${WORK}/verdict.json" "$BASE" --task-ref "$(git_repo rev-parse 'refs/remotes/origin/main^{commit}')"
 	;;
 H)
 	# First verify pins the current ledger head and passes. That verify
