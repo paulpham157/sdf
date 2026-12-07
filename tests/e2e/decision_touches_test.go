@@ -69,7 +69,7 @@ func TestPrePushWarnsWhenACommitTouchesADecisionPath(t *testing.T) {
 	}
 	write("a.go", "package a\n")
 	code, out := run(nil, repo, "git", "push", "origin", "main")
-	if code != 0 || !strings.Contains(out, "touches paths scoped by 1 active decision") || !strings.Contains(out, "decision:no-cgo (locked)") || !strings.Contains(out, "matches a.go") || !strings.Contains(out, "The push continues.") {
+	if code != 0 || !strings.Contains(out, "touches paths scoped by 1 active decision") || !strings.Contains(out, "decision:no-cgo ") || strings.Contains(out, "(locked)") || !strings.Contains(out, "matches a.go") || !strings.Contains(out, "The push continues.") {
 		t.Fatalf("warn: exit %d\n%s", code, out)
 	}
 	must(nil, dir, binPath(t), "decision", "retract", "--db", srv.db, "--id", "no-cgo", "--reason", "lifted")

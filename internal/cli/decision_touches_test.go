@@ -221,7 +221,7 @@ func TestPrePushTouchWarning(t *testing.T) {
 		t.Fatalf("exit %d\n%s", code, stderr)
 	}
 	want := "sdf: pre-push: 1 pushed commit touches paths scoped by 1 active decision:\n" +
-		"  decision:no-cgo (locked) \"Do not add cgo to the store\"\n" +
+		"  decision:no-cgo \"Do not add cgo to the store\"\n" +
 		"    internal/store/** matches internal/store/store.go (commit " + head[:8] + ")\n" +
 		"Touching is not a violation; link the commit if it follows the decision (SDF-Decision: no-cgo). The push continues. Silence: git config sdf.prePushTouches off.\n"
 	if stderr != want {

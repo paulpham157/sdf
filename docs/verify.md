@@ -4,7 +4,7 @@
 [tasks.md](tasks.md)) against one commit, and records what happened.
 
 ```bash
-sdf verify "$(git rev-parse HEAD)" --task add-widget --task-ref origin/main --out verdict.json
+sdf verify "$(git rev-parse HEAD)" --task add-widget --task-ref "$(git rev-parse origin/main)" --out verdict.json
 ```
 
 Exit 0 is PASS, 1 FAIL, 3 ERROR, 2 a usage error. Only PASS is acceptance.
@@ -13,25 +13,28 @@ the same document to a file); a short summary goes to stderr.
 
 ## Where the task comes from
 
-From `--task-ref REF` (the task file committed on a protected branch, read
-as `REF:.sdf/tasks/<id>.json`), the sdf data dir copy (`--data-dir`,
+From `--task-ref` (a full commit id is the only trusted value, the way the
+Action passes it; read as `<commit>:.sdf/tasks/<id>.json`), the sdf data dir copy (`--data-dir`,
 `--no-data-dir`), and the ledger when one is given (`--ledger PATH` or
 `$SDF_LEDGER`; there is no default ledger path). At least one must exist
 and every one found must have the same hash; `--task-hash sha256:...` pins
 the hash they must have. The `.sdf/tasks` file in the working tree, or in
 the submitted commit, is never a source.
 
-**PASS needs a trusted source**: `--task-ref`, `--task-hash`, or a ledger
-pinned with `--expect-prefix SEQ:sha256:<entry hash>`. The data dir and an
-unpinned ledger are written by whoever runs sdf on the machine, the agent
-included (any `--ledger` path or `$SDF_LEDGER` can be a ledger the agent
-made), so a task found only there runs but gives at best ERROR
-(`TASK_UNTRUSTED`). A local branch the agent can move is no better: pass
-the protected branch as just fetched from the remote (for example `git
-fetch origin main` and `--task-ref refs/remotes/origin/main`, or the
-fetched commit id). The Action does this. `--task-ref` with a local branch,
-a tag, or anything but a remote-tracking ref or a full commit id prints a
-warning and records the kind as `task_ref_kind` in the evidence.
+**PASS needs a trusted source**: a full commit id as `--task-ref`,
+`--task-hash`, or a ledger pinned with `--expect-prefix SEQ:sha256:<entry hash>`.
+The data dir and an unpinned ledger are written by whoever runs sdf on the
+machine, the agent included (any `--ledger` path or `$SDF_LEDGER` can be a
+ledger the agent made), so a task found only there runs but gives at best
+ERROR (`TASK_UNTRUSTED`). A local branch, a tag, `HEAD`, or a
+remote-tracking ref (`refs/remotes/...`, including `origin/main`) is a
+name in this repository. The agent can move it, including with
+`git update-ref` on `refs/remotes/*`. `--task-ref` set to one of those is
+ERROR `TASK_REF_UNTRUSTED` (exit 3), not a warning and not PASS. Pass the
+full commit id. That is what the Action does: it resolves the base ref
+to a commit before the pull request's code runs and passes that id.
+`--task-hash` still lets the copies PASS when they match that hash. The
+kind is recorded as `task_ref_kind` in the evidence.
 
 **Ledger pins.** `--expect-prefix SEQ:sha256:<entry hash>` is how
 `sdf verify` can trust a task found in the ledger. The ledger must
@@ -67,13 +70,17 @@ The binary loads the task first (`run.steps` in
 `internal/verify/verify.go`). If no trusted copy is found, or the copies
 disagree, later steps do not run. If the task is found only in an
 untrusted place, the remaining steps still run, but the verdict cannot be
-PASS (`TASK_UNTRUSTED`).
+PASS (`TASK_UNTRUSTED`). A `--task-ref` that is a local branch, a tag,
+`HEAD`, or a remote-tracking ref is the same: the checks still run, and
+the verdict is ERROR `TASK_REF_UNTRUSTED` (exit 3).
 
 1. **Load the task.** Read `--task-ref`, the data dir, and the ledger
    (when given). Every copy found must have the same hash. PASS needs a
-   trusted source: `--task-ref`, `--task-hash`, or an exact-head
-   `--expect-prefix` pin (see above). The `.sdf/tasks` file in the working
-   tree, or in the submitted commit, is never a source.
+   trusted source: a full commit id as `--task-ref`, `--task-hash`, or an
+   exact-head `--expect-prefix` pin (see above). A local branch, a tag,
+   `HEAD`, or a remote-tracking ref is ERROR `TASK_REF_UNTRUSTED`. The
+   `.sdf/tasks` file in the
+   working tree, or in the submitted commit, is never a source.
 2. **Checkout.** A new repository in a temporary directory outside the
    repository (`--work-dir` sets the parent). The submitted commit and the
    task's base are fetched from the repository, so git re-hashes every
@@ -82,7 +89,13 @@ PASS (`TASK_UNTRUSTED`).
    `GIT_*` variables are not used. `--keep` leaves the directory.
 3. **Revision identity.** HEAD is the submitted commit, the base's tree is
    the one the task recorded, the base is an ancestor of the commit, and the
-   fresh checkout is clean.
+   fresh checkout is clean. The submitted tree has to differ from the
+   base's tree. The base commit itself, an empty commit, and a revert
+   back to that tree are ERROR `NO_CHANGE` (exit 3). `--allow-no-change`
+   omits that reason and the checks can PASS. A file the criteria do not
+   read is still a different tree, so it is not `NO_CHANGE`. Another FAIL
+   reason, such as a secret added and then removed, still makes the
+   verdict FAIL, and `NO_CHANGE` is listed with it.
 4. **Designated files.** The base holds exactly the blobs the task pinned
    (else `BASE_MISMATCH`). Every designated file has the same mode and blob
    at the commit as at the base, and the same sha256 on disk, read without
@@ -371,10 +384,14 @@ FAIL: `TASK_SNAPSHOT_MISSING`, `TASK_HASH_MISMATCH`, `TASK_FILE_MODIFIED`,
 `CHECK_TIMEOUT`, `TEST_REPORT_INVALID`, `COMMAND_CHANGED`,
 `CHECK_ADDED_CODE`.
 
-ERROR (the verifier could not decide): `TASK_UNTRUSTED` (the task came only
-from the data dir or an unpinned ledger), `ISOLATION_UNAVAILABLE` (no
-namespaces and no `--allow-unisolated`), `TAMPER_CAPABLE_CODE` (the
-tripwire), `CHECK_ERROR` (the command could not start), `INFRA_ERROR`.
+ERROR (the verifier could not decide, or the revision changed nothing):
+`NO_CHANGE` (the submitted tree equals the base's tree and
+`--allow-no-change` was not passed), `TASK_UNTRUSTED` (the task came only
+from the data dir or an unpinned ledger), `TASK_REF_UNTRUSTED`
+(`--task-ref` is a local branch, a tag, `HEAD`, a remote-tracking ref, or
+another kind of name on this disk), `ISOLATION_UNAVAILABLE` (no namespaces and no
+`--allow-unisolated`), `TAMPER_CAPABLE_CODE` (the tripwire),
+`CHECK_ERROR` (the command could not start), `INFRA_ERROR`.
 
 Any FAIL code makes the verdict FAIL; otherwise any ERROR code makes it
 ERROR; otherwise it is PASS. The order checks ran in does not change that.
@@ -429,9 +446,10 @@ record.
   `GOCACHE` layer, a script or `--writable-checkout` criterion writes the
   checkout (and can delete what it wrote before the check after it, so
   `CHECK_ADDED_CODE` does not see it). None of it outlives the criterion.
-- `--task-ref` is read from the repository given. If the agent can move that
-  ref locally, it is not protected: use the protected branch as just
-  fetched from the remote, or `--task-hash`.
+- `--task-ref` is read from the repository given. A local branch, a tag,
+  `HEAD`, or a remote-tracking ref is a name the agent can move, so the
+  verdict is ERROR `TASK_REF_UNTRUSTED` (exit 3). Pass the full commit id,
+  or pin the bytes with `--task-hash`.
 - **Known gap: the go test harness is not a security boundary.** It is
   not only an in-process gap.
   - In process: code under test runs in the same process as the hook.

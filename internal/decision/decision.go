@@ -1352,35 +1352,6 @@ func legacyCaseVariant(s string) bool {
 	return strings.EqualFold(s, DecidedByUser) || strings.EqualFold(s, DecidedByAgent)
 }
 
-// LockedDecidedBy reports whether an active settled decision with this
-// decided_by value is a locked brief constraint when its source is not os.
-// A GitHub login is, and so is the legacy word user. The exact word agent
-// is not: rows stored as agent before logins existed stay out of the locked
-// tier, and out of the constraint group unless they are the source of a
-// constrains edge. sdf does not distinguish a person from their agent. A
-// login is the team member responsible, whoever typed the record. Empty,
-// and any string that is not a login, are not locked. Agent is compared
-// as the exact stored bytes. LocksBrief applies the source rule.
-func LockedDecidedBy(s string) bool {
-	if s == DecidedByAgent {
-		return false
-	}
-	return ValidDecidedBy(s)
-}
-
-// LocksBrief reports whether an active settled decision is a locked brief
-// constraint. A decided_by_source of os never locks: that name is the
-// machine account, local and self-asserted, and it is not exempt from
-// --max-items. flag, gh, git, and an empty source (a row written before
-// the column, including a login stored after the login format landed)
-// lock when LockedDecidedBy is true.
-func LocksBrief(decidedBy, source string) bool {
-	if source == DecidedBySourceOS {
-		return false
-	}
-	return LockedDecidedBy(decidedBy)
-}
-
 // DecidedByText is the DECIDED BY cell. Empty prints as "-". The legacy
 // words print with a marker. A value sourced from the OS username prints
 // with a local marker, for example "ada (local)". Any other login prints

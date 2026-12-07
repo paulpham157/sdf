@@ -185,17 +185,45 @@ func TestB4LedgerNeedsAPinnedPrefix(t *testing.T) {
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
-func TestLocalTaskRefWarns(t *testing.T) {
+func TestMovableTaskRefIsUntrusted(t *testing.T) {
 	f := newFixture(t)
 	sha := f.agentCommit(t, map[string]string{"src/feature.txt": "done\n"})
-	res := mustRun(t, f.opts(sha)) // TaskRef "main" is a local branch
-	if len(res.Warnings) == 0 || !strings.Contains(res.Warnings[0], "local branch") {
-		t.Fatalf("%q", res.Warnings)
+	g(t, f.repo, "tag", "task-light", "main")
+	g(t, f.repo, "tag", "-a", "-m", "task", "task-ann", "main")
+	g(t, f.repo, "checkout", "-q", "main")
+
+	for _, ref := range []string{"main", "HEAD", "task-light", "task-ann"} {
+		o := f.opts(sha)
+		o.TaskRef = ref
+		res := mustRun(t, o)
+		if res.Status != StatusError || len(res.Reasons) != 1 || res.Reasons[0].Code != CodeTaskRefUntrusted {
+			t.Fatalf("%s: %s %+v", ref, res.Status, res.Reasons)
+		}
 	}
+	// Attached HEAD is refs/heads/main, so it is caught as a local branch.
+	// Detached HEAD's symbolic name is HEAD, not refs/heads/<branch>.
+	t.Run("detached HEAD", func(t *testing.T) {
+		g(t, f.repo, "checkout", "-q", "--detach")
+		if sym := g(t, f.repo, "rev-parse", "--symbolic-full-name", "HEAD"); sym != "HEAD" {
+			t.Fatalf("HEAD is %s, not detached", sym)
+		}
+		o := f.opts(sha)
+		o.TaskRef = "HEAD"
+		res := mustRun(t, o)
+		if res.Status != StatusError || len(res.Reasons) != 1 || res.Reasons[0].Code != CodeTaskRefUntrusted {
+			t.Fatalf("%s %+v", res.Status, res.Reasons)
+		}
+	})
+
 	o := f.opts(sha)
-	o.TaskRef = g(t, f.repo, "rev-parse", "main")
-	if res := mustRun(t, o); len(res.Warnings) != 0 && strings.Contains(strings.Join(res.Warnings, " "), "--task-ref") {
-		t.Fatalf("%q", res.Warnings)
+	o.TaskRef = f.taskRef
+	if res := mustRun(t, o); res.Status != StatusPass || hasCode(res, CodeTaskRefUntrusted) {
+		t.Fatalf("full sha: %s %+v", res.Status, res.Reasons)
+	}
+	o.TaskRef = "main"
+	o.TaskHash = f.hash
+	if res := mustRun(t, o); res.Status != StatusPass || hasCode(res, CodeTaskRefUntrusted) {
+		t.Fatalf("task hash: %s %+v", res.Status, res.Reasons)
 	}
 }
 
