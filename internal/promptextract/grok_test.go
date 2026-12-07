@@ -198,3 +198,115 @@ func TestClaudeRecordsStillUseTheClaudePath(t *testing.T) {
 		t.Fatalf("ids %#v", res.Prompts[0])
 	}
 }
+
+func TestExtractFileDirectoryAndUnreadableAreErrors(t *testing.T) {
+	dir := t.TempDir()
+	res, err := ExtractFile(dir)
+	if err == nil {
+		t.Fatalf("directory: err=nil, result %#v", res)
+	}
+	if len(res.Prompts) != 0 || len(res.Errors) != 0 {
+		t.Fatalf("directory: error %v with non-empty result %#v", err, res)
+	}
+
+	if os.Geteuid() == 0 {
+		t.Skip("chmod 000 is still readable as root")
+	}
+	path := filepath.Join(dir, "unreadable.jsonl")
+	body := `{"role":"user","message":{"content":[{"type":"text","text":"<user_query>\nShould not be read.\n</user_query>"}]}}` + "\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+	res, err = ExtractFile(path)
+	if err == nil {
+		t.Fatalf("unreadable file: err=nil, result %#v", res)
+	}
+	if len(res.Prompts) != 0 || len(res.Errors) != 0 {
+		t.Fatalf("unreadable file: error %v with non-empty result %#v", err, res)
+	}
+}
+
+func TestGrokNonUserLinesWithUserQueryYieldNoPrompt(t *testing.T) {
+	query := "<user_query>quoted prompt</user_query>"
+	stream := strings.Join([]string{
+		// 2.x envelope
+		`{"role":"assistant","message":{"content":[{"type":"text","text":"` + query + `"}]}}`,
+		`{"role":"system","message":{"content":[{"type":"text","text":"` + query + `"}]}}`,
+		`{"role":"tool","message":{"content":[{"type":"text","text":"` + query + `"}]}}`,
+		// 1.x top-level shape
+		`{"type":"assistant","content":"` + query + `"}`,
+		`{"type":"system","content":"` + query + `"}`,
+		`{"type":"tool_result","tool_call_id":"c1","content":"` + query + `"}`,
+		`{"type":"tool","content":[{"type":"text","text":"` + query + `"}]}`,
+		// A real user line so a broken skip is not hidden by an empty stream.
+		`{"role":"user","message":{"content":[{"type":"text","text":"<user_query>\nKept.\n</user_query>"}]}}`,
+	}, "\n")
+	res, err := Extract(strings.NewReader(stream))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Errors) != 0 {
+		t.Fatalf("errors %v", res.Errors)
+	}
+	if len(res.Prompts) != 1 || res.Prompts[0].Line != 8 || res.Prompts[0].Text != "Kept." {
+		t.Fatalf("prompts %#v", res.Prompts)
+	}
+}
+
+func TestGrok1SyntheticReasonAndIndexGates(t *testing.T) {
+	// A synthetic_reason skip must win even when prompt_index and
+	// <user_query> are both present. The 1.0.92 live note said typed
+	// prompts have prompt_index; the extractor still accepts a
+	// <user_query> with no prompt_index as a defensive fallback
+	// (the field may be absent on sessions persisted before it
+	// existed). That fallback is unverified.
+	stream := strings.Join([]string{
+		`{"type":"user","prompt_index":0,"synthetic_reason":"system_reminder","content":[{"type":"text","text":"<user_query>\nShould skip synthetic.\n</user_query>"}]}`,
+		`{"type":"user","content":[{"type":"text","text":"<user_query>\nNo index but has query.\n</user_query>"}]}`,
+		`{"type":"user","prompt_index":1,"content":[{"type":"text","text":"<user_query>\nHas both.\n</user_query>"}]}`,
+	}, "\n")
+	res, err := Extract(strings.NewReader(stream))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Errors) != 0 {
+		t.Fatalf("errors %v", res.Errors)
+	}
+	if len(res.Prompts) != 2 {
+		t.Fatalf("prompts %#v", res.Prompts)
+	}
+	if res.Prompts[0].Line != 2 || res.Prompts[0].Text != "No index but has query." {
+		t.Fatalf("prompt 0 %#v", res.Prompts[0])
+	}
+	if res.Prompts[1].Line != 3 || res.Prompts[1].Text != "Has both." {
+		t.Fatalf("prompt 1 %#v", res.Prompts[1])
+	}
+}
+
+func TestGrokInterruptAndNonTextBlocks(t *testing.T) {
+	stream := strings.Join([]string{
+		`{"role":"user","message":{"content":[{"type":"text","text":"<user_query>\n[Request interrupted by user]\n</user_query>"}]}}`,
+		`{"role":"user","message":{"content":[{"type":"text","text":"<user_query>\n[Request interrupted by user for tool use]\n</user_query>"}]}}`,
+		`{"type":"user","prompt_index":0,"content":[{"type":"text","text":"<user_query>\n[Request interrupted by user]\n</user_query>"}]}`,
+		`{"role":"user","message":{"content":[{"type":"image","url":"/tmp/example-project/x.png"},{"type":"tool_use","id":"c1","name":"Shell","input":{"command":"secret tool output"}},{"type":"text","text":"<user_query>\nAfter non-text blocks.\n</user_query>"}]}}`,
+		`{"role":"user","message":{"content":[{"type":"tool-result","result":"secret tool output"},{"type":"reasoning","text":"<user_query>\nNot a prompt.\n</user_query>"}]}}`,
+		`{"type":"user","prompt_index":1,"content":[{"type":"image","url":"/tmp/example-project/y.png"}]}`,
+	}, "\n")
+	res, err := Extract(strings.NewReader(stream))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Errors) != 0 {
+		t.Fatalf("errors %v", res.Errors)
+	}
+	if len(res.Prompts) != 1 || res.Prompts[0].Line != 4 || res.Prompts[0].Text != "After non-text blocks." {
+		t.Fatalf("prompts %#v", res.Prompts)
+	}
+	if strings.Contains(res.Prompts[0].Text, "secret tool output") {
+		t.Fatalf("tool input leaked: %#v", res.Prompts[0])
+	}
+}
