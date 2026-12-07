@@ -317,6 +317,19 @@ func TestNoMergedSessionsIsNoneAndThePageSaysChuaCo(t *testing.T) {
 	if strings.Contains(script, "Cost per accepted") || strings.Contains(script, "cost_per_accepted") {
 		t.Fatal("app.js still names cost per accepted")
 	}
+	if !strings.Contains(script, "function partialAmount") || !strings.Contains(script, `return "-"`) ||
+		!strings.Contains(script, "partialAmount(cost.partial_usd)") || !strings.Contains(script, "partialAmount(per.partial_usd)") {
+		t.Fatal("app.js missing the dash fallback for empty partial_usd")
+	}
+	if strings.Contains(script, `partial_usd : "0"`) {
+		t.Fatal("app.js still falls back to 0 for empty partial_usd")
+	}
+	if strings.Contains(script, `: " USD"`) {
+		t.Fatal(`app.js still concatenates a second " USD" after merged_cost_usd`)
+	}
+	if !strings.Contains(script, "known zero, not a missing price") || !strings.Contains(script, `else if (!cost.merged_cost_usd) note += " USD"`) {
+		t.Fatal("app.js should keep the known-zero note and append USD only when there is no merged cost")
+	}
 }
 
 func TestPageRendersDecisionsAndBudget(t *testing.T) {

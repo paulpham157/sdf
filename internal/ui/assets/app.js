@@ -134,6 +134,11 @@
     return "partial · " + n + " " + (n === 1 ? "session" : "sessions") + " without a price";
   }
 
+  function partialAmount(usd) {
+    if (usd != null && usd !== "") return usd;
+    return "-";
+  }
+
   function heroCost(cost) {
     const policy = policyLabel(cost);
     if (cost && cost.status === "none") {
@@ -144,7 +149,7 @@
     }
     if (cost && cost.status === "partial") {
       const n = cost.unknown_count || 0;
-      const amount = cost.partial_usd != null && cost.partial_usd !== "" ? cost.partial_usd : "0";
+      const amount = partialAmount(cost.partial_usd);
       return {
         value: h("p", { class: "hero-value" }, [amount, " ", h("span", { class: "detail" }, [policy])]),
         note: withoutPrice(n),
@@ -160,7 +165,8 @@
     if (cost.merged_cost_usd) note += " · merged cost " + cost.merged_cost_usd + " USD";
     if (cost.note) note += " · " + cost.note;
     const zero = cost.usd === "0";
-    note += zero ? " · known zero, not a missing price" : " USD";
+    if (zero) note += " · known zero, not a missing price";
+    else if (!cost.merged_cost_usd) note += " USD";
     return {
       value: h("p", { class: zero ? "hero-value known-zero" : "hero-value" }, [
         cost.usd, " ", h("span", { class: "detail" }, [policy]),
@@ -180,7 +186,7 @@
     }
     if (per.status === "partial") {
       const n = per.unknown_count || 0;
-      const amount = per.partial_usd != null && per.partial_usd !== "" ? per.partial_usd : "0";
+      const amount = partialAmount(per.partial_usd);
       return h("div", { class: "amount" }, [
         h("div", null, [amount]),
         h("div", { class: "reason" }, [withoutPrice(n)]),

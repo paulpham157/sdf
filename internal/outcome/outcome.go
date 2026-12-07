@@ -165,7 +165,8 @@ func MergedSessionCost(sessions []summary.SessionSummary) summary.MergedSessionC
 		shas          = map[string]int{}
 	)
 	for _, session := range sessions {
-		if session.ComputedCost == nil || session.ComputedCost.Status != "known" || session.ComputedCost.USD == "" {
+		usd, knownCost := summary.KnownComputedUSD(session.ComputedCost)
+		if !knownCost {
 			out.UnknownCost++
 		}
 		if session.Outcome == nil || session.Outcome.Accepted == nil {
@@ -176,7 +177,6 @@ func MergedSessionCost(sessions []summary.SessionSummary) summary.MergedSessionC
 			continue
 		}
 		merged++
-		knownCost := session.ComputedCost != nil && session.ComputedCost.Status == "known" && session.ComputedCost.USD != ""
 		if !knownCost {
 			unknownMerged++
 			for _, commit := range session.Outcome.Commits {
@@ -184,11 +184,9 @@ func MergedSessionCost(sessions []summary.SessionSummary) summary.MergedSessionC
 			}
 			continue
 		}
-		part, ok := new(big.Rat).SetString(session.ComputedCost.USD)
+		part, ok := new(big.Rat).SetString(usd)
 		if !ok {
 			out.Reason = "merged session " + session.SessionID + " has a computed cost that is not a decimal"
-			out.Status = "unknown"
-			out.USD = ""
 			out.UnknownCount = unknownMerged
 			return out
 		}
@@ -200,13 +198,11 @@ func MergedSessionCost(sessions []summary.SessionSummary) summary.MergedSessionC
 	out.UnknownCount = unknownMerged
 	if out.UnknownOutcome > 0 {
 		out.Reason = sessionsHave(out.UnknownOutcome, "no known outcome", "no known outcome")
-		out.USD = ""
 		return out
 	}
 	for _, n := range shas {
 		if n > 1 {
 			out.Reason = "the same commit is linked to more than one merged session"
-			out.USD = ""
 			return out
 		}
 	}
@@ -214,8 +210,6 @@ func MergedSessionCost(sessions []summary.SessionSummary) summary.MergedSessionC
 		total, ok := decimalString(&mergedCost)
 		if !ok {
 			out.Reason = "merged cost is not a terminating decimal"
-			out.Status = "unknown"
-			out.USD = ""
 			return out
 		}
 		out.Status = "partial"
