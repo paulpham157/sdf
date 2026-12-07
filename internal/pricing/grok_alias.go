@@ -20,9 +20,11 @@ import (
 //	glm-5p3-flash: official GLM-5.3-Flash rates on
 //	  https://docs.z.ai/guides/overview/pricing ($0.15 / $0.03 / $0.50
 //	  per 1M) match the bundled z-ai/glm-5.3-flash row. The non-flash
-//	  Grok id glm-5p3 is not in this table: the bundled z-ai/glm-5.3 row
-//	  is a cheaper OpenRouter endpoint, so official rates live on the
-//	  sourced id z-ai/glm-5p3 instead.
+//	  Grok id glm-5p3 is not an alias of z-ai/glm-5.3: the catalog id is
+//	  spelled differently, so official rates for that spelling live on
+//	  the sourced id z-ai/glm-5p3. The bundled z-ai/glm-5.2 and
+//	  z-ai/glm-5.3 rows are those same official rates ($1.40 / $0.26 /
+//	  $4.40 per 1M), not a cheaper OpenRouter endpoint.
 //	gemini-3.1-pro: official Gemini API id is gemini-3.1-pro-preview
 //	  https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/3-1-pro
 //	gemini-3-flash: official Gemini API id is gemini-3-flash-preview

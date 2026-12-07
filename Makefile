@@ -5,7 +5,7 @@ BINARY ?= sdf
 # this target runs the same release as a module.
 STATICCHECK_MODULE := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 
-.PHONY: build test vet vuln clean fmt-check staticcheck race e2e bench-concurrency docs docs-serve diagrams diagrams-check
+.PHONY: build test vet vuln clean fmt-check staticcheck race e2e bench-concurrency docs docs-serve diagrams diagrams-check pricing-audit
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o $(BINARY) ./cmd/sdf
@@ -26,6 +26,9 @@ fmt-check:
 
 staticcheck:
 	go run $(STATICCHECK_MODULE) -tags e2e ./...
+
+pricing-audit:
+	go run ./tools/pricingaudit -format text
 
 race:
 	go test -race ./...

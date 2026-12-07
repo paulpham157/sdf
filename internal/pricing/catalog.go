@@ -2,8 +2,11 @@
 // from OpenRouter's public models API.
 //
 // The bundled file is internal/pricing/openrouter.json. Each pricing string
-// is the value OpenRouter published for that model at retrieved_at. SDF does
-// not fill in a missing price. https://openrouter.ai/api/v1/models and
+// is the value OpenRouter published for that model at retrieved_at, except
+// rows replaced with one official vendor rate (officialOverrides in
+// sourced.go) and rows removed because the vendor publishes more than one
+// rate (unpriced.go). SDF does not fill in a missing price.
+// https://openrouter.ai/api/v1/models and
 // https://openrouter.ai/docs/guides/overview/models (USD per token; "0"
 // means that component is free; pricing.overrides are conditional rates).
 // Overrides that only use min_prompt_tokens are applied when the prompt
@@ -14,6 +17,11 @@
 // in grok_alias.go (dash-to-dot versions and a small same-model alias
 // table). Official vendor prices for models absent from the bundled
 // snapshot are merged in sourced.go and never replace an existing row.
+// Bundled labels officialOverrides on the bundled table only. Ids in
+// unpricedOpenRouterIDs are unknown after a direct miss; a catalog that
+// contains the id still prices it. The bundled z-ai/glm-5.2 and
+// z-ai/glm-5.3 rows are the official Z.AI rates, the same schedule as the
+// sourced id z-ai/glm-5p3, not a cheaper OpenRouter endpoint.
 package pricing
 
 import (
@@ -95,6 +103,7 @@ func Bundled() *Catalog {
 	bundledOnce.Do(func() {
 		bundled, bundledErr = Parse(bundledJSON, "bundled")
 		if bundledErr == nil {
+			applyOfficialOverrides(bundled)
 			mergeSourced(bundled)
 		}
 	})
@@ -141,6 +150,8 @@ func build(doc fileDoc, table string) (*Catalog, error) {
 			return nil, fmt.Errorf("price catalog: duplicate model %q", model.ID)
 		}
 		cat.Models[model.ID] = model
+		// The suffix keeps a trailing ":batch" or ":free". A bare id such
+		// as "deepseek-v4.1-flash-1017" does not select the :batch row.
 		if slash := strings.IndexByte(model.ID, '/'); slash > 0 && strings.IndexByte(model.ID[slash+1:], '/') < 0 {
 			suffix := model.ID[slash+1:]
 			cat.suffix[suffix] = append(cat.suffix[suffix], model.ID)
@@ -234,8 +245,13 @@ type Match struct {
 
 // Resolve maps one reported model id onto a catalog row.
 // An ambiguous or missing id returns a reason and a nil model.
-// After exact, openrouter/ prefix, and unique-suffix matching miss, Grok
-// Build TUI ids are tried as aliases (dash-to-dot versions and grokAliases)
+// After exact, openrouter/ prefix, and unique-suffix matching miss,
+// unpricedOpenRouterIDs supply a reason (the reported id, that id with an
+// openrouter/ prefix removed, or a bare id equal to the part after the
+// vendor slash). A catalog that contains the id still prices it, because
+// this runs only after resolveDirect misses. The suffix key keeps
+// ":batch", so a bare id does not select a priced batch row. Grok Build
+// TUI ids are then tried as aliases (dash-to-dot versions and grokAliases)
 // and recorded as matched by grok_alias.
 func (c *Catalog) Resolve(reported string) (Match, string) {
 	reported = strings.TrimSpace(reported)
@@ -244,6 +260,9 @@ func (c *Catalog) Resolve(reported string) (Match, string) {
 	}
 	if m, reason, found := c.resolveDirect(reported); found {
 		return m, reason
+	}
+	if reason, ok := unpricedOpenRouter(reported); ok {
+		return Match{}, reason
 	}
 	if reason, ok := unpricedGrokIDs[reported]; ok {
 		return Match{}, reason

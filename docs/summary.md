@@ -276,8 +276,16 @@ Prices are copied from
 The field names and the meaning of `"0"` (that component is free) are
 [OpenRouter's pricing object](https://openrouter.ai/docs/guides/overview/models).
 `internal/pricing/openrouter.json` is that copy. Its `source` and
-`retrieved_at` are the URL and the UTC time of the download. Nothing in that
-file was typed in by hand.
+`retrieved_at` are the URL and the UTC time of the download. Two rows in that
+file were replaced with a first-party rate, and six rows were removed, as
+described below. Every other pricing string is the OpenRouter value.
+
+The catalog policy is: use the official first-party rate when the vendor
+publishes one single rate; report `unknown` when the vendor publishes peak
+and off-peak rates, or when the OpenRouter row and the official page disagree
+by more than 2× and no sourced price replaces the row; use OpenRouter's
+cheapest-endpoint rate only when no first-party price exists. That fallback
+is a floor, not a bill.
 
 Offline summary uses the bundled file. A file written by refresh is used
 when it is present and you do not pass `--prices`:
@@ -315,17 +323,39 @@ alias table maps names such as `muse-wonder-1.0`, `glm-5p3-flash`,
 `grok_alias`. Official vendor prices for models missing from the bundled
 OpenRouter snapshot (`gpt-6.2-sol`, `gpt-6.2-astra`, `gemini-4-neon` /
 `carbon` / `hydrogen`, retired `claude-sonnet-4`, and `z-ai/glm-5p3` for the
-Grok id `glm-5p3`) are merged only when the id is absent, so existing
-snapshot rates do not change. The bundled `z-ai/glm-5.3` row is a cheaper
-OpenRouter endpoint and is left in place; `glm-5p3` therefore uses the
-sourced official rates ($1.40 / $0.26 / $4.40 per 1M on
-https://docs.z.ai/guides/overview/pricing) rather than that row.
+Grok id `glm-5p3`) are merged only when the id is absent, so a later refresh
+does not drop them and that merge does not replace an existing row.
+
+`z-ai/glm-5.2` and `z-ai/glm-5.3` use the official Z.AI rates, $1.40 input /
+$0.26 cached input / $4.40 output per 1M
+([Z.AI pricing](https://docs.z.ai/guides/overview/pricing), checked
+2026-12-07). On the bundled table, `price_source` is that URL and
+`price_date` is `2026-12-07T00:00:00Z`. A cache file or a `--prices` catalog
+is not relabeled. `z-ai/glm-5.3` is not cheaper than `glm-5p3`: both are that
+official rate. `glm-5p3` remains a sourced id because the Grok TUI spells it
+that way; it is not an alias of the catalog id `z-ai/glm-5.3`.
+
+These six ids are `unknown` (no USD). DeepSeek publishes different peak and
+off-peak rates, and sdf does not guess: `deepseek/deepseek-v4.1-flash`,
+`deepseek/deepseek-v4.1-flash-1017`, `deepseek/deepseek-v4-flash`,
+`deepseek/deepseek-v4-flash-vision-exp`, `deepseek/deepseek-v4-pro`, and
+`deepseek/deepseek-v4-pro-0813`. The reason cites
+<https://api-docs.deepseek.com/quick_start/pricing> (checked 2026-12-07):
+V4.1 Flash cache miss $0.15 off-peak or $0.30 peak, cache hit $0.003 or
+$0.006, output $0.60 or $1.20 per 1M; V4 Pro $0.66/$1.32, $0.022/$0.044,
+$1.98/$3.96. A bare suffix such as `deepseek-v4.1-flash-1017`, and an
+`openrouter/` prefix on the catalog id, are the same unknown. A `--prices`
+catalog that contains the id still prices it. The `:batch` rows stay at the
+OpenRouter rate. The suffix index keeps `:batch` on the suffix, so the bare
+id does not pick the batch row.
+
 `composer-2.5`, `default`, and `deepseek-v41-flash-1017` stay `unknown` with
 a reason: Composer 2.5 has two published tiers and the TUI variant is not in
 the stream; `default` is a moving Auto alias; DeepSeek V4.1 Flash (1017)
 publishes different peak and off-peak rates
 (https://api-docs.deepseek.com/quick_start/pricing). A `--prices` catalog
-can still price those ids.
+can still price those ids. The Grok id `deepseek-v41-flash-1017` is a
+different string from the catalog id `deepseek/deepseek-v4.1-flash-1017`.
 
 A row with `pricing.overrides` that only uses `min_prompt_tokens` (the shape
 on `x-ai/grok-4.6`, `x-ai/grok-4.7`, Claude Sonnet 4.5, Gemini 2.5 Pro, and

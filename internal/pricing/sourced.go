@@ -39,14 +39,46 @@ var sourcedModels = []*Model{
 	// rates $3 / $3.75 5m write / $6 1h write / $0.30 cache read / $15 per 1M.
 	// The bundled snapshot has no anthropic/claude-sonnet-4 row.
 	claudeSonnet4(),
-	// Official GLM-5.3 rates for the Grok TUI id glm-5p3. The bundled
-	// z-ai/glm-5.3 row is a cheaper OpenRouter endpoint and is left
-	// unchanged (mergeSourced never replaces an existing id).
+	// Official GLM-5.3 rates for the Grok TUI id glm-5p3. That spelling is
+	// not the catalog id z-ai/glm-5.3, so this row is still merged when
+	// the id is absent. The bundled z-ai/glm-5.2 and z-ai/glm-5.3 rows
+	// carry the same official rates (officialOverrides). glm-5.3 is not
+	// a cheaper OpenRouter endpoint. mergeSourced still does not replace
+	// an existing id.
 	// https://docs.z.ai/guides/overview/pricing
 	// https://fireworks.ai/models/fireworks/glm-5p3
 	// $1.40 input / $0.26 cached input / $4.40 output per 1M. Cached-input
 	// storage is listed as limited-time free, so there is no write rate.
 	glm5p3(),
+}
+
+// officialOverrides label bundled rows whose OpenRouter rate was replaced
+// with the vendor's single published price. Bundled applies this only when
+// the catalog table is "bundled". A cache file and a --prices catalog keep
+// the source and date stored in that file.
+//
+// https://docs.z.ai/guides/overview/pricing checked 2026-12-07.
+// GLM-5.2 and GLM-5.3: $1.40 input / $0.26 cached input / $4.40 output per 1M.
+var officialOverrides = map[string]struct {
+	source    string
+	priceDate string
+}{
+	"z-ai/glm-5.2": {source: "https://docs.z.ai/guides/overview/pricing", priceDate: sourcedAt},
+	"z-ai/glm-5.3": {source: "https://docs.z.ai/guides/overview/pricing", priceDate: sourcedAt},
+}
+
+func applyOfficialOverrides(cat *Catalog) {
+	if cat == nil || cat.Table != "bundled" {
+		return
+	}
+	for id, ov := range officialOverrides {
+		model := cat.Models[id]
+		if model == nil {
+			continue
+		}
+		model.Source = ov.source
+		model.PriceDate = ov.priceDate
+	}
 }
 
 const sourcedAt = "2026-12-07T00:00:00Z"

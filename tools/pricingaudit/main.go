@@ -65,6 +65,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "pricingaudit: %s\n", err)
 		return 2
 	}
+	if len(rep.mismatches) > 0 || len(rep.unpricedPresent) > 0 {
+		return 1
+	}
 	return 0
 }
 
@@ -91,6 +94,10 @@ type refEntry struct {
 	SourceURL string       `json:"source_url"`
 	Retrieved string       `json:"retrieved"`
 	Variants  []refVariant `json:"variants"`
+	// Unpriced means the id is deliberately absent from the bundle. The
+	// rates stay in the reference as documentation. A priced row with
+	// this id is a failure.
+	Unpriced bool `json:"unpriced"`
 }
 
 type refVariant struct {
@@ -156,18 +163,19 @@ type sourceGroup struct {
 }
 
 type report struct {
-	bundlePath   string
-	refPath      string
-	threshold    float64
-	bundled      int
-	withOfficial int
-	overrides    int
-	matched      []row
-	mismatches   []row
-	timeVarying  []kindGroup
-	kindCounts   []kindCount
-	noSource     []sourceGroup
-	absent       []string
+	bundlePath      string
+	refPath         string
+	threshold       float64
+	bundled         int
+	withOfficial    int
+	overrides       int
+	matched         []row
+	mismatches      []row
+	timeVarying     []kindGroup
+	kindCounts      []kindCount
+	noSource        []sourceGroup
+	absent          []string
+	unpricedPresent []string
 }
 
 func loadAndAudit(bundlePath, refPath string, threshold float64) (report, error) {
@@ -217,24 +225,37 @@ func audit(bf bundleFile, rf refFile, threshold float64) (report, error) {
 		bundleIDs[m.ID] = struct{}{}
 	}
 	var absent []string
+	var unpricedPresent []string
 	for _, id := range refIDs {
-		if _, ok := bundleIDs[id]; !ok {
+		_, inBundle := bundleIDs[id]
+		if idx[id].Unpriced {
+			if inBundle {
+				unpricedPresent = append(unpricedPresent, id)
+			}
+			continue
+		}
+		if !inBundle {
 			absent = append(absent, id)
 		}
 	}
 	sort.Strings(absent)
+	sort.Strings(unpricedPresent)
 
 	rep := report{
-		threshold:   threshold,
-		bundled:     len(bf.Models),
-		absent:      absent,
-		mismatches:  []row{},
-		timeVarying: []kindGroup{},
-		noSource:    []sourceGroup{},
-		matched:     []row{},
+		threshold:       threshold,
+		bundled:         len(bf.Models),
+		absent:          absent,
+		unpricedPresent: unpricedPresent,
+		mismatches:      []row{},
+		timeVarying:     []kindGroup{},
+		noSource:        []sourceGroup{},
+		matched:         []row{},
 	}
 	if rep.absent == nil {
 		rep.absent = []string{}
+	}
+	if rep.unpricedPresent == nil {
+		rep.unpricedPresent = []string{}
 	}
 
 	var noIDs []string
@@ -250,6 +271,9 @@ func audit(bf bundleFile, rf refFile, threshold float64) (report, error) {
 		e, ok := idx[m.ID]
 		if !ok {
 			noIDs = append(noIDs, m.ID)
+			continue
+		}
+		if e.Unpriced {
 			continue
 		}
 		rep.withOfficial++
@@ -658,6 +682,10 @@ func writeText(w io.Writer, rep report) {
 	for _, id := range rep.absent {
 		fmt.Fprintf(w, "  %s\n", id)
 	}
+	fmt.Fprintf(w, "unpriced ids present in bundle: %d\n", len(rep.unpricedPresent))
+	for _, id := range rep.unpricedPresent {
+		fmt.Fprintf(w, "  %s\n", id)
+	}
 
 	fmt.Fprintf(w, "\nrows differing by more than %sx\n", formatNum(rep.threshold))
 	if len(rep.mismatches) == 0 {
@@ -734,8 +762,12 @@ func writeMarkdown(w io.Writer, rep report) {
 	fmt.Fprintf(w, "| rows with no official source | %d |\n", rep.noSourceTotal())
 	fmt.Fprintf(w, "| rows with conditional overrides; base rate compared | %d |\n", rep.overrides)
 	fmt.Fprintf(w, "| reference ids absent from bundle | %d |\n", len(rep.absent))
+	fmt.Fprintf(w, "| unpriced ids present in bundle | %d |\n", len(rep.unpricedPresent))
 	if len(rep.absent) > 0 {
 		fmt.Fprintf(w, "\nAbsent reference ids: %s\n", joinIDs(rep.absent))
+	}
+	if len(rep.unpricedPresent) > 0 {
+		fmt.Fprintf(w, "\nUnpriced ids present in the bundle: %s\n", joinIDs(rep.unpricedPresent))
 	}
 
 	fmt.Fprintf(w, "\n## Rows differing by more than %sx\n\n", formatNum(rep.threshold))
@@ -826,6 +858,7 @@ func writeJSON(w io.Writer, rep report) error {
 			NoOfficialSource:     rep.noSourceTotal(),
 			ConditionalOverrides: rep.overrides,
 			ReferenceIDsAbsent:   absent,
+			UnpricedPresent:      append([]string(nil), rep.unpricedPresent...),
 		},
 		Mismatches:       mism,
 		TimeVarying:      groups,
@@ -858,6 +891,7 @@ type summaryJSON struct {
 	NoOfficialSource     int             `json:"no_official_source"`
 	ConditionalOverrides int             `json:"conditional_overrides"`
 	ReferenceIDsAbsent   []string        `json:"reference_ids_absent"`
+	UnpricedPresent      []string        `json:"unpriced_present"`
 }
 
 type kindCountJSON struct {
