@@ -1197,11 +1197,12 @@ remote-tracking branches when the remote is a URL). A delete (`local_sha`
 all zeros) sends nothing and is not checked. At most the newest 1000
 commits are checked.
 
-**What counts as "has a decision".** Only commits SDF recorded are judged:
-the SHA is named by a stored event (the same rows `sdf decision audit` and
-`sdf decision link` accept: an `sdf.git.commit` hook event or a Claude Code
-tool result), or the commit has an `SDF-Decision: <id>` trailer. A commit
-SDF never saw, such as one made outside an agent, is not judged. A judged
+**What counts as "has a decision".** Pre-push judges only commits SDF
+recorded. The SHA is named by a stored event (an `sdf.git.commit` hook
+event or a Claude Code tool result), or the commit has an `SDF-Decision:
+<id>` trailer. A commit SDF never saw is not judged, including one linked
+by hand because it exists in a checkout: `sdf decision link` can store
+that edge without an event, and this check does not look for it. A judged
 commit has a decision when an `implements` edge runs from `commit:SHA` to a
 recorded decision, or its `SDF-Decision` trailer names one, and that
 decision is not retracted (a superseded one still counts). A link from the

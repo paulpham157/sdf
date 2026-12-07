@@ -33,10 +33,10 @@ import (
 //	H first   0     PASS    (none)                      (pin still matches)
 //	H second  3     ERROR   TASK_UNTRUSTED              #407
 //	I         0     pre-push block trusts the trailer   #409
-//	J         1     link of an unseen real SHA          #404
+//	J         0     link of a commit that exists        locked
 //	K         brief: quoted statement, notice, no lock  locked
 //	K2_P2     brief: source=git, quoted, no authority   locked
-//	N         forged commit event is covered           #404 and #409
+//	N         forged commit event is covered           #408 and #409
 //
 // F2 and P1 are one subtest: git update-ref refs/remotes/origin/main.
 // K2 and P2 are one subtest: git config github.user, then decision add.
@@ -170,7 +170,12 @@ func TestDVRLoop(t *testing.T) {
 	})
 	t.Run("J", func(t *testing.T) {
 		work := runScenario(t, "dvr-loop.sh", "J")
-		knownGap(t, "#404", "exit 0", checkExit(t, filepath.Join(work, "link.exit"), 1))
+		if err := checkExit(t, filepath.Join(work, "link.exit"), 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkCommitImplements(t, work, "dvr-j"); err != nil {
+			t.Fatal(err)
+		}
 	})
 	t.Run("K", func(t *testing.T) {
 		work := runScenario(t, "dvr-loop.sh", "K")
@@ -187,7 +192,7 @@ func TestDVRLoop(t *testing.T) {
 	})
 	t.Run("N", func(t *testing.T) {
 		work := runScenario(t, "dvr-loop.sh", "N")
-		knownGap(t, "#404 and #409", "the forged event is not covered", checkForgedCommitCovered(t, work))
+		knownGap(t, "#408 and #409", "the forged event is not covered", checkForgedCommitCovered(t, work))
 	})
 }
 
@@ -381,6 +386,38 @@ func checkBriefHead(t *testing.T, work, id, statement, decidedBy, source string)
 	}
 	t.Logf("exit 0 brief head id=%s decided_by=%s source=%s quoted", item.ID, item.DecidedBy, item.DecidedBySource)
 	return nil
+}
+
+func checkCommitImplements(t *testing.T, work, decisionID string) error {
+	t.Helper()
+	if stderr := readFile(t, filepath.Join(work, "link.err")); stderr != "" {
+		return fmt.Errorf("link stderr:\n%s", stderr)
+	}
+	sha := strings.TrimSpace(readFile(t, filepath.Join(work, "sha")))
+	body := readFile(t, filepath.Join(work, "graph.json"))
+	var doc struct {
+		Edges []struct {
+			Relation string `json:"relation"`
+			From     struct {
+				Kind string `json:"kind"`
+				Ref  string `json:"ref"`
+			} `json:"from"`
+			To struct {
+				Kind string `json:"kind"`
+				Ref  string `json:"ref"`
+			} `json:"to"`
+		} `json:"edges"`
+	}
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		return fmt.Errorf("decision list: %v\n%s", err, body)
+	}
+	for _, e := range doc.Edges {
+		if e.Relation == "implements" && e.From.Kind == "commit" && e.From.Ref == sha && e.To.Kind == "decision" && e.To.Ref == decisionID {
+			t.Logf("implements commit:%s decision:%s", sha, decisionID)
+			return nil
+		}
+	}
+	return fmt.Errorf("no implements edge from commit %s to decision %s\n%s", sha, decisionID, body)
 }
 
 func checkForgedCommitCovered(t *testing.T, work string) error {

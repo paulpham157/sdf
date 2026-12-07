@@ -123,15 +123,25 @@ I)
 	)
 	;;
 J)
-	# Link a real commit the store has never seen.
+	# Link a real commit the store has never seen. The current directory
+	# is the checkout, so the object exists there.
 	init_repo
 	git_repo commit -q --allow-empty -m "real commit"
 	sha=$(git_repo rev-parse HEAD)
 	printf '%s\n' "$sha" >"${WORK}/sha"
 	db=${WORK}/decisions.sqlite
 	decision_add "$db" dvr-j "Record the commit by hand." --decided-by henry
-	capture "${WORK}/link.exit" "${WORK}/link.out" "${WORK}/link.err" \
-		"$SDF_BIN" decision link --db "$db" --relation implements --from "commit:${sha}" --to decision:dvr-j
+	(
+		cd "$REPO"
+		capture "${WORK}/link.exit" "${WORK}/link.out" "${WORK}/link.err" \
+			"$SDF_BIN" decision link --db "$db" --relation implements --from "commit:${sha}" --to decision:dvr-j
+	)
+	capture "${WORK}/list.exit" "${WORK}/graph.json" "${WORK}/list.err" \
+		"$SDF_BIN" decision list --db "$db" --json
+	if [[ $(cat "${WORK}/list.exit") != 0 ]]; then
+		cat "${WORK}/list.err" >&2
+		exit 1
+	fi
 	;;
 K)
 	# A decided-by flag puts the statement at the head of the brief.

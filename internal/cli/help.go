@@ -161,7 +161,7 @@ const decisionHelp = `Records decisions and the links between decisions, session
 pull requests in the same SQLite file as sdf serve.
 
   add      sdf decision add --id ID --statement TEXT --status hypothesis|decision [--decided-by LOGIN] [--category architecture|policy|product|implementation|operations] [--path GLOB]
-  link     sdf decision link --relation REL --from KIND:REF --to KIND:REF
+  link     sdf decision link --relation REL --from KIND:REF --to KIND:REF [--repo PATH]
   list     sdf decision list [--json] [--session ID] [--category architecture|policy|product|implementation|operations|none]
   graph    sdf decision graph [--json]
   brief    sdf decision brief [--format text|json] [--max-items N] [--max-bytes N]
