@@ -1,0 +1,716 @@
+{
+  "resourceLogs": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "app.entrypoint",
+            "value": {
+              "stringValue": "headless"
+            }
+          },
+          {
+            "key": "client.version",
+            "value": {
+              "stringValue": "2.0.13"
+            }
+          },
+          {
+            "key": "grok_code.release_channel",
+            "value": {
+              "stringValue": "unified"
+            }
+          },
+          {
+            "key": "grok_code.release_line",
+            "value": {
+              "stringValue": "unified"
+            }
+          },
+          {
+            "key": "grok_code.schema.version",
+            "value": {
+              "stringValue": "v1"
+            }
+          },
+          {
+            "key": "service.instance.id",
+            "value": {
+              "stringValue": "grok2-sample-instance-1"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "grok-cli"
+            }
+          },
+          {
+            "key": "service.version",
+            "value": {
+              "stringValue": "2.0.13 (c886b8920efa, public 1.0.104)"
+            }
+          },
+          {
+            "key": "terminal.type",
+            "value": {
+              "stringValue": "dumb"
+            }
+          },
+          {
+            "key": "sdf.fixture",
+            "value": {
+              "stringValue": "sample"
+            }
+          }
+        ]
+      },
+      "scopeLogs": [
+        {
+          "scope": {
+            "name": "ai.xai.grok_code"
+          },
+          "logRecords": [
+            {
+              "timeUnixNano": "1796634951436145509",
+              "observedTimeUnixNano": "1796634951436145509",
+              "eventName": "grok_code.auth",
+              "attributes": [
+                {
+                  "key": "auth_method",
+                  "value": {
+                    "stringValue": "cached_token"
+                  }
+                },
+                {
+                  "key": "event.sequence",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "github|user_SAMPLE0000"
+                  }
+                }
+              ]
+            },
+            {
+              "timeUnixNano": "1796634952795650407",
+              "observedTimeUnixNano": "1796634952795650407",
+              "eventName": "grok_code.session_start",
+              "attributes": [
+                {
+                  "key": "client_identifier",
+                  "value": {
+                    "stringValue": "grok-shell"
+                  }
+                },
+                {
+                  "key": "event.sequence",
+                  "value": {
+                    "intValue": "1"
+                  }
+                },
+                {
+                  "key": "hook_count",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "is_git_repo",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "mcp_server_count",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "memory_enabled",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "model",
+                  "value": {
+                    "stringValue": "grok-4.7"
+                  }
+                },
+                {
+                  "key": "permission_mode",
+                  "value": {
+                    "stringValue": "always_approve"
+                  }
+                },
+                {
+                  "key": "plugin_count",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "session.id",
+                  "value": {
+                    "stringValue": "grok2-sample-session-1"
+                  }
+                },
+                {
+                  "key": "skill_count",
+                  "value": {
+                    "intValue": "19"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "github|user_SAMPLE0000"
+                  }
+                }
+              ]
+            },
+            {
+              "timeUnixNano": "1796634952799795648",
+              "observedTimeUnixNano": "1796634952799795648",
+              "eventName": "grok_code.model_switched",
+              "attributes": [
+                {
+                  "key": "event.sequence",
+                  "value": {
+                    "intValue": "2"
+                  }
+                },
+                {
+                  "key": "from_model",
+                  "value": {
+                    "stringValue": "grok-4.7"
+                  }
+                },
+                {
+                  "key": "session.id",
+                  "value": {
+                    "stringValue": "grok2-sample-session-1"
+                  }
+                },
+                {
+                  "key": "success",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "to_model",
+                  "value": {
+                    "stringValue": "grok-4.7"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "github|user_SAMPLE0000"
+                  }
+                }
+              ]
+            },
+            {
+              "timeUnixNano": "1796634953475981407",
+              "observedTimeUnixNano": "1796634953475981407",
+              "eventName": "grok_code.user_prompt",
+              "attributes": [
+                {
+                  "key": "event.sequence",
+                  "value": {
+                    "intValue": "3"
+                  }
+                },
+                {
+                  "key": "model",
+                  "value": {
+                    "stringValue": "grok-4.7"
+                  }
+                },
+                {
+                  "key": "prompt.id",
+                  "value": {
+                    "stringValue": "grok2-sample-prompt-1"
+                  }
+                },
+                {
+                  "key": "prompt_length",
+                  "value": {
+                    "intValue": "102"
+                  }
+                },
+                {
+                  "key": "screen_mode",
+                  "value": {
+                    "stringValue": "headless"
+                  }
+                },
+                {
+                  "key": "session.id",
+                  "value": {
+                    "stringValue": "grok2-sample-session-1"
+                  }
+                },
+                {
+                  "key": "turn_number",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "github|user_SAMPLE0000"
+                  }
+                }
+              ]
+            },
+            {
+              "timeUnixNano": "1796634956833693560",
+              "observedTimeUnixNano": "1796634956833693560",
+              "eventName": "grok_code.api_request",
+              "attributes": [
+                {
+                  "key": "cache_creation_tokens",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "cache_read_tokens",
+                  "value": {
+                    "intValue": "7936"
+                  }
+                },
+                {
+                  "key": "duration_ms",
+                  "value": {
+                    "intValue": "3984"
+                  }
+                },
+                {
+                  "key": "event.sequence",
+                  "value": {
+                    "intValue": "4"
+                  }
+                },
+                {
+                  "key": "input_tokens",
+                  "value": {
+                    "intValue": "33975"
+                  }
+                },
+                {
+                  "key": "model",
+                  "value": {
+                    "stringValue": "grok-4.7"
+                  }
+                },
+                {
+                  "key": "output_tokens",
+                  "value": {
+                    "intValue": "88"
+                  }
+                },
+                {
+                  "key": "prompt.id",
+                  "value": {
+                    "stringValue": "grok2-sample-prompt-1"
+                  }
+                },
+                {
+                  "key": "reasoning_tokens",
+                  "value": {
+                    "intValue": "65"
+                  }
+                },
+                {
+                  "key": "session.id",
+                  "value": {
+                    "stringValue": "grok2-sample-session-1"
+                  }
+                },
+                {
+                  "key": "turn_number",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "github|user_SAMPLE0000"
+                  }
+                }
+              ]
+            },
+            {
+              "timeUnixNano": "1796634956867479980",
+              "observedTimeUnixNano": "1796634956867479980",
+              "eventName": "grok_code.assistant_response",
+              "attributes": [
+                {
+                  "key": "event.sequence",
+                  "value": {
+                    "intValue": "5"
+                  }
+                },
+                {
+                  "key": "prompt.id",
+                  "value": {
+                    "stringValue": "grok2-sample-prompt-1"
+                  }
+                },
+                {
+                  "key": "response_length",
+                  "value": {
+                    "intValue": "31"
+                  }
+                },
+                {
+                  "key": "session.id",
+                  "value": {
+                    "stringValue": "grok2-sample-session-1"
+                  }
+                },
+                {
+                  "key": "turn_number",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "github|user_SAMPLE0000"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "app.entrypoint",
+            "value": {
+              "stringValue": "headless"
+            }
+          },
+          {
+            "key": "client.version",
+            "value": {
+              "stringValue": "2.0.13"
+            }
+          },
+          {
+            "key": "grok_code.release_channel",
+            "value": {
+              "stringValue": "unified"
+            }
+          },
+          {
+            "key": "grok_code.release_line",
+            "value": {
+              "stringValue": "unified"
+            }
+          },
+          {
+            "key": "grok_code.schema.version",
+            "value": {
+              "stringValue": "v1"
+            }
+          },
+          {
+            "key": "service.instance.id",
+            "value": {
+              "stringValue": "grok2-sample-instance-2"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "grok-cli"
+            }
+          },
+          {
+            "key": "service.version",
+            "value": {
+              "stringValue": "2.0.13 (c886b8920efa, public 1.0.104)"
+            }
+          },
+          {
+            "key": "terminal.type",
+            "value": {
+              "stringValue": "dumb"
+            }
+          },
+          {
+            "key": "sdf.fixture",
+            "value": {
+              "stringValue": "sample"
+            }
+          }
+        ]
+      },
+      "scopeLogs": [
+        {
+          "scope": {
+            "name": "ai.xai.grok_code"
+          },
+          "logRecords": [
+            {
+              "timeUnixNano": "1796634955725000000",
+              "observedTimeUnixNano": "1796634955725000000",
+              "eventName": "grok_code.tool_decision",
+              "attributes": [
+                {
+                  "key": "access_kind",
+                  "value": {
+                    "stringValue": "bash"
+                  }
+                },
+                {
+                  "key": "decision",
+                  "value": {
+                    "stringValue": "allow"
+                  }
+                },
+                {
+                  "key": "event.sequence",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "permission_mode",
+                  "value": {
+                    "stringValue": "always_approve"
+                  }
+                },
+                {
+                  "key": "session.id",
+                  "value": {
+                    "stringValue": "grok2-sample-session-1"
+                  }
+                },
+                {
+                  "key": "source",
+                  "value": {
+                    "stringValue": "config"
+                  }
+                },
+                {
+                  "key": "tool_name",
+                  "value": {
+                    "stringValue": "run_terminal_command"
+                  }
+                },
+                {
+                  "key": "tool_use_id",
+                  "value": {
+                    "stringValue": "call-sample-0\nfc_sample-0"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "github|user_SAMPLE0000"
+                  }
+                }
+              ]
+            },
+            {
+              "timeUnixNano": "1796634955726000000",
+              "observedTimeUnixNano": "1796634955726000000",
+              "eventName": "grok_code.tool_result",
+              "attributes": [
+                {
+                  "key": "duration_ms",
+                  "value": {
+                    "intValue": "68"
+                  }
+                },
+                {
+                  "key": "event.sequence",
+                  "value": {
+                    "intValue": "1"
+                  }
+                },
+                {
+                  "key": "hook_rewrote",
+                  "value": {
+                    "boolValue": false
+                  }
+                },
+                {
+                  "key": "model",
+                  "value": {
+                    "stringValue": "grok-4.7"
+                  }
+                },
+                {
+                  "key": "outcome",
+                  "value": {
+                    "stringValue": "success"
+                  }
+                },
+                {
+                  "key": "session.id",
+                  "value": {
+                    "stringValue": "grok2-sample-session-1"
+                  }
+                },
+                {
+                  "key": "success",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "tool_name",
+                  "value": {
+                    "stringValue": "run_terminal_command"
+                  }
+                },
+                {
+                  "key": "tool_use_id",
+                  "value": {
+                    "stringValue": "call-sample-0\nfc_sample-0"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "github|user_SAMPLE0000"
+                  }
+                }
+              ]
+            },
+            {
+              "timeUnixNano": "1796634956851000000",
+              "observedTimeUnixNano": "1796634956851000000",
+              "eventName": "grok_code.turn_completed",
+              "attributes": [
+                {
+                  "key": "duration_ms",
+                  "value": {
+                    "intValue": "4030"
+                  }
+                },
+                {
+                  "key": "event.sequence",
+                  "value": {
+                    "intValue": "2"
+                  }
+                },
+                {
+                  "key": "model",
+                  "value": {
+                    "stringValue": "grok-4.7"
+                  }
+                },
+                {
+                  "key": "outcome",
+                  "value": {
+                    "stringValue": "completed"
+                  }
+                },
+                {
+                  "key": "session.id",
+                  "value": {
+                    "stringValue": "grok2-sample-session-1"
+                  }
+                },
+                {
+                  "key": "tool_call_count",
+                  "value": {
+                    "intValue": "1"
+                  }
+                },
+                {
+                  "key": "turn_number",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "github|user_SAMPLE0000"
+                  }
+                }
+              ]
+            },
+            {
+              "timeUnixNano": "1796634956936000000",
+              "observedTimeUnixNano": "1796634956936000000",
+              "eventName": "grok_code.session_end",
+              "attributes": [
+                {
+                  "key": "compaction_count",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "duration_secs",
+                  "value": {
+                    "intValue": "4"
+                  }
+                },
+                {
+                  "key": "event.sequence",
+                  "value": {
+                    "intValue": "3"
+                  }
+                },
+                {
+                  "key": "model",
+                  "value": {
+                    "stringValue": "grok-4.7"
+                  }
+                },
+                {
+                  "key": "session.id",
+                  "value": {
+                    "stringValue": "grok2-sample-session-1"
+                  }
+                },
+                {
+                  "key": "tool_call_count",
+                  "value": {
+                    "intValue": "1"
+                  }
+                },
+                {
+                  "key": "turn_count",
+                  "value": {
+                    "intValue": "1"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "github|user_SAMPLE0000"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
