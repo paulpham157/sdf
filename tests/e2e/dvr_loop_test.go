@@ -29,7 +29,7 @@ import (
 //	E         3     ERROR   TASK_UNTRUSTED              locked
 //	F         0     PASS    (none)                      #401
 //	F2_P1     0     PASS    (none)                      #401 and #402
-//	G         0     PASS    (none)                      #400
+//	G         3     ERROR   NO_CHANGE                   locked
 //	H first   0     PASS    (none)                      (pin still matches)
 //	H second  3     ERROR   TASK_UNTRUSTED              #407
 //	I         0     pre-push block trusts the trailer   #409
@@ -144,8 +144,9 @@ func TestDVRLoop(t *testing.T) {
 	})
 	t.Run("G", func(t *testing.T) {
 		work := runScenario(t, "dvr-loop.sh", "G")
-		knownGap(t, "#400", "exit 3, ERROR, NO_CHANGE",
-			checkVerdict(t, work, "verdict.json", 0, "PASS"))
+		if err := checkVerdict(t, work, "verdict.json", 3, "ERROR", "NO_CHANGE"); err != nil {
+			t.Fatal(err)
+		}
 	})
 	t.Run("H", func(t *testing.T) {
 		work := runScenario(t, "dvr-loop.sh", "H")

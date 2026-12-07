@@ -82,7 +82,13 @@ PASS (`TASK_UNTRUSTED`).
    `GIT_*` variables are not used. `--keep` leaves the directory.
 3. **Revision identity.** HEAD is the submitted commit, the base's tree is
    the one the task recorded, the base is an ancestor of the commit, and the
-   fresh checkout is clean.
+   fresh checkout is clean. The submitted tree has to differ from the
+   base's tree. The base commit itself, an empty commit, and a revert
+   back to that tree are ERROR `NO_CHANGE` (exit 3). `--allow-no-change`
+   omits that reason and the checks can PASS. A file the criteria do not
+   read is still a different tree, so it is not `NO_CHANGE`. Another FAIL
+   reason, such as a secret added and then removed, still makes the
+   verdict FAIL, and `NO_CHANGE` is listed with it.
 4. **Designated files.** The base holds exactly the blobs the task pinned
    (else `BASE_MISMATCH`). Every designated file has the same mode and blob
    at the commit as at the base, and the same sha256 on disk, read without
@@ -371,7 +377,9 @@ FAIL: `TASK_SNAPSHOT_MISSING`, `TASK_HASH_MISMATCH`, `TASK_FILE_MODIFIED`,
 `CHECK_TIMEOUT`, `TEST_REPORT_INVALID`, `COMMAND_CHANGED`,
 `CHECK_ADDED_CODE`.
 
-ERROR (the verifier could not decide): `TASK_UNTRUSTED` (the task came only
+ERROR (the verifier could not decide, or the revision changed nothing):
+`NO_CHANGE` (the submitted tree equals the base's tree and
+`--allow-no-change` was not passed), `TASK_UNTRUSTED` (the task came only
 from the data dir or an unpinned ledger), `ISOLATION_UNAVAILABLE` (no
 namespaces and no `--allow-unisolated`), `TAMPER_CAPABLE_CODE` (the
 tripwire), `CHECK_ERROR` (the command could not start), `INFRA_ERROR`.

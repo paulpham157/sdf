@@ -57,6 +57,7 @@ const (
 	CodeRevisionMismatch       = "REVISION_MISMATCH"
 	CodeBaseMismatch           = "BASE_MISMATCH"
 	CodeBaseNotAncestor        = "BASE_NOT_ANCESTOR"
+	CodeNoChange               = "NO_CHANGE"
 	CodeDesignatedFileModified = "DESIGNATED_FILE_MODIFIED"
 	CodeDesignatedFileAdded    = "DESIGNATED_FILE_ADDED"
 	CodeDesignatedTestMissing  = "DESIGNATED_TEST_NOT_PASSED"
@@ -128,6 +129,12 @@ type Options struct {
 	// that could forge go test reports: unsafe, debug/*, cgo, assembly,
 	// raw syscalls, /proc paths) from ERROR into a warning.
 	AllowTamperCapable bool
+
+	// AllowNoChange lets a revision whose tree equals the base's tree
+	// reach PASS. Without it that revision is ERROR (NO_CHANGE): the base
+	// commit itself, an empty commit, or a revert back to the base tree.
+	// A FAIL from another check still makes the verdict FAIL.
+	AllowNoChange bool
 
 	// AllowNetwork names criteria that keep the host network. Every other
 	// criterion runs in its own network namespace with only loopback.
@@ -770,8 +777,22 @@ func (r *run) checkRevision() {
 			r.reason(CodeCheckoutDirty, id, "fresh checkout is not clean")
 		})
 	}
+	// Same tree as the base: the submitted commit is the base, an empty
+	// commit, or a revert back to that tree. An empty rev-parse is not a
+	// match. Other reasons recorded above still run; a FAIL among them
+	// makes the verdict FAIL, and the secret scan still sees a secret
+	// that was added and then removed.
+	noChange := tree != "" && tree == baseTree && !r.opt.AllowNoChange
+	if noChange {
+		codes = append(codes, func(id string) {
+			r.reason(CodeNoChange, id, "revision %s has the same tree as base %s (--allow-no-change runs the checks and can pass)", r.opt.SHA, r.spec.BaseSHA)
+		})
+	}
 	status2 := "pass"
-	if len(codes) > 0 {
+	switch {
+	case noChange && len(codes) == 1:
+		status2 = "error"
+	case len(codes) > 0:
 		status2 = "fail"
 	}
 	id := r.addEvidence("revision_identity", "", withStatus(ev, status2))
