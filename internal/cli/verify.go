@@ -23,14 +23,15 @@ const verifyUsage = `usage: sdf verify SHA --task ID [--task-ref REF] [--task-ha
                   [--allow-tamper-capable] [--allow-no-change] [--keep]
 
 Runs task ID's checks against commit SHA (a full id) in a fresh checkout
-outside the repository. The task is read from --task-ref (the protected
-branch as just fetched, for example origin/main) and the sdf data dir;
+outside the repository. The task is read from --task-ref (a full commit
+id, or a remote-tracking ref such as origin/main) and the sdf data dir;
 every copy found has to agree, and --task-hash pins the hash they must
-have. PASS needs --task-ref, --task-hash, or a ledger pinned with
---expect-prefix SEQ:sha256:<entry hash>: a task found only in the data dir
-or an unpinned ledger, which the agent can write, gives at best ERROR
-(TASK_UNTRUSTED). A local branch as --task-ref draws a warning: pass a
-freshly fetched remote ref or a commit id.
+have. PASS needs a full commit id as --task-ref, --task-hash, or a
+ledger pinned with --expect-prefix SEQ:sha256:<entry hash>: a task found
+only in the data dir or an unpinned ledger, which the agent can write,
+gives at best ERROR (TASK_UNTRUSTED). A local branch, tag, or HEAD as
+--task-ref is ERROR (TASK_REF_UNTRUSTED) and cannot PASS. Pass the full
+commit id. A remote-tracking ref is still accepted.
 
 Each check runs as pid 1's child in new Linux user, pid, mount and network
 namespaces, with an empty /tmp, /run, /dev/shm and home, only loopback,

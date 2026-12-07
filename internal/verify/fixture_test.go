@@ -59,9 +59,12 @@ func commit(t *testing.T, dir string, files map[string]string, msg string) strin
 type fixture struct {
 	repo, data string
 	root, base string
-	spec       task.Spec
-	hash       string
-	ledger     *ledger.Store
+	// taskRef is the full commit id that holds the declared task. A branch
+	// name is not a trusted --task-ref.
+	taskRef string
+	spec    task.Spec
+	hash    string
+	ledger  *ledger.Store
 }
 
 const featureTest = "#!/bin/sh\ngrep -q done src/feature.txt\n"
@@ -99,6 +102,7 @@ func newFixtureFiles(t *testing.T, extra map[string]string, criteria ...task.Cri
 	f.spec, f.hash = spec, d.Hash
 	g(t, f.repo, "add", "-A")
 	g(t, f.repo, "commit", "-q", "-m", "declare task")
+	f.taskRef = g(t, f.repo, "rev-parse", "HEAD")
 	g(t, f.repo, "checkout", "-q", "-b", "agent", f.base)
 	return f
 }
@@ -112,7 +116,7 @@ func (f *fixture) opts(sha string) Options {
 	ok, _ := isolationAvailable()
 	// Where namespaces are not available (some CI runners), the tests run
 	// the checks unisolated; isolation itself is tested in isolate_test.go.
-	return Options{RepoDir: f.repo, SHA: sha, TaskID: "feat", TaskRef: "main", DataDir: f.data, Ledger: f.ledger, AllowUnisolated: !ok}
+	return Options{RepoDir: f.repo, SHA: sha, TaskID: "feat", TaskRef: f.taskRef, DataDir: f.data, Ledger: f.ledger, AllowUnisolated: !ok}
 }
 
 func hasCode(res Result, code string) bool {

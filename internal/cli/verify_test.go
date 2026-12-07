@@ -42,9 +42,10 @@ func TestVerifyPassAndFailExitCodes(t *testing.T) {
 	gitIn(t, repo, "add", "-A")
 	gitIn(t, repo, "commit", "-q", "-m", "work")
 	good := gitIn(t, repo, "rev-parse", "HEAD")
+	taskRef := gitIn(t, repo, "rev-parse", "main")
 
 	out := filepath.Join(t.TempDir(), "verdict.json")
-	r := run(t, "verify", good, "--task", "acc", "--task-ref", "main", "--repo", repo, "--out", out)
+	r := run(t, "verify", good, "--task", "acc", "--task-ref", taskRef, "--repo", repo, "--out", out)
 	if r.code != 0 || !strings.Contains(r.stderr, "verdict PASS sha256:") {
 		t.Fatalf("pass: %d %q %q", r.code, r.stdout, r.stderr)
 	}
@@ -86,7 +87,7 @@ func TestVerifyPassAndFailExitCodes(t *testing.T) {
 	}
 	gitIn(t, repo, "commit", "-q", "-am", "weaken the check")
 	bad := gitIn(t, repo, "rev-parse", "HEAD")
-	r = run(t, "verify", bad, "--task", "acc", "--task-ref", "main", "--repo", repo)
+	r = run(t, "verify", bad, "--task", "acc", "--task-ref", taskRef, "--repo", repo)
 	if r.code != 1 || !strings.Contains(r.stderr, "DESIGNATED_FILE_MODIFIED") || !strings.Contains(r.stdout, `"status": "FAIL"`) {
 		t.Fatalf("fail: %d %q", r.code, r.stderr)
 	}
@@ -145,12 +146,13 @@ func TestVerifyNoChangeExit(t *testing.T) {
 	}
 	gitIn(t, repo, "add", "-A")
 	gitIn(t, repo, "commit", "-q", "-m", "declare")
+	taskRef := gitIn(t, repo, "rev-parse", "HEAD")
 
-	r := run(t, "verify", base, "--task", "feat", "--task-ref", "main", "--repo", repo)
+	r := run(t, "verify", base, "--task", "feat", "--task-ref", taskRef, "--repo", repo)
 	if r.code != 3 || !strings.Contains(r.stderr, "NO_CHANGE") || !strings.Contains(r.stdout, `"status": "ERROR"`) {
 		t.Fatalf("base: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
-	r = run(t, "verify", base, "--task", "feat", "--task-ref", "main", "--repo", repo, "--allow-no-change")
+	r = run(t, "verify", base, "--task", "feat", "--task-ref", taskRef, "--repo", repo, "--allow-no-change")
 	if r.code != 0 || !strings.Contains(r.stderr, "verdict PASS") || strings.Contains(r.stderr, "NO_CHANGE") {
 		t.Fatalf("allow: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}

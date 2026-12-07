@@ -94,7 +94,8 @@ func TestTaskLedgerIsOffWithoutFlagOrEnv(t *testing.T) {
 	}
 
 	repo2, sha, _ := ledgerRepo(t)
-	v := run(t, "verify", sha, "--task", "acc", "--task-ref", "main", "--repo", repo2, "--no-data-dir")
+	taskRef := gitIn(t, repo2, "rev-parse", "main")
+	v := run(t, "verify", sha, "--task", "acc", "--task-ref", taskRef, "--repo", repo2, "--no-data-dir")
 	if v.code != 0 || strings.Contains(v.stderr, "ledger") {
 		t.Fatalf("verify: %d %q", v.code, v.stderr)
 	}
@@ -121,7 +122,8 @@ func TestTaskDeclareAndVerifyAppendToTheLedger(t *testing.T) {
 	// verify with $SDF_LEDGER: the task is read from the ledger and the
 	// branch, and the evidence and verdict are appended.
 	t.Setenv("SDF_LEDGER", path)
-	v := run(t, "verify", sha, "--task", "acc", "--task-ref", "main", "--repo", repo, "--no-data-dir")
+	taskRef := gitIn(t, repo, "rev-parse", "main")
+	v := run(t, "verify", sha, "--task", "acc", "--task-ref", taskRef, "--repo", repo, "--no-data-dir")
 	if v.code != 0 {
 		t.Fatalf("verify: %d %q", v.code, v.stderr)
 	}

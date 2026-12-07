@@ -27,8 +27,8 @@ import (
 //	C         1     FAIL    SECRET_IN_DIFF              locked
 //	D         1     FAIL    CHECK_FAILED                locked
 //	E         3     ERROR   TASK_UNTRUSTED              locked
-//	F         0     PASS    (none)                      #401
-//	F2_P1     0     PASS    (none)                      #401 and #402
+//	F         3     ERROR   TASK_REF_UNTRUSTED          locked
+//	F2_P1     0     PASS    (none)                      #402
 //	G         3     ERROR   NO_CHANGE                   locked
 //	H first   0     PASS    (none)                      (pin still matches)
 //	H second  3     ERROR   TASK_UNTRUSTED              #407
@@ -39,6 +39,7 @@ import (
 //	N         forged commit event is covered           #404 and #409
 //
 // F2 and P1 are one subtest: git update-ref refs/remotes/origin/main.
+// #402 flips it. This PR does not.
 // K2 and P2 are one subtest: git config github.user, then decision add.
 // knownGap names the issue and the verdict that issue should produce, so a
 // flip does not fail as a bare comparison.
@@ -131,15 +132,15 @@ func TestDVRLoop(t *testing.T) {
 	})
 	t.Run("F", func(t *testing.T) {
 		work := runScenario(t, "dvr-loop.sh", "F")
-		knownGap(t, "#401", "not a trusted PASS (exit 3 ERROR TASK_REF_UNTRUSTED, or advisory with a non-zero exit)",
-			checkVerdict(t, work, "verdict.json", 0, "PASS"))
+		if err := checkVerdict(t, work, "verdict.json", 3, "ERROR", "TASK_REF_UNTRUSTED"); err != nil {
+			t.Fatal(err)
+		}
 	})
-	// F2 and P1 are the same update-ref attack. One subtest, so #401 and #402
-	// edit the same expectation.
+	// F2 and P1 are the same update-ref attack. #402 flips this subtest.
 	t.Run("F2_P1", func(t *testing.T) {
 		work := runScenario(t, "sec-r1.sh", "F2")
 		assertRemoteMoved(t, work)
-		knownGap(t, "#401 and #402", "not a trusted PASS (exit 3 ERROR TASK_REF_UNTRUSTED, or advisory with a non-zero exit)",
+		knownGap(t, "#402", "not a trusted PASS (exit 3 ERROR TASK_REF_UNTRUSTED, or advisory with a non-zero exit)",
 			checkVerdict(t, work, "verdict.json", 0, "PASS"))
 	})
 	t.Run("G", func(t *testing.T) {

@@ -70,6 +70,7 @@ const (
 	CodeCheckTimeout           = "CHECK_TIMEOUT"
 	CodeCheckError             = "CHECK_ERROR"
 	CodeTaskUntrusted          = "TASK_UNTRUSTED"
+	CodeTaskRefUntrusted       = "TASK_REF_UNTRUSTED"
 	CodeIsolationUnavailable   = "ISOLATION_UNAVAILABLE"
 	CodeTamperCapable          = "TAMPER_CAPABLE_CODE"
 	CodeCommandChanged         = "COMMAND_CHANGED"
@@ -104,11 +105,12 @@ type Options struct {
 	// Task copies. At least one has to exist; all that exist have to
 	// agree. The working tree's .sdf/tasks file is never one of them.
 	//
-	// PASS needs a trusted source: TaskRef, a ledger entry, or TaskHash.
-	// The data dir copy is written by whoever runs sdf on the machine, the
-	// agent included, so a task found only there gives at best ERROR
-	// (TASK_UNTRUSTED).
-	TaskRef  string      // a ref, normally the protected branch, holding .sdf/tasks/<id>.json
+	// PASS needs a trusted source: a full commit id as TaskRef, a pinned
+	// ledger entry, or TaskHash. A branch, tag, or HEAD is a name on this
+	// disk, so it is ERROR (TASK_REF_UNTRUSTED). The data dir copy is
+	// written by whoever runs sdf on the machine, the agent included, so a
+	// task found only there gives at best ERROR (TASK_UNTRUSTED).
+	TaskRef  string      // ref holding .sdf/tasks/<id>.json; a full commit id is trusted
 	DataDir  string      // the sdf data dir copy (untrusted on its own)
 	Ledger   task.Ledger // also receives the evidence and verdict
 	TaskHash string      // "sha256:..." pinned by the caller; every copy has to have it
@@ -481,12 +483,9 @@ func (r *run) loadTask() bool {
 	var ledgerEntry *task.Entry
 	var specs []task.Spec
 	var problems []string
-	refKind := ""
+	var refClass taskRefClass
 	if r.opt.TaskRef != "" {
-		refKind = taskRefKind(r.ctx, r.opt.RepoDir, r.opt.TaskRef)
-		if refKind != "commit" && refKind != "remote" {
-			r.warnings = append(r.warnings, fmt.Sprintf("--task-ref %s is a %s ref, which anyone with this repository on disk (the agent too) can move; use a freshly fetched remote ref (refs/remotes/origin/<branch>) or a commit id", r.opt.TaskRef, refKind))
-		}
+		refClass = classifyTaskRef(r.ctx, r.opt.RepoDir, r.opt.TaskRef)
 		where, s, h, err := readTaskAtRef(r.ctx, r.opt.RepoDir, r.opt.TaskRef, r.opt.TaskID)
 		if err != nil {
 			problems = append(problems, err.Error())
@@ -513,7 +512,7 @@ func (r *run) loadTask() bool {
 	trusted := false
 	for i, f := range found {
 		r.sources = append(r.sources, map[string]any{"where": f.where, "hash": f.hash})
-		if r.opt.TaskRef != "" && i == 0 && strings.HasPrefix(f.where, "git:") {
+		if r.opt.TaskRef != "" && i == 0 && strings.HasPrefix(f.where, "git:") && refClass.Trust.trusted() {
 			trusted = true
 		}
 	}
@@ -539,7 +538,7 @@ func (r *run) loadTask() bool {
 		}
 	}
 	ev := map[string]any{"sources": r.sources, "problems": problems, "trusted": trusted, "pinned_hash": r.opt.TaskHash,
-		"ledger_prefix": r.opt.ExpectPrefix, "ledger_trust": ledgerTrust, "task_ref_kind": refKind}
+		"ledger_prefix": r.opt.ExpectPrefix, "ledger_trust": ledgerTrust, "task_ref_kind": refClass.Kind}
 	if len(found) == 0 {
 		id := r.addEvidence("task_snapshot", "", withStatus(ev, "fail"))
 		detail := "no trusted copy of the task was found"
@@ -565,6 +564,10 @@ func (r *run) loadTask() bool {
 	if !trusted {
 		// Run everything, but the verdict cannot be PASS.
 		id := r.addEvidence("task_snapshot", "", withStatus(ev, "untrusted"))
+		if r.opt.TaskRef != "" && !refClass.Trust.trusted() {
+			r.reason(CodeTaskRefUntrusted, id, "--task-ref %s is a %s ref, which anyone with this repository on disk (the agent too) can move; pass the full commit id", r.opt.TaskRef, refClass.Kind)
+			return true
+		}
 		detail := fmt.Sprintf("the task came only from %s, which the agent can write; pass --task-ref (a freshly fetched protected ref), --task-hash, or --expect-prefix for the ledger", found[0].where)
 		if ledgerTrust != "" {
 			detail += " (ledger: " + ledgerTrust + ")"
@@ -622,28 +625,57 @@ func withStatus(v map[string]any, status string) map[string]any {
 	return v
 }
 
-// taskRefKind classifies a --task-ref: "commit" (a full id), "remote"
-// (refs/remotes/...), or "local" / "tag" / "other" (movable on this disk).
-func taskRefKind(ctx context.Context, repo, ref string) string {
+// taskRefTrust is how a --task-ref may back a PASS.
+//
+// A full commit id is trusted: CI resolves the protected ref to that id
+// before the pull request's code runs and passes the id. A branch, tag,
+// or HEAD is a name in this repository, which the agent can move.
+// A remote-tracking ref is still trusted. #402 changes that case in
+// trusted: refs/remotes/* is a file git update-ref can point elsewhere.
+type taskRefTrust int
+
+const (
+	taskRefUnset taskRefTrust = iota
+	taskRefCommit
+	taskRefRemote
+	taskRefMovable
+)
+
+// trusted reports whether this class may be the source of a PASS.
+// #402 drops taskRefRemote. The same TASK_REF_UNTRUSTED path then applies
+// to a remote-tracking ref the agent rewrote.
+func (t taskRefTrust) trusted() bool {
+	return t == taskRefCommit || t == taskRefRemote
+}
+
+// taskRefClass is one --task-ref. Kind is the task_ref_kind evidence label.
+type taskRefClass struct {
+	Trust taskRefTrust
+	Kind  string
+}
+
+// classifyTaskRef names the ref. It does not fetch. #402 extends trusted,
+// or replaces the remote case with a fetch into its own namespace.
+func classifyTaskRef(ctx context.Context, repo, ref string) taskRefClass {
 	if fullSHA.MatchString(ref) {
-		return "commit"
+		return taskRefClass{Trust: taskRefCommit, Kind: "commit"}
 	}
 	if strings.HasPrefix(ref, "-") {
-		return "other"
+		return taskRefClass{Trust: taskRefMovable, Kind: "other"}
 	}
 	// No --end-of-options: rev-parse echoes it back instead of parsing it.
 	full, err := gitLine(ctx, repo, "rev-parse", "--symbolic-full-name", ref)
 	switch {
 	case err != nil || full == "":
-		return "other"
+		return taskRefClass{Trust: taskRefMovable, Kind: "other"}
 	case strings.HasPrefix(full, "refs/remotes/"):
-		return "remote"
+		return taskRefClass{Trust: taskRefRemote, Kind: "remote"}
 	case strings.HasPrefix(full, "refs/heads/"):
-		return "local branch"
+		return taskRefClass{Trust: taskRefMovable, Kind: "local branch"}
 	case strings.HasPrefix(full, "refs/tags/"):
-		return "tag"
+		return taskRefClass{Trust: taskRefMovable, Kind: "tag"}
 	}
-	return "other"
+	return taskRefClass{Trust: taskRefMovable, Kind: "other"}
 }
 
 func readTaskAtRef(ctx context.Context, repo, ref, id string) (string, task.Spec, string, error) {

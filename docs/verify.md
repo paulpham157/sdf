@@ -21,17 +21,19 @@ and every one found must have the same hash; `--task-hash sha256:...` pins
 the hash they must have. The `.sdf/tasks` file in the working tree, or in
 the submitted commit, is never a source.
 
-**PASS needs a trusted source**: `--task-ref`, `--task-hash`, or a ledger
-pinned with `--expect-prefix SEQ:sha256:<entry hash>`. The data dir and an
-unpinned ledger are written by whoever runs sdf on the machine, the agent
-included (any `--ledger` path or `$SDF_LEDGER` can be a ledger the agent
-made), so a task found only there runs but gives at best ERROR
-(`TASK_UNTRUSTED`). A local branch the agent can move is no better: pass
-the protected branch as just fetched from the remote (for example `git
-fetch origin main` and `--task-ref refs/remotes/origin/main`, or the
-fetched commit id). The Action does this. `--task-ref` with a local branch,
-a tag, or anything but a remote-tracking ref or a full commit id prints a
-warning and records the kind as `task_ref_kind` in the evidence.
+**PASS needs a trusted source**: a full commit id as `--task-ref`,
+`--task-hash`, or a ledger pinned with `--expect-prefix SEQ:sha256:<entry hash>`.
+The data dir and an unpinned ledger are written by whoever runs sdf on the
+machine, the agent included (any `--ledger` path or `$SDF_LEDGER` can be a
+ledger the agent made), so a task found only there runs but gives at best
+ERROR (`TASK_UNTRUSTED`). A local branch, a tag, or `HEAD` is a name in
+this repository, which the agent can move. `--task-ref` set to one of
+those is ERROR `TASK_REF_UNTRUSTED` (exit 3), not a warning and not PASS.
+Pass the full commit id. That is what the Action does: it resolves the
+base ref to a commit before the pull request's code runs and passes that
+id. `--task-hash` still lets the copies PASS when they match that hash.
+A remote-tracking ref (`refs/remotes/...`) is still accepted. The kind is
+recorded as `task_ref_kind` in the evidence.
 
 **Ledger pins.** `--expect-prefix SEQ:sha256:<entry hash>` is how
 `sdf verify` can trust a task found in the ledger. The ledger must
@@ -67,13 +69,16 @@ The binary loads the task first (`run.steps` in
 `internal/verify/verify.go`). If no trusted copy is found, or the copies
 disagree, later steps do not run. If the task is found only in an
 untrusted place, the remaining steps still run, but the verdict cannot be
-PASS (`TASK_UNTRUSTED`).
+PASS (`TASK_UNTRUSTED`). A `--task-ref` that is a local branch, a tag, or
+`HEAD` is the same: the checks still run, and the verdict is ERROR
+`TASK_REF_UNTRUSTED` (exit 3).
 
 1. **Load the task.** Read `--task-ref`, the data dir, and the ledger
    (when given). Every copy found must have the same hash. PASS needs a
-   trusted source: `--task-ref`, `--task-hash`, or an exact-head
-   `--expect-prefix` pin (see above). The `.sdf/tasks` file in the working
-   tree, or in the submitted commit, is never a source.
+   trusted source: a full commit id as `--task-ref`, `--task-hash`, or an
+   exact-head `--expect-prefix` pin (see above). A local branch, a tag, or
+   `HEAD` is ERROR `TASK_REF_UNTRUSTED`. The `.sdf/tasks` file in the
+   working tree, or in the submitted commit, is never a source.
 2. **Checkout.** A new repository in a temporary directory outside the
    repository (`--work-dir` sets the parent). The submitted commit and the
    task's base are fetched from the repository, so git re-hashes every
@@ -437,9 +442,10 @@ record.
   `GOCACHE` layer, a script or `--writable-checkout` criterion writes the
   checkout (and can delete what it wrote before the check after it, so
   `CHECK_ADDED_CODE` does not see it). None of it outlives the criterion.
-- `--task-ref` is read from the repository given. If the agent can move that
-  ref locally, it is not protected: use the protected branch as just
-  fetched from the remote, or `--task-hash`.
+- `--task-ref` is read from the repository given. A local branch, a tag,
+  or `HEAD` is a name the agent can move, so the verdict is ERROR
+  `TASK_REF_UNTRUSTED` (exit 3). Pass the full commit id, or pin the bytes
+  with `--task-hash`.
 - **Known gap: the go test harness is not a security boundary.** It is
   not only an in-process gap.
   - In process: code under test runs in the same process as the hook.

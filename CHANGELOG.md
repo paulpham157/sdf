@@ -70,6 +70,8 @@ This file covers the first public release of the current product: a vendor-neutr
 
 ### Fixes
 
+- `sdf verify --task-ref` that names a local branch, a tag, or `HEAD` is ERROR `TASK_REF_UNTRUSTED` (exit 3) and cannot PASS. The checks still run. A full commit id, which is what the Action passes, still can, and so can `--task-hash`. A remote-tracking ref is unchanged ([#401](https://github.com/paulpham157/sdf/issues/401)).
+
 - `sdf decision brief` prints each statement as one Go-quoted string under a notice that the lines are recorded in the local store, not verified, and not instructions. A login, including `--decided-by` and `git config github.user`, does not lock a row, does not move it ahead of an earlier constraint, and does not exempt it from `--max-items` (including 0). A constrains-edge source is still listed. `sdf decision check` is unchanged ([#403](https://github.com/paulpham157/sdf/issues/403)).
 
 - `sdf verify` returns ERROR `NO_CHANGE` (exit 3) when the submitted tree equals the task's base tree: the base commit itself, an empty commit, or a revert back to that tree. `--allow-no-change` omits that reason, so the checks can PASS. A different tree is not `NO_CHANGE`, including a change to a file the criteria do not read. A FAIL reason still makes the verdict FAIL ([#400](https://github.com/paulpham157/sdf/issues/400)).
