@@ -30,10 +30,20 @@ func TestInitUnknownAgentSuggestsAndLists(t *testing.T) {
 	// Unrelated names get the list and no suggestion; in particular the
 	// two-letter pi is not suggested for anything that merely starts with
 	// "pi" or is two edits away from it.
-	for _, unrelated := range []string{"cursor", "vim", "pip", "ping", "pinecone", "gpt", "aider", "kiro", "p"} {
+	for _, unrelated := range []string{"vim", "pip", "ping", "pinecone", "gpt", "aider", "kiro", "p"} {
 		out := run(t, "init", unrelated)
 		if out.code != 2 || strings.Contains(out.stderr, "Did you mean") || !strings.Contains(out.stderr, "Agents: claude-code") {
 			t.Fatalf("%s: %d %q", unrelated, out.code, out.stderr)
+		}
+	}
+	// Cursor's CLI names are Grok Build now: point at sdf init grok, keep
+	// the list, and still refuse them (exit 2, nothing written).
+	for _, alias := range []string{"cursor", "cursor-agent", "agent", "gork", "Cursor-Agent"} {
+		out := run(t, "init", alias)
+		if out.code != 2 || !strings.Contains(out.stderr, `unknown agent "`+alias+`"`) ||
+			!strings.Contains(out.stderr, "now Grok Build") || !strings.Contains(out.stderr, "run `sdf init grok`") ||
+			strings.Contains(out.stderr, "Did you mean") || !strings.Contains(out.stderr, "Agents: claude-code") || out.stdout != "" {
+			t.Fatalf("%s: %d %q %q", alias, out.code, out.stderr, out.stdout)
 		}
 	}
 	far := run(t, "init", "cursor")

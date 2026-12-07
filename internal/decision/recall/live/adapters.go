@@ -262,6 +262,15 @@ func (qwenAgent) Prepare(_ context.Context, spec spec) (invocation, error) {
 
 // Grok Build's custom model defaults to Chat Completions. env_key names the
 // variable; api_key is not set, so the key is not written into config.toml.
+//
+// Checked live on Grok Build 2.0.13 (the agent-host runtime, where grok, agent,
+// cursor-agent, and gork are one binary): with HOME and GROK_HOME pointing at
+// an empty temp dir, only this [model.recall] table in config.toml, no login,
+// and the token in env_key's variable, `grok --always-approve --model recall -p`
+// exits 0, sends POST /v1/chat/completions with the model from this file and
+// the token as the bearer, and prints the reply. It starts a short-lived
+// agent-host under that GROK_HOME (state under agent-host/ and sessions/) and
+// leaves no daemon running, so the isolated home needs no other setup.
 type grokAgent struct{}
 
 func (grokAgent) ID() string     { return "grok" }
