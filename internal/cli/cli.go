@@ -1240,9 +1240,10 @@ func cmdDecisionCheck(args []string, stdout, stderr io.Writer) int {
 // activeForCheck is the set sdf decision check matches. decision.Active is
 // that set: every settled decision still in force, user or agent, including
 // blocked and conflicted records, in insertion order. brief.Classify is
-// narrower. It keeps a decision only when the user decided it or it is the
-// source of a constrains edge, so an agent's "Do not push" with no
-// constrains edge would disappear.
+// narrower. It keeps a settled decision recorded with a login other than
+// the exact word agent (and not an OS username), or the source of a
+// constrains edge, so an agent's "Do not push" with no constrains edge
+// would disappear. Listing a row in the brief does not lock it.
 func activeForCheck(g decision.Graph) []decision.Record {
 	return decision.Active(g)
 }

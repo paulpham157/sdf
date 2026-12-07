@@ -30,13 +30,11 @@ type TouchReport struct {
 }
 
 // TouchDecision is one active settled decision whose globs matched.
-// Locked is true when the decision is a locked brief constraint.
 // Matches is every match, in path order; WriteTouchText shows at most
 // touchSampleCap of them.
 type TouchDecision struct {
 	ID        string
 	Statement string
-	Locked    bool
 	Matches   []TouchMatch
 }
 
@@ -168,7 +166,6 @@ func CheckTouches(g Graph, paths []PushPath) TouchReport {
 		out.Decisions = append(out.Decisions, TouchDecision{
 			ID:        c.rec.ID,
 			Statement: c.rec.Statement,
-			Locked:    LocksBrief(c.rec.DecidedBy, c.rec.DecidedBySource),
 			Matches:   hits[i],
 		})
 	}
@@ -247,11 +244,7 @@ func writeTouchHeader(b *strings.Builder, opt TouchText, n, decisions int) {
 }
 
 func writeTouchDecision(b *strings.Builder, d TouchDecision) {
-	fmt.Fprintf(b, "  decision:%s", cell(d.ID))
-	if d.Locked {
-		b.WriteString(" (locked)")
-	}
-	b.WriteByte(' ')
+	fmt.Fprintf(b, "  decision:%s ", cell(d.ID))
 	b.WriteString(quotedCell(d.Statement))
 	b.WriteByte('\n')
 	shown := d.Matches
