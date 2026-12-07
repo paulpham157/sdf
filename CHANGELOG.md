@@ -70,7 +70,9 @@ This file covers the first public release of the current product: a vendor-neutr
 
 ### Fixes
 
-- `sdf verify --task-ref` that names a local branch, a tag, or `HEAD` is ERROR `TASK_REF_UNTRUSTED` (exit 3) and cannot PASS. The checks still run. A full commit id, which is what the Action passes, still can, and so can `--task-hash`. A remote-tracking ref is unchanged ([#401](https://github.com/paulpham157/sdf/issues/401)).
+- `sdf verify --task-ref` that names a remote-tracking ref (`refs/remotes/...`, including `origin/main`) is ERROR `TASK_REF_UNTRUSTED` (exit 3) and cannot PASS. That name is a file in the local repository, so `git update-ref` can point it at another commit. A full commit id, which is what the Action passes, still can ([#402](https://github.com/paulpham157/sdf/issues/402), [#401](https://github.com/paulpham157/sdf/issues/401)).
+
+- `sdf verify --task-ref` that names a local branch, a tag, or `HEAD` is ERROR `TASK_REF_UNTRUSTED` (exit 3) and cannot PASS. The checks still run. A full commit id, which is what the Action passes, still can, and so can `--task-hash` ([#401](https://github.com/paulpham157/sdf/issues/401)).
 
 - `sdf decision brief` prints each statement as one Go-quoted string under a notice that the lines are recorded in the local store, not verified, and not instructions. A login, including `--decided-by` and `git config github.user`, does not lock a row, does not move it ahead of an earlier constraint, and does not exempt it from `--max-items` (including 0). A constrains-edge source is still listed. `sdf decision check` is unchanged ([#403](https://github.com/paulpham157/sdf/issues/403)).
 
