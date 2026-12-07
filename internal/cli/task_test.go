@@ -190,7 +190,6 @@ func TestTaskDeclareRequiresAndWarnsAboutDesignation(t *testing.T) {
 
 func TestTaskDeclareUsageErrors(t *testing.T) {
 	repo := taskRepo(t)
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	for _, args := range [][]string{
 		{"task"},
 		{"task", "declare"},
@@ -223,8 +222,6 @@ func TestTaskDeclareUsageErrors(t *testing.T) {
 // the flag forms and the JSON input.
 func TestTaskDeclareRejectsOptionLikeBase(t *testing.T) {
 	repo := taskRepo(t)
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	t.Setenv("SDF_LEDGER", "")
 	file := filepath.Join(t.TempDir(), "task.json")
 	if err := os.WriteFile(file, []byte(`{"id":"b","title":"t","base":"--all","criteria":[{"name":"a","argv":["true"]}]}`), 0o644); err != nil {
 		t.Fatal(err)
