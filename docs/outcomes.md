@@ -7,7 +7,7 @@ pass `--github`.
 
 ## Linking a session to a commit
 
-[![How a session is linked to a commit, a pull request, a decision, and cost per accepted outcome.](diagrams/16-session-outcomes.png)](diagrams/16-session-outcomes.png)
+[![How a session is linked to a commit, a pull request, a decision, and merged session cost.](diagrams/16-session-outcomes.png)](diagrams/16-session-outcomes.png)
 
 Source: [16-session-outcomes.tldr](diagrams/16-session-outcomes.tldr) (open in [tldraw](https://www.tldraw.com); the official file extension is `.tldr`).
 
@@ -83,11 +83,20 @@ pull requests, or a failed query, means accepted is unknown. CI is
 `pending` with `total_count` 0 when the commit has no statuses. That is
 `none` when there are no check runs either, not a pending check.
 
-`cost_per_accepted_outcome_usd` is the sum of `computed_cost_usd` for sessions
-whose pull request is merged, divided by how many such sessions there are.
-It is `unknown`, not zero, when any session in the set has no known outcome,
-when an accepted session has unknown computed cost, when the same commit is
-accepted on two sessions, or when nothing was merged.
+`merged_session_cost` (the text line `merged_session_cost_usd`) is the sum of
+`computed_cost_usd` for sessions whose linked pull request merged, divided by
+how many such sessions there are. The policy is `merged_pr`: a session counts
+when its linked pull request is merged. `merged_sessions` is that count and
+`merged_cost_usd` is the sum. Status `known` means every merged session has a
+known computed cost, and `usd` is the quotient. Status `partial` means at
+least one merged session has an unknown computed cost, every outcome is
+known, and the same commit is not linked twice: `usd` is empty, `partial_usd`
+is the sum of the known costs, and `unknown_count` is how many merged
+sessions have no price. Status `none` means sessions exist and every outcome
+is known, but nothing merged (reason `no merged sessions`); that is not zero,
+and nothing is divided by zero. Status `unknown` is everything else: no
+sessions, an unknown outcome, the same commit on two merged sessions, or a
+cost that is not a decimal. This number is not yet checked against a verdict.
 
 ## Decision records
 

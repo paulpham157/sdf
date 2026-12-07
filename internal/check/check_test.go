@@ -162,6 +162,47 @@ func mustLoad(t *testing.T, name string) Case {
 	return Case{}
 }
 
+func TestMergedSessionCostIsBlockedUntilKnown(t *testing.T) {
+	unknown := mergedCostCase(t, "merged-unknown", "unknown", "")
+	none := mergedCostCase(t, "merged-none", "none", "")
+	partial := mergedCostCase(t, "merged-partial", "partial", "")
+	known := mergedCostCase(t, "merged-known", "known", "2")
+	report := Run([]Case{unknown, none, partial, known})
+	if report.Passed != 1 || report.Failed != 0 || report.Skipped != 3 {
+		t.Fatal(Format(report))
+	}
+	for _, result := range report.Results[:3] {
+		if result.Status != NotChecked || result.Note != "merged session cost is unknown" {
+			t.Fatalf("%+v", result)
+		}
+	}
+	if report.Results[3].Status != Pass {
+		t.Fatal(Format(report))
+	}
+	old := known
+	old.ID = "old-name"
+	old.Field = "cost_per_accepted_outcome.usd"
+	again := Run([]Case{old})
+	if again.Results[0].Status != Fail || strings.Contains(again.Results[0].Note, "merged session cost is unknown") {
+		t.Fatal(Format(again))
+	}
+}
+
+func mergedCostCase(t *testing.T, id, status, usd string) Case {
+	t.Helper()
+	body := `{"sessions":[],"unattributed":[],"merged_session_cost":{"status":"` + status + `","policy":"merged_pr","sessions":1,"unknown_cost":0,"unknown_outcome":0,"unknown_count":0`
+	if usd != "" {
+		body += `,"usd":"` + usd + `","merged_sessions":1,"merged_cost_usd":"` + usd + `"`
+	}
+	body += `}}`
+	return Case{
+		ID:      id,
+		Field:   "merged_session_cost.usd",
+		Expect:  json.RawMessage(`"2"`),
+		Summary: json.RawMessage(body),
+	}
+}
+
 func TestEmbeddedCasesMatchTheCommittedFiles(t *testing.T) {
 	fromDisk, err := Load(filepath.Join("testdata", "cases"))
 	if err != nil {

@@ -15,7 +15,7 @@ A local OpenTelemetry collector and decision ledger for coding agents.
 
 </div>
 
-The distinctive figure is cost per accepted outcome. SDF links each
+The distinctive figure is merged session cost. SDF links each
 agent's OTLP traces to commits, and with `--github` to the pull
 requests for those commits and whether they merged or were closed
 without merging. Without `--github`, accepted stays unknown. That

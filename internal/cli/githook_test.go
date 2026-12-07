@@ -98,8 +98,8 @@ func TestSummaryLinksCommitsFromGitHooks(t *testing.T) {
 			}
 		}
 	}
-	if report.CostPerAccepted == nil || report.CostPerAccepted.Status != "unknown" || report.CostPerAccepted.USD != "" {
-		t.Fatalf("cost %+v", report.CostPerAccepted)
+	if report.MergedSessionCost == nil || report.MergedSessionCost.Status != "unknown" || report.MergedSessionCost.USD != "" || report.MergedSessionCost.Policy != "merged_pr" {
+		t.Fatalf("cost %+v", report.MergedSessionCost)
 	}
 }
 

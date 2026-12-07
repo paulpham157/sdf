@@ -139,8 +139,8 @@ func TestNoBudgetLeavesTheReportUnchanged(t *testing.T) {
 			SessionID:    "a",
 			ComputedCost: &pricing.Cost{Status: "known", USD: "1"},
 		}},
-		Unattributed:    []Unattributed{},
-		CostPerAccepted: &CostPerAccepted{Status: "unknown", Reason: "no merged outcome", Sessions: 1},
+		Unattributed:      []Unattributed{},
+		MergedSessionCost: &MergedSessionCost{Status: "unknown", Policy: "merged_pr", Reason: "no merged sessions", Sessions: 1},
 	}
 	before, err := json.Marshal(report)
 	if err != nil {

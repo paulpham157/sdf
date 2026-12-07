@@ -111,12 +111,12 @@ func TestNoDirectoryStaysUnlinked(t *testing.T) {
 	if report.Sessions[0].Outcome.Status != "unlinked" || !strings.Contains(report.Sessions[0].Outcome.Reason, "no working directory") {
 		t.Fatal(report.Sessions[0].Outcome.Reason)
 	}
-	if report.CostPerAccepted.Status != "unknown" || report.CostPerAccepted.USD != "" {
-		t.Fatalf("%+v", report.CostPerAccepted)
+	if report.MergedSessionCost.Status != "unknown" || report.MergedSessionCost.USD != "" || report.MergedSessionCost.Policy != "merged_pr" {
+		t.Fatalf("%+v", report.MergedSessionCost)
 	}
 }
 
-func TestMergedOutcomeSetsCostPerAccepted(t *testing.T) {
+func TestMergedOutcomeSetsMergedSessionCost(t *testing.T) {
 	dir := gitRepo(t)
 	sha := commitAt(t, dir, 1_700_000_000, "landed")
 	gitCmd(t, dir, "remote", "add", "origin", "https://github.com/example/demo.git")
@@ -136,13 +136,14 @@ func TestMergedOutcomeSetsCostPerAccepted(t *testing.T) {
 	if lookup.calls == 0 {
 		t.Fatal("lookup was not used")
 	}
-	if report.CostPerAccepted.Status != "known" || report.CostPerAccepted.USD != "2" || report.CostPerAccepted.AcceptedOutcomes != 1 {
-		t.Fatalf("%+v", report.CostPerAccepted)
+	gotCost := report.MergedSessionCost
+	if gotCost.Status != "known" || gotCost.USD != "2" || gotCost.MergedSessions != 1 || gotCost.MergedCostUSD != "2" || gotCost.Policy != "merged_pr" || gotCost.PartialUSD != "" || gotCost.UnknownCount != 0 {
+		t.Fatalf("%+v", gotCost)
 	}
 	_ = open
 }
 
-func TestUnmergedAndMissingCostStayUnknown(t *testing.T) {
+func TestUnmergedIsNoneAndMissingCostIsPartial(t *testing.T) {
 	no := false
 	yes := true
 	sessions := []summary.SessionSummary{
@@ -152,8 +153,8 @@ func TestUnmergedAndMissingCostStayUnknown(t *testing.T) {
 			Outcome:      &summary.SessionOutcome{Status: "linked", Accepted: &no, Commits: []summary.LinkedCommit{{SHA: "abc"}}},
 		},
 	}
-	got := CostPerAccepted(sessions)
-	if got.Status != "unknown" || got.Reason != "no merged outcome" || got.USD != "" {
+	got := MergedSessionCost(sessions)
+	if got.Status != "none" || got.Reason != "no merged sessions" || got.USD != "" || got.Policy != "merged_pr" {
 		t.Fatalf("%+v", got)
 	}
 	sessions = append(sessions, summary.SessionSummary{
@@ -161,8 +162,8 @@ func TestUnmergedAndMissingCostStayUnknown(t *testing.T) {
 		ComputedCost: &pricing.Cost{Status: "unknown", Reason: "no price"},
 		Outcome:      &summary.SessionOutcome{Status: "linked", Accepted: &yes, Commits: []summary.LinkedCommit{{SHA: strings.Repeat("a", 40)}}},
 	})
-	got = CostPerAccepted(sessions)
-	if got.Status != "unknown" || !strings.Contains(got.Reason, "unknown computed cost") || got.USD != "" {
+	got = MergedSessionCost(sessions)
+	if got.Status != "partial" || got.Reason != "1 merged session has unknown computed cost; partial total only" || got.USD != "" || got.PartialUSD != "0" || got.UnknownCount != 1 || got.MergedSessions != 1 {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -749,11 +750,11 @@ func TestCostReasonsUseSingularForOneSession(t *testing.T) {
 	yes := true
 	no := false
 	unknown := summary.SessionSummary{SessionID: "only", Outcome: &summary.SessionOutcome{Status: "unlinked"}}
-	got := CostPerAccepted([]summary.SessionSummary{unknown})
+	got := MergedSessionCost([]summary.SessionSummary{unknown})
 	if got.Reason != "1 session has no known outcome" {
 		t.Fatal(got.Reason)
 	}
-	got = CostPerAccepted([]summary.SessionSummary{unknown, {SessionID: "other", Outcome: &summary.SessionOutcome{Status: "unlinked"}}})
+	got = MergedSessionCost([]summary.SessionSummary{unknown, {SessionID: "other", Outcome: &summary.SessionOutcome{Status: "unlinked"}}})
 	if got.Reason != "2 sessions have no known outcome" {
 		t.Fatal(got.Reason)
 	}
@@ -762,16 +763,16 @@ func TestCostReasonsUseSingularForOneSession(t *testing.T) {
 		ComputedCost: &pricing.Cost{Status: "unknown", Reason: "no price"},
 		Outcome:      &summary.SessionOutcome{Status: "linked", Accepted: &yes, Commits: []summary.LinkedCommit{{SHA: "abc"}}},
 	}
-	got = CostPerAccepted([]summary.SessionSummary{landed})
-	if got.Reason != "1 accepted session has unknown computed cost" {
+	got = MergedSessionCost([]summary.SessionSummary{landed})
+	if got.Status != "partial" || got.Reason != "1 merged session has unknown computed cost; partial total only" || got.UnknownCount != 1 {
 		t.Fatal(got.Reason)
 	}
-	got = CostPerAccepted([]summary.SessionSummary{landed, {
+	got = MergedSessionCost([]summary.SessionSummary{landed, {
 		SessionID:    "landed-2",
 		ComputedCost: &pricing.Cost{Status: "unknown"},
 		Outcome:      &summary.SessionOutcome{Status: "linked", Accepted: &yes, Commits: []summary.LinkedCommit{{SHA: "def"}}},
 	}})
-	if got.Reason != "2 accepted sessions have unknown computed cost" {
+	if got.Status != "partial" || got.Reason != "2 merged sessions have unknown computed cost; partial total only" || got.UnknownCount != 2 {
 		t.Fatal(got.Reason)
 	}
 	known := summary.SessionSummary{
@@ -784,17 +785,129 @@ func TestCostReasonsUseSingularForOneSession(t *testing.T) {
 		ComputedCost: &pricing.Cost{Status: "unknown"},
 		Outcome:      &summary.SessionOutcome{Status: "unlinked", Accepted: &no},
 	}
-	got = CostPerAccepted([]summary.SessionSummary{known, idle})
+	got = MergedSessionCost([]summary.SessionSummary{known, idle})
 	if got.Status != "known" || got.Note != "1 session has unknown computed cost and is not accepted" {
 		t.Fatalf("%+v", got)
 	}
-	got = CostPerAccepted([]summary.SessionSummary{known, idle, {
+	got = MergedSessionCost([]summary.SessionSummary{known, idle, {
 		SessionID:    "idle-2",
 		ComputedCost: &pricing.Cost{Status: "unknown"},
 		Outcome:      &summary.SessionOutcome{Status: "unlinked", Accepted: &no},
 	}})
 	if got.Status != "known" || !strings.Contains(got.Note, "2 sessions have unknown computed cost and are not accepted") {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func mergedSession(id, usd, sha string, accepted bool) summary.SessionSummary {
+	flag := accepted
+	cost := &pricing.Cost{Status: "unknown", Reason: "no price"}
+	if usd != "" {
+		cost = &pricing.Cost{Status: "known", USD: usd}
+	}
+	return summary.SessionSummary{
+		SessionID:    id,
+		ComputedCost: cost,
+		Outcome:      &summary.SessionOutcome{Status: "linked", Accepted: &flag, Commits: []summary.LinkedCommit{{SHA: sha}}},
+	}
+}
+
+func TestMergedSessionCostKeepsTheKnownQuotient(t *testing.T) {
+	// One priced merged session: the old figure was the cost itself, "2".
+	one := MergedSessionCost([]summary.SessionSummary{
+		mergedSession("only", "2", strings.Repeat("a", 40), true),
+	})
+	if one.Status != "known" || one.USD != "2" || one.MergedCostUSD != "2" || one.MergedSessions != 1 || one.Policy != "merged_pr" {
+		t.Fatalf("%+v", one)
+	}
+	// Two priced merged sessions: sum 3 divided by 2 is 1.5, the old quotient.
+	two := MergedSessionCost([]summary.SessionSummary{
+		mergedSession("a", "1", strings.Repeat("a", 40), true),
+		mergedSession("b", "2", strings.Repeat("b", 40), true),
+		mergedSession("open", "9", strings.Repeat("c", 40), false),
+	})
+	if two.Status != "known" || two.USD != "1.5" || two.MergedCostUSD != "3" || two.MergedSessions != 2 || two.PartialUSD != "" || two.UnknownCount != 0 || two.Policy != "merged_pr" {
+		t.Fatalf("%+v", two)
+	}
+}
+
+func TestMergedSessionCostPartialSumsKnownPrices(t *testing.T) {
+	got := MergedSessionCost([]summary.SessionSummary{
+		mergedSession("priced", "3", strings.Repeat("a", 40), true),
+		mergedSession("missing", "", strings.Repeat("b", 40), true),
+		mergedSession("open", "9", strings.Repeat("c", 40), false),
+	})
+	if got.Status != "partial" || got.USD != "" || got.PartialUSD != "3" || got.UnknownCount != 1 || got.MergedSessions != 2 || got.Policy != "merged_pr" {
+		t.Fatalf("%+v", got)
+	}
+	if got.Reason != "1 merged session has unknown computed cost; partial total only" {
+		t.Fatal(got.Reason)
+	}
+}
+
+func TestMergedSessionCostNoneWhenNothingMerged(t *testing.T) {
+	got := MergedSessionCost([]summary.SessionSummary{
+		mergedSession("open", "4", strings.Repeat("a", 40), false),
+	})
+	if got.Status != "none" || got.Reason != "no merged sessions" || got.USD != "" || got.PartialUSD != "" || got.MergedSessions != 0 || got.Policy != "merged_pr" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestMergedSessionCostText(t *testing.T) {
+	known := MergedSessionCost([]summary.SessionSummary{
+		mergedSession("only", "2", strings.Repeat("a", 40), true),
+	})
+	partial := MergedSessionCost([]summary.SessionSummary{
+		mergedSession("priced", "3", strings.Repeat("a", 40), true),
+		mergedSession("missing", "", strings.Repeat("b", 40), true),
+	})
+	none := MergedSessionCost([]summary.SessionSummary{
+		mergedSession("open", "4", strings.Repeat("a", 40), false),
+	})
+	unknown := MergedSessionCost(nil)
+	cases := []struct {
+		cost summary.MergedSessionCost
+		want string
+	}{
+		{known, "merged_session_cost_usd: 2 (policy=merged_pr, merged_sessions=1, merged_cost_usd=2)\n"},
+		{partial, "merged_session_cost_usd: partial 3 (policy=merged_pr, merged_sessions=2, unknown_count=1)\n"},
+		{none, "merged_session_cost_usd: none (policy=merged_pr, no merged sessions)\n"},
+		{unknown, "merged_session_cost_usd: unknown (no sessions) (policy=merged_pr)\n"},
+	}
+	for _, tc := range cases {
+		report := summary.Report{
+			Sessions:          []summary.SessionSummary{{SessionID: "s", Tool: "pi"}},
+			Unattributed:      []summary.Unattributed{},
+			MergedSessionCost: &tc.cost,
+		}
+		text := summary.Format(report)
+		if !strings.Contains(text, tc.want) {
+			t.Fatalf("missing %q in\n%s", tc.want, text)
+		}
+	}
+}
+
+func TestUnknownOutcomeAndDuplicateStayUnknown(t *testing.T) {
+	yes := true
+	sha := strings.Repeat("d", 40)
+	unknownOutcome := MergedSessionCost([]summary.SessionSummary{
+		mergedSession("priced", "", sha, true),
+		{SessionID: "loose", Outcome: &summary.SessionOutcome{Status: "unlinked"}},
+	})
+	if unknownOutcome.Status != "unknown" || unknownOutcome.PartialUSD != "" || unknownOutcome.Reason != "1 session has no known outcome" {
+		t.Fatalf("%+v", unknownOutcome)
+	}
+	dup := MergedSessionCost([]summary.SessionSummary{
+		mergedSession("a", "1", sha, true),
+		{
+			SessionID:    "b",
+			ComputedCost: &pricing.Cost{Status: "unknown"},
+			Outcome:      &summary.SessionOutcome{Status: "linked", Accepted: &yes, Commits: []summary.LinkedCommit{{SHA: sha}}},
+		},
+	})
+	if dup.Status != "unknown" || dup.PartialUSD != "" || dup.Reason != "the same commit is linked to more than one accepted session" {
+		t.Fatalf("%+v", dup)
 	}
 }
 

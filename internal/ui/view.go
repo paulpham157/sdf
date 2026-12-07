@@ -29,16 +29,16 @@ type SnapshotMeta struct {
 // Snapshot is the summary report arranged for the page.
 // Sessions are newest first. Cost figures are the summary's figures.
 type Snapshot struct {
-	Sessions        []SessionView           `json:"sessions"`
-	Unattributed    []summary.Unattributed  `json:"unattributed"`
-	CostPerAccepted summary.CostPerAccepted `json:"cost_per_accepted_outcome"`
-	Budget          *summary.BudgetStatus   `json:"budget,omitempty"`
-	Totals          Totals                  `json:"totals"`
-	Agents          []AgentRollup           `json:"agents"`
-	GitHub          bool                    `json:"github"`
-	PriceTable      string                  `json:"price_table,omitempty"`
-	PriceSource     string                  `json:"price_source,omitempty"`
-	PriceDate       string                  `json:"price_date,omitempty"`
+	Sessions          []SessionView             `json:"sessions"`
+	Unattributed      []summary.Unattributed    `json:"unattributed"`
+	MergedSessionCost summary.MergedSessionCost `json:"merged_session_cost"`
+	Budget            *summary.BudgetStatus     `json:"budget,omitempty"`
+	Totals            Totals                    `json:"totals"`
+	Agents            []AgentRollup             `json:"agents"`
+	GitHub            bool                      `json:"github"`
+	PriceTable        string                    `json:"price_table,omitempty"`
+	PriceSource       string                    `json:"price_source,omitempty"`
+	PriceDate         string                    `json:"price_date,omitempty"`
 	// ActivityByDay is sessions and computed cost by UTC day of the
 	// session start. Quiet days between the first and last dated
 	// session are included with zero sessions and a known 0 cost.
@@ -75,25 +75,25 @@ type Totals struct {
 	AcceptedUnknown      int    `json:"accepted_unknown"`
 }
 
-// AgentRollup is one tool. CostPerAccepted is outcome.CostPerAccepted on
+// AgentRollup is one tool. MergedSessionCost is outcome.MergedSessionCost on
 // that tool's sessions only.
 type AgentRollup struct {
-	Tool                 string                  `json:"tool"`
-	Sessions             int                     `json:"sessions"`
-	CostPerAccepted      summary.CostPerAccepted `json:"cost_per_accepted_outcome"`
-	ComputedCostUSD      Amount                  `json:"computed_cost_usd"`
-	AgentReportedCostUSD Amount                  `json:"agent_reported_cost_usd"`
-	InputTokens          Amount                  `json:"input_tokens"`
-	OutputTokens         Amount                  `json:"output_tokens"`
-	Linked               int                     `json:"linked"`
-	LinkedExact          int                     `json:"linked_exact"`
-	LinkedHook           int                     `json:"linked_hook"`
-	LinkedTrailer        int                     `json:"linked_trailer"`
-	LinkedHeuristic      int                     `json:"linked_heuristic"`
-	Unlinked             int                     `json:"unlinked"`
-	Merged               int                     `json:"merged"`
-	NotMerged            int                     `json:"not_merged"`
-	AcceptedUnknown      int                     `json:"accepted_unknown"`
+	Tool                 string                    `json:"tool"`
+	Sessions             int                       `json:"sessions"`
+	MergedSessionCost    summary.MergedSessionCost `json:"merged_session_cost"`
+	ComputedCostUSD      Amount                    `json:"computed_cost_usd"`
+	AgentReportedCostUSD Amount                    `json:"agent_reported_cost_usd"`
+	InputTokens          Amount                    `json:"input_tokens"`
+	OutputTokens         Amount                    `json:"output_tokens"`
+	Linked               int                       `json:"linked"`
+	LinkedExact          int                       `json:"linked_exact"`
+	LinkedHook           int                       `json:"linked_hook"`
+	LinkedTrailer        int                       `json:"linked_trailer"`
+	LinkedHeuristic      int                       `json:"linked_heuristic"`
+	Unlinked             int                       `json:"unlinked"`
+	Merged               int                       `json:"merged"`
+	NotMerged            int                       `json:"not_merged"`
+	AcceptedUnknown      int                       `json:"accepted_unknown"`
 }
 
 // SessionView is one summary session plus display fields that stay unknown
@@ -144,8 +144,8 @@ type ToolCount struct {
 }
 
 // BuildSnapshot projects a summary report. It does not price tokens again.
-// The report's cost-per-accepted value is copied. Each agent calls
-// outcome.CostPerAccepted on its own sessions.
+// The report's merged session cost is copied. Each agent calls
+// outcome.MergedSessionCost on its own sessions.
 func BuildSnapshot(report summary.Report, meta SnapshotMeta) Snapshot {
 	sessions := append([]summary.SessionSummary(nil), report.Sessions...)
 	slices.SortStableFunc(sessions, newer)
@@ -153,9 +153,9 @@ func BuildSnapshot(report summary.Report, meta SnapshotMeta) Snapshot {
 	for _, session := range sessions {
 		views = append(views, sessionView(session))
 	}
-	cost := report.CostPerAccepted
+	cost := report.MergedSessionCost
 	if cost == nil {
-		rolled := outcome.CostPerAccepted(report.Sessions)
+		rolled := outcome.MergedSessionCost(report.Sessions)
 		cost = &rolled
 	}
 	unattributed := report.Unattributed
@@ -165,16 +165,16 @@ func BuildSnapshot(report summary.Report, meta SnapshotMeta) Snapshot {
 	agents := rollups(report.Sessions)
 	activity, undated := activityByDay(report.Sessions)
 	snap := Snapshot{
-		Sessions:        views,
-		Unattributed:    unattributed,
-		CostPerAccepted: *cost,
-		Budget:          report.Budget,
-		Totals:          totals(report.Sessions),
-		Agents:          agents,
-		GitHub:          meta.GitHub,
-		PriceTable:      meta.PriceTable,
-		ActivityByDay:   activity,
-		UndatedSessions: undated,
+		Sessions:          views,
+		Unattributed:      unattributed,
+		MergedSessionCost: *cost,
+		Budget:            report.Budget,
+		Totals:            totals(report.Sessions),
+		Agents:            agents,
+		GitHub:            meta.GitHub,
+		PriceTable:        meta.PriceTable,
+		ActivityByDay:     activity,
+		UndatedSessions:   undated,
 	}
 	for _, session := range report.Sessions {
 		if session.ComputedCost == nil {
@@ -463,7 +463,7 @@ func rollups(sessions []summary.SessionSummary) []AgentRollup {
 		out = append(out, AgentRollup{
 			Tool:                 tool,
 			Sessions:             len(group),
-			CostPerAccepted:      outcome.CostPerAccepted(group),
+			MergedSessionCost:    outcome.MergedSessionCost(group),
 			ComputedCostUSD:      sumComputed(group),
 			AgentReportedCostUSD: sumAgent(group),
 			InputTokens:          sumTokens(group, inputKeys, "input"),

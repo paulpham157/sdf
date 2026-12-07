@@ -8,11 +8,15 @@ This file covers the first public release of the current product: a vendor-neutr
 
 ### Breaking changes
 
+- **BREAKING:** Merged session cost replaces cost per accepted outcome ([#399](https://github.com/paulpham157/sdf/issues/399)). JSON `cost_per_accepted_outcome` is `merged_session_cost`. `accepted_outcomes` is `merged_sessions`. `accepted_cost_usd` is `merged_cost_usd`. New fields are `policy` (always `merged_pr`), `unknown_count`, and `partial_usd`. The text line is `merged_session_cost_usd`. `sdf check` field `cost_per_accepted_outcome` is `merged_session_cost`; a value that is not `known` is not checked, and the note is `merged session cost is unknown`.
+
 - **BREAKING:** `sdf decision brief --json` no longer has a `locked` field on each item or an `omitted_locked` field on the result. Both are removed. Text output no longer prints `N more (K locked)`, and a pre-push or `sdf decision touches` line no longer appends `(locked)` after the decision id. Text briefs that have at least one item, or that omit items, start with a notice line and print each statement as a Go-quoted string. An empty brief is still empty. JSON statements stay JSON strings and do not include the notice ([#403](https://github.com/paulpham157/sdf/issues/403)).
 
 - **BREAKING:** v0.1.0 accepted `sdf init grok-cli` and `--store-content=grok-cli` (and `SDF_STORE_CONTENT=grok-cli`). Those names are removed. Both `SDF_STORE_CONTENT=grok-cli` and `--store-content=grok-cli` make `sdf serve` exit 2. Use `sdf init grok` and `--store-content=grok` or `SDF_STORE_CONTENT=grok`. Re-run `sdf init grok --write` and `sdf init --git-hooks` so hooks installed by an older sdf post `grok`.
 
 ### Features
+
+- Merged session cost can be `partial` or `none` ([#399](https://github.com/paulpham157/sdf/issues/399)). `partial` is at least one merged session with an unknown computed cost, and no unknown outcome or duplicate commit: `usd` is empty, `partial_usd` is the sum of the known costs, and `unknown_count` is how many merged sessions have no price. `none` means sessions exist, every outcome is known, and nothing merged (`no merged sessions`), so nothing is divided by zero. The overview shows that partial total, and `chưa có` when nothing has merged. The number is not yet checked against a verdict.
 
 - Price Grok Build 2.x (`grok models`) ids that the bundled OpenRouter snapshot does not match as written. Dash-versioned Claude ids such as `claude-opus-5-5` alias to the dotted catalog row (`anthropic/claude-opus-5.5`); a small table maps `muse-wonder-1.0`, `glm-5p3-flash`, `gemini-3.1-pro`, and `gemini-3-flash` to the same model. Official vendor prices are added for `gpt-6.2-sol`, `gpt-6.2-astra`, `gemini-4-neon`/`carbon`/`hydrogen`, retired `claude-sonnet-4`, and `z-ai/glm-5p3` (official Z.AI / Fireworks rates for the Grok id `glm-5p3`), without changing any existing catalog rate. `composer-2.5`, `default`, and `deepseek-v41-flash-1017` stay unknown with a reason (`composer-2.5` has two published tiers; `default` is a moving Auto alias; DeepSeek V4.1 Flash publishes peak and off-peak rates).
 
