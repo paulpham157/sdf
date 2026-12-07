@@ -1203,9 +1203,9 @@ event or a Claude Code tool result), or the commit has an `SDF-Decision:
 <id>` trailer. A commit SDF never saw is not judged, including one linked
 by hand because it exists in a checkout: `sdf decision link` can store
 that edge without an event, and this check does not look for it. A judged
-commit has a decision when an `implements` edge runs from `commit:SHA` to a
-recorded decision, or its `SDF-Decision` trailer names one, and that
-decision is not retracted (a superseded one still counts). A link from the
+commit is treated as having a decision when an `implements` edge runs from
+`commit:SHA` to a recorded decision, or its `SDF-Decision` trailer claims
+one, and that decision is not retracted (a superseded one still counts). A link from the
 commit's session alone does not count, but the warning names the session's
 active decisions as the likely `--to`. A trailer that names no recorded
 decision, or a retracted one, is reported.
@@ -1215,6 +1215,13 @@ when a judged commit has no decision. `off` skips the check, including the
 path warning. Set the mode per repository with `git config sdf.prePush block`,
 or per command with `SDF_PRE_PUSH=block|warn|off`, which wins over git config.
 `git push --no-verify` skips every pre-push hook.
+
+**Limits.** `--mode block` is advisory because of these four limits:
+
+- An `SDF-Decision` trailer is a claim in the commit message, not a verified `implements` edge (`internal/decision/prepush.go:137`).
+- A commit with no stored event and no `SDF-Decision` trailer is not examined (`internal/decision/prepush.go:121`).
+- When the check runs longer than 5 seconds, the push continues (`internal/cli/decision_prepush.go:32`).
+- `git push --no-verify` skips the pre-push hook (`internal/setup/githook_script.go:42`).
 
 **Paths on a decision.** `sdf decision add --path GLOB` (repeatable) and
 `sdf decision scope --id ID --path GLOB` record path globs on a decision.

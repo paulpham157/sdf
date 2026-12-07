@@ -42,6 +42,8 @@ This file covers the first public release of the current product: a vendor-neutr
 
 ### Docs
 
+- State in `docs/receiver.md` and `sdf decision pre-push` help that an `SDF-Decision` trailer is a claim, that a commit with no stored event and no trailer is not examined, that a 5-second budget lets the push continue, and that `git push --no-verify` skips the hook. `--mode block` is documented as advisory. The pre-push success line no longer says each recorded commit "implements a decision" ([#398](https://github.com/paulpham157/sdf/issues/398)).
+
 - Grok Build 2.0.13, checked live: the agent-host transcript layout (`~/.grok/agent-host/projects/<slug>/agent-transcripts/<id>/<id>.jsonl`, with `~/.grok/sessions/<cwd>/` holding only `prompt_history.jsonl`) is recorded in the prompt-extraction research note; `CURSOR_CONVERSATION_ID` is documented as an alias of `GROK_SESSION_ID` that the git hook does not count (a test now pins it); and the recall live adapter's isolated `GROK_HOME` plus `[model.recall]` run was confirmed on 2.0.13 and is pinned by a test. No code reads the transcript, and no behavior changed.
 - Grok Build: also checked with 2.0.13 (Cursor login). The external stream is still logs and metrics (`service.name=grok-cli`); events, tokens, and session attribution work. That login had no `grok_code.cost.usage` or `api_request` `cost_usd_micros`, so sdf computes cost, and no internal spans arrived (they may need an xAI login with trace upload). `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is deprecated for Grok in favour of `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` / `GROK_INTERNAL_OTLP_HEADERS`; 2.0.13 refuses the external stream if the internal trace pipeline already consumed the older `OTEL_EXPORTER_OTLP_*` vars. Span-name mapping is unchanged.
 
