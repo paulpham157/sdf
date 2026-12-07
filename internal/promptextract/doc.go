@@ -1,16 +1,18 @@
 // Package promptextract pulls user-typed prompt text out of a Claude Code
-// session JSONL stream.
+// session JSONL stream, a Grok Build 2.x agent-host transcript, or a
+// Grok Build 1.x chat_history.jsonl stream.
 //
 // The package is experimental. It is intentionally unwired from sdf serve,
 // the CLI, and the SQLite store. Wiring still waits on an ADR under
 // docs/adr/, on the Claude edge cases that are still open, and on the
 // default that prompt text is stored only with an opt-in such as
 // --store-content. A well-formed Claude Code 2.1.332 pass (Linux,
-// non-interactive, 2026-11-27) is recorded in
-// dev-docs/research/user-prompt-extraction.md. This package stays
-// Claude-only: it does not read the other seven agents. Nothing in this
-// module imports it. Extract reads an io.Reader and does not open
-// ~/.claude.
+// non-interactive, 2026-11-27) and a Grok Build 2.0.13 agent-host
+// transcript pass (Linux, 2026-12-07) are recorded in this package's
+// testdata. It does not read the other six agents. Nothing in this
+// module imports it. Extract reads an io.Reader. ExtractFile opens the
+// path it is given and treats a missing file as an empty success; it
+// does not search ~/.claude or ~/.grok.
 //
 // What the filter drops, on the rules in
 // dev-docs/research/user-prompt-extraction.md: a record whose type is not

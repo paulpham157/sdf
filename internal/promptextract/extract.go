@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 )
 
@@ -99,8 +100,11 @@ func defaultBounds() bound {
 	}
 }
 
-// Extract reads a Claude Code session JSONL stream and returns the
-// user-typed prompts it recognizes.
+// Extract reads a session JSONL stream and returns the user-typed
+// prompts it recognizes. It accepts Claude Code session logs, Grok
+// Build 2.x agent-host transcripts, and Grok Build 1.x
+// chat_history.jsonl records. A line that belongs to none of those
+// shapes is skipped, not reported as an error.
 //
 // A malformed line or a line longer than MaxLineBytes is recorded in
 // Result.Errors and skipped. A read error from r, other than the end of
@@ -111,6 +115,24 @@ func defaultBounds() bound {
 // an error.
 func Extract(r io.Reader) (Result, error) {
 	return extractBounded(r, defaultBounds())
+}
+
+// ExtractFile opens path and runs Extract on its contents. A missing
+// file is not an error: it returns an empty Result. Grok Build 2.x
+// often leaves the agent-transcripts directory empty, so a caller that
+// looks up a transcript by path can treat a gap as a normal session.
+// Other open or read errors are returned. ExtractFile does not search
+// ~/.grok or ~/.claude; the caller supplies the path.
+func ExtractFile(path string) (Result, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return Result{}, nil
+		}
+		return Result{}, err
+	}
+	defer f.Close()
+	return Extract(f)
 }
 
 func extractLimited(r io.Reader, maxLine int) (Result, error) {
@@ -255,8 +277,21 @@ func promptFromLine(lineNo int, line []byte) (Prompt, bool, error) {
 	if fields == nil {
 		return Prompt{}, false, nil
 	}
-	typ, ok := jsonStringOrSkip(fields["type"])
-	if !ok || typ != "user" {
+	if typ, ok := jsonStringOrSkip(fields["type"]); ok {
+		if typ != "user" {
+			return Prompt{}, false, nil
+		}
+		// Grok Build 1.x chat_history.jsonl uses type "user" and top-level
+		// content, with no message object. Claude Code uses type "user" and
+		// a message object. Branch before the Claude path so a 1.x line is
+		// not a silent miss (missing message yields empty text).
+		if _, hasMessage := fields["message"]; !hasMessage {
+			return grok1PromptFromLine(lineNo, fields)
+		}
+	} else if _, ok := jsonStringOrSkip(fields["role"]); ok {
+		// Grok Build 2.x agent-host transcripts have a role and no type.
+		return grok2PromptFromLine(lineNo, fields)
+	} else {
 		return Prompt{}, false, nil
 	}
 	meta, err := jsonBool(fields, "isMeta")

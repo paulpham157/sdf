@@ -980,8 +980,8 @@ func TestTestdataFixtureHygiene(t *testing.T) {
 			continue
 		}
 		sawFile = true
-		if !strings.HasPrefix(name, "claude_code_") {
-			t.Errorf("testdata file %s does not start with claude_code_", name)
+		if !strings.HasPrefix(name, "claude_code_") && !strings.HasPrefix(name, "grok_") {
+			t.Errorf("testdata file %s does not start with claude_code_ or grok_", name)
 		}
 		if dbSuffix.MatchString(name) {
 			t.Errorf("testdata must not commit %s", name)
