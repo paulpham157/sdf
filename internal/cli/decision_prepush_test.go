@@ -273,7 +273,7 @@ func TestPrePushAcceptsALinkedCommitOrADecisionTrailer(t *testing.T) {
 	f.mustSDF("decision", "link", "--db", f.db, "--relation", "implements", "--from", "commit:"+linked, "--to", "decision:store-columns")
 	f.commit("grok-prepush-2", "trailer change", "SDF-Decision: store-columns")
 	r := f.push(nil, "origin", "main")
-	if r.code != 0 || !strings.Contains(r.output, "2 of 2 pushed commits are recorded in SDF, and each implements a decision") || strings.Contains(r.output, "implement no decision") {
+	if r.code != 0 || !strings.Contains(r.output, "2 of 2 pushed commits are recorded in SDF, and each has a stored decision link or an SDF-Decision trailer claim") || strings.Contains(r.output, "implement no decision") {
 		t.Fatalf("exit %d\n%s", r.code, r.output)
 	}
 
