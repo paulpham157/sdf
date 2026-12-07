@@ -44,8 +44,11 @@
 // from the [telemetry] table alone (2026-11-23). One later run, a custom
 // model and no xAI login, exported 18 logs and 62 metrics and no traces
 // once GROK_EXTERNAL_OTEL, OTEL_LOGS_EXPORTER, and OTEL_METRICS_EXPORTER
-// were set. Checked against the xAI monitoring guide and grok 1.0.92 on
-// 2026-11-23.
+// were set. Also checked with 2.0.13 (Cursor login, 2026-12-07): the
+// external stream was logs and metrics only, cost.usage and
+// cost_usd_micros were absent (sdf computes cost), and no internal
+// spans arrived. Checked against the xAI monitoring guide, grok 1.0.92
+// on 2026-11-23, and 2.0.13.
 // https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/24-monitoring-usage.md
 package setup
 
@@ -467,7 +470,7 @@ func grok(req Request) (Result, error) {
 	fmt.Fprintf(&b, "Set these in the shell that launches grok.\n")
 	fmt.Fprintf(&b, "One run with a custom model and no xAI login exported 18 logs and 62 metrics, and no traces, once GROK_EXTERNAL_OTEL=1, OTEL_LOGS_EXPORTER=otlp, and OTEL_METRICS_EXPORTER=otlp were set.\n")
 	fmt.Fprintf(&b, "A project .grok/config.toml cannot set otel_*. Environment variables win over config.toml.\n")
-	fmt.Fprintf(&b, "Checked against grok 1.0.92 on 2026-11-23, and that custom-model run. The schema is grok_code.schema.version v1 (alpha).\n")
+	fmt.Fprintf(&b, "Checked against grok 1.0.92 on 2026-11-23, and that custom-model run. Also checked with 2.0.13 (Cursor login): cost.usage and cost_usd_micros were absent, so sdf computes cost, and no internal spans arrived. The schema is grok_code.schema.version v1 (alpha).\n")
 	fmt.Fprintf(&b, "https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/24-monitoring-usage.md\n\n")
 	for _, line := range grokEnv(req.Endpoint) {
 		fmt.Fprintf(&b, "export %s\n", quoteEndpointLine(line))
@@ -523,10 +526,12 @@ func hookTokenNoteFor(ep Endpoint) string {
 // the file, so init warns about each one that turns a gate on.
 var grokContentGates = []string{"OTEL_LOG_USER_PROMPTS", "OTEL_LOG_ASSISTANT_RESPONSES", "OTEL_LOG_TOOL_DETAILS", "OTEL_LOG_TOOL_CONTENT"}
 
-// grokEnvTrue is Grok's env_bool for the OTEL_LOG_* gates
-// (xai-grok-telemetry/src/external/config.rs at grok-build 2bdd1d6): trimmed
-// and lowercased, 1/true/yes/on is on, 0/false/no/off/"" is off, and any
-// other value is ignored, so the config file (pinned false) applies.
+// grokEnvTrue is Grok's env_bool: trimmed and lowercased, 1/true/yes/on
+// is on, 0/false/no/off/"" is off, and any other value is ignored, so the
+// config file (pinned false) applies. Used for the OTEL_LOG_* gates
+// (xai-grok-telemetry/src/external/config.rs at grok-build 2bdd1d6) and
+// for GROK_EXTERNAL_OTEL (2.0.13 also turns the stream on for yes, on,
+// and any case; live check 2026-12-07).
 func grokEnvTrue(v string) bool {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "1", "true", "yes", "on":
@@ -659,7 +664,7 @@ func tomlHasKey(body []byte, key string) (bool, error) {
 func grokConfigured(req Request) string {
 	path := filepath.Join(req.GrokHome, "config.toml")
 	want := req.Endpoint.base()
-	envHit := (os.Getenv("GROK_EXTERNAL_OTEL") == "1" || os.Getenv("GROK_EXTERNAL_OTEL") == "true") &&
+	envHit := grokEnvTrue(os.Getenv("GROK_EXTERNAL_OTEL")) &&
 		(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") == want || strings.HasPrefix(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"), want+"/"))
 	body, err := os.ReadFile(path)
 	has, parseErr := grokHasTelemetry(body)
@@ -672,8 +677,8 @@ func grokConfigured(req Request) string {
 }
 
 func grokExporterEnv() bool {
-	ext := os.Getenv("GROK_EXTERNAL_OTEL")
-	return (ext == "1" || ext == "true") && os.Getenv("OTEL_LOGS_EXPORTER") == "otlp" && os.Getenv("OTEL_METRICS_EXPORTER") == "otlp"
+	// grok 2.0.13 also turns the stream on for yes, on, and any case (live check 2026-12-07).
+	return grokEnvTrue(os.Getenv("GROK_EXTERNAL_OTEL")) && os.Getenv("OTEL_LOGS_EXPORTER") == "otlp" && os.Getenv("OTEL_METRICS_EXPORTER") == "otlp"
 }
 
 func piOtel(ep Endpoint) map[string]any {

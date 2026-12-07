@@ -77,8 +77,9 @@ var (
 	}
 	// grokSpans is the default tree for Grok Build internal spans, sent only
 	// when GROK_INTERNAL_OTLP_TRACES_ENDPOINT points at this receiver. Names
-	// are from a live grok 1.0.92 headless session (2026-11-23); Grok Build does not
-	// document this schema. agent.prompt is one prompt,
+	// are from a live grok 1.0.92 headless session (2026-11-23); a 2.0.13
+	// Cursor login sent no internal spans, so these names were not rechecked.
+	// Grok Build does not document this schema. agent.prompt is one prompt,
 	// session.process_conversation_turn the model loop, turn.sampling and
 	// http.create_response_stream one model request, tools.execute a tool
 	// batch, permission.wait the approval wait, and tool.execution one call.
@@ -285,8 +286,9 @@ func ToolOf(rec record.Record) string {
 // logEventName is the event name the summary should use. For Grok Build it
 // prefers a stored name, then event.name, then an attribute-shape inference
 // used when a live export left LogRecord name, body, and event.name empty
-// (Grok Build 1.0.92, 2026-11-23; the id may be on the OTEL event_name field
-// which older ingest did not copy).
+// (Grok Build 1.0.92, 2026-11-23; 2.0.13 on a Cursor login still
+// attributed grok_code.* event names. The id may be on the OTEL
+// event_name field which older ingest did not copy).
 func logEventName(rec record.Record) string {
 	if ToolOf(rec) == toolGrok && rec.Signal == "logs" {
 		return grokEventName(rec)
@@ -1347,7 +1349,7 @@ func tokensOf(records []record.Record, points []point) (OrderedFloats, *string, 
 		}
 	}
 	if len(grok) > 0 {
-		return sumBy(grok, "type"), record.Str("metrics " + grokTokenMetric), record.Str("sum of delta points; a cumulative series adds up the latest point of each process run. Live Grok Build 1.0.92 (2026-11-23) type=input|output|reasoning|cache_read; cache_read is a subset of input and reasoning is a subset of output")
+		return sumBy(grok, "type"), record.Str("metrics " + grokTokenMetric), record.Str("sum of delta points; a cumulative series adds up the latest point of each process run. Live Grok Build 1.0.92 (2026-11-23) type=input|output|reasoning|cache_read; cache_read is a subset of input and reasoning is a subset of output. 2.0.13 (Cursor login) confirmed those token types and metric names")
 	}
 	var grokLogs []record.Record
 	for _, rec := range records {
@@ -2029,7 +2031,7 @@ func missing(tool string, records []record.Record, points []point, failures [][2
 			// customer-facing traces exporter)". OTEL_TRACES_EXPORTER in Grok's
 			// source (xai-grok-config/src/endpoints.rs) only switches the internal
 			// span pipeline, whose exports carry the user's xAI bearer token.
-			reason = "no spans exported. Grok Build's external OTEL stream is logs and metrics only. Its internal spans reach this receiver only with GROK_INTERNAL_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4318/v1/traces, GROK_INTERNAL_OTLP_HEADERS=\"Authorization=Bearer <sdf token or any value>\" so the xAI token is not sent, and Grok telemetry not disabled (spans are dropped when it is off; it was on by default in the 2026-11-23 check)."
+			reason = "no spans exported. Grok Build's external OTEL stream is logs and metrics only. Its internal spans reach this receiver only with GROK_INTERNAL_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4318/v1/traces, GROK_INTERNAL_OTLP_HEADERS=\"Authorization=Bearer <sdf token or any value>\" so the xAI token is not sent, and Grok telemetry not disabled (spans are dropped when it is off; it was on by default in the 2026-11-23 check). Internal spans may need an xAI login with trace upload; none arrived on a Cursor login with 2.0.13."
 		case "gemini-cli":
 			reason = "no spans attributed to this session. Gemini CLI spans carry gen_ai.conversation.id and are exported once telemetry.enabled is true and otlpEndpoint is set."
 		default:

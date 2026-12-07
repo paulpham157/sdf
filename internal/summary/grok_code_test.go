@@ -130,7 +130,7 @@ func TestGrokDocsSchemaSessionTokensCostToolsAndDuration(t *testing.T) {
 			metrics = item.Reason
 		}
 	}
-	if !strings.Contains(traces, "logs and metrics only") || !strings.Contains(traces, "GROK_INTERNAL_OTLP_TRACES_ENDPOINT") || logs != "" || metrics != "" {
+	if !strings.Contains(traces, "logs and metrics only") || !strings.Contains(traces, "GROK_INTERNAL_OTLP_TRACES_ENDPOINT") || !strings.Contains(traces, "xAI login") || !strings.Contains(traces, "Cursor login") || !strings.Contains(traces, "2.0.13") || logs != "" || metrics != "" {
 		t.Fatalf("missing %+v", got.Missing)
 	}
 }
