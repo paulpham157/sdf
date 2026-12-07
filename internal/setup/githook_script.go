@@ -59,7 +59,11 @@ sdf_json_escape() {
 # this script does not read CODEX_SESSION_ID. Grok Build puts GROK_SESSION_ID
 # in the environment of its shell tool (grok-build xai-grok-shell
 # session/agent_rebuild.rs adds it to session_env, which the bash tool passes
-# to the command); it is the session id Grok's hooks receive. Claude Code
+# to the command); it is the session id Grok's hooks receive. Grok Build 2.0
+# (the agent-host runtime, checked live on 2.0.13) sets it the same way, and
+# also sets CURSOR_CONVERSATION_ID to that same id. That is an alias of
+# GROK_SESSION_ID, not a second agent, so this script does not read it.
+# Claude Code
 # (v2.1.132 and later) sets CLAUDE_CODE_SESSION_ID in its Bash and PowerShell
 # tool and hook subprocesses; code.claude.com/docs/en/env-vars says it matches
 # the hook session_id, which is the session.id on Claude Code telemetry and

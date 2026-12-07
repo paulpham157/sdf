@@ -193,6 +193,36 @@ func TestGitHookReplacesOldGrokAgent(t *testing.T) {
 	}
 }
 
+// Grok Build 2.0.13 sets CURSOR_CONVERSATION_ID to the same id as
+// GROK_SESSION_ID in its shell tool (live capture, 2026-12-07). It is an
+// alias, so it must not count as a second agent and must not attribute a
+// commit by itself.
+func TestGitHookGrok2CursorConversationIDIsAnAlias(t *testing.T) {
+	isolateGit(t)
+	dir := testRepo(t)
+	srv, got := recordingServer(t)
+	if _, err := InstallGitHooks(dir, endpointOf(t, srv)); err != nil {
+		t.Fatal(err)
+	}
+	id := "c292fc01-234c-4a0b-a6c3-2b7bc88132e6"
+	both := commitIn(t, dir, "grok 2", "GROK_SESSION_ID="+id, "CURSOR_CONVERSATION_ID="+id, "GROK_AGENT=1")
+	commitIn(t, dir, "cursor id only", "CURSOR_CONVERSATION_ID="+id)
+	bodies := got.all()
+	if len(bodies) != 1 {
+		t.Fatalf("want the commit with GROK_SESSION_ID only, got %d", len(bodies))
+	}
+	attrs := payloadAttrs(t, bodies[0])
+	if attrs["session.id"] != id || attrs["sdf.git.agent"] != "grok" || attrs["vcs.ref.head.revision"] != both {
+		t.Fatalf("%+v", attrs)
+	}
+	if msg := commitLog(t, dir, both); !strings.Contains(msg, "SDF-Session: "+id) || strings.Count(msg, "SDF-Session:") != 1 {
+		t.Fatalf("trailer %q", msg)
+	}
+	if msg := commitLog(t, dir, "HEAD"); strings.Contains(msg, "SDF-Session:") {
+		t.Fatalf("CURSOR_CONVERSATION_ID alone gained a trailer: %s", msg)
+	}
+}
+
 // GROK_SESSION_ID is what Grok Build puts in its shell tool's environment
 // (grok-build xai-grok-shell session/agent_rebuild.rs). The id below is a
 // made-up UUID, not a capture.
@@ -849,7 +879,7 @@ func gitEnv(extra ...string) []string {
 	drop := map[string]bool{
 		"PI_SESSION_FILE": true, "PI_SESSION_ID": true, "OPENCODE_SESSION_ID": true,
 		"CODEX_THREAD_ID": true, "CODEX_SESSION_ID": true, "GROK_SESSION_ID": true, "CLAUDE_CODE_SESSION_ID": true, "QWEN_CODE_SESSION_ID": true,
-		"CODEX_INTERNAL_ORIGINATOR_OVERRIDE": true, "AI_AGENT": true,
+		"CODEX_INTERNAL_ORIGINATOR_OVERRIDE": true, "AI_AGENT": true, "CURSOR_CONVERSATION_ID": true,
 	}
 	var out []string
 	for _, env := range os.Environ() {
