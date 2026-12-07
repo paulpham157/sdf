@@ -90,12 +90,13 @@ the verdict is ERROR `TASK_REF_UNTRUSTED` (exit 3).
 3. **Revision identity.** HEAD is the submitted commit, the base's tree is
    the one the task recorded, the base is an ancestor of the commit, and the
    fresh checkout is clean. The submitted tree has to differ from the
-   base's tree. The base commit itself, an empty commit, and a revert
-   back to that tree are ERROR `NO_CHANGE` (exit 3). `--allow-no-change`
-   omits that reason and the checks can PASS. A file the criteria do not
-   read is still a different tree, so it is not `NO_CHANGE`. Another FAIL
-   reason, such as a secret added and then removed, still makes the
-   verdict FAIL, and `NO_CHANGE` is listed with it.
+   base's tree outside `.sdf/tasks/`. The base commit itself, an empty commit, and a revert
+   back to that tree are ERROR `NO_CHANGE` (exit 3). A submitted tree that
+   differs from the base only under `.sdf/tasks/` is also ERROR
+   `NO_CHANGE`. `--allow-no-change` omits that reason and the checks can
+   PASS. A file the criteria do not read is still a different tree, so it
+   is not `NO_CHANGE`. Another FAIL reason, such as a secret added and then
+   removed, still makes the verdict FAIL, and `NO_CHANGE` is listed with it.
 4. **Designated files.** The base holds exactly the blobs the task pinned
    (else `BASE_MISMATCH`). Every designated file has the same mode and blob
    at the commit as at the base, and the same sha256 on disk, read without
@@ -385,8 +386,9 @@ FAIL: `TASK_SNAPSHOT_MISSING`, `TASK_HASH_MISMATCH`, `TASK_FILE_MODIFIED`,
 `CHECK_ADDED_CODE`.
 
 ERROR (the verifier could not decide, or the revision changed nothing):
-`NO_CHANGE` (the submitted tree equals the base's tree and
-`--allow-no-change` was not passed), `TASK_UNTRUSTED` (the task came only
+`NO_CHANGE` (the submitted tree equals the base's tree, or differs from
+it only under `.sdf/tasks/`, and `--allow-no-change` was not passed),
+`TASK_UNTRUSTED` (the task came only
 from the data dir or an unpinned ledger), `TASK_REF_UNTRUSTED`
 (`--task-ref` is a local branch, a tag, `HEAD`, a remote-tracking ref, or
 another kind of name on this disk), `ISOLATION_UNAVAILABLE` (no namespaces and no

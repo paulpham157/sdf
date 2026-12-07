@@ -132,10 +132,12 @@ type Options struct {
 	// raw syscalls, /proc paths) from ERROR into a warning.
 	AllowTamperCapable bool
 
-	// AllowNoChange lets a revision whose tree equals the base's tree
-	// reach PASS. Without it that revision is ERROR (NO_CHANGE): the base
-	// commit itself, an empty commit, or a revert back to the base tree.
-	// A FAIL from another check still makes the verdict FAIL.
+	// AllowNoChange lets a revision whose tree equals the base's tree, or
+	// differs from it only under .sdf/tasks/, reach PASS. Without it that
+	// revision is ERROR (NO_CHANGE): the base commit itself, an empty
+	// commit, a revert back to the base tree, or a change that stays
+	// inside .sdf/tasks/ (the declare commit). A FAIL from another check
+	// still makes the verdict FAIL.
 	AllowNoChange bool
 
 	// AllowNetwork names criteria that keep the host network. Every other
@@ -783,8 +785,8 @@ func inside(dir, p string) bool {
 func (r *run) checkRevision() {
 	c := r.checkout
 	head, _ := gitLine(r.ctx, c, "rev-parse", "HEAD")
-	tree, _ := gitLine(r.ctx, c, "rev-parse", "HEAD^{tree}")
-	baseTree, _ := gitLine(r.ctx, c, "rev-parse", r.spec.BaseSHA+"^{tree}")
+	tree, treeErr := gitLine(r.ctx, c, "rev-parse", "HEAD^{tree}")
+	baseTree, baseErr := gitLine(r.ctx, c, "rev-parse", r.spec.BaseSHA+"^{tree}")
 	_, ancErr := git(r.ctx, c, "merge-base", "--is-ancestor", r.spec.BaseSHA, r.opt.SHA)
 	status, statusErr := git(r.ctx, c, "status", "--porcelain", "--untracked-files=all")
 	r.tree = tree
@@ -818,15 +820,22 @@ func (r *run) checkRevision() {
 			r.reason(CodeCheckoutDirty, id, "fresh checkout is not clean")
 		})
 	}
-	// Same tree as the base: the submitted commit is the base, an empty
-	// commit, or a revert back to that tree. An empty rev-parse is not a
-	// match. Other reasons recorded above still run; a FAIL among them
-	// makes the verdict FAIL, and the secret scan still sees a secret
-	// that was added and then removed.
-	noChange := tree != "" && tree == baseTree && !r.opt.AllowNoChange
+	// No change outside .sdf/tasks/: the trees are equal (the submitted
+	// commit is the base, an empty commit, or a revert back to that tree),
+	// or every path in the tree diff is under .sdf/tasks/ (the declare
+	// commit, or a branch from it that edits nothing else). No diff is the
+	// same. A failed or empty rev-parse is not a match, and a diff-tree
+	// error is not one either. Other reasons recorded above still run; a
+	// FAIL among them makes the verdict FAIL, and the secret scan still
+	// sees a secret that was added and then removed.
+	noChange := !r.opt.AllowNoChange && r.noChangeFromBase(tree, treeErr, baseTree, baseErr)
 	if noChange {
 		codes = append(codes, func(id string) {
-			r.reason(CodeNoChange, id, "revision %s has the same tree as base %s (--allow-no-change runs the checks and can pass)", r.opt.SHA, r.spec.BaseSHA)
+			if tree == baseTree {
+				r.reason(CodeNoChange, id, "revision %s has the same tree as base %s (--allow-no-change runs the checks and can pass)", r.opt.SHA, r.spec.BaseSHA)
+				return
+			}
+			r.reason(CodeNoChange, id, "revision %s differs from base %s only under %s/ (--allow-no-change runs the checks and can pass)", r.opt.SHA, r.spec.BaseSHA, task.RepoTaskDir)
 		})
 	}
 	status2 := "pass"
@@ -840,6 +849,33 @@ func (r *run) checkRevision() {
 	for _, f := range codes {
 		f(id)
 	}
+}
+
+// noChangeFromBase reports whether tree is baseTree, or git diff-tree
+// between those already-parsed tree ids lists only paths under
+// .sdf/tasks/. A failed or empty rev-parse of either tree is false. A
+// diff-tree error is false, so a broken diff is not NO_CHANGE.
+func (r *run) noChangeFromBase(tree string, treeErr error, baseTree string, baseErr error) bool {
+	if treeErr != nil || baseErr != nil || tree == "" || baseTree == "" {
+		return false
+	}
+	if tree == baseTree {
+		return true
+	}
+	out, err := git(r.ctx, r.checkout, "diff-tree", "--name-only", "--no-renames", "-r", "-z", baseTree, tree)
+	if err != nil {
+		return false
+	}
+	prefix := task.RepoTaskDir + "/"
+	for _, p := range strings.Split(string(out), "\x00") {
+		if p == "" {
+			continue
+		}
+		if !strings.HasPrefix(p, prefix) {
+			return false
+		}
+	}
+	return true
 }
 
 type treeEntry struct{ mode, oid string }
