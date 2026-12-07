@@ -412,6 +412,7 @@ func isSdfTaskHook(hook map[string]any) bool {
 // upgrades it in place; do not drop a body this branch has installed.
 var sdfTaskCommands = []string{
 	taskEnvCommand,
+	taskEnvCommandV1, // unreleased; basename stripped a trailing newline
 }
 
 // positiveHookTimeout reports whether v is a positive integer timeout, as

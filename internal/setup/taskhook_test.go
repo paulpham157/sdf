@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -67,7 +68,7 @@ func TestTaskHookOneTask(t *testing.T) {
 	if out != "" {
 		t.Fatalf("stdout %q", out)
 	}
-	if got := readTaskEnv(t, cwd); got != "keep\nexport SDF_TASK=add-widget\n" {
+	if got := readTaskEnv(t, cwd); got != "keep\nexport SDF_TASK='add-widget'\n" {
 		t.Fatalf("env %q", got)
 	}
 
@@ -75,11 +76,14 @@ func TestTaskHookOneTask(t *testing.T) {
 	dir := t.TempDir()
 	writeTaskJSON(t, dir, "a.b_c-1.json")
 	env = taskEnvPath(dir)
+	if err := os.WriteFile(env, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	out = runTaskShell(t, dir, []string{"CLAUDE_ENV_FILE=" + env})
 	if out != "" {
 		t.Fatalf("cwd stdout %q", out)
 	}
-	if got := readTaskEnv(t, dir); got != "export SDF_TASK=a.b_c-1\n" {
+	if got := readTaskEnv(t, dir); got != "export SDF_TASK='a.b_c-1'\n" {
 		t.Fatalf("cwd env %q", got)
 	}
 
@@ -87,8 +91,11 @@ func TestTaskHookOneTask(t *testing.T) {
 	dir = t.TempDir()
 	writeTaskJSON(t, dir, long+".json")
 	env = taskEnvPath(dir)
+	if err := os.WriteFile(env, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	out = runTaskShell(t, dir, []string{"CLAUDE_ENV_FILE=" + env})
-	if out != "" || readTaskEnv(t, dir) != "export SDF_TASK="+long+"\n" {
+	if out != "" || readTaskEnv(t, dir) != "export SDF_TASK='"+long+"'\n" {
 		t.Fatalf("128-char id stdout %q env %q", out, readTaskEnv(t, dir))
 	}
 }
@@ -208,7 +215,7 @@ func TestTaskHookHostileFileName(t *testing.T) {
 		t.Fatalf("with one valid stdout %q", out)
 	}
 	got := readTaskEnv(t, dir)
-	if got != "keep\nexport SDF_TASK=keep-me\n" {
+	if got != "keep\nexport SDF_TASK='keep-me'\n" {
 		t.Fatalf("env %q", got)
 	}
 	if strings.Contains(got, "touch") || strings.Contains(got, "injected") || strings.Contains(got, "-n") {
@@ -217,6 +224,48 @@ func TestTaskHookHostileFileName(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "pwned")); !os.IsNotExist(err) {
 		t.Fatal("hostile file name was executed")
 	}
+}
+
+func TestTaskHookNewlineInFileName(t *testing.T) {
+	t.Run("alone", func(t *testing.T) {
+		dir := t.TempDir()
+		writeTaskJSON(t, dir, "add-widget\n.json")
+		env := taskEnvPath(dir)
+		if err := os.WriteFile(env, []byte("keep\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out := runTaskShell(t, dir, []string{"CLAUDE_ENV_FILE=" + env})
+		if out != "" {
+			t.Fatalf("stdout %q", out)
+		}
+		got := readTaskEnv(t, dir)
+		if got != "keep\n" {
+			t.Fatalf("env %q", got)
+		}
+		if strings.Contains(got, "export SDF_TASK") {
+			t.Fatalf("exported a missing id: %q", got)
+		}
+	})
+	t.Run("beside real", func(t *testing.T) {
+		dir := t.TempDir()
+		writeTaskJSON(t, dir, "only.json")
+		writeTaskJSON(t, dir, "only\n.json")
+		env := taskEnvPath(dir)
+		if err := os.WriteFile(env, []byte("keep\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out := runTaskShell(t, dir, []string{"CLAUDE_ENV_FILE=" + env})
+		if strings.Contains(out, "several") {
+			t.Fatalf("treated newline name as a second task: %q", out)
+		}
+		if out != "" {
+			t.Fatalf("stdout %q", out)
+		}
+		got := readTaskEnv(t, dir)
+		if got != "keep\nexport SDF_TASK='only'\n" {
+			t.Fatalf("env %q", got)
+		}
+	})
 }
 
 func TestTaskHookEnvFileUnsetStillPrints(t *testing.T) {
@@ -273,6 +322,43 @@ func TestTaskHookInvalidPreset(t *testing.T) {
 	}
 }
 
+func TestTaskHookEnvFileMustBeRegular(t *testing.T) {
+	t.Run("missing", func(t *testing.T) {
+		dir := t.TempDir()
+		writeTaskJSON(t, dir, "add-widget.json")
+		env := taskEnvPath(dir)
+		out := runTaskShell(t, dir, []string{"CLAUDE_ENV_FILE=" + env})
+		if out != "" {
+			t.Fatalf("stdout %q", out)
+		}
+		if _, err := os.Stat(env); !os.IsNotExist(err) {
+			t.Fatalf("hook created env file: %v", err)
+		}
+
+		dir = t.TempDir()
+		env = taskEnvPath(dir)
+		out = runTaskShell(t, dir, []string{"SDF_TASK=gone", "CLAUDE_ENV_FILE=" + env})
+		if !strings.Contains(out, "task gone is gone") {
+			t.Fatalf("stdout %q", out)
+		}
+		if _, err := os.Stat(env); !os.IsNotExist(err) {
+			t.Fatalf("unset created env file: %v", err)
+		}
+	})
+	t.Run("fifo", func(t *testing.T) {
+		dir := t.TempDir()
+		writeTaskJSON(t, dir, "add-widget.json")
+		env := filepath.Join(dir, "envfifo")
+		if err := syscall.Mkfifo(env, 0o644); err != nil {
+			t.Skip("mkfifo unavailable")
+		}
+		out := runTaskShell(t, dir, []string{"CLAUDE_ENV_FILE=" + env})
+		if out != "" {
+			t.Fatalf("stdout %q", out)
+		}
+	})
+}
+
 func TestTaskHookFailOpenWhenEnvFileIsADirectory(t *testing.T) {
 	dir := t.TempDir()
 	writeTaskJSON(t, dir, "add-widget.json")
@@ -321,6 +407,9 @@ func TestTaskHookRecognizerAndClaudeInstall(t *testing.T) {
 	}
 	if isSdfTaskHook(map[string]any{"type": "prompt", "command": taskEnvCommand}) {
 		t.Fatal("a non-command hook was recognized")
+	}
+	if !isSdfTaskHook(map[string]any{"type": "command", "command": claudeGuard + taskEnvCommandV1}) {
+		t.Fatal("previous task command is not recognized")
 	}
 	if strings.Contains(decisionBriefCommand, "SDF_TASK") || strings.Contains(agyDecisionBriefCommand, "SDF_TASK") {
 		t.Fatal("codex or agy brief command mentions SDF_TASK")
