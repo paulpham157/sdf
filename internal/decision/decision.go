@@ -2,8 +2,10 @@
 //
 // A decision is written by a caller. It is never inferred from telemetry.
 // Recording one changes nothing about collection or summarization. An edge
-// may name a session id or a commit SHA, and only when the store already
-// has that session or commit. The reference is not a copy of the telemetry.
+// may name a session id or a commit SHA. A session is accepted only when the
+// store already has it. A commit is accepted when the store has telemetry for
+// it, or when EdgeInput.Exists names a full commit id the caller confirmed
+// in the checkout. The reference is not a copy of the telemetry.
 package decision
 
 import (
@@ -95,13 +97,18 @@ const (
 // relationList is the message for an unknown relation.
 const relationList = "relation must be constrains, implements, supersedes, validates, contradicts, blocks, conflicts_with, or refines (aliases: blocked_by, depends_on)"
 
-// ErrUnknownRef is returned when an edge names a session or commit the
-// store has no telemetry for.
+// ErrUnknownRef is returned when an edge names a session the store has no
+// telemetry for, a commit neither telemetry nor EdgeInput.Exists names, or
+// a decision id that is not stored.
 var ErrUnknownRef = errors.New("unknown reference")
 
 var (
-	idPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
-	shaPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	idPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	// shaPattern is the auto-link commit id: 40 hex characters, as on main.
+	// fullIDPattern is the manual link path only. A sha256 repository's
+	// full id is 64 hex characters. Auto-link does not use it.
+	shaPattern    = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	fullIDPattern = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 )
 
 // EffectiveActive, EffectiveSuperseded, and EffectiveRetracted are the values of
@@ -221,6 +228,13 @@ type EdgeInput struct {
 	Relation string
 	From     Endpoint
 	To       Endpoint
+	// Exists lists full commit ids the caller confirmed in a checkout.
+	// git cat-file -t reported commit, and the id was the full object
+	// name. known accepts those commits without telemetry. Empty leaves
+	// the telemetry check, which is what auto-link uses. Exists means the
+	// object is a commit in the checkout the caller named. It does not
+	// mean the commit is authentic.
+	Exists []string
 }
 
 // ValidateRecord checks in the way Add does, without opening the store.
@@ -276,7 +290,7 @@ func AddPaths(s *store.Store, id string, globs []string) error {
 	if err := ValidatePaths(globs); err != nil {
 		return err
 	}
-	if err := known(s, Endpoint{Kind: KindDecision, Ref: id}); err != nil {
+	if err := known(s, Endpoint{Kind: KindDecision, Ref: id}, nil); err != nil {
 		return err
 	}
 	return appendPaths(s, id, now(), globs)
@@ -348,8 +362,9 @@ func Link(s *store.Store, in EdgeInput) (Edge, error) {
 //   - ErrSelfLink: from and to are the same endpoint, for any relation;
 //   - ErrEndpointKind (and ErrSupersedesKind for supersedes): an endpoint
 //     kind the relation does not take, see checkKinds;
-//   - ErrUnknownRef: a session or commit the store has no telemetry for,
-//     or a decision id not stored;
+//   - ErrUnknownRef: a session the store has no telemetry for, a commit
+//     neither telemetry nor EdgeInput.Exists names, or a decision id not
+//     stored;
 //   - ErrRetracted: either end is a retracted decision;
 //   - ErrDuplicateEdge: the same relation, from, and to already stored
 //     (for conflicts_with, in either order);
@@ -388,10 +403,10 @@ func LinkWithWarnings(s *store.Store, in EdgeInput) (Edge, []string, error) {
 		return Edge{}, nil, err
 	}
 	edge = canonical(edge)
-	if err := known(s, edge.From); err != nil {
+	if err := known(s, edge.From, in.Exists); err != nil {
 		return Edge{}, nil, err
 	}
-	if err := known(s, edge.To); err != nil {
+	if err := known(s, edge.To, in.Exists); err != nil {
 		return Edge{}, nil, err
 	}
 	if beforeAppendEdge != nil {
@@ -728,7 +743,7 @@ func Retract(s *store.Store, in RetractInput) (Retraction, error) {
 	default:
 		return Retraction{}, fmt.Errorf("retracted-by must be %q or %q", DecidedByUser, DecidedByAgent)
 	}
-	if err := known(s, Endpoint{Kind: KindDecision, Ref: id}); err != nil {
+	if err := known(s, Endpoint{Kind: KindDecision, Ref: id}, nil); err != nil {
 		return Retraction{}, err
 	}
 	out := Retraction{RetractedAt: now(), Reason: reason, RetractedBy: by}
@@ -1423,8 +1438,8 @@ func endpoint(e Endpoint) (Endpoint, error) {
 		}
 	case KindCommit:
 		ref = strings.ToLower(ref)
-		if !shaPattern.MatchString(ref) {
-			return Endpoint{}, fmt.Errorf("commit ref must be 40 hex characters")
+		if !fullIDPattern.MatchString(ref) {
+			return Endpoint{}, fmt.Errorf("commit ref must be 40 hex characters, or 64 for sha256")
 		}
 	default:
 		return Endpoint{}, fmt.Errorf("kind must be decision, session, or commit")
@@ -1432,7 +1447,7 @@ func endpoint(e Endpoint) (Endpoint, error) {
 	return Endpoint{Kind: e.Kind, Ref: ref}, nil
 }
 
-func known(s *store.Store, e Endpoint) error {
+func known(s *store.Store, e Endpoint, exists []string) error {
 	switch e.Kind {
 	case KindDecision:
 		rows, err := s.LoadDecisions()
@@ -1455,6 +1470,11 @@ func known(s *store.Store, e Endpoint) error {
 		}
 		return nil
 	case KindCommit:
+		for _, sha := range exists {
+			if strings.ToLower(strings.TrimSpace(sha)) == e.Ref {
+				return nil
+			}
+		}
 		ok, err := s.KnownCommit(e.Ref)
 		if err != nil {
 			return err
