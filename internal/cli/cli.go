@@ -920,7 +920,10 @@ func linkCommitExists(from, to decision.Endpoint, repo string, repoSet bool) ([]
 			exists = append(exists, sha)
 			continue
 		}
-		if repoSet {
+		// A checkout git will not read is the same error with or without
+		// --repo. A missing object still falls through to telemetry when
+		// the caller did not pass --repo.
+		if repoSet || errors.Is(err, decision.ErrCheckoutOtherOwner) {
 			return nil, err
 		}
 	}

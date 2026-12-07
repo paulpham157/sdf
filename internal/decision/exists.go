@@ -17,6 +17,7 @@ import (
 var (
 	ErrCheckoutMissing     = errors.New("checkout does not exist")
 	ErrCheckoutNotGit      = errors.New("checkout is not a git repository")
+	ErrCheckoutOtherOwner  = errors.New("checkout is owned by another user; git refuses it (safe.directory)")
 	ErrCommitNotInCheckout = errors.New("commit does not exist in checkout")
 )
 
@@ -25,7 +26,7 @@ var (
 // prefix is not a full id and is not expanded. The result is lowercase.
 func FullCommitSHA(ref string) (string, bool) {
 	sha := strings.ToLower(strings.TrimSpace(ref))
-	if !shaPattern.MatchString(sha) {
+	if !fullIDPattern.MatchString(sha) {
 		return "", false
 	}
 	return sha, true
@@ -76,8 +77,12 @@ func mapExistsErr(runErr error, stderr, sha, checkout string) error {
 	if errors.As(runErr, &execErr) {
 		return fmt.Errorf("git: %w", runErr)
 	}
-	if strings.Contains(strings.ToLower(stderr), "not a git repository") {
+	lower := strings.ToLower(stderr)
+	switch {
+	case strings.Contains(lower, "not a git repository"):
 		return fmt.Errorf("%w: %s", ErrCheckoutNotGit, checkout)
+	case strings.Contains(lower, "dubious ownership"):
+		return fmt.Errorf("%w: %s", ErrCheckoutOtherOwner, checkout)
 	}
 	// Any other git diagnostic stays off the terminal. The caller learns
 	// that this id is not a commit in the checkout, not what git printed.

@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -143,33 +144,16 @@ func TestDecisionLinkRepoUsage(t *testing.T) {
 func emptyCommitRepo(t *testing.T, mark string) (dir, sha string) {
 	t.Helper()
 	dir = t.TempDir()
-	env := append(os.Environ(),
-		"GIT_CONFIG_NOSYSTEM=1",
-		"GIT_AUTHOR_NAME=sdf",
-		"GIT_AUTHOR_EMAIL=sdf@example.invalid",
-		"GIT_COMMITTER_NAME=sdf",
-		"GIT_COMMITTER_EMAIL=sdf@example.invalid",
-	)
-	git := func(args ...string) string {
-		t.Helper()
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		cmd.Env = env
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	git("init", "-q", "-b", "main")
-	git("config", "user.email", "sdf@example.invalid")
-	git("config", "user.name", "sdf")
+	g := gitCmd(t, dir)
+	g("init", "-q", "-b", "main")
+	g("config", "user.email", "sdf@example.invalid")
+	g("config", "user.name", "sdf")
 	if err := os.WriteFile(filepath.Join(dir, "mark.txt"), []byte(mark+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	git("add", "mark.txt")
-	git("commit", "-q", "-m", mark)
-	return dir, git("rev-parse", "HEAD")
+	g("add", "mark.txt")
+	g("commit", "-q", "-m", mark)
+	return dir, g("rev-parse", "HEAD")
 }
 
 func TestDecisionLinkRejectsBlobTreeAndTag(t *testing.T) {
@@ -262,13 +246,50 @@ func TestDecisionLinkPromisorMissingSHADoesNotFetch(t *testing.T) {
 	}
 }
 
+func TestDecisionLinkDubiousOwnership(t *testing.T) {
+	repo, sha := emptyCommitRepo(t, "owned")
+	dbPath := filepath.Join(t.TempDir(), "telemetry.sqlite")
+	if out := run(t, "decision", "add", "--db", dbPath, "--id", "exists-check",
+		"--statement", "Do not read a checkout git refuses.", "--status", "decision"); out.code != 0 {
+		t.Fatal(out.stderr)
+	}
+	gitconfig := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(gitconfig, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", gitconfig)
+	t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+	want := "checkout is owned by another user; git refuses it (safe.directory)"
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"repo", []string{"--repo", repo}},
+		{"cwd", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "cwd" {
+				t.Chdir(repo)
+			}
+			args := []string{"decision", "link", "--db", dbPath, "--relation", "implements",
+				"--from", "commit:" + sha, "--to", "decision:exists-check"}
+			args = append(args, tc.args...)
+			out := run(t, args...)
+			if out.code == 0 || !strings.Contains(out.stderr, want) {
+				t.Fatalf("%d %q\nwant %s", out.code, out.stderr, want)
+			}
+			if commitImplements(t, dbPath, sha) {
+				t.Fatal("stored an edge")
+			}
+		})
+	}
+}
+
 func TestDecisionLinkSHA256RequiresTheFullID(t *testing.T) {
 	dir := t.TempDir()
-	init := exec.Command("git", "init", "-q", "--object-format=sha256", "-b", "main")
-	init.Dir = dir
-	init.Env = gitEnv()
-	if out, err := init.CombinedOutput(); err != nil {
-		t.Skipf("sha256 repositories are not available: %v\n%s", err, out)
+	if _, err := gitRun(dir, "init", "-q", "--object-format=sha256", "-b", "main"); err != nil {
+		t.Skipf("sha256 repositories are not available: %v", err)
 	}
 	g := gitCmd(t, dir)
 	g("config", "user.email", "sdf@example.invalid")
@@ -310,29 +331,32 @@ func TestDecisionLinkSHA256RequiresTheFullID(t *testing.T) {
 	}
 }
 
-func gitEnv() []string {
-	return append(os.Environ(),
+func gitRun(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(),
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_AUTHOR_NAME=sdf",
 		"GIT_AUTHOR_EMAIL=sdf@example.invalid",
 		"GIT_COMMITTER_NAME=sdf",
 		"GIT_COMMITTER_EMAIL=sdf@example.invalid",
 	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("git %v: %w\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 func gitCmd(t *testing.T, dir string) func(args ...string) string {
 	t.Helper()
-	env := gitEnv()
 	return func(args ...string) string {
 		t.Helper()
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		cmd.Env = env
-		out, err := cmd.CombinedOutput()
+		out, err := gitRun(dir, args...)
 		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
+			t.Fatal(err)
 		}
-		return strings.TrimSpace(string(out))
+		return out
 	}
 }
 

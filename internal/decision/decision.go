@@ -103,8 +103,12 @@ const relationList = "relation must be constrains, implements, supersedes, valid
 var ErrUnknownRef = errors.New("unknown reference")
 
 var (
-	idPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
-	shaPattern = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+	idPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	// shaPattern is the auto-link commit id: 40 hex characters, as on main.
+	// fullIDPattern is the manual link path only. A sha256 repository's
+	// full id is 64 hex characters. Auto-link does not use it.
+	shaPattern    = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	fullIDPattern = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 )
 
 // EffectiveActive, EffectiveSuperseded, and EffectiveRetracted are the values of
@@ -1434,7 +1438,7 @@ func endpoint(e Endpoint) (Endpoint, error) {
 		}
 	case KindCommit:
 		ref = strings.ToLower(ref)
-		if !shaPattern.MatchString(ref) {
+		if !fullIDPattern.MatchString(ref) {
 			return Endpoint{}, fmt.Errorf("commit ref must be 40 hex characters, or 64 for sha256")
 		}
 	default:
