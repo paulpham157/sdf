@@ -106,8 +106,8 @@ func TestEmptyDatabaseMatchesSummaryAndPointsAtInit(t *testing.T) {
 		t.Fatalf("api\n%s\nsummary\n%s", summaryBody, want)
 	}
 	snap := decodeSnapshot(t, apiSnapshot(t, srv))
-	if len(snap.Sessions) != 0 || snap.CostPerAccepted.Status != "unknown" || snap.CostPerAccepted.USD != "" || snap.CostPerAccepted.Reason != "no sessions" {
-		t.Fatalf("%+v", snap.CostPerAccepted)
+	if len(snap.Sessions) != 0 || snap.MergedSessionCost.Status != "unknown" || snap.MergedSessionCost.USD != "" || snap.MergedSessionCost.Reason != "no sessions" || snap.MergedSessionCost.Policy != "merged_pr" {
+		t.Fatalf("%+v", snap.MergedSessionCost)
 	}
 	if snap.Totals.ComputedCostUSD.Status != "unknown" || snap.Totals.ComputedCostUSD.Value != "" {
 		t.Fatalf("%+v", snap.Totals.ComputedCostUSD)
@@ -224,8 +224,8 @@ func TestAPINumbersMatchSummaryAndUnknownIsNotZero(t *testing.T) {
 		if snap.Agents[i].Tool == "pi" {
 			piRollup = &snap.Agents[i]
 		}
-		got := snap.Agents[i].CostPerAccepted
-		want := outcome.CostPerAccepted(sessionsFor(snap, snap.Agents[i].Tool))
+		got := snap.Agents[i].MergedSessionCost
+		want := outcome.MergedSessionCost(sessionsFor(snap, snap.Agents[i].Tool))
 		if got != want {
 			t.Fatalf("%s cost %+v want %+v", snap.Agents[i].Tool, got, want)
 		}
@@ -233,8 +233,8 @@ func TestAPINumbersMatchSummaryAndUnknownIsNotZero(t *testing.T) {
 	if piRollup == nil || piRollup.ComputedCostUSD.Status != "known" || piRollup.ComputedCostUSD.Value != "0" {
 		t.Fatalf("pi rollup %+v", piRollup)
 	}
-	if snap.CostPerAccepted != outcome.CostPerAccepted(allSessions(snap)) {
-		t.Fatalf("headline %+v", snap.CostPerAccepted)
+	if snap.MergedSessionCost != outcome.MergedSessionCost(allSessions(snap)) {
+		t.Fatalf("headline %+v", snap.MergedSessionCost)
 	}
 }
 
@@ -257,11 +257,11 @@ func TestPerAgentAcceptedCostUsesTheOutcomeRule(t *testing.T) {
 			Outcome:      &summary.SessionOutcome{Status: "unlinked", Reason: "no working directory attribute and no --repo"},
 		},
 	}}
-	rolled := outcome.CostPerAccepted(report.Sessions)
-	report.CostPerAccepted = &rolled
+	rolled := outcome.MergedSessionCost(report.Sessions)
+	report.MergedSessionCost = &rolled
 	snap := ui.BuildSnapshot(report, ui.SnapshotMeta{})
-	if snap.CostPerAccepted != rolled || snap.CostPerAccepted.Status != "unknown" || snap.CostPerAccepted.USD != "" {
-		t.Fatalf("%+v", snap.CostPerAccepted)
+	if snap.MergedSessionCost != rolled || snap.MergedSessionCost.Status != "unknown" || snap.MergedSessionCost.USD != "" {
+		t.Fatalf("%+v", snap.MergedSessionCost)
 	}
 	if snap.Totals.ComputedCostUSD.Status != "unknown" || snap.Totals.ComputedCostUSD.Value != "" {
 		t.Fatalf("%+v", snap.Totals.ComputedCostUSD)
@@ -272,12 +272,63 @@ func TestPerAgentAcceptedCostUsesTheOutcomeRule(t *testing.T) {
 			pi = agent
 		}
 	}
-	want := outcome.CostPerAccepted(report.Sessions[:2])
-	if pi.CostPerAccepted != want || pi.CostPerAccepted.Status != "known" || pi.CostPerAccepted.USD != "2" {
-		t.Fatalf("%+v want %+v", pi.CostPerAccepted, want)
+	want := outcome.MergedSessionCost(report.Sessions[:2])
+	if pi.MergedSessionCost != want || pi.MergedSessionCost.Status != "known" || pi.MergedSessionCost.USD != "2" {
+		t.Fatalf("%+v want %+v", pi.MergedSessionCost, want)
 	}
 	if pi.ComputedCostUSD.Status != "known" || pi.ComputedCostUSD.Value != "6" || pi.Merged != 1 || pi.LinkedExact != 1 || pi.LinkedHeuristic != 1 {
 		t.Fatalf("%+v", pi)
+	}
+}
+
+func TestNoMergedSessionsIsNoneAndThePageSaysChuaCo(t *testing.T) {
+	no := false
+	report := summary.Report{Sessions: []summary.SessionSummary{{
+		SessionID: "open", Tool: "pi",
+		ComputedCost: &pricing.Cost{Status: "known", USD: "4"},
+		Outcome:      &summary.SessionOutcome{Status: "linked", Accepted: &no},
+	}}}
+	rolled := outcome.MergedSessionCost(report.Sessions)
+	if rolled.Status != "none" || rolled.Reason != "no merged sessions" || rolled.USD != "" {
+		t.Fatalf("%+v", rolled)
+	}
+	report.MergedSessionCost = &rolled
+	snap := ui.BuildSnapshot(report, ui.SnapshotMeta{})
+	if snap.MergedSessionCost.Status != "none" || snap.MergedSessionCost.USD != "" {
+		t.Fatalf("%+v", snap.MergedSessionCost)
+	}
+	if len(snap.Agents) != 1 || snap.Agents[0].MergedSessionCost.Status != "none" {
+		t.Fatalf("%+v", snap.Agents)
+	}
+	script := readAsset(t, "app.js")
+	for _, want := range []string{
+		"chưa có",
+		"Merged session cost",
+		"merged_session_cost",
+		"partial_usd",
+		"policy: ",
+		"without a price",
+		"not yet checked against a verdict",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("app.js missing %q", want)
+		}
+	}
+	if strings.Contains(script, "Cost per accepted") || strings.Contains(script, "cost_per_accepted") {
+		t.Fatal("app.js still names cost per accepted")
+	}
+	if !strings.Contains(script, "function partialAmount") || !strings.Contains(script, `return "-"`) ||
+		!strings.Contains(script, "partialAmount(cost.partial_usd)") || !strings.Contains(script, "partialAmount(per.partial_usd)") {
+		t.Fatal("app.js missing the dash fallback for empty partial_usd")
+	}
+	if strings.Contains(script, `partial_usd : "0"`) {
+		t.Fatal("app.js still falls back to 0 for empty partial_usd")
+	}
+	if strings.Contains(script, `: " USD"`) {
+		t.Fatal(`app.js still concatenates a second " USD" after merged_cost_usd`)
+	}
+	if !strings.Contains(script, "known zero, not a missing price") || !strings.Contains(script, `else if (!cost.merged_cost_usd) note += " USD"`) {
+		t.Fatal("app.js should keep the known-zero note and append USD only when there is no merged cost")
 	}
 }
 
@@ -1154,19 +1205,19 @@ type sessionView struct {
 }
 
 type agentRollup struct {
-	Tool            string                  `json:"tool"`
-	CostPerAccepted summary.CostPerAccepted `json:"cost_per_accepted_outcome"`
-	ComputedCostUSD ui.Amount               `json:"computed_cost_usd"`
-	Merged          int                     `json:"merged"`
-	LinkedExact     int                     `json:"linked_exact"`
-	LinkedHeuristic int                     `json:"linked_heuristic"`
+	Tool              string                    `json:"tool"`
+	MergedSessionCost summary.MergedSessionCost `json:"merged_session_cost"`
+	ComputedCostUSD   ui.Amount                 `json:"computed_cost_usd"`
+	Merged            int                       `json:"merged"`
+	LinkedExact       int                       `json:"linked_exact"`
+	LinkedHeuristic   int                       `json:"linked_heuristic"`
 }
 
 type snapshotDoc struct {
-	Sessions        []sessionView           `json:"sessions"`
-	CostPerAccepted summary.CostPerAccepted `json:"cost_per_accepted_outcome"`
-	Budget          *summary.BudgetStatus   `json:"budget"`
-	Totals          struct {
+	Sessions          []sessionView             `json:"sessions"`
+	MergedSessionCost summary.MergedSessionCost `json:"merged_session_cost"`
+	Budget            *summary.BudgetStatus     `json:"budget"`
+	Totals            struct {
 		ComputedCostUSD      ui.Amount `json:"computed_cost_usd"`
 		AgentReportedCostUSD ui.Amount `json:"agent_reported_cost_usd"`
 		InputTokens          ui.Amount `json:"input_tokens"`

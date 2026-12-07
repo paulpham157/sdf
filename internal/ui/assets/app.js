@@ -126,21 +126,83 @@
     return h("div", { class: "stat" }, [h("span", { class: "label" }, [label]), body]);
   }
 
+  function policyLabel(cost) {
+    return "policy: " + ((cost && cost.policy) || "merged_pr");
+  }
+
+  function withoutPrice(n) {
+    return "partial · " + n + " " + (n === 1 ? "session" : "sessions") + " without a price";
+  }
+
+  function partialAmount(usd) {
+    if (usd != null && usd !== "") return usd;
+    return "-";
+  }
+
   function heroCost(cost) {
+    const policy = policyLabel(cost);
+    if (cost && cost.status === "none") {
+      return {
+        value: h("p", { class: "hero-value" }, ["chưa có", " ", h("span", { class: "detail" }, [policy])]),
+        note: "no merged sessions",
+      };
+    }
+    if (cost && cost.status === "partial") {
+      const n = cost.unknown_count || 0;
+      const amount = partialAmount(cost.partial_usd);
+      return {
+        value: h("p", { class: "hero-value" }, [amount, " ", h("span", { class: "detail" }, [policy])]),
+        note: withoutPrice(n),
+      };
+    }
     if (!cost || cost.status !== "known" || cost.usd == null || cost.usd === "") {
       return {
         value: h("p", { class: "hero-value unknown" }, ["unknown"]),
-        note: (cost && cost.reason) || "unknown",
+        note: ((cost && cost.reason) || "unknown") + " · " + policy,
       };
     }
-    let note = (cost.accepted_outcomes || 0) + " merged";
-    if (cost.accepted_cost_usd) note += " · accepted cost " + cost.accepted_cost_usd + " USD";
+    let note = (cost.merged_sessions || 0) + " merged";
+    if (cost.merged_cost_usd) note += " · merged cost " + cost.merged_cost_usd + " USD";
     if (cost.note) note += " · " + cost.note;
     const zero = cost.usd === "0";
+    if (zero) note += " · known zero, not a missing price";
+    else if (!cost.merged_cost_usd) note += " USD";
     return {
-      value: h("p", { class: zero ? "hero-value known-zero" : "hero-value" }, [cost.usd]),
-      note: note + (zero ? " · known zero, not a missing price" : " USD"),
+      value: h("p", { class: zero ? "hero-value known-zero" : "hero-value" }, [
+        cost.usd, " ", h("span", { class: "detail" }, [policy]),
+      ]),
+      note: note,
     };
+  }
+
+  function mergedSessionCell(per) {
+    per = per || {};
+    const policy = policyLabel(per);
+    if (per.status === "none") {
+      return h("div", { class: "amount" }, [
+        h("div", null, ["chưa có"]),
+        h("div", { class: "reason" }, [policy]),
+      ]);
+    }
+    if (per.status === "partial") {
+      const n = per.unknown_count || 0;
+      const amount = partialAmount(per.partial_usd);
+      return h("div", { class: "amount" }, [
+        h("div", null, [amount]),
+        h("div", { class: "reason" }, [withoutPrice(n)]),
+        h("div", { class: "reason" }, [policy]),
+      ]);
+    }
+    if (per.status === "known" && per.usd != null && per.usd !== "") {
+      return h("div", { class: "amount" }, [
+        h("div", { class: per.usd === "0" ? "known-zero" : "" }, [per.usd]),
+        h("div", { class: "reason" }, [policy]),
+      ]);
+    }
+    return h("div", { class: "amount" }, [
+      h("div", { class: "unknown" }, ["unknown"]),
+      h("div", { class: "reason" }, [((per.reason) || "unknown") + " · " + policy]),
+    ]);
   }
 
   const LINK_METHODS = ["exact", "hook", "trailer", "heuristic"];
@@ -198,7 +260,7 @@
         markLogo(),
         h("div", null, [
           h("h1", null, ["SDF"]),
-          h("p", null, ["Cost per accepted outcome"]),
+          h("p", null, ["Merged session cost"]),
         ]),
       ]),
       h("p", { class: "quiet" }, ["Local read-only · localhost"]),
@@ -247,14 +309,14 @@
     if (isEmpty()) {
       kids.push(emptyState());
     } else {
-      const cost = heroCost(snapshot.cost_per_accepted_outcome);
+      const cost = heroCost(snapshot.merged_session_cost);
       const totals = snapshot.totals || {};
       kids.push(h("section", { class: "hero" }, [
         h("div", null, [
-          h("p", { class: "kicker" }, ["Cost per accepted outcome"]),
+          h("p", { class: "kicker" }, ["Merged session cost"]),
           cost.value,
           h("p", { class: "hero-note" }, [cost.note]),
-          h("p", { class: "detail" }, ["Computed cost of sessions whose pull request merged, divided by how many. The same rule as sdf summary."]),
+          h("p", { class: "detail" }, ["Sum of computed cost for sessions whose linked pull request merged, divided by how many. This number is not yet checked against a verdict."]),
         ]),
         h("div", { class: "stats" }, [
           stat("Sessions", h("span", { class: "value" }, [String(totals.sessions || 0)])),
@@ -726,13 +788,10 @@
           h("th", { scope: "col" }, ["Merged"]),
           h("th", { scope: "col" }, ["Computed USD"]),
           h("th", { scope: "col" }, ["Agent-reported USD"]),
-          h("th", { scope: "col" }, ["Cost per accepted"]),
+          h("th", { scope: "col" }, ["Merged session cost"]),
         ])]),
         h("tbody", null, agents.map(function (agent) {
-          const per = agent.cost_per_accepted_outcome || {};
-          const perAmount = per.status === "known" && per.usd
-            ? { status: "known", value: per.usd, detail: per.note || "" }
-            : { status: "unknown", reason: per.reason || "unknown" };
+          const per = agent.merged_session_cost || {};
           return h("tr", null, [
             h("td", null, [h("a", {
               href: "#/sessions",
@@ -746,7 +805,7 @@
             h("td", null, [String(agent.merged)]),
             h("td", null, [inlineAmount(agent.computed_cost_usd, { money: true })]),
             h("td", null, [inlineAmount(agent.agent_reported_cost_usd, { money: true })]),
-            h("td", null, [inlineAmount(perAmount, { money: true })]),
+            h("td", null, [mergedSessionCell(per)]),
           ]);
         })),
       ]),

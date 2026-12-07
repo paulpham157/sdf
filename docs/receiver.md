@@ -507,8 +507,8 @@ trigger the `--github` lookups. The listener limits header reads to 5s,
 request reads to 30s, writes (including a GitHub lookup) to 3 minutes, and
 idle connections to 90s.
 
-The page has three views. Overview is the total across sessions and the cost
-per accepted outcome, including that figure per agent, plus charts of
+The page has three views. Overview is the total across sessions and the
+merged session cost, including that figure per agent, plus charts of
 decision-link recall over time, unlinked commits and unlinked decisions
 (the same gaps `sdf decision audit` reports), and sessions and computed
 cost by UTC day. The charts are inline SVG with a data table under each
@@ -566,9 +566,11 @@ total still shown as a session total.
 
 `--github` asks whether a linked commit's pull request merged, on each
 refresh, the same way `sdf summary --github` does. Without it, accepted
-stays unknown because merge status was not requested. The cost per accepted
-outcome uses that answer. It is unknown, not zero, when nothing merged or
-when a session has no known outcome.
+stays unknown because merge status was not requested. Merged session cost
+uses that answer. It is unknown when a session has no known outcome. When
+every outcome is known and nothing merged, the status is `none`, not zero.
+A merged session with no price makes the status `partial` and keeps the sum
+of the costs that are known. The number is not yet checked against a verdict.
 
 The UI is on by default, so `sdf serve` and a browser are all it takes.
 `--no-ui` leaves the OTLP ports only. It is a second listener, embedded in

@@ -105,7 +105,7 @@ func evaluateBudget(sessions []SessionSummary, budget *Budget) BudgetStatus {
 	}
 	var total big.Rat
 	for _, session := range windowed {
-		usd, known := knownComputedUSD(session.ComputedCost)
+		usd, known := KnownComputedUSD(session.ComputedCost)
 		if !known {
 			out.UnknownCost++
 			continue
@@ -211,7 +211,10 @@ func budgetDecimal(rat *big.Rat) (string, bool) {
 	return text, true
 }
 
-func knownComputedUSD(cost *pricing.Cost) (string, bool) {
+// KnownComputedUSD returns the USD of a computed cost whose status is known
+// and whose USD is non-empty. A nil cost, any other status, or an empty USD
+// is not known.
+func KnownComputedUSD(cost *pricing.Cost) (string, bool) {
 	if cost == nil || cost.Status != "known" || cost.USD == "" {
 		return "", false
 	}

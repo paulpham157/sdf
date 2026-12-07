@@ -529,8 +529,8 @@ func cmdSummary(args []string, stdout, stderr io.Writer) int {
 		if filtered == nil {
 			filtered = []summary.SessionSummary{}
 		}
-		rolled := outcome.CostPerAccepted(filtered)
-		report = summary.Report{Sessions: filtered, Unattributed: []summary.Unattributed{}, CostPerAccepted: &rolled}
+		rolled := outcome.MergedSessionCost(filtered)
+		report = summary.Report{Sessions: filtered, Unattributed: []summary.Unattributed{}, MergedSessionCost: &rolled}
 	}
 	summary.ApplyBudget(&report, budget)
 	if asJSON {

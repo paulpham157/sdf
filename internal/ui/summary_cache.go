@@ -130,7 +130,7 @@ func (h *handler) summarizeCached(floor store.RecordSnapshot, floorOK bool) (sum
 func (h *handler) finish(base summary.Report, cat *pricing.Catalog) (summary.Report, *pricing.Catalog) {
 	report := cloneReport(base)
 	report.Budget = nil
-	report.CostPerAccepted = nil
+	report.MergedSessionCost = nil
 	for i := range report.Sessions {
 		report.Sessions[i].Outcome = nil
 	}

@@ -304,9 +304,9 @@ func produce(one Case, prices *pricing.Catalog) (summary.Report, error) {
 // blocked reports why a field cannot be judged. A field that does not depend
 // on a price or a link is never blocked, so the other cases still run.
 func blocked(field string, report summary.Report) string {
-	if field == "cost_per_accepted_outcome" || strings.HasPrefix(field, "cost_per_accepted_outcome.") {
-		if report.CostPerAccepted == nil || report.CostPerAccepted.Status != "known" {
-			return "cost per accepted outcome is unknown"
+	if field == "merged_session_cost" || strings.HasPrefix(field, "merged_session_cost.") {
+		if report.MergedSessionCost == nil || report.MergedSessionCost.Status != "known" {
+			return "merged session cost is unknown"
 		}
 		return ""
 	}

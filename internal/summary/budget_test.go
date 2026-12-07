@@ -12,6 +12,21 @@ import (
 	"github.com/paulpham157/sdf/internal/pricing"
 )
 
+func TestKnownComputedUSD(t *testing.T) {
+	if usd, ok := KnownComputedUSD(nil); ok || usd != "" {
+		t.Fatalf("nil: %q %v", usd, ok)
+	}
+	if usd, ok := KnownComputedUSD(&pricing.Cost{Status: "unknown", USD: "1"}); ok || usd != "" {
+		t.Fatalf("unknown: %q %v", usd, ok)
+	}
+	if usd, ok := KnownComputedUSD(&pricing.Cost{Status: "known", USD: ""}); ok || usd != "" {
+		t.Fatalf("empty USD: %q %v", usd, ok)
+	}
+	if usd, ok := KnownComputedUSD(&pricing.Cost{Status: "known", USD: "1.5"}); !ok || usd != "1.5" {
+		t.Fatalf("known: %q %v", usd, ok)
+	}
+}
+
 func TestBudgetWithinOverAndUnknown(t *testing.T) {
 	known := func(id, usd string) SessionSummary {
 		return SessionSummary{SessionID: id, ComputedCost: &pricing.Cost{Status: "known", USD: usd}}
@@ -139,8 +154,8 @@ func TestNoBudgetLeavesTheReportUnchanged(t *testing.T) {
 			SessionID:    "a",
 			ComputedCost: &pricing.Cost{Status: "known", USD: "1"},
 		}},
-		Unattributed:    []Unattributed{},
-		CostPerAccepted: &CostPerAccepted{Status: "unknown", Reason: "no merged outcome", Sessions: 1},
+		Unattributed:      []Unattributed{},
+		MergedSessionCost: &MergedSessionCost{Status: "unknown", Policy: "merged_pr", Reason: "no merged sessions", Sessions: 1},
 	}
 	before, err := json.Marshal(report)
 	if err != nil {
