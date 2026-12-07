@@ -9,33 +9,11 @@
 // https://developers.openai.com/codex/config-reference
 // https://github.com/openai/codex/blob/main/codex-rs/otel/README.md
 //
-// OpenCode v2 (@opencode/cli) exports traces and logs when
-// OTEL_EXPORTER_OTLP_ENDPOINT is set. It does not export metrics. Checked
-// against @opencode/cli 2.2.6 on 2026-11-10. The v1 experimental.openTelemetry
-// flag is not the v2 switch.
-//
-// GitHub Copilot CLI exports traces and metrics over OTLP/HTTP (http/json by
-// default) when OTEL_EXPORTER_OTLP_ENDPOINT is set. It has no OTLP log
-// signal and no settings-file key for the endpoint, so setup is environment
-// only. Content capture is off unless OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT
-// asks for it. An http:// endpoint is dropped when an OTLP certificate or
-// client key variable is set. Checked against `copilot help monitoring` in
-// Copilot CLI 1.0.114 on 2026-11-23.
-// https://docs.github.com/en/copilot/reference/enterprise-administrators/opentelemetry-reference
-//
 // Pi has no built-in OTLP exporter. pi-otel 0.3.0 reads .pi/settings.json in
 // the project and ~/.pi/agent/settings.json, then OTEL_* and PI_OTEL_* env.
 // Its default protocol is grpc at 127.0.0.1:4317. This setup uses http/json
 // on the receiver's HTTP port. grpc on 4317 also reaches sdf serve.
 // https://github.com/NikiforovAll/pi-otel
-//
-// Gemini CLI reads the telemetry block of ~/.gemini/settings.json. A
-// workspace .gemini/settings.json (trusted folders only) overrides it, and the
-// system file /etc/gemini-cli/settings.json overrides both. GEMINI_TELEMETRY_*
-// env, then OTEL_EXPORTER_OTLP_ENDPOINT for the endpoint, override every file. Its default protocol is grpc at localhost:4317. This
-// setup selects http on the receiver's HTTP port, and sets logPrompts to false
-// only when the file does not already choose (Gemini's default is true).
-// https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/telemetry.md
 //
 // Grok Build exports metrics and logs (no traces) when GROK_EXTERNAL_OTEL=1
 // and an OTLP exporter is set. The user config is $GROK_HOME/config.toml
@@ -63,7 +41,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -101,37 +78,28 @@ type Result struct {
 	Wrote bool
 }
 
-// knownAgentsHint is the parenthetical list on unknown-agent errors.
-// Keep it in the same order as CLI help (initAgents).
-const knownAgentsHint = "claude-code, codex, opencode, pi, qwen, grok, gemini, copilot, agy"
-
 // Run prints the agent setup. It writes files only when Request.Write is set,
 // and it copies an existing file to a sibling .sdf-bak before replacing bytes.
 func Run(req Request) (Result, error) {
 	if err := normalize(&req); err != nil {
 		return Result{}, err
 	}
+	if msg, ok := RemovedSupportError(req.Agent); ok {
+		return Result{}, errors.New(msg)
+	}
 	switch req.Agent {
 	case "claude-code":
 		return claude(req)
-	case "copilot", "copilot-cli":
-		return copilot(req)
 	case "codex":
 		return codex(req)
-	case "opencode":
-		return opencode(req)
 	case "qwen", "qwen-code":
 		return qwen(req)
 	case "pi":
 		return pi(req)
 	case "grok":
 		return grok(req)
-	case "gemini", "gemini-cli":
-		return gemini(req)
-	case "agy", "antigravity", "antigravity-cli":
-		return agy(req)
 	default:
-		return Result{}, fmt.Errorf("unknown agent %q (%s)", req.Agent, knownAgentsHint)
+		return Result{}, fmt.Errorf("unknown agent %q (%s)", req.Agent, knownAgentsHint())
 	}
 }
 
@@ -363,38 +331,6 @@ func hasOtelTable(text string) bool {
 	return err == nil && has
 }
 
-func opencode(req Request) (Result, error) {
-	path := filepath.Join(req.Home, ".config", "sdf", "opencode.env")
-	line := "export OTEL_EXPORTER_OTLP_ENDPOINT=" + shQuote(req.Endpoint.base()) + "\n"
-	var b strings.Builder
-	fmt.Fprintf(&b, "OpenCode v2 (@opencode/cli) exports traces and logs when OTEL_EXPORTER_OTLP_ENDPOINT is set.\n")
-	fmt.Fprintf(&b, "It does not export metrics. npm opencode-ai is v1, not this CLI.\n")
-	fmt.Fprintf(&b, "Checked against @opencode/cli 2.2.6 on 2026-11-10. v1's experimental.openTelemetry flag is not the v2 switch.\n\n")
-	b.WriteString(line)
-	b.WriteString("\nOpenCode reads the variable from the environment of the opencode process.\n")
-	fmt.Fprintf(&b, "--write saves %s. OpenCode does not load that file by itself; source it in the shell that starts opencode.\n", path)
-	if !req.Write {
-		b.WriteString("not written (pass --write)\n")
-		return Result{Text: b.String()}, nil
-	}
-	plugin := filepath.Join(req.Home, ".config", "opencode", "plugins", "sdf-session.js")
-	if err := checkAllWritable(path, plugin); err != nil {
-		return Result{}, err
-	}
-	status, err := writeBytes(path, []byte("# source this file before starting opencode\n"+line), req.Write)
-	if err != nil {
-		return Result{}, err
-	}
-	b.WriteString(status)
-	hookStatus, err := writeBytes(plugin, []byte(opencodePlugin(req.Endpoint.base()+"/v1/sessions")), req.Write)
-	if err != nil {
-		return Result{}, err
-	}
-	b.WriteString(hookStatus)
-	b.WriteString(hookTokenNoteFor(req.Endpoint))
-	return Result{Text: b.String(), Wrote: strings.HasPrefix(status, "wrote ") || strings.HasPrefix(hookStatus, "wrote ")}, nil
-}
-
 func pi(req Request) (Result, error) {
 	path := filepath.Join(req.ProjectDir, ".pi", "settings.json")
 	global := filepath.Join(req.Home, ".pi", "agent", "settings.json")
@@ -551,8 +487,8 @@ func grokGateWarning(gate, value string) string {
 // quoteEndpointLine shQuotes the value of a KEY=VALUE line whose key names
 // an OTLP endpoint, the one value built from --host and --port. checkEndpoint
 // already keeps the host inert; quoting the printed line as well matches the
-// files sdf writes (opencode.env, copilot.env) for a line meant to be pasted
-// into a shell. Constant values (1, otlp, http/json) are printed as they are.
+// files sdf writes for a line meant to be pasted into a shell. Constant
+// values (1, otlp, http/json) are printed as they are.
 func quoteEndpointLine(line string) string {
 	key, value, ok := strings.Cut(line, "=")
 	if !ok || !strings.HasSuffix(key, "_ENDPOINT") {
@@ -694,172 +630,6 @@ func piOtel(ep Endpoint) map[string]any {
 	}
 }
 
-func gemini(req Request) (Result, error) {
-	path := filepath.Join(req.Home, ".gemini", "settings.json")
-	var b strings.Builder
-	fmt.Fprintf(&b, "Gemini CLI telemetry is off until telemetry.enabled is true.\n")
-	fmt.Fprintf(&b, "It exports logs, metrics, and spans with session.id (spans carry gen_ai.conversation.id).\n")
-	fmt.Fprintf(&b, "Its default is grpc at http://localhost:4317, which sdf serve also accepts. This setup selects http on %s.\n", req.Endpoint.base())
-	fmt.Fprintf(&b, "logPrompts defaults to true in Gemini CLI. --write sets it to false unless %s already sets it.\n", path)
-	fmt.Fprintf(&b, "Precedence, lowest first: %s, a workspace .gemini/settings.json (only in a trusted folder), then %s.\n", path, geminiSystemSettings())
-	fmt.Fprintf(&b, "GEMINI_TELEMETRY_* overrides every file. OTEL_EXPORTER_OTLP_ENDPOINT overrides telemetry.otlpEndpoint when GEMINI_TELEMETRY_OTLP_ENDPOINT is unset.\n")
-	fmt.Fprintf(&b, "telemetry.outfile, when set, replaces the endpoint, and nothing reaches sdf.\n")
-	fmt.Fprintf(&b, "Docs: https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/telemetry.md\n\n")
-	fmt.Fprintf(&b, "export GEMINI_TELEMETRY_ENABLED=true\n")
-	fmt.Fprintf(&b, "export GEMINI_TELEMETRY_TARGET=local\n")
-	fmt.Fprintf(&b, "export GEMINI_TELEMETRY_OTLP_ENDPOINT=%s\n", shQuote(req.Endpoint.base()))
-	fmt.Fprintf(&b, "export GEMINI_TELEMETRY_OTLP_PROTOCOL=http\n")
-	fmt.Fprintf(&b, "export GEMINI_TELEMETRY_LOG_PROMPTS=false\n\n")
-	want := geminiTelemetry(req.Endpoint)
-	merge := func(root map[string]any) (bool, error) {
-		changed, err := mergeAnyMap(root, "telemetry", want)
-		if err != nil {
-			return false, err
-		}
-		telemetry := root["telemetry"].(map[string]any)
-		if _, ok := telemetry["logPrompts"]; !ok {
-			telemetry["logPrompts"] = false
-			changed = true
-		}
-		stopChanged, err := mergeStopHook(root, "AfterAgent", stopHookCommand("gemini"), stopHookTimeoutMS, "*", "sdf-decision-reminder")
-		if err != nil {
-			return false, err
-		}
-		return changed || stopChanged, nil
-	}
-	var warnings strings.Builder
-	if root, err := readJSON(path); err == nil {
-		if telemetry, ok := root["telemetry"].(map[string]any); ok {
-			for _, key := range []string{"target", "otlpEndpoint", "otlpProtocol"} {
-				if old, ok := telemetry[key]; ok && !jsonEqual(old, want[key]) {
-					fmt.Fprintf(&warnings, "warning: %s telemetry.%s %s -> %s\n", path, key, jsonText(old), jsonText(want[key]))
-				}
-			}
-			if lp, ok := telemetry["logPrompts"].(bool); ok && lp {
-				fmt.Fprintf(&warnings, "warning: %s sets telemetry.logPrompts=true, so prompt text is exported to sdf. sdf leaves an explicit choice alone; set it to false to keep prompts out.\n", path)
-			}
-			if outfile, ok := telemetry["outfile"].(string); ok && outfile != "" {
-				fmt.Fprintf(&warnings, "warning: %s sets telemetry.outfile=%s, which replaces the endpoint. Remove it to send to sdf.\n", path, outfile)
-			}
-		}
-	}
-	var status string
-	if req.Write {
-		var err error
-		status, err = mergeJSON(path, true, merge)
-		if err != nil {
-			return Result{}, err
-		}
-	} else {
-		shape := map[string]any{"telemetry": map[string]any{"logPrompts": false}, "hooks": true}
-		for key, value := range want {
-			shape["telemetry"].(map[string]any)[key] = value
-		}
-		status = previewJSON(path, merge, shape)
-	}
-	b.WriteString(status)
-	b.WriteString(warnings.String())
-	return Result{Text: b.String(), Wrote: strings.HasPrefix(status, "wrote ")}, nil
-}
-
-func jsonText(v any) string {
-	var buf bytes.Buffer
-	if err := encodeLeaf(&buf, v); err != nil {
-		return fmt.Sprint(v)
-	}
-	return buf.String()
-}
-
-func geminiTelemetry(ep Endpoint) map[string]any {
-	return map[string]any{
-		"enabled":      true,
-		"target":       "local",
-		"otlpEndpoint": ep.base(),
-		"otlpProtocol": "http",
-	}
-}
-
-// geminiSystemSettings is the system override file Gemini CLI loads after the
-// user and workspace files, so its telemetry keys win over both.
-// https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md
-func geminiSystemSettings() string {
-	if env := os.Getenv("GEMINI_CLI_SYSTEM_SETTINGS_PATH"); env != "" {
-		return env
-	}
-	switch runtime.GOOS {
-	case "darwin":
-		return "/Library/Application Support/GeminiCli/settings.json"
-	case "windows":
-		return `C:\ProgramData\gemini-cli\settings.json`
-	default:
-		return "/etc/gemini-cli/settings.json"
-	}
-}
-
-// geminiConflicts lists telemetry keys in path that would stop records from
-// reaching want.
-func geminiConflicts(path, want string) []string {
-	root, err := readJSON(path)
-	if err != nil {
-		return nil
-	}
-	telemetry, ok := root["telemetry"].(map[string]any)
-	if !ok {
-		return nil
-	}
-	var out []string
-	if v, ok := telemetry["enabled"]; ok && v != true {
-		out = append(out, "enabled="+jsonText(v))
-	}
-	if v, ok := telemetry["target"]; ok && v != "local" {
-		out = append(out, "target="+jsonText(v))
-	}
-	if v, ok := telemetry["otlpEndpoint"]; ok {
-		if s, _ := v.(string); !strings.Contains(s, want) {
-			out = append(out, "otlpEndpoint="+jsonText(v))
-		}
-	}
-	if v, ok := telemetry["otlpProtocol"]; ok && v != "http" {
-		out = append(out, "otlpProtocol="+jsonText(v))
-	}
-	if v, ok := telemetry["outfile"]; ok && v != "" {
-		out = append(out, "outfile="+jsonText(v))
-	}
-	return out
-}
-
-func geminiConfigured(req Request) string {
-	path := filepath.Join(req.Home, ".gemini", "settings.json")
-	want := req.Endpoint.base()
-	envHit := strings.Contains(os.Getenv("GEMINI_TELEMETRY_OTLP_ENDPOINT"), want)
-	fileHit := false
-	if root, err := readJSON(path); err == nil {
-		if telemetry, ok := root["telemetry"].(map[string]any); ok {
-			endpoint, _ := telemetry["otlpEndpoint"].(string)
-			enabled, _ := telemetry["enabled"].(bool)
-			fileHit = enabled && strings.Contains(endpoint, want)
-		}
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "gemini process env GEMINI_TELEMETRY_OTLP_ENDPOINT points at %s: %t; %s has telemetry enabled pointing at %s: %t\n", want, envHit, path, want, fileHit)
-	if os.Getenv("GEMINI_TELEMETRY_OTLP_ENDPOINT") == "" {
-		if otel := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"); otel != "" && !strings.Contains(otel, want) {
-			fmt.Fprintf(&b, "warning: OTEL_EXPORTER_OTLP_ENDPOINT=%s overrides telemetry.otlpEndpoint in every settings file, so gemini sends there, not to %s. Unset it or set GEMINI_TELEMETRY_OTLP_ENDPOINT=%s.\n", otel, want, want)
-		}
-	}
-	system := geminiSystemSettings()
-	if conflicts := geminiConflicts(system, want); len(conflicts) > 0 {
-		fmt.Fprintf(&b, "warning: system settings %s override %s and set telemetry %s. GEMINI_TELEMETRY_* env still wins over it.\n", system, path, strings.Join(conflicts, ", "))
-	}
-	workspace := filepath.Join(req.ProjectDir, ".gemini", "settings.json")
-	if workspace != path {
-		if conflicts := geminiConflicts(workspace, want); len(conflicts) > 0 {
-			fmt.Fprintf(&b, "warning: workspace settings %s set telemetry %s. They override %s only when this folder is trusted.\n", workspace, strings.Join(conflicts, ", "), path)
-		}
-	}
-	return b.String()
-}
-
 func runPiInstall(req Request) (string, error) {
 	if req.RunInstall != nil {
 		return req.RunInstall(context.Background())
@@ -962,27 +732,22 @@ func Configured(req Request) (string, error) {
 	if err := normalize(&req); err != nil {
 		return "", err
 	}
+	if msg, ok := RemovedSupportError(req.Agent); ok {
+		return "", errors.New(msg)
+	}
 	switch req.Agent {
 	case "claude-code":
 		return claudeConfigured(req), nil
-	case "copilot", "copilot-cli":
-		return copilotConfigured(req), nil
 	case "codex":
 		return codexConfigured(req), nil
-	case "opencode":
-		return opencodeConfigured(req), nil
 	case "qwen", "qwen-code":
 		return qwenConfigured(req), nil
 	case "pi":
 		return piConfigured(req), nil
 	case "grok":
 		return grokConfigured(req), nil
-	case "gemini", "gemini-cli":
-		return geminiConfigured(req), nil
-	case "agy", "antigravity", "antigravity-cli":
-		return agyConfigured(req), nil
 	default:
-		return "", fmt.Errorf("unknown agent %q (%s)", req.Agent, knownAgentsHint)
+		return "", fmt.Errorf("unknown agent %q (%s)", req.Agent, knownAgentsHint())
 	}
 }
 
@@ -1001,11 +766,6 @@ func codexConfigured(req Request) string {
 	body, err := os.ReadFile(path)
 	hit := err == nil && strings.Contains(string(body), req.Endpoint.base()) && hasOtelTable(string(body))
 	return fmt.Sprintf("codex %s has [otel] pointing at %s: %t\n", path, req.Endpoint.base(), hit)
-}
-
-func opencodeConfigured(req Request) string {
-	hit := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") == req.Endpoint.base()
-	return fmt.Sprintf("opencode process env OTEL_EXPORTER_OTLP_ENDPOINT=%s: %t\n", req.Endpoint.base(), hit)
 }
 
 func piConfigured(req Request) string {

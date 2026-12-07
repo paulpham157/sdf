@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/paulpham157/sdf/internal/record"
@@ -19,8 +20,8 @@ func TestParseStoreContent(t *testing.T) {
 			t.Fatalf("%q: %+v %v", all, spec, err)
 		}
 	}
-	spec, err := parseStoreContent("qwen, claude ,copilot-cli")
-	if err != nil || spec.describe() != "claude-code, copilot-cli, qwen-code" {
+	spec, err := parseStoreContent("qwen, claude ,pi")
+	if err != nil || spec.describe() != "claude-code, pi, qwen-code" {
 		t.Fatalf("%+v %v", spec, err)
 	}
 	keep := spec.keep()
@@ -38,6 +39,12 @@ func TestParseStoreContent(t *testing.T) {
 	}
 	if _, err := parseStoreContent("grok-cli"); err == nil {
 		t.Fatal("old name accepted as a flag")
+	}
+	for _, name := range []string{"copilot", "copilot-cli", "opencode", "gemini", "gemini-cli", "agy", "antigravity"} {
+		_, err := parseStoreContent(name)
+		if err == nil || !strings.Contains(err.Error(), "was removed in this release") {
+			t.Fatalf("%s: %v", name, err)
+		}
 	}
 	spec, err = parseStoreContent("grok")
 	if err != nil || spec.describe() != "grok" {

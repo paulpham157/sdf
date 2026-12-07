@@ -27,6 +27,15 @@ func writeFileMode(t *testing.T, path, body string, mode os.FileMode) {
 	}
 }
 
+func mustReadString(t *testing.T, path string) string {
+	t.Helper()
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
 func assertUntouched(t *testing.T, path, body string) {
 	t.Helper()
 	if got := mustReadString(t, path); got != body {
@@ -43,11 +52,10 @@ func TestReadOnlySettingsAreRefused(t *testing.T) {
 		agent string
 		file  func(home string) string
 	}{
-		{"gemini", func(h string) string { return filepath.Join(h, ".gemini", "settings.json") }},
+		{"qwen", func(h string) string { return filepath.Join(h, ".qwen", "settings.json") }},
 		{"claude-code", func(h string) string { return filepath.Join(h, ".claude", "settings.json") }},
 		{"pi", func(h string) string { return filepath.Join(h, ".pi", "settings.json") }},
 		{"codex", func(h string) string { return filepath.Join(h, ".codex", "config.toml") }},
-		{"opencode", func(h string) string { return filepath.Join(h, ".config", "sdf", "opencode.env") }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.agent, func(t *testing.T) {
@@ -56,9 +64,6 @@ func TestReadOnlySettingsAreRefused(t *testing.T) {
 			body := "{}\n"
 			if tc.agent == "codex" {
 				body = "model = \"o3\"\n"
-			}
-			if tc.agent == "opencode" {
-				body = "# old\n"
 			}
 			writeFileMode(t, path, body, 0o400)
 			req := Request{Agent: tc.agent, Home: home, ProjectDir: home, CodexHome: filepath.Join(home, ".codex"), Write: true, Endpoint: endpoint()}
@@ -88,19 +93,6 @@ func TestReadOnlySecondFileLeavesTheFirstAlone(t *testing.T) {
 		assertUntouched(t, settings, "{}\n")
 		assertUntouched(t, ext, "// old\n")
 	})
-	t.Run("opencode plugin", func(t *testing.T) {
-		home := t.TempDir()
-		plugin := filepath.Join(home, ".config", "opencode", "plugins", "sdf-session.js")
-		writeFileMode(t, plugin, "// old\n", 0o400)
-		_, err := Run(Request{Agent: "opencode", Home: home, ProjectDir: home, Write: true, Endpoint: endpoint()})
-		if err == nil || !strings.Contains(err.Error(), "read-only") {
-			t.Fatal(err)
-		}
-		if _, err := os.Stat(filepath.Join(home, ".config", "sdf", "opencode.env")); !os.IsNotExist(err) {
-			t.Fatal("opencode.env written before the plugin was refused")
-		}
-		assertUntouched(t, plugin, "// old\n")
-	})
 	t.Run("codex hooks.json", func(t *testing.T) {
 		home := t.TempDir()
 		config := filepath.Join(home, ".codex", "config.toml")
@@ -121,11 +113,11 @@ func TestUnwritableForThisUserIsRefused(t *testing.T) {
 		t.Skip("root can open any file for writing; the read-only tests cover root")
 	}
 	home := t.TempDir()
-	path := filepath.Join(home, ".gemini", "settings.json")
+	path := filepath.Join(home, ".qwen", "settings.json")
 	// Group and other may write, the owner may not: the mode-bit check
 	// passes, and the write-only open is what refuses it.
 	writeFileMode(t, path, "{}\n", 0o466)
-	_, err := Run(geminiRequest(home, true))
+	_, err := Run(qwenRequest(home, true))
 	if err == nil || !strings.Contains(err.Error(), "not writable") {
 		t.Fatal(err)
 	}
@@ -135,19 +127,19 @@ func TestUnwritableForThisUserIsRefused(t *testing.T) {
 func TestDanglingSymlinkCreatesItsTarget(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	dotfiles := filepath.Join(home, "dotfiles", "gemini")
+	dotfiles := filepath.Join(home, "dotfiles", "qwen")
 	if err := os.MkdirAll(dotfiles, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(home, ".gemini", "settings.json")
+	path := filepath.Join(home, ".qwen", "settings.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	// Relative, like GNU stow makes them, and the target does not exist yet.
-	if err := os.Symlink(filepath.Join("..", "dotfiles", "gemini", "settings.json"), path); err != nil {
+	if err := os.Symlink(filepath.Join("..", "dotfiles", "qwen", "settings.json"), path); err != nil {
 		t.Fatal(err)
 	}
-	res, err := Run(geminiRequest(home, true))
+	res, err := Run(qwenRequest(home, true))
 	if err != nil || !res.Wrote {
 		t.Fatal(err, res.Text)
 	}
@@ -198,12 +190,13 @@ func TestCodexConfigWriteIsAtomicAndCleansUp(t *testing.T) {
 
 func TestHardLinkIsReported(t *testing.T) {
 	home := t.TempDir()
-	path := writeGeminiSettings(t, home, `{"theme":"x"}`, 0o600)
+	path := filepath.Join(home, ".claude", "settings.json")
+	writeFileMode(t, path, `{"theme":"x"}`, 0o600)
 	other := filepath.Join(home, "linked.json")
 	if err := os.Link(path, other); err != nil {
 		t.Skip("hard links unsupported:", err)
 	}
-	res, err := Run(geminiRequest(home, true))
+	res, err := Run(Request{Agent: "claude-code", Home: home, Write: true, Endpoint: endpoint()})
 	if err != nil || !strings.Contains(res.Text, "had 2 hard links") {
 		t.Fatal(err, res.Text)
 	}
@@ -214,14 +207,6 @@ func TestHardLinkIsReported(t *testing.T) {
 
 func TestDryRunsShowOnlyManagedKeys(t *testing.T) {
 	const secret = "sk-SECRET-123"
-	t.Run("gemini", func(t *testing.T) {
-		home := t.TempDir()
-		writeGeminiSettings(t, home, `{"mcpServers":{"gh":{"env":{"GITHUB_TOKEN":"`+secret+`"}}},"telemetry":{"otlpHeaders":{"Authorization":"`+secret+`"}}}`, 0o600)
-		res, err := Run(geminiRequest(home, false))
-		if err != nil || strings.Contains(res.Text, secret) || strings.Contains(res.Text, "otlpHeaders") || !strings.Contains(res.Text, `"otlpEndpoint": "http://127.0.0.1:4318"`) {
-			t.Fatal(err, res.Text)
-		}
-	})
 	t.Run("claude-code", func(t *testing.T) {
 		home := t.TempDir()
 		writeFileMode(t, filepath.Join(home, ".claude", "settings.json"), `{"env":{"ANTHROPIC_API_KEY":"`+secret+`"},"apiKeyHelper":"`+secret+`"}`, 0o600)

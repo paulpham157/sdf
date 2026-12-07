@@ -87,7 +87,7 @@ func TestConfigFromEnv(t *testing.T) {
 
 func TestParseArgs(t *testing.T) {
 	t.Setenv("SDF_RECALL_NO_INSTALL", "")
-	opt, mode, err := ParseArgs([]string{"--agents", "opencode,claude-code", "--k", "3", "--json"}, Options{Install: true})
+	opt, mode, err := ParseArgs([]string{"--agents", "pi,claude-code", "--k", "3", "--json"}, Options{Install: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestParseArgs(t *testing.T) {
 	if _, _, err := ParseArgs([]string{"--parallel", "0"}, Options{}); err == nil {
 		t.Fatal("parallel 0")
 	}
-	if _, _, err := ParseArgs([]string{"--merge", "a.json", "--agents", "opencode"}, Options{}); err == nil {
+	if _, _, err := ParseArgs([]string{"--merge", "a.json", "--agents", "pi"}, Options{}); err == nil {
 		t.Fatal("merge with agents")
 	}
 	opt, _, err = ParseArgs(nil, Options{})
@@ -130,39 +130,14 @@ func TestParseArgs(t *testing.T) {
 	}
 }
 
-func TestGeminiIsNotExecuted(t *testing.T) {
-	called := false
-	rep, err := Run(context.Background(), Options{
+func TestRemovedRecallAgentIsRejected(t *testing.T) {
+	_, err := Run(context.Background(), Options{
 		Agents: []string{"gemini"},
 		Key:    testKey,
 		K:      1,
-		LookPath: func(string) (string, error) {
-			called = true
-			return "", errors.New("called")
-		},
 	})
-	if err != nil {
+	if err == nil || !strings.Contains(err.Error(), "unknown agent") || !strings.Contains(err.Error(), "gemini") {
 		t.Fatal(err)
-	}
-	if called {
-		t.Fatal("looked up a binary")
-	}
-	if len(rep.Agents) != 1 || rep.Agents[0].Status != statusUnsupported {
-		t.Fatalf("%+v", rep.Agents)
-	}
-	if !strings.Contains(rep.Agents[0].Reason, "generateContent") || !strings.Contains(rep.Agents[0].Reason, "404") {
-		t.Fatal(rep.Agents[0].Reason)
-	}
-	text := rep.Markdown()
-	body, err := rep.JSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(text+body, testKey) {
-		t.Fatal("key in report")
-	}
-	if !strings.Contains(text, "unsupported") || !strings.Contains(body, `"status": "unsupported"`) {
-		t.Fatal(text)
 	}
 }
 
@@ -557,7 +532,7 @@ func TestRunTimeoutIsReported(t *testing.T) {
 	}))
 	t.Cleanup(upstream.Close)
 	rep, err := Run(context.Background(), Options{
-		Agents:        []string{"opencode"},
+		Agents:        []string{"pi"},
 		FixtureNames:  []string{"decide-commit"},
 		K:             1,
 		Key:           testKey,
@@ -641,10 +616,7 @@ func TestInstallIsOptInAndPinned(t *testing.T) {
 	saw := false
 	for _, a := range registry() {
 		ignore := a.IgnoreInstallScripts()
-		if a.ID() == "opencode" && ignore {
-			t.Fatal("opencode must run its postinstall")
-		}
-		if a.ID() != "opencode" && !ignore {
+		if !ignore {
 			t.Fatalf("%s must ignore scripts", a.ID())
 		}
 		for _, argv := range a.InstallCommands() {
@@ -680,16 +652,13 @@ func TestInstallEnvAllowlistAndPiHome(t *testing.T) {
 	t.Setenv("NODE_AUTH_TOKEN", "node-auth-secret")
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:9")
 	prefix := t.TempDir()
-	var sawOpen, sawPi bool
+	var sawPi bool
 	for _, a := range registry() {
 		for _, argv := range a.InstallCommands() {
 			home := prefix
 			if argv[0] == "pi" {
 				sawPi = true
 				home = piInstallHome(prefix)
-			}
-			if a.ID() == "opencode" {
-				sawOpen = true
 			}
 			env := installEnv(a.IgnoreInstallScripts(), home, prefix)
 			blob := strings.Join(env, "\n")
@@ -707,8 +676,8 @@ func TestInstallEnvAllowlistAndPiHome(t *testing.T) {
 			}
 		}
 	}
-	if !sawOpen || !sawPi {
-		t.Fatal(sawOpen, sawPi)
+	if !sawPi {
+		t.Fatal("pi install was not seen")
 	}
 	toolHome := t.TempDir()
 	b := strings.Join(buildEnv("provider-key", toolHome, filepath.Join(toolHome, "gitconfig")), "\n")
@@ -917,7 +886,7 @@ func TestProxyStreamsAndStops(t *testing.T) {
 	}
 }
 
-func TestProxyRewritesCopilotModelAndListsModels(t *testing.T) {
+func TestProxyListsTheConfiguredModel(t *testing.T) {
 	var gotModel string
 	var upstreamCalls int
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -952,10 +921,10 @@ func TestProxyRewritesCopilotModelAndListsModels(t *testing.T) {
 	}
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != 200 || !bytes.Contains(b, []byte(defaultModel)) || !bytes.Contains(b, []byte(copilotModelAlias)) {
+	if resp.StatusCode != 200 || !bytes.Contains(b, []byte(defaultModel)) {
 		t.Fatalf("models %d %s", resp.StatusCode, b)
 	}
-	resp, err = proxyDo(t, p, http.MethodPost, base+"/chat/completions", `{"model":"tokenrouter/recall","stream":false}`)
+	resp, err = proxyDo(t, p, http.MethodPost, base+"/chat/completions", `{"model":"`+defaultModel+`","stream":false}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1000,8 +969,8 @@ func TestMergePoolsRuns(t *testing.T) {
 			Schema: schemaLive,
 			Model:  defaultModel,
 			Agents: []AgentReport{{
-				ID:       "opencode",
-				Name:     "OpenCode",
+				ID:       "pi",
+				Name:     "Pi",
 				Protocol: "openai-chat",
 				Status:   statusMeasured,
 				Scenarios: []ScenarioReport{{
@@ -1054,7 +1023,7 @@ func TestStderrTailDropsNodeNoise(t *testing.T) {
 	t.Cleanup(upstream.Close)
 	out := t.TempDir()
 	rep, err := Run(context.Background(), Options{
-		Agents:        []string{"opencode"},
+		Agents:        []string{"pi"},
 		FixtureNames:  []string{"decide-commit"},
 		K:             1,
 		Key:           testKey,
@@ -1081,7 +1050,7 @@ func TestStderrTailDropsNodeNoise(t *testing.T) {
 	if !strings.Contains(msg, "late-error-marker") || strings.Contains(msg, "ExperimentalWarning") || strings.Contains(msg, testKey) {
 		t.Fatal(msg)
 	}
-	logPath := filepath.Join(out, "opencode", "decide-commit", "run-1.log")
+	logPath := filepath.Join(out, "pi", "decide-commit", "run-1.log")
 	b, err := os.ReadFile(logPath)
 	if err != nil {
 		t.Fatal(err)
@@ -1126,7 +1095,7 @@ func TestScriptedAgentsScoreDecideCommit(t *testing.T) {
 	t.Cleanup(upstream.Close)
 
 	rep, err := Run(context.Background(), Options{
-		Agents:        []string{"opencode", "claude-code"},
+		Agents:        []string{"pi", "claude-code"},
 		FixtureNames:  []string{"decide-commit"},
 		K:             1,
 		Parallel:      2,
@@ -1198,7 +1167,7 @@ func TestFailedRunIsNotAMiss(t *testing.T) {
 	}))
 	t.Cleanup(upstream.Close)
 	rep, err := Run(context.Background(), Options{
-		Agents:        []string{"opencode"},
+		Agents:        []string{"pi"},
 		FixtureNames:  []string{"decide-commit"},
 		K:             1,
 		Key:           testKey,
@@ -1369,7 +1338,7 @@ func stubLook(t *testing.T) func(string) (string, error) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	for _, name := range []string{"opencode", "pi", "qwen", "grok", "copilot", "codex", "claude"} {
+	for _, name := range []string{"pi", "qwen", "grok", "codex", "claude"} {
 		if err := os.Symlink(exe, filepath.Join(dir, name)); err != nil {
 			t.Fatal(err)
 		}

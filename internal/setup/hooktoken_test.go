@@ -155,7 +155,7 @@ func TestGitHookSendsTheReceiverTokenFromTheEnvironment(t *testing.T) {
 	}
 }
 
-// The Pi extension and the OpenCode plugin read the token the same way. node
+// The Pi extension reads the token this way. node
 // runs the generated module with fetch replaced, when node is installed.
 func TestJSHooksSendTheReceiverToken(t *testing.T) {
 	node, err := exec.LookPath("node")
@@ -283,7 +283,6 @@ func TestHooksNeverSendTheTokenToANonLoopbackHost(t *testing.T) {
 		"claude-code": claudeHooks(remote)["SessionStart"],
 		"codex":       codexHookCommands(remote)["SessionStart"],
 		"grok":        grokHooks(remote),
-		"opencode":    opencodePlugin(remote),
 		"pi":          piExtension(remote),
 	} {
 		if strings.Contains(text, "SDF_OTLP_TOKEN") || strings.Contains(text, "Bearer") {
@@ -294,7 +293,6 @@ func TestHooksNeverSendTheTokenToANonLoopbackHost(t *testing.T) {
 	for name, text := range map[string]string{
 		"claude-code": claudeHooks(local)["SessionStart"],
 		"grok":        grokHooks(local),
-		"opencode":    opencodePlugin(local),
 		"pi":          piExtension(local),
 	} {
 		if !strings.Contains(text, "SDF_OTLP_TOKEN_FILE") {

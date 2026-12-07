@@ -8,16 +8,14 @@ import (
 	"strings"
 )
 
-// The --host and --port values end up inside files other programs run: a
-// shell snippet the user sources (opencode.env), shell commands in agent hook
-// settings (Claude Code, Codex), a TOML string (Codex config.toml), and
-// JavaScript string literals (OpenCode plugin, Pi extension). checkEndpoint
-// keeps them to characters that are inert in all of those, and shQuote
-// quotes what is written for a shell. Git hooks already accept only a
+// The --host and --port values end up inside files other programs run:
+// shell commands in agent hook settings (Claude Code, Codex), a TOML string
+// (Codex config.toml), and JavaScript string literals (the Pi extension).
+// checkEndpoint keeps them to characters that are inert in all of those, and
+// shQuote quotes what is written for a shell. Git hooks already accept only a
 // loopback host (hookLogsURL).
 //
-// Every agent, Copilot CLI included, uses these two; there is no per-agent
-// copy.
+// Every supported agent uses these two; there is no per-agent copy.
 
 // hostNamePattern is an RFC 1123 host name: dot-separated labels of letters,
 // digits, and inner hyphens.

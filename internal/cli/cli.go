@@ -1448,7 +1448,7 @@ func cmdPrices(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-const initUsage = "usage: sdf init [--check] [--host HOST] [--port PORT] [--grpc-port PORT] [--git-hooks | --uninstall-git-hooks] [--db PATH] [--git-template [--set-template-dir] | --uninstall-git-template [--unset-template-dir]] [claude-code|codex|opencode|pi|qwen|grok|gemini|copilot] [--write] [--global] [--install]"
+const initUsage = "usage: sdf init [--check] [--host HOST] [--port PORT] [--grpc-port PORT] [--git-hooks | --uninstall-git-hooks] [--db PATH] [--git-template [--set-template-dir] | --uninstall-git-template [--unset-template-dir]] [claude-code|codex|pi|qwen|grok] [--write] [--global] [--install]"
 
 func cmdInit(args []string, stdout, stderr io.Writer) int {
 	host := "127.0.0.1"
@@ -1546,13 +1546,21 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 				return 2
 			}
 			grpcPort = n
-		case arg == "claude-code" || arg == "codex" || arg == "opencode" || arg == "pi" || arg == "qwen" || arg == "qwen-code" || arg == "grok" || arg == "gemini" || arg == "gemini-cli" || arg == "copilot" || arg == "copilot-cli" || arg == "agy" || arg == "antigravity" || arg == "antigravity-cli":
+		case arg == "claude-code" || arg == "codex" || arg == "pi" || arg == "qwen" || arg == "qwen-code" || arg == "grok":
 			if agent != "" {
 				fmt.Fprintf(stderr, "sdf init: extra agent %s\n", arg)
 				return 2
 			}
 			agent = arg
 		case !strings.HasPrefix(arg, "-"):
+			if msg, ok := setup.RemovedSupportError(arg); ok {
+				fmt.Fprintf(stderr, "sdf init %s: %s\n", arg, msg)
+				return 2
+			}
+			if agent != "" {
+				fmt.Fprintf(stderr, "sdf init: extra agent %s\n", arg)
+				return 2
+			}
 			fmt.Fprintln(stderr, unknownAgentMessage(arg))
 			return 2
 		default:

@@ -43,7 +43,7 @@ func TestTopHelpListsEveryCommandWithADescription(t *testing.T) {
 				t.Fatalf("%v: %s has no description line\n%s", args, name, out.stdout)
 			}
 		}
-		for _, agent := range []string{"claude-code", "codex", "opencode", "pi", "qwen", "grok", "gemini", "copilot"} {
+		for _, agent := range []string{"claude-code", "codex", "pi", "qwen", "grok"} {
 			if !strings.Contains(out.stdout, agent) {
 				t.Fatalf("%v: agent %s missing\n%s", args, agent, out.stdout)
 			}

@@ -11,12 +11,12 @@ import (
 	"github.com/paulpham157/sdf/internal/record"
 )
 
-// toolSpan is an OpenCode Tool.execute span, the shape of the deep chain in
+// toolSpan is a Pi execute_tool span, the shape of the deep chain in
 // internal/ui's TestSessionPageRendersDeepSpanTrees.
 func toolSpan(id string, parent string, start int) record.Record {
 	rec := record.Record{
-		Signal: "traces", ServiceName: record.Str("opencode"), SessionID: record.Str("ses-deep"),
-		Name: record.Str("Tool.execute"), SpanID: record.Str(id),
+		Signal: "traces", ServiceName: record.Str("pi"), SessionID: record.Str("ses-deep"),
+		Name: record.Str("execute_tool read"), SpanID: record.Str(id),
 		StartUnixNano: record.Int64(int64(start) * 1_000_000), EndUnixNano: record.Int64(int64(start+1) * 1_000_000),
 		StatusCode: "OK",
 		Attributes: map[string]any{"gen_ai.tool.name": "read", "gen_ai.tool.call.id": id},

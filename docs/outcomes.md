@@ -51,7 +51,7 @@ attributed to another session, is not given out by the heuristic.
 it is the checkout used for a hook or trailer link when you pass it. If it
 disagrees with a directory the agent did export, the session stays unlinked.
 
-Without the git hooks, Codex and OpenCode do not export a working directory
+Without the git hooks, Codex does not export a working directory
 or a commit SHA on the signals this receiver stores, so those sessions stay
 unlinked unless you pass `--repo` and the time window contains one commit.
 Grok Build's telemetry has none either, and Grok ignores

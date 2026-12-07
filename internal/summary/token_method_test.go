@@ -9,16 +9,16 @@ import (
 
 // Since #191 a cumulative token series adds up the latest point of each
 // process run. The method text must say so, not "keeps its latest point".
-func TestGeminiCumulativeTokenMethodNamesEachProcessRun(t *testing.T) {
+func TestClaudeCumulativeTokenMethodNamesEachProcessRun(t *testing.T) {
 	session := "s"
 	var recs []record.Record
 	for i, p := range []struct {
 		value       float64
 		start, when int64
 	}{{1000, 1, 10}, {500, 30, 40}} {
-		rec := metric("gemini_cli.token.usage", p.value, &session, "cumulative", "sum", map[string]any{"type": "input"}, p.when, int64(i+1), "")
+		rec := metric(claudeTokenMetric, p.value, &session, "cumulative", "sum", map[string]any{"type": "input"}, p.when, int64(i+1), "")
 		rec.StartUnixNano = record.Int64(p.start)
-		rec.Resource = map[string]any{"service.name": "gemini-cli"}
+		rec.Resource = map[string]any{"service.name": "claude-code"}
 		recs = append(recs, rec)
 	}
 	sessions := Summarize(recs, false).Sessions

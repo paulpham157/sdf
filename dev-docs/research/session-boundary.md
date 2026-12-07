@@ -3,8 +3,8 @@
 Checked 2026-11-14. None of the four agents exports both edges of a session as
 OTLP, so a collector that wants an explicit open and close has to get them
 from a hook or a plugin. The id the collector already keys on differs per
-agent ([docs/agents.md](../../docs/agents.md)): `session.id` for Claude Code and
-OpenCode, `conversation.id` for Codex, `pi.session.id` for Pi.
+agent ([docs/agents.md](../../docs/agents.md)): `session.id` for Claude Code,
+`conversation.id` for Codex, `pi.session.id` for Pi.
 
 ## Claude Code
 
@@ -60,38 +60,6 @@ its `session_id` matches `conversation.id`; on a descendant it does not, so a
 collector that keyed on it would open a session the exported spans never
 join.
 
-## OpenCode
-
-OpenCode has no hook events. A plugin subscribes to the server event bus
-([Plugins](https://opencode.ai/docs/plugins/)). The events are declared in
-`packages/schema/src/session-event.ts` at `f6e0c2d0` (2026-11-13), and the
-plugin context exposes the stream as `ctx.event.subscribe`
-(`packages/plugin/src/promise/plugin.ts`).
-
-Open is `session.created`, whose payload carries `sessionID`. Nothing marks
-the close. `session.deleted` fires when a session is deleted and the
-`session.execution.*` events mark one run, not the session ending.
-`session.status` going `idle` happens between turns. `global.disposed` is
-declared in `packages/schema/src/server-event.ts` and published nowhere, so a
-process exit emits nothing either.
-
-`sessionID` is the OTLP id. It is branded to start with `ses`
-(`packages/schema/src/session-id.ts`), `SessionRunner.drain` stamps
-`session.id` from it (`packages/core/src/session/runner/llm.ts`), and
-`Tool.execute` sets the same attribute (`packages/core/src/tool.ts`).
-
-The public stream at `/api/event` drops events when a consumer falls behind
-or disconnects (`packages/protocol/src/groups/event.ts`). A plugin on the
-in-process bus does not (`packages/core/src/bus.ts`).
-
-Plugins load from `.opencode/plugins/` and `~/.config/opencode/plugins/`, or
-from the `plugins` array in `opencode.jsonc`. A V2 plugin is a default export
-with an `id` and `setup`; a V1 named export is refused at load. The plugin's
-`setup` iterates `ctx.event.subscribe({ types: ["session.created"] })`, an
-async iterable, and posts the event's `data.sessionID` to `127.0.0.1:4318`. There is no
-event to post for the close, and the cleanup function `setup` may return only
-runs when the plugin is unloaded.
-
 ## Pi
 
 Pi's own CLI exports no OTLP. The events are in
@@ -126,17 +94,17 @@ which is why the git hook in [docs/receiver.md](../../docs/receiver.md) reads th
 session id from the environment instead of from telemetry.
 
 A session that crashes or is killed never emits its end event. `SessionEnd`
-and `session_shutdown` run only when the process shuts down on its own, and
-OpenCode has no end event to lose. The collector is left with an open session
+and `session_shutdown` run only when the process shuts down on its own.
+The collector is left with an open session
 and has to keep inferring the close from the last record.
 
 `SessionEnd` also cannot talk to the model. The reminder to record a
 decision uses the Stop gate instead (`sdf hook stop`, installed by
-`sdf init` where that agent already has a config writer): Claude Code and
-Codex and Qwen and Grok `Stop`, Gemini `AfterAgent`, Pi
-`agent_before_settle`. It runs at most once per session, and only when the
+`sdf init` where that agent already has a config writer): Claude Code,
+Codex, Qwen, and Grok `Stop`, and Pi `agent_before_settle`. It runs at most
+once per session, and only when the
 session has an `sdf.git.commit` that is not tied to a recorded decision.
-OpenCode has no such gate, so it still depends on the skill. A crash or a
+A crash or a
 kill still skips the reminder, because the Stop hook never runs.
 
 A hook the user declines to trust never runs. Codex stores that decision as a

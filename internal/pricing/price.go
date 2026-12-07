@@ -14,9 +14,12 @@ import (
 // Usage is the token total a summary already reduced.
 // Source is the summary's tokens_source string. The counts must already
 // follow that agent's de-dup rule (Codex response.completed takes a max for
-// the prefix; OpenCode sums per-request counts; Pi sums per-turn input and
+// the prefix; Pi sums per-turn input and
 // output and drops cache and reasoning).
 type Usage struct {
+	// Tool is the summary's tool name (claude-code, codex, pi, qwen-code, grok, or unknown).
+	// Pi pricing rules run only when this is "pi".
+	Tool   string
 	Models []string
 	Tokens map[string]float64
 	Source string
@@ -140,7 +143,7 @@ func Price(cat *Catalog, usage Usage) Cost {
 	if len(usage.Requests) > 0 {
 		return priceRequests(out, match.Model, usage)
 	}
-	out = priceTokens(out, match.Model, usage.Source, usage.Tokens, false)
+	out = priceTokens(out, match.Model, usage.Tool, usage.Source, usage.Tokens, false)
 	if out.Status == "unknown" && usage.RequestSkipReason != "" {
 		if out.Reason != "" {
 			out.Reason = out.Reason + "; " + usage.RequestSkipReason
@@ -169,7 +172,7 @@ func priceRequests(out Cost, model *Model, usage Usage) Cost {
 		if len(req) == 0 {
 			continue
 		}
-		part := priceTokens(out, model, usage.Source, req, true)
+		part := priceTokens(out, model, usage.Tool, usage.Source, req, true)
 		if part.Status != "known" {
 			if len(usage.Requests) > 1 && part.Reason != "" {
 				part.Reason = fmt.Sprintf("request %d: %s", i+1, part.Reason)
@@ -223,7 +226,7 @@ func priceRequests(out Cost, model *Model, usage Usage) Cost {
 		}
 	}
 	if priced == 0 {
-		return priceTokens(out, model, usage.Source, usage.Tokens, false)
+		return priceTokens(out, model, usage.Tool, usage.Source, usage.Tokens, false)
 	}
 	text, ok := decimalString(&total)
 	if !ok {
@@ -266,9 +269,9 @@ func priceRequests(out Cost, model *Model, usage Usage) Cost {
 	return out
 }
 
-func priceTokens(out Cost, model *Model, source string, tokens map[string]float64, singleRequest bool) Cost {
+func priceTokens(out Cost, model *Model, tool, source string, tokens map[string]float64, singleRequest bool) Cost {
 	out.Components = nil
-	buckets, method, reason := bucketsFor(source, tokens)
+	buckets, method, reason := bucketsFor(tool, source, tokens)
 	if reason != "" {
 		out.Status = "unknown"
 		out.Reason = reason
@@ -429,7 +432,7 @@ func feeNote(model *Model) string {
 	return "token prices only; catalog also lists " + strings.Join(names, ", ") + ", which were not added because those units are not in the token totals"
 }
 
-func bucketsFor(source string, tokens map[string]float64) ([]bucket, string, string) {
+func bucketsFor(tool, source string, tokens map[string]float64) ([]bucket, string, string) {
 	switch source {
 	case "metrics claude_code.token.usage":
 		return disjoint(tokens, map[string]bucketSpec{
@@ -461,9 +464,10 @@ func bucketsFor(source string, tokens map[string]float64) ([]bucket, string, str
 			"output_token_count":      "output",
 			"reasoning_token_count":   "reasoning",
 		}, "", "Codex response.completed counts are per Responses API call (the summary sums them and prices each call on its own). cached and cache_write are subtracted from input; reasoning is subtracted from output")
-	case "traces SessionStep.attempt":
-		return openCodeBuckets(tokens)
 	case "traces " + genai.OperationChat, "metrics " + genai.MetricClientTokenUsage:
+		if tool != "pi" {
+			return nil, "", fmt.Sprintf("no pricing rule for token source %q (Pi rule, tool is %q)", source, tool)
+		}
 		return piBuckets(source, tokens)
 	case "metrics grok_code.token.usage":
 		return codexBuckets(tokens, map[string]string{
@@ -532,112 +536,6 @@ func codexBuckets(tokens map[string]float64, names map[string]string, ignore str
 			return nil, "", err.Error()
 		}
 		values[label] = amount
-	}
-	return overlapBuckets(values, method)
-}
-
-// IsModalityUsage reports whether label (a gen_ai.usage.* key without the
-// prefix) is a per-modality breakdown such as text.input_tokens. It forwards
-// to genai.IsModalityUsage, where the modality allowlist now lives.
-//
-// It stays here only so internal/summary does not change while the fix for
-// issue #200 (which rewrites that code) is in flight; call
-// genai.IsModalityUsage directly once that lands.
-func IsModalityUsage(label string) bool {
-	return genai.IsModalityUsage(label)
-}
-
-// renamedUsage marks OpenCode token keys that GenAI semconv renamed. When one
-// of them shares a bucket with other keys, every key in that bucket is the
-// same quantity under an old and a new name, so the largest count is priced.
-var renamedUsage = map[string]bool{
-	genai.UsageLabelCacheCreationInputTokens:           true,
-	genai.UsageLabelCacheCreationInputTokensUnderscore: true,
-	genai.UsageLabelReasoningOutputTokens:              true,
-}
-
-func openCodeBuckets(tokens map[string]float64) ([]bucket, string, string) {
-	// gen_ai.usage.cache_read.input_tokens is the OpenTelemetry name for cache
-	// reads included in input tokens. The summary has already summed the
-	// per-request counts across SessionStep.attempt spans (issue #200), and
-	// has already folded
-	// gen_ai.usage.cache_creation.input_tokens (renamed to
-	// cache_write.input_tokens in GenAI semconv v0.1.0) and reasoning_tokens
-	// into the v0.1.0 names. The old names stay here as a defensive fallback,
-	// so a caller that did not fold them still gets a price rather than
-	// unknown.
-	aliases := map[string]string{
-		genai.UsageLabelInputTokens:                        "input",
-		genai.UsageLabelOutputTokens:                       "output",
-		genai.UsageLabelCacheReadInputTokens:               "cache_read",
-		genai.UsageLabelCacheReadInputTokensUnderscore:     "cache_read",
-		genai.UsageLabelCacheWriteInputTokens:              "cache_write",
-		genai.UsageLabelCacheWriteInputTokensUnderscore:    "cache_write",
-		genai.UsageLabelCacheCreationInputTokens:           "cache_write",
-		genai.UsageLabelCacheCreationInputTokensUnderscore: "cache_write",
-		genai.UsageLabelReasoningOutputTokens:              "reasoning",
-		genai.UsageLabelReasoningTokens:                    "reasoning",
-	}
-	var keys []string
-	for key := range tokens {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	groups := map[string][]string{}
-	var informational []string
-	for _, key := range keys {
-		// A breakdown with a modality genai does not recognize is not
-		// informational; it falls through to the alias lookup and leaves
-		// the cost unknown rather than being skipped.
-		if genai.IsModalityUsage(key) {
-			informational = append(informational, key)
-			continue
-		}
-		label, ok := aliases[key]
-		if !ok {
-			return nil, "", fmt.Sprintf("token key %q is not part of the OpenCode pricing rule", key)
-		}
-		groups[label] = append(groups[label], key)
-	}
-	values := map[string]*big.Rat{}
-	var labels []string
-	for label := range groups {
-		labels = append(labels, label)
-	}
-	sort.Strings(labels)
-	for _, label := range labels {
-		group := groups[label]
-		renamed := false
-		for _, key := range group {
-			renamed = renamed || renamedUsage[key]
-		}
-		if len(group) > 1 && !renamed {
-			return nil, "", fmt.Sprintf("token keys %q and %q would price %s twice", group[0], group[1], label)
-		}
-		// One key, or a semconv rename that reports the same quantity under
-		// several names: price the largest count, never the sum. The result
-		// does not depend on key order.
-		for _, key := range group {
-			amount, err := parseTokens(tokens[key])
-			if err != nil {
-				return nil, "", err.Error()
-			}
-			if values[label] == nil || amount.Cmp(values[label]) > 0 {
-				values[label] = amount
-			}
-		}
-	}
-	for _, key := range informational {
-		// A per-modality total label maps to the same bucket as the total.
-		_, total, _ := genai.SplitModalityUsage(key)
-		bucket := aliases[total]
-		if values[bucket] == nil {
-			return nil, "", fmt.Sprintf("per-modality key %q is present without the %s total, so the counts were not priced", key, bucket)
-		}
-	}
-	method := "OpenCode input and cache totals are per-request sums; cache read and cache write are priced as subsets of input, and reasoning as a subset of output"
-	if len(informational) > 0 {
-		method += "; per-modality breakdown keys (" + strings.Join(informational, ", ") + ") are already part of the totals and are not priced again"
 	}
 	return overlapBuckets(values, method)
 }
