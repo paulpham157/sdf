@@ -286,6 +286,40 @@ func TestDecisionLinkDubiousOwnership(t *testing.T) {
 	}
 }
 
+func TestDecisionLinkDubiousCwdDoesNotVetoTelemetry(t *testing.T) {
+	repo, _ := emptyCommitRepo(t, "owned-cwd")
+	dbPath := filepath.Join(t.TempDir(), "telemetry.sqlite")
+	if out := run(t, "decision", "add", "--db", dbPath, "--id", "exists-check",
+		"--statement", "Telemetry still links when the cwd is not a readable checkout.", "--status", "decision"); out.code != 0 {
+		t.Fatal(out.stderr)
+	}
+	db := openStore(t, dbPath)
+	if _, err := db.Insert([]record.Record{{
+		Signal:     "logs",
+		Name:       record.Str("sdf.git.commit"),
+		Attributes: map[string]any{"vcs.ref.head.revision": deadbeefSHA},
+		Resource:   map[string]any{},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	gitconfig := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(gitconfig, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", gitconfig)
+	t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+	t.Chdir(repo)
+	out := run(t, "decision", "link", "--db", dbPath, "--relation", "implements",
+		"--from", "commit:"+deadbeefSHA, "--to", "decision:exists-check")
+	if out.code != 0 || out.stderr != "" {
+		t.Fatalf("%d %q", out.code, out.stderr)
+	}
+	if !commitImplements(t, dbPath, deadbeefSHA) {
+		t.Fatal("telemetry-known SHA was not linked")
+	}
+}
+
 func TestDecisionLinkSHA256RequiresTheFullID(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := gitRun(dir, "init", "-q", "--object-format=sha256", "-b", "main"); err != nil {

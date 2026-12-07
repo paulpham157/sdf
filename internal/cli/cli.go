@@ -858,7 +858,7 @@ func cmdDecisionLink(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf decision link: --to %s\n", displayErr(err))
 		return 2
 	}
-	exists, err := linkCommitExists(fromEnd, toEnd, repo, repoSet)
+	exists, cwdHint, err := linkCommitExists(fromEnd, toEnd, repo, repoSet)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf decision link: %s\n", displayErr(err))
 		return 1
@@ -876,6 +876,13 @@ func cmdDecisionLink(args []string, stdout, stderr io.Writer) int {
 		Exists:   exists,
 	})
 	if err != nil {
+		// The current directory is only a guess. It must not hide a SHA
+		// telemetry already named. When telemetry has not named it either,
+		// say that git refused the directory instead of "unknown reference".
+		if cwdHint != nil && errors.Is(err, decision.ErrUnknownRef) && strings.Contains(err.Error(), "commit ") {
+			fmt.Fprintf(stderr, "sdf decision link: %s\n", displayErr(cwdHint))
+			return 1
+		}
 		fmt.Fprintf(stderr, "sdf decision link: %s\n", displayErr(err))
 		return 1
 	}
@@ -887,10 +894,14 @@ func cmdDecisionLink(args []string, stdout, stderr io.Writer) int {
 
 // linkCommitExists confirms full commit ids in the checkout.
 // A SHA that exists in the checkout is returned so the link does not also
-// need telemetry. --repo makes a missing checkout or a missing object an
-// error. Without --repo, the current directory is the checkout, and a miss
-// leaves the telemetry check in place.
-func linkCommitExists(from, to decision.Endpoint, repo string, repoSet bool) ([]string, error) {
+// need telemetry. --repo makes a missing checkout, a missing object, or a
+// directory git refuses an error.
+//
+// Without --repo, the current directory is only a guess. A git failure
+// there, including dubious ownership or a getwd error, does not veto a
+// SHA telemetry already named. The returned hint is that failure, shown
+// only when telemetry has not named the commit either.
+func linkCommitExists(from, to decision.Endpoint, repo string, repoSet bool) ([]string, error, error) {
 	var shas []string
 	for _, end := range []decision.Endpoint{from, to} {
 		if end.Kind != decision.KindCommit {
@@ -903,31 +914,32 @@ func linkCommitExists(from, to decision.Endpoint, repo string, repoSet bool) ([]
 		shas = append(shas, sha)
 	}
 	if len(shas) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	checkout := repo
 	if !repoSet {
 		wd, err := os.Getwd()
 		if err != nil {
-			return nil, err
+			return nil, nil, nil
 		}
 		checkout = wd
 	}
 	var exists []string
+	var hint error
 	for _, sha := range shas {
 		err := decision.CommitExists(checkout, sha)
 		if err == nil {
 			exists = append(exists, sha)
 			continue
 		}
-		// A checkout git will not read is the same error with or without
-		// --repo. A missing object still falls through to telemetry when
-		// the caller did not pass --repo.
-		if repoSet || errors.Is(err, decision.ErrCheckoutOtherOwner) {
-			return nil, err
+		if repoSet {
+			return nil, nil, err
+		}
+		if hint == nil && errors.Is(err, decision.ErrCheckoutOtherOwner) {
+			hint = err
 		}
 	}
-	return exists, nil
+	return exists, hint, nil
 }
 
 const decisionListUsage = "usage: sdf decision list [--db PATH] [--json] [--session ID] [--category architecture|policy|product|implementation|operations|none]"

@@ -275,7 +275,7 @@ When you see it: if that commit really implements a recorded decision (the warni
 - `sdf` not on `PATH`, or the command cannot be run: say so, and do not claim the record was written. The user needs `sdf` installed and on `PATH` (build it with `make build` in the sdf repo if needed).
 - `unknown reference: session …` or `unknown reference: commit …`: the add already succeeded; leave the record unlinked.
 - `checkout does not exist`, `checkout is not a git repository`, or `commit … does not exist in checkout`: `--repo` is not a checkout that contains that full SHA. Run the command from the checkout, or pass `--repo` pointing at it. Do not shorten the SHA.
-- `checkout is owned by another user; git refuses it (safe.directory)`: git will not read that directory. The same line is printed with or without `--repo`. Do not mark the directory safe yourself unless the user asks.
+- `checkout is owned by another user; git refuses it (safe.directory)`: git will not read that directory. With `--repo`, the link stops. Without `--repo`, a SHA telemetry has already named is still linked; the line is printed only when telemetry has not named it. Do not mark the directory safe yourself unless the user asks.
 - `UNIQUE constraint failed: decisions.id`: choose a new id and add again.
 - `edge already recorded: …`: that link exists already; nothing to do.
 - `an edge cannot link an endpoint to itself`, `supersedes links a decision to a decision`, or `supersedes cycle: …`: the link is invalid and was not stored. `supersedes` takes two decision endpoints, from the new decision to the one it replaces; do not supersede back along an existing chain.

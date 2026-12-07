@@ -176,11 +176,18 @@ An edge connects two endpoints and uses one of
 `constrains`, `implements`, `supersedes`, `validates`, `contradicts`,
 `blocks`, `conflicts_with`, or `refines`. `blocked_by` and `depends_on` are
 accepted as aliases of `blocks` (see Link rules). An
-endpoint is a decision id, a session id, or a full 40-character commit SHA. A
-session or commit endpoint is stored only when the store already has telemetry
-for it; the edge is not a copy of that telemetry. A commit SHA is matched
-without regard to case, so a SHA the agent exported in uppercase still matches
-the lowercase ref the edge stores.
+endpoint is a decision id, a session id, or a commit id. A session endpoint
+is stored only when the store already has telemetry for it. A commit id is
+40 hex characters, or 64 for sha256. `sdf decision link` accepts it when
+`git cat-file -t` prints `commit` and `git rev-parse --verify <id>^{commit}`
+prints that same id, in the current directory or in `--repo PATH`, even
+when telemetry has not named it. That shows the object is a commit in that
+directory. It does not show the commit is authentic, and it does not fetch
+the object. When `--repo` is omitted and git cannot read the current
+directory, a SHA telemetry has already named is still accepted. The edge
+is not a copy of the telemetry. A commit SHA is matched without regard to
+case, so a SHA the agent exported in uppercase still matches the lowercase
+ref the edge stores.
 
 `GET /api/decisions` returns the records and edges in insertion order. An empty
 store returns empty lists. `sdf decision add` writes one record. It needs an id,
