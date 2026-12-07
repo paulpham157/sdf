@@ -54,7 +54,8 @@ only PATH, a new HOME, and new Go caches unless --go-cache/--go-mod-cache
 name ones the agent cannot write.
 
 A revision with the same tree as the task's base (the base commit
-itself, an empty commit, or a revert back to that tree) is ERROR
+itself, an empty commit, or a revert back to that tree), or one whose
+tree differs from the base only under .sdf/tasks/, is ERROR
 (NO_CHANGE). --allow-no-change runs the checks anyway and can PASS. A
 FAIL from another check still makes the verdict FAIL.
 

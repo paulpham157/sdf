@@ -1,5 +1,5 @@
 #!/bin/bash
-# Declare, Verify, Record scenarios A–K, H (two verifies), I, J, and N.
+# Declare, Verify, Record scenarios A–K, G2, H (two verifies), I, J, and N.
 #
 # These are the scenarios the team ran by hand (proof-dvr/dvr-loop-e2e.sh),
 # plus K (decision brief injection) and N (forged commit event, no token).
@@ -79,6 +79,12 @@ G)
 	setup_task true
 	add_remote
 	run_verify "${WORK}/verdict.json" "$BASE" --task-ref "$(git_repo rev-parse 'refs/remotes/origin/main^{commit}')"
+	;;
+G2)
+	# Verify the declare commit: base plus .sdf/tasks/<task>.json only.
+	setup_task true
+	add_remote
+	run_verify "${WORK}/verdict.json" "$(git_repo rev-parse HEAD)" --task-ref "$(git_repo rev-parse 'refs/remotes/origin/main^{commit}')"
 	;;
 H)
 	# First verify pins the current ledger head and passes. That verify
