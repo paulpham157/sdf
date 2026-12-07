@@ -565,10 +565,10 @@ func (r *run) loadTask() bool {
 		// Run everything, but the verdict cannot be PASS.
 		id := r.addEvidence("task_snapshot", "", withStatus(ev, "untrusted"))
 		if r.opt.TaskRef != "" && !refClass.Trust.trusted() {
-			r.reason(CodeTaskRefUntrusted, id, "--task-ref %s is a %s ref, which anyone with this repository on disk (the agent too) can move; pass the full commit id", r.opt.TaskRef, refClass.Kind)
+			r.reason(CodeTaskRefUntrusted, id, "--task-ref %s is %s, which anyone with this repository on disk (the agent too) can move; pass the full commit id", r.opt.TaskRef, refPhrase(refClass.Kind))
 			return true
 		}
-		detail := fmt.Sprintf("the task came only from %s, which the agent can write; pass --task-ref (a freshly fetched protected ref), --task-hash, or --expect-prefix for the ledger", found[0].where)
+		detail := fmt.Sprintf("the task came only from %s, which the agent can write; pass a full commit id, --task-hash, or --expect-prefix for the ledger", found[0].where)
 		if ledgerTrust != "" {
 			detail += " (ledger: " + ledgerTrust + ")"
 		}
@@ -676,6 +676,17 @@ func classifyTaskRef(ctx context.Context, repo, ref string) taskRefClass {
 		return taskRefClass{Trust: taskRefMovable, Kind: "tag"}
 	}
 	return taskRefClass{Trust: taskRefMovable, Kind: "other"}
+}
+
+// refPhrase is the noun after "is" in a TASK_REF_UNTRUSTED detail.
+// Kind "other" is not "a other ref".
+func refPhrase(kind string) string {
+	switch kind {
+	case "local branch", "tag", "remote":
+		return "a " + kind + " ref"
+	default:
+		return "another kind of ref"
+	}
 }
 
 func readTaskAtRef(ctx context.Context, repo, ref, id string) (string, task.Spec, string, error) {

@@ -385,9 +385,11 @@ FAIL: `TASK_SNAPSHOT_MISSING`, `TASK_HASH_MISMATCH`, `TASK_FILE_MODIFIED`,
 ERROR (the verifier could not decide, or the revision changed nothing):
 `NO_CHANGE` (the submitted tree equals the base's tree and
 `--allow-no-change` was not passed), `TASK_UNTRUSTED` (the task came only
-from the data dir or an unpinned ledger), `ISOLATION_UNAVAILABLE` (no
-namespaces and no `--allow-unisolated`), `TAMPER_CAPABLE_CODE` (the
-tripwire), `CHECK_ERROR` (the command could not start), `INFRA_ERROR`.
+from the data dir or an unpinned ledger), `TASK_REF_UNTRUSTED`
+(`--task-ref` is a local branch, a tag, `HEAD`, or another kind of name
+on this disk), `ISOLATION_UNAVAILABLE` (no namespaces and no
+`--allow-unisolated`), `TAMPER_CAPABLE_CODE` (the tripwire),
+`CHECK_ERROR` (the command could not start), `INFRA_ERROR`.
 
 Any FAIL code makes the verdict FAIL; otherwise any ERROR code makes it
 ERROR; otherwise it is PASS. The order checks ran in does not change that.

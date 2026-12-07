@@ -200,6 +200,20 @@ func TestMovableTaskRefIsUntrusted(t *testing.T) {
 			t.Fatalf("%s: %s %+v", ref, res.Status, res.Reasons)
 		}
 	}
+	// Attached HEAD is refs/heads/main, so it is caught as a local branch.
+	// Detached HEAD's symbolic name is HEAD, not refs/heads/<branch>.
+	t.Run("detached HEAD", func(t *testing.T) {
+		g(t, f.repo, "checkout", "-q", "--detach")
+		if sym := g(t, f.repo, "rev-parse", "--symbolic-full-name", "HEAD"); sym != "HEAD" {
+			t.Fatalf("HEAD is %s, not detached", sym)
+		}
+		o := f.opts(sha)
+		o.TaskRef = "HEAD"
+		res := mustRun(t, o)
+		if res.Status != StatusError || len(res.Reasons) != 1 || res.Reasons[0].Code != CodeTaskRefUntrusted {
+			t.Fatalf("%s %+v", res.Status, res.Reasons)
+		}
+	})
 
 	o := f.opts(sha)
 	o.TaskRef = f.taskRef
