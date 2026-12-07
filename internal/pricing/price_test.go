@@ -120,7 +120,7 @@ func TestConditionalOverridesAndSplitCacheWritesAreUnknown(t *testing.T) {
 			Prices: map[string]string{"prompt": "1", "completion": "1", "input_cache_write": "2", "input_cache_write_1h": "4"},
 		},
 	)
-	over := Price(cat, Usage{Models: []string{"anthropic/with-override"}, Source: "traces chat", Tokens: map[string]float64{"input_tokens": 1, "output_tokens": 1}})
+	over := Price(cat, Usage{Tool: "pi", Models: []string{"anthropic/with-override"}, Source: "traces chat", Tokens: map[string]float64{"input_tokens": 1, "output_tokens": 1}})
 	if over.Status != "unknown" || !strings.Contains(over.Reason, "overrides") || over.USD != "" {
 		t.Fatalf("%+v", over)
 	}
@@ -139,7 +139,7 @@ func TestAmbiguousSuffixIsUnknown(t *testing.T) {
 		&Model{ID: "one/demo", Prices: map[string]string{"prompt": "1", "completion": "1"}},
 		&Model{ID: "two/demo", Prices: map[string]string{"prompt": "2", "completion": "2"}},
 	)
-	got := Price(cat, Usage{Models: []string{"demo"}, Source: "traces chat", Tokens: map[string]float64{"input_tokens": 1}})
+	got := Price(cat, Usage{Tool: "pi", Models: []string{"demo"}, Source: "traces chat", Tokens: map[string]float64{"input_tokens": 1}})
 	if got.Status != "unknown" || !strings.Contains(got.Reason, "more than one") || got.USD != "" {
 		t.Fatalf("%+v", got)
 	}
@@ -197,26 +197,4 @@ func mustFixture(t *testing.T, models ...*Model) *Catalog {
 		t.Fatal(err)
 	}
 	return cat
-}
-
-func TestIsModalityUsage(t *testing.T) {
-	for label, want := range map[string]bool{
-		"text.input_tokens":             true,
-		"image.output_tokens":           true,
-		"audio.cache_read.input_tokens": true,
-		"video.input_tokens":            true,
-		"text.cache_write.input_tokens": true,
-		"hologram.input_tokens":         false,
-		"cache_read.input_tokens":       false,
-		"cache_write.input_tokens":      false,
-		"cache_creation.input_tokens":   false,
-		"reasoning.output_tokens":       false,
-		"input_tokens":                  false,
-		"text.total_tokens":             false,
-		"Text.input_tokens":             false,
-	} {
-		if got := IsModalityUsage(label); got != want {
-			t.Errorf("%s: got %v want %v", label, got, want)
-		}
-	}
 }

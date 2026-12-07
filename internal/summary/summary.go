@@ -544,13 +544,14 @@ func unattributed(records []record.Record) []Unattributed {
 func summarizeBucket(tool, sessionID string, records []record.Record, allSpans bool, prices *pricing.Catalog, qwen *qwenIndex) SessionSummary {
 	points := reduce(pointsOf(records))
 	spans, hidden := spanTree(records, allSpans)
-	durationMS, durationSource := duration(records, points)
-	tokens, tokensSource, tokensMethod := tokensOf(records, points)
+	durationMS, durationSource := duration(tool, records, points)
+	tokens, tokensSource, tokensMethod := tokensOf(tool, records, points)
 	costUSD, costSource, costNote := costOf(records, points, tool)
 	modelList := models(records, points)
 	totals := tokenMap(tokens)
 	requests, skip := sessionRequests(records, deref(tokensSource), tokens)
 	computed := pricing.Price(prices, pricing.Usage{
+		Tool:              tool,
 		Models:            modelList,
 		Tokens:            totals,
 		Source:            deref(tokensSource),
@@ -936,7 +937,7 @@ func childDuration(rec record.Record, spans []record.Record, names map[string]bo
 	return nil, nil
 }
 
-func duration(records []record.Record, points []point) (*float64, *string) {
+func duration(tool string, records []record.Record, points []point) (*float64, *string) {
 	var interactions []float64
 	for _, rec := range records {
 		if rec.Signal != "traces" || deref(rec.Name) != "claude_code.interaction" {
@@ -973,8 +974,10 @@ func duration(records []record.Record, points []point) (*float64, *string) {
 	if len(turns) > 0 {
 		return record.Float(sum(turns)), record.Str("traces run_turn")
 	}
-	if invoke := sumSpanMS(records, func(name string) bool { return spanHead(name) == genai.OperationInvokeAgent }); invoke != nil {
-		return invoke, record.Str("traces " + genai.OperationInvokeAgent)
+	if tool == "pi" {
+		if invoke := sumSpanMS(records, func(name string) bool { return spanHead(name) == genai.OperationInvokeAgent }); invoke != nil {
+			return invoke, record.Str("traces " + genai.OperationInvokeAgent)
+		}
 	}
 	var active []float64
 	for _, p := range points {
@@ -1266,7 +1269,7 @@ func requestTokens(records []record.Record, source string) []map[string]float64 
 	return out
 }
 
-func tokensOf(records []record.Record, points []point) (OrderedFloats, *string, *string) {
+func tokensOf(tool string, records []record.Record, points []point) (OrderedFloats, *string, *string) {
 	var claude []point
 	for _, p := range points {
 		if p.name == claudeTokenMetric {
@@ -1305,17 +1308,19 @@ func tokensOf(records []record.Record, points []point) (OrderedFloats, *string, 
 	if events := codexSSEEvents(records); len(events) > 0 {
 		return codexSSETokens(events)
 	}
-	if pi, ok := genAIUsage(records, func(name string) bool { return spanHead(name) == "chat" }, []string{"input_tokens", "output_tokens"}); ok {
-		return pi, record.Str("traces chat"), record.Str("sum of per-turn input_tokens and output_tokens; they are additive and are not added to gen_ai.client.token.usage; a span delivered more than once (same trace and span id) counts once")
-	}
-	var piMetrics []point
-	for _, p := range points {
-		if p.name == piTokenMetric {
-			piMetrics = append(piMetrics, p)
+	if tool == "pi" {
+		if pi, ok := genAIUsage(records, func(name string) bool { return spanHead(name) == "chat" }, []string{"input_tokens", "output_tokens"}); ok {
+			return pi, record.Str("traces chat"), record.Str("sum of per-turn input_tokens and output_tokens; they are additive and are not added to gen_ai.client.token.usage; a span delivered more than once (same trace and span id) counts once")
 		}
-	}
-	if len(piMetrics) > 0 {
-		return sumBy(piMetrics, genai.AttrTokenType), record.Str("metrics " + piTokenMetric), record.Str("sum of delta points; a cumulative series adds up the latest point of each process run")
+		var piMetrics []point
+		for _, p := range points {
+			if p.name == piTokenMetric {
+				piMetrics = append(piMetrics, p)
+			}
+		}
+		if len(piMetrics) > 0 {
+			return sumBy(piMetrics, genai.AttrTokenType), record.Str("metrics " + piTokenMetric), record.Str("sum of delta points; a cumulative series adds up the latest point of each process run")
+		}
 	}
 	var grok []point
 	for _, p := range points {

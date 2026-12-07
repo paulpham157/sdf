@@ -91,7 +91,8 @@ func cmdHookStop(args []string, stdout, stderr io.Writer) int {
 	}
 	if msg, ok := setup.RemovedSupportError(agent); ok {
 		fmt.Fprintf(stderr, "sdf hook stop %s: %s\n", agent, msg)
-		return 2
+		fmt.Fprintln(stderr, "Delete this stale hook; sdf hook stop no longer handles it.")
+		return 0
 	}
 	canonical, ok := canonicalStopAgent(agent)
 	if !ok {

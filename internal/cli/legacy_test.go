@@ -34,8 +34,27 @@ func TestInitRemovedAgents(t *testing.T) {
 }
 
 func TestHookStopRemovedAgents(t *testing.T) {
-	out := run(t, "hook", "stop", "--agent", "agy")
-	if out.code != 2 || !strings.Contains(out.stderr, "support for Antigravity CLI was removed in this release (legacy)") {
-		t.Fatalf("%d %q", out.code, out.stderr)
+	cases := []struct {
+		arg, product string
+	}{
+		{"copilot", "GitHub Copilot CLI"},
+		{"copilot-cli", "GitHub Copilot CLI"},
+		{"Copilot", "GitHub Copilot CLI"},
+		{"opencode", "OpenCode"},
+		{"agy", "Antigravity CLI"},
+		{"antigravity", "Antigravity CLI"},
+		{"antigravity-cli", "Antigravity CLI"},
+		{"AGY", "Antigravity CLI"},
+		{"gemini", "Gemini CLI"},
+		{"gemini-cli", "Gemini CLI"},
+	}
+	const supported = "Supported agents: claude-code, codex, pi, qwen, grok."
+	const stale = "Delete this stale hook; sdf hook stop no longer handles it.\n"
+	for _, c := range cases {
+		out := run(t, "hook", "stop", "--agent", c.arg)
+		want := "sdf hook stop " + c.arg + ": support for " + c.product + " was removed in this release (legacy). " + supported + "\n" + stale
+		if out.code != 0 || out.stderr != want || out.stdout != "" {
+			t.Fatalf("%s: code %d\nstderr %q\nstdout %q\nwant %q", c.arg, out.code, out.stderr, out.stdout, want)
+		}
 	}
 }

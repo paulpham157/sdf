@@ -106,7 +106,7 @@ func qwenSummary(s SessionSummary, records []record.Record, points []point, pric
 	s.Models = qwenModels(records, points)
 	s.ToolCalls = nonNilCalls(qwenToolCalls(records, points))
 	s.Missing = nonNilMissing(qwenMissing(records, points))
-	computed := pricing.Price(prices, pricing.Usage{Models: s.Models, Tokens: tokenMap(s.Tokens), Source: deref(s.TokensSource)})
+	computed := pricing.Price(prices, pricing.Usage{Tool: s.Tool, Models: s.Models, Tokens: tokenMap(s.Tokens), Source: deref(s.TokensSource)})
 	s.ComputedCost = &computed
 	return s
 }

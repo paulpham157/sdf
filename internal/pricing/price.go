@@ -17,6 +17,9 @@ import (
 // the prefix; Pi sums per-turn input and
 // output and drops cache and reasoning).
 type Usage struct {
+	// Tool is the summary's tool name (claude-code, codex, pi, qwen-code, grok, or unknown).
+	// Pi pricing rules run only when this is "pi".
+	Tool   string
 	Models []string
 	Tokens map[string]float64
 	Source string
@@ -134,7 +137,7 @@ func Price(cat *Catalog, usage Usage) Cost {
 	if len(usage.Requests) > 0 {
 		return priceRequests(out, match.Model, usage)
 	}
-	out = priceTokens(out, match.Model, usage.Source, usage.Tokens, false)
+	out = priceTokens(out, match.Model, usage.Tool, usage.Source, usage.Tokens, false)
 	if out.Status == "unknown" && usage.RequestSkipReason != "" {
 		if out.Reason != "" {
 			out.Reason = out.Reason + "; " + usage.RequestSkipReason
@@ -163,7 +166,7 @@ func priceRequests(out Cost, model *Model, usage Usage) Cost {
 		if len(req) == 0 {
 			continue
 		}
-		part := priceTokens(out, model, usage.Source, req, true)
+		part := priceTokens(out, model, usage.Tool, usage.Source, req, true)
 		if part.Status != "known" {
 			if len(usage.Requests) > 1 && part.Reason != "" {
 				part.Reason = fmt.Sprintf("request %d: %s", i+1, part.Reason)
@@ -217,7 +220,7 @@ func priceRequests(out Cost, model *Model, usage Usage) Cost {
 		}
 	}
 	if priced == 0 {
-		return priceTokens(out, model, usage.Source, usage.Tokens, false)
+		return priceTokens(out, model, usage.Tool, usage.Source, usage.Tokens, false)
 	}
 	text, ok := decimalString(&total)
 	if !ok {
@@ -260,9 +263,9 @@ func priceRequests(out Cost, model *Model, usage Usage) Cost {
 	return out
 }
 
-func priceTokens(out Cost, model *Model, source string, tokens map[string]float64, singleRequest bool) Cost {
+func priceTokens(out Cost, model *Model, tool, source string, tokens map[string]float64, singleRequest bool) Cost {
 	out.Components = nil
-	buckets, method, reason := bucketsFor(source, tokens)
+	buckets, method, reason := bucketsFor(tool, source, tokens)
 	if reason != "" {
 		out.Status = "unknown"
 		out.Reason = reason
@@ -423,7 +426,7 @@ func feeNote(model *Model) string {
 	return "token prices only; catalog also lists " + strings.Join(names, ", ") + ", which were not added because those units are not in the token totals"
 }
 
-func bucketsFor(source string, tokens map[string]float64) ([]bucket, string, string) {
+func bucketsFor(tool, source string, tokens map[string]float64) ([]bucket, string, string) {
 	switch source {
 	case "metrics claude_code.token.usage":
 		return disjoint(tokens, map[string]bucketSpec{
@@ -456,6 +459,9 @@ func bucketsFor(source string, tokens map[string]float64) ([]bucket, string, str
 			"reasoning_token_count":   "reasoning",
 		}, "", "Codex response.completed counts are per Responses API call (the summary sums them and prices each call on its own). cached and cache_write are subtracted from input; reasoning is subtracted from output")
 	case "traces " + genai.OperationChat, "metrics " + genai.MetricClientTokenUsage:
+		if tool != "pi" {
+			return nil, "", fmt.Sprintf("no pricing rule for token source %q (Pi rule, tool is %q)", source, tool)
+		}
 		return piBuckets(source, tokens)
 	case "metrics grok_code.token.usage":
 		return codexBuckets(tokens, map[string]string{
@@ -526,17 +532,6 @@ func codexBuckets(tokens map[string]float64, names map[string]string, ignore str
 		values[label] = amount
 	}
 	return overlapBuckets(values, method)
-}
-
-// IsModalityUsage reports whether label (a gen_ai.usage.* key without the
-// prefix) is a per-modality breakdown such as text.input_tokens. It forwards
-// to genai.IsModalityUsage, where the modality allowlist now lives.
-//
-// It stays here only so internal/summary does not change while the fix for
-// issue #200 (which rewrites that code) is in flight; call
-// genai.IsModalityUsage directly once that lands.
-func IsModalityUsage(label string) bool {
-	return genai.IsModalityUsage(label)
 }
 
 func piBuckets(source string, tokens map[string]float64) ([]bucket, string, string) {
