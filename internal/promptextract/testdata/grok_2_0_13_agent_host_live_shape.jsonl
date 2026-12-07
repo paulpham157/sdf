@@ -1,0 +1,6 @@
+{"role":"user","message":{"content":[{"type":"text","text":"<timestamp>Monday, Dec 7, 2026, 12:00 AM (UTC+0)</timestamp>\n<user_query>\nIn ra chữ hello.\n</user_query>"}]}}
+{"role":"assistant","message":{"content":[{"type":"text","text":"I'll run that command now."},{"type":"tool_use","id":"call-00000000-0000-4000-8000-000000000031-0\nfc_00000000-0000-4000-8000-000000000032_0","name":"Shell","input":{"command":"echo hello","description":"Print hello marker"}}]}}
+{"role":"assistant","message":{"content":[{"type":"text","text":"done"}]}}
+{"role":"user","message":{"content":[{"type":"text","text":"<timestamp>Monday, Dec 7, 2026, 12:01 AM (UTC+0)</timestamp>\n<user_query>\nIn ra chữ chào.\n</user_query>"}]}}
+{"role":"assistant","message":{"content":[{"type":"text","text":"I'll run that command now."},{"type":"tool_use","id":"call-00000000-0000-4000-8000-000000000033-1\nfc_00000000-0000-4000-8000-000000000034_0","name":"Shell","input":{"command":"echo chào","description":"Print chào marker"}}]}}
+{"role":"assistant","message":{"content":[{"type":"text","text":"done"}]}}

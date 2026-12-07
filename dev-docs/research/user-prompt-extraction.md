@@ -13,27 +13,36 @@ note does not record a zone name.
 
 Rules marked **specified** are the contract of this note and of
 `internal/promptextract`, covered by synthetic tests. Those tests include
-a hand-written golden fixture,
-`internal/promptextract/testdata/claude_code_live_shape_v2_1_332.jsonl`,
-modeled on the live Claude Code 2.1.332 shape. It uses placeholder paths,
-synthetic ids, and synthetic timestamps. It is not a raw capture. Rules
+two fixtures under `internal/promptextract/testdata/`:
+`claude_code_live_shape_v2_1_332.jsonl`, hand-written to the live Claude
+Code 2.1.332 shape, and `grok_2_0_13_agent_host_live_shape.jsonl`, a
+sanitized copy of a live Grok Build 2.0.13 agent-host transcript. Both
+use placeholder or replaced ids, paths, and timestamps. They are not raw
+captures. Rules
 marked **verified** are already stated in this repository; the citation is
 the source. **verified (live)** means the 2026-11-27 capture, with the
 CLI version, Linux, and non-interactive mode named in the cell. **needs
 verification** means this note does not guess a path or a schema, and
 someone still has to confirm it on that agent.
 
-`internal/promptextract` is experimental and Claude-only. It is
+`internal/promptextract` is experimental. It reads Claude Code session
+JSONL, Grok Build 2.x agent-host transcripts, and Grok Build 1.x
+`chat_history.jsonl`. The 1.x path is **unverified** in this change: there
+was no live 1.x file on the author's box, so the parser follows the 1.0.92
+live note below and was not re-verified. It is
 intentionally unwired from `sdf serve`, the CLI, and the SQLite store.
-The well-formed Claude pass is recorded under [Pre-wiring contract](#pre-wiring-contract).
+The well-formed Claude pass and the Grok 2.0.13 agent-host pass are
+recorded under [Pre-wiring contract](#pre-wiring-contract).
 Wiring still waits on an ADR under `docs/adr/`, on the edge cases that
 are still **needs verification**, and on the default below. The package
-stays pure Go, standard library only, and reads an `io.Reader`. It does
-not open `~/.claude`. The default stays: prompt text is stored only with
-an opt-in such as `--store-content`. On the other JSONL sessions
-from that capture (Codex, Pi, Qwen, and Grok `chat_history` and
-`prompt_history`) this extractor returned
-0 prompts and 0 line errors. Neither an empty `Prompts` slice nor zero
+stays pure Go, standard library only, and reads an `io.Reader`.
+`ExtractFile` opens a path it is given and treats a missing file as an
+empty success; it does not search `~/.claude` or `~/.grok`. The default
+stays: prompt text is stored only with an opt-in such as
+`--store-content`. On the Codex, Pi, and Qwen JSONL sessions from the
+2026-11-27 capture, and on Grok `prompt_history.jsonl`
+(which this package still does not read), Extract returns 0 prompts and
+0 line errors. Neither an empty `Prompts` slice nor zero
 `Errors` identifies the format or the agent. An empty `Prompts` slice
 does not prove the session had no prompts. See the pre-wiring contract.
 
@@ -53,7 +62,7 @@ removed even when `isMeta` is absent or JSON `false`.
 | --- | --- |
 | verified | Stated in this repository. The file is named next to the claim. The 2026-11-26 in-repo check is the OTLP baseline. |
 | verified (live) | Confirmed on a live CLI on 2026-11-27, Linux, non-interactive mode. The cell names the CLI version. Distinct from **verified** (in-repo OTLP citations) and from **specified** (the `Extract` contract). |
-| specified | Contract of this note and `internal/promptextract`. Synthetic tests cover it, including the hand-written Claude Code 2.1.332 golden fixture. Not a raw capture. |
+| specified | Contract of this note and `internal/promptextract`. Synthetic tests cover it, including the hand-written Claude Code 2.1.332 golden fixture and the sanitized Grok Build 2.0.13 agent-host fixture. Not raw captures. |
 | needs verification | Not observed in the 2026-11-27 capture, or not stated in this repository. Do not treat a guess as the schema. |
 | partial | A 2026-11-27 capture started and did not cover the schema. The cell says what was seen. The rest stays **needs verification**. |
 | needs verification (auth required) | The 2026-11-27 run did not authenticate, so no prompt transcript was written. |
@@ -127,9 +136,10 @@ Array content:
 ```
 
 These two examples are synthetic, same as the tests. They are not a
-capture. The golden fixture under `internal/promptextract/testdata/` is
-also hand-written. It is shaped like the 2.1.332 file and it is not that
-file.
+capture. The Claude golden fixture
+`internal/promptextract/testdata/claude_code_live_shape_v2_1_332.jsonl`
+is also hand-written. It is shaped like the 2.1.332 file and it is not
+that file.
 
 ### What the filter does with a line
 
@@ -373,12 +383,12 @@ cells marked **verified (live)** or **partial** are from that capture
 
 | Agent | Local transcript | OTLP user-prompt text in this repo | Meta / injected markers | Extractor |
 | --- | --- | --- | --- | --- |
-| claude-code 2.1.332 | **verified (live).** Linux, non-interactive `--print --bare --permission-mode bypassPermissions` (entrypoint `sdk-cli`), 2026-11-27. The model was a non-Anthropic model the Claude CLI did not recognize. `--bare` suppresses hooks and context, so attachments may differ in normal use. `~/.claude/projects/<project-path-encoded>/<session-id>.jsonl`, `/` replaced with `-`, including the leading `/`. Path encoding was observed on Linux only. Observed keep/drop rules are in the edge-case table. `mode` was `"normal"` and is not an interactive marker. Interactive mode and the unobserved rows stay **needs verification**. | **verified.** Log `claude_code.user_prompt`. Prompt text stays redacted unless `OTEL_LOG_USER_PROMPTS`. The published setup does not set it. sdf still drops the text unless `--store-content`. [docs/agents.md](../../docs/agents.md) Claude Code section. Not re-verified on 2026-11-27. | **verified (live)** that kept user records had `isSidechain: false`, omitted `isMeta` and `isCompactSummary`, and carried `promptSource: "sdk"`, which is not an interactive marker. `<system-reminder>` was on `type: "attachment"` (`renderedRole` `"user"` and `"system"`). **specified** that JSON `true` for those three flags skips the record. What a live file uses `isMeta: true`, `isSidechain: true`, or `isCompactSummary: true` for is **needs verification**. Not described on the OTLP event. | `internal/promptextract` (experimental, unwired, Claude-only). |
+| claude-code 2.1.332 | **verified (live).** Linux, non-interactive `--print --bare --permission-mode bypassPermissions` (entrypoint `sdk-cli`), 2026-11-27. The model was a non-Anthropic model the Claude CLI did not recognize. `--bare` suppresses hooks and context, so attachments may differ in normal use. `~/.claude/projects/<project-path-encoded>/<session-id>.jsonl`, `/` replaced with `-`, including the leading `/`. Path encoding was observed on Linux only. Observed keep/drop rules are in the edge-case table. `mode` was `"normal"` and is not an interactive marker. Interactive mode and the unobserved rows stay **needs verification**. | **verified.** Log `claude_code.user_prompt`. Prompt text stays redacted unless `OTEL_LOG_USER_PROMPTS`. The published setup does not set it. sdf still drops the text unless `--store-content`. [docs/agents.md](../../docs/agents.md) Claude Code section. Not re-verified on 2026-11-27. | **verified (live)** that kept user records had `isSidechain: false`, omitted `isMeta` and `isCompactSummary`, and carried `promptSource: "sdk"`, which is not an interactive marker. `<system-reminder>` was on `type: "attachment"` (`renderedRole` `"user"` and `"system"`). **specified** that JSON `true` for those three flags skips the record. What a live file uses `isMeta: true`, `isSidechain: true`, or `isCompactSummary: true` for is **needs verification**. Not described on the OTLP event. | `internal/promptextract` (experimental, unwired; also reads Grok Build 2.x agent-host transcripts and Grok Build 1.x `chat_history.jsonl`). |
 | codex 0.172.0 | **verified (live).** Linux, `codex exec`, 2026-11-27. `~/.codex/sessions/YYYY/MM/DD/rollout-<local-ts>-<session-id>.jsonl`, plus SQLite sidecars. Do not commit those `.db`, `-wal`, or `-shm` files. Hook payloads in this repository still include `transcript_path` ([session-boundary.md](session-boundary.md), schemas at `69231e11`). That hook field is not this session path, and this capture did not re-check the hook. | **verified.** Log `codex.user_prompt`. Prompt text is `[REDACTED]` unless `otel.log_user_prompt = true`. User prompt text is not copied onto the trace-safe event. [docs/agents.md](../../docs/agents.md) Codex section. Not re-verified on 2026-11-27. | **verified (live).** Harness and user markers live inside `payload.internal_chat_message_metadata_passthrough.content_item_kinds` (`["user.text"]` versus `["environments.environment_context"]`) and `payload.internal_chat_message_metadata_passthrough.content_item_metadata[].provenance.type` (`"user"` versus `"harness"`). `event_msg` is a cleaner non-internal record: `payload.type` is `"item_completed"`, `payload.item.type` is `"UserMessage"`, and the text is `payload.item.content[].text`. A naive `role=user` read leaks the harness context. The documented OTLP marker is still the `[REDACTED]` placeholder. | none |
 | pi 1.6.1 | **verified (live).** Linux, `-p`, 2026-11-27. `~/.pi/agent/sessions/--<dash-path>--/<UTC-ts-dashes>_<session-id>.jsonl`. Schema `version: 3`. The directory encoding strips the leading `/`, replaces `/` with `-`, and wraps that as `--<dash-path>--`. Replacing `\` and `:` with `-` was not exercised on this Linux path and stays **needs verification** off Linux. The entry `timestamp` is an ISO string. The nested `message.timestamp` is a Unix-ms integer. The basename `{timestamp}_{sessionId}.jsonl` was already **verified** here ([session-boundary.md](session-boundary.md); [docs/receiver.md](../../docs/receiver.md) `PI_SESSION_FILE`). An earlier note in this table said an ephemeral session has no file. This capture did not check that case, so it stays **needs verification**. | **verified** as a limit. pi-otel logs are `pi.session.start` and `pi.session.end` only. The agents doc says to leave content capture off and does not name a prompt attribute on `chat` spans. Not re-verified on 2026-11-27. | **verified (live).** `type: "message"`, `message.role: "user"`. Live `message.content` is an array `[{"type":"text","text":"..."}]`. A vendor example shows a bare string; a future reader should accept both. Tool results are a separate `message.role: "toolResult"`. An empty `role: "system"` record was present. No `isMeta`. | none |
 | qwen 0.28.7 | **verified (live).** Linux, `--auth-type openai -y`, 2026-11-27. `~/.qwen/projects/<claude-style-encoded>/chats/<session-id>.jsonl`, plus `<session-id>.title.json` and `meta.json`. `~/.qwen/settings.json` is still settings, not this transcript. `type: "user"`, `provenance: "real_user"`, `message.parts: [{"text": "..."}]`. There is no `message.content`, so the Claude extractor yields no prompts (a silent miss on every typed line from this capture). Slash commands and skills stay **needs verification**. | **verified** from the v0.28.4 docs mapping, not a live capture. Events are `qwen-code.*` and include `user_prompt`. `logPrompts` defaults to true and puts `prompt`, `request_text`, `response_text`, and `function_args` on logs. `request_text` can hold file contents and reads of `~/.qwen/memories/`. `sdf init qwen` sets `logPrompts` false. `includeSensitiveSpanAttributes` defaults to false and, when true, copies messages and tool data into spans; `sdf init qwen` forces it back to false when it finds it on ([docs/agents.md](../../docs/agents.md) Qwen section, `internal/record/redact.go`). Every `tool_call` still sends `function_args`. sdf drops those keys unless `--store-content`. Which key on the `user_prompt` event is the typed sentence is **needs verification**. Not re-verified on 2026-11-27. | **verified** that log text is broader than the typed prompt (`request_text`, memories, tool arguments) and that `includeSensitiveSpanAttributes` is a separate span-content switch. **verified (live)** on the local file: a reminder on `type: "system"` (`subtype: "permission_context_snapshot"`) and a tool result on `type: "tool_result"`. Slash commands and skill bodies stay **needs verification**. | none |
-| grok 1.0.92 | **verified (live).** Linux, `-p`, 2026-11-27. Per session: `~/.grok/sessions/<url-encoded-cwd>/<session-id>/chat_history.jsonl` and `updates.jsonl`. Project-level: `~/.grok/sessions/<url-encoded-cwd>/prompt_history.jsonl`. The encoding replaces `/` with `%2F`. `prompt_history.jsonl` spans sessions for the same cwd, so a reader must filter by `session_id`. Its records are `{timestamp, session_id, prompt, is_bash}` and the `prompt` text is unwrapped. `is_bash: true` is shell input and may hold secrets. Treat that as a trust rule: do not return it as user-typed prompt text until a live check says otherwise, and it stays **needs verification**. The session folder also holds `system_prompt.txt` (a vendor prompt). Never read or commit that file. `session_search.sqlite` is an FTS store that can hold secrets. It has the same unvacuumed WAL and freelist risk as any other live SQLite file: do not copy it and then delete rows. Do not commit the database or its `-wal` or `-shm` files. The string `transcriptPath` in `internal/setup/grok_test.go` is still a decoy, not this schema. | **verified.** Logs `grok_code.*` include `user_prompt`. Prompt text is off unless `otel_log_user_prompts` / `OTEL_LOG_USER_PROMPTS`. `sdf init grok` pins the config keys false. The span name `agent.prompt` is a turn span, not the prompt body. [docs/agents.md](../../docs/agents.md) Grok section. Not re-verified on 2026-11-27. | **verified (live).** In `chat_history.jsonl`, some `type: "user"` lines are not typed prompts: they have no `prompt_index`, or they have `synthetic_reason: "system_reminder"`. Typed prompts have `prompt_index` and are wrapped in `<user_query>`. Do not add `<user_query>` to Claude's strip list. | none |
-| grok 2.0.13 | **verified (live).** Linux, `-p`, 2026-12-07, on the agent-host runtime (`grok`, `agent`, `cursor-agent`, and `gork` are one binary). Transcript: `~/.grok/agent-host/projects/<slug>/agent-transcripts/<session-id>/<session-id>.jsonl`, where `<slug>` is the cwd with `/` replaced by `-` and the leading `/` dropped (`/workspace/legacy-review/live/hookproj` became `workspace-legacy-review-live-hookproj`). The Stop and SessionEnd hook payloads carry that path as `transcriptPath` (camelCase, beside `sessionId`, `cwd`, `workspaceRoot`). The file was written in one of four headless runs on this box, the one that had session hooks installed; the other three left an empty `agent-transcripts/` directory, so a reader must treat a missing file as normal and not as an error. Per-session state is `~/.grok/agent-host/sessions/<session-id>/` (`meta.json` with `workspacePaths`, `usage.json` token tallies, `session.sqlite`; do not copy the SQLite file). `~/.grok/sessions/<url-encoded-cwd>/` now holds only `prompt_history.jsonl`, the same `{timestamp, session_id, prompt, is_bash}` records as 1.0.92, and no `<session-id>/chat_history.jsonl`. Transcript lines are `{"role":"user"|"assistant","message":{"content":[{"type":"text","text":...}]}}`, with no `type` field. A typed prompt is `<timestamp>...</timestamp>\n<user_query>\n...\n</user_query>`. Only a two-line, single-turn file was seen; tool calls, subagents, and resumed sessions stay **needs verification**. The 1.0.92 row above is the older layout. A reader should look in the agent-host tree first and fall back to the 1.x tree. | Not re-run for this row. See the 1.0.92 row and the Grok Build section of [docs/agents.md](../../docs/agents.md), which records a 2.0.13 check. | **verified (live)** for the shape above only: the typed prompt sits inside `<user_query>` after a `<timestamp>` line. Other injected text stays **needs verification**. | none. Run live: `internal/promptextract` (Claude reader) on the 2.0.13 file returned 0 prompts and 0 line errors, so it is a silent miss like the other non-Claude files. |
+| grok 1.0.92 | **verified (live).** Linux, `-p`, 2026-11-27. Per session: `~/.grok/sessions/<url-encoded-cwd>/<session-id>/chat_history.jsonl` and `updates.jsonl`. Project-level: `~/.grok/sessions/<url-encoded-cwd>/prompt_history.jsonl`. The encoding replaces `/` with `%2F`. `prompt_history.jsonl` spans sessions for the same cwd, so a reader must filter by `session_id`. Its records are `{timestamp, session_id, prompt, is_bash}` and the `prompt` text is unwrapped. `is_bash: true` is shell input and may hold secrets. Treat that as a trust rule: do not return it as user-typed prompt text until a live check says otherwise, and it stays **needs verification**. The session folder also holds `system_prompt.txt` (a vendor prompt). Never read or commit that file. `session_search.sqlite` is an FTS store that can hold secrets. It has the same unvacuumed WAL and freelist risk as any other live SQLite file: do not copy it and then delete rows. Do not commit the database or its `-wal` or `-shm` files. The string `transcriptPath` in `internal/setup/grok_test.go` is still a decoy, not this schema. | **verified.** Logs `grok_code.*` include `user_prompt`. Prompt text is off unless `otel_log_user_prompts` / `OTEL_LOG_USER_PROMPTS`. `sdf init grok` pins the config keys false. The span name `agent.prompt` is a turn span, not the prompt body. [docs/agents.md](../../docs/agents.md) Grok section. Not re-verified on 2026-11-27. | **verified (live).** In `chat_history.jsonl`, some `type: "user"` lines are not typed prompts: they have no `prompt_index`, or they have `synthetic_reason: "system_reminder"`. Typed prompts have `prompt_index` and are wrapped in `<user_query>`. Do not add `<user_query>` to Claude's strip list. The extractor also accepts a `<user_query>` with no `prompt_index` as a defensive fallback (`prompt_index` was added later and may be absent on older sessions); that fallback was **not** seen in the 1.0.92 capture and is **unverified**. | **unverified.** `internal/promptextract` now reads `chat_history.jsonl` (`type: "user"` with top-level `content`). It takes `<user_query>` when present, otherwise the text of a record that has `prompt_index`. It skips `synthetic_reason` other than `human`, and user lines with neither `prompt_index` nor `<user_query>`. There was no live 1.x file on the author's box; the parser follows this 1.0.92 note and was not re-verified. `prompt_history.jsonl` is still unread. |
+| grok 2.0.13 | **verified (live).** Linux, `-p`, 2026-12-07, on the agent-host runtime (`grok`, `agent`, `cursor-agent`, and `gork` are one binary). Transcript: `~/.grok/agent-host/projects/<slug>/agent-transcripts/<session-id>/<session-id>.jsonl`, where `<slug>` is the cwd with `/` replaced by `-` and the leading `/` dropped (`/workspace/legacy-review/live/hookproj` became `workspace-legacy-review-live-hookproj`). The Stop and SessionEnd hook payloads carry that path as `transcriptPath` (camelCase, beside `sessionId`, `cwd`, `workspaceRoot`). The file was written in one of four headless runs on this box, the one that had session hooks installed; the other three left an empty `agent-transcripts/` directory, so a reader must treat a missing file as normal and not as an error. Per-session state is `~/.grok/agent-host/sessions/<session-id>/` (`meta.json` with `workspacePaths`, `usage.json` token tallies, `session.sqlite`; do not copy the SQLite file). `~/.grok/sessions/<url-encoded-cwd>/` now holds only `prompt_history.jsonl`, the same `{timestamp, session_id, prompt, is_bash}` records as 1.0.92, and no `<session-id>/chat_history.jsonl`. Transcript lines are `{"role":"user"` or `"assistant","message":{"content":[{"type":"text","text":...}]}}`, with no top-level `type` field. A typed prompt is `<timestamp>...</timestamp>\n<user_query>\n...\n</user_query>`. A later live 6-line file (two user turns plus assistant `tool_use` Shell blocks, after `--trust`) confirmed that shape, including `tool_use`. Tool-result and system lines were not present in the jsonl (a `role: "tool"` / `tool-result` record was seen only in `session.sqlite` of the same runtime, **unverified** as a jsonl shape). Subagents stay **needs verification**. The 1.0.92 row above is the older layout. A reader should look in the agent-host tree first and fall back to the 1.x tree. | Not re-run for this row. See the 1.0.92 row and the Grok Build section of [docs/agents.md](../../docs/agents.md), which records a 2.0.13 check. | **verified (live)** for the shape above only: the typed prompt sits inside `<user_query>` after a `<timestamp>` line. Other injected text stays **needs verification**. | **verified (live)** for the agent-host jsonl: `internal/promptextract` now reads this shape, takes the inner `<user_query>` text, and skips assistant lines including `tool_use` (the live 6-line fixture). `ExtractFile` treats a missing transcript file as an empty success. System and tool-result shapes are skipped if they appear, but those records were taken from `session.sqlite`, not from a live jsonl, so that part is **unverified**. |
 
 ### What to do on each agent
 
@@ -438,19 +448,30 @@ repository. Wiring still waits on the [pre-wiring contract](#pre-wiring-contract
 **specified** for this change:
 
 - `internal/promptextract` is pure Go, standard library only, and reads an
-  `io.Reader`. It does not open `~/.claude`, does not import the store,
-  and is not called from `cmd/sdf` or `internal/cli`. A unit test walks
-  the module and fails if another package imports it. It is experimental,
-  Claude-only, and stays unwired under the [pre-wiring contract](#pre-wiring-contract).
+  `io.Reader`. It does not search `~/.claude` or `~/.grok`, does not
+  import the store, and is not called from `cmd/sdf` or `internal/cli`.
+  A unit test walks the module and fails if another package imports it.
+  It is experimental. It reads Claude Code session JSONL, Grok Build 2.x
+  agent-host transcripts, and Grok Build 1.x `chat_history.jsonl`. The
+  1.x path is **unverified**. 2.x system and tool-result shapes were not
+  seen in a live jsonl and stay **unverified** as transcript lines. It
+  stays unwired under the [pre-wiring contract](#pre-wiring-contract).
 - `Extract` returns raw, unredacted text. It may contain pasted
   credentials or other PII. It does not strip control characters, ANSI
   escapes, NUL, or bidi overrides. A terminal or UI that prints a prompt
   has to sanitize that output.
 - Tests under `internal/promptextract` are synthetic. They are not live
-  session files. One fixture is hand-written to the Claude Code 2.1.332
-  shape observed on 2026-11-27. Raw captures are not committed, and
-  `testdata/` does not hold another agent's transcript or a `.db`,
-  `-wal`, or `-shm` file.
+  session files. `testdata/` holds two fixtures:
+  `claude_code_live_shape_v2_1_332.jsonl`, hand-written to the Claude
+  Code 2.1.332 shape observed on 2026-11-27, and
+  `grok_2_0_13_agent_host_live_shape.jsonl`, a sanitized copy of a live
+  Grok Build 2.0.13 agent-host transcript (2026-12-07): session ids,
+  prompt text, timestamps, and tool-call ids were replaced; the record
+  shape is unchanged. That live file had no tool-result or system lines;
+  those 2.x shapes stay **unverified** as transcript lines. There is no
+  Grok 1.x fixture (that path is **unverified**). Raw captures are not
+  committed, and `testdata/` does not hold a `.db`, `-wal`, or `-shm`
+  file.
 - Extracted prompt text must never feed decision inference.
 
 A later change that wires this filter in has to stay opt-in, the same
@@ -494,11 +515,14 @@ Codex, Pi, Qwen, and Grok are not the same object. Each agent needs its
 own reader, selected from a known agent provenance. Callers do not sniff
 the file and guess the agent.
 
-`internal/promptextract` is the Claude reader only. On the other
-JSONL sessions from the 2026-11-27 capture (Codex, Pi, Qwen, and Grok
-`chat_history` and `prompt_history`) it
-returned 0 prompts and 0 line errors. That is a silent miss on those
-files, not a property of every byte those agents can write. Neither an empty `Prompts` slice nor
+`internal/promptextract` reads Claude Code session JSONL, Grok Build 2.x
+agent-host transcripts, and Grok Build 1.x `chat_history.jsonl`. On the
+Codex, Pi, and Qwen JSONL sessions from the 2026-11-27 capture, and on
+Grok `prompt_history.jsonl`, it still returns 0 prompts and 0 line
+errors. That is a silent miss on those files, not a property of every
+byte those agents can write. The 1.x `chat_history.jsonl` reader
+follows the 1.0.92 live note; it was not re-verified on a live 1.x file
+in this change. Neither an empty `Prompts` slice nor
 zero `Errors` identifies the format or the agent. An empty `Prompts`
 slice does not prove the session had no prompts. A naive read of every
 `role=user` or every `type: "user"` leaks harness context on Codex
