@@ -1,6 +1,7 @@
 package decision
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -9,18 +10,19 @@ import (
 )
 
 // ErrCheckoutMissing, ErrCheckoutNotGit, and ErrCommitNotInCheckout are
-// the exists check on a manual commit link. Exists means git cat-file -e
-// found the object in that directory. It does not mean the commit is
-// authentic: anyone who can write the checkout can create the object.
+// the exists check on a manual commit link. Exists means the id is a
+// commit object in that directory: git cat-file -t prints "commit", and
+// git rev-parse --verify <id>^{commit} prints that same id. It does not
+// mean the commit is authentic, and it does not fetch the object.
 var (
 	ErrCheckoutMissing     = errors.New("checkout does not exist")
 	ErrCheckoutNotGit      = errors.New("checkout is not a git repository")
 	ErrCommitNotInCheckout = errors.New("commit does not exist in checkout")
 )
 
-// FullCommitSHA reports whether ref is 40 hex characters. Case and
-// surrounding space are ignored. A shorter prefix is not a full SHA and
-// is not expanded. The result is lowercase.
+// FullCommitSHA reports whether ref is a full object id: 40 hex characters,
+// or 64 for sha256. Case and surrounding space are ignored. A shorter
+// prefix is not a full id and is not expanded. The result is lowercase.
 func FullCommitSHA(ref string) (string, bool) {
 	sha := strings.ToLower(strings.TrimSpace(ref))
 	if !shaPattern.MatchString(sha) {
@@ -29,14 +31,16 @@ func FullCommitSHA(ref string) (string, bool) {
 	return sha, true
 }
 
-// CommitExists reports whether sha is an object in checkout.
-// sha must be a full lowercase or uppercase 40-character SHA.
-// The command is git cat-file -e. A missing git binary, or a git failure
-// that is not "no such object" or "not a repository", is returned as-is.
+// CommitExists reports whether sha is a commit object in checkout.
+// sha must be the full id for that repository's object format. A blob,
+// tree, or tag is rejected. A prefix, including the first 40 hex
+// characters of a sha256 id, is rejected and is not expanded. Git is not
+// asked to fetch a missing object from a promisor remote.
 func CommitExists(checkout, sha string) error {
 	if checkout == "" || strings.HasPrefix(checkout, "-") {
 		return fmt.Errorf("refusing checkout %q", checkout)
 	}
+	sha = strings.ToLower(strings.TrimSpace(sha))
 	info, err := os.Stat(checkout)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -47,31 +51,47 @@ func CommitExists(checkout, sha string) error {
 	if !info.IsDir() {
 		return fmt.Errorf("checkout is not a directory: %s", checkout)
 	}
-	// Drop variables that would make git read a different object store
-	// than checkout. The SHA existing somewhere else is not exists here.
-	cmd := exec.Command("git", "-c", "safe.directory=*", "-C", checkout, "cat-file", "-e", sha)
-	cmd.Env = commitExistsEnv()
-	out, err := cmd.CombinedOutput()
-	if err == nil {
-		return nil
+	kind, stderr, err := gitInCheckout(checkout, "cat-file", "-t", "--end-of-options", sha)
+	if err != nil {
+		return mapExistsErr(err, stderr, sha, checkout)
 	}
+	if kind != "commit" {
+		return fmt.Errorf("%w: %s is a %s, not a commit (%s)", ErrCommitNotInCheckout, sha, kind, checkout)
+	}
+	// cat-file -t expands a unique prefix, so a 40-hex slice of a sha256
+	// id still prints "commit". The peeled id has to be the text the
+	// caller passed, which is only true for the full id.
+	id, stderr, err := gitInCheckout(checkout, "rev-parse", "--verify", "--end-of-options", sha+"^{commit}")
+	if err != nil {
+		return mapExistsErr(err, stderr, sha, checkout)
+	}
+	if id != sha {
+		return fmt.Errorf("%w: %s (%s)", ErrCommitNotInCheckout, sha, checkout)
+	}
+	return nil
+}
+
+func mapExistsErr(runErr error, stderr, sha, checkout string) error {
 	var execErr *exec.Error
-	if errors.As(err, &execErr) {
-		return fmt.Errorf("git cat-file: %w", err)
+	if errors.As(runErr, &execErr) {
+		return fmt.Errorf("git: %w", runErr)
 	}
-	msg := strings.TrimSpace(string(out))
-	lower := strings.ToLower(msg)
-	switch {
-	case strings.Contains(lower, "not a git repository"):
+	if strings.Contains(strings.ToLower(stderr), "not a git repository") {
 		return fmt.Errorf("%w: %s", ErrCheckoutNotGit, checkout)
-	case msg == "" || strings.Contains(lower, "not a valid object name") || strings.Contains(lower, "could not get object info"):
-		// git cat-file -e exits 1 and prints nothing when the name is a
-		// full SHA and the object is absent (git 2.43). Some versions
-		// print "Not a valid object name" instead.
-		return fmt.Errorf("%w: %s (%s)", ErrCommitNotInCheckout, strings.ToLower(sha), checkout)
-	default:
-		return fmt.Errorf("git cat-file: %s", msg)
 	}
+	// Any other git diagnostic stays off the terminal. The caller learns
+	// that this id is not a commit in the checkout, not what git printed.
+	return fmt.Errorf("%w: %s (%s)", ErrCommitNotInCheckout, sha, checkout)
+}
+
+func gitInCheckout(checkout string, args ...string) (string, string, error) {
+	cmd := exec.Command("git", append([]string{"-C", checkout}, args...)...)
+	cmd.Env = commitExistsEnv()
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	return strings.TrimSpace(stdout.String()), strings.TrimSpace(stderr.String()), err
 }
 
 func commitExistsEnv() []string {
@@ -81,6 +101,9 @@ func commitExistsEnv() []string {
 		"GIT_OBJECT_DIRECTORY":             true,
 		"GIT_ALTERNATE_OBJECT_DIRECTORIES": true,
 		"GIT_COMMON_DIR":                   true,
+		"LC_ALL":                           true,
+		"LC_MESSAGES":                      true,
+		"LANG":                             true,
 	}
 	var env []string
 	for _, e := range os.Environ() {
@@ -90,5 +113,9 @@ func commitExistsEnv() []string {
 		}
 		env = append(env, e)
 	}
-	return append(env, "GIT_TERMINAL_PROMPT=0")
+	return append(env,
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_NO_LAZY_FETCH=1",
+		"LC_ALL=C",
+	)
 }

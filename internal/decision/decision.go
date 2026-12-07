@@ -4,8 +4,8 @@
 // Recording one changes nothing about collection or summarization. An edge
 // may name a session id or a commit SHA. A session is accepted only when the
 // store already has it. A commit is accepted when the store has telemetry for
-// it, or when EdgeInput.Exists names a SHA the caller confirmed with
-// git cat-file -e. The reference is not a copy of the telemetry.
+// it, or when EdgeInput.Exists names a full commit id the caller confirmed
+// in the checkout. The reference is not a copy of the telemetry.
 package decision
 
 import (
@@ -104,7 +104,7 @@ var ErrUnknownRef = errors.New("unknown reference")
 
 var (
 	idPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
-	shaPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	shaPattern = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 )
 
 // EffectiveActive, EffectiveSuperseded, and EffectiveRetracted are the values of
@@ -224,11 +224,12 @@ type EdgeInput struct {
 	Relation string
 	From     Endpoint
 	To       Endpoint
-	// Exists lists full commit SHAs the caller confirmed with git cat-file -e.
-	// known accepts those commits without telemetry. Empty leaves the
-	// telemetry check, which is what auto-link uses. Exists means the object
-	// is in the checkout the caller named. It does not mean the commit is
-	// authentic.
+	// Exists lists full commit ids the caller confirmed in a checkout.
+	// git cat-file -t reported commit, and the id was the full object
+	// name. known accepts those commits without telemetry. Empty leaves
+	// the telemetry check, which is what auto-link uses. Exists means the
+	// object is a commit in the checkout the caller named. It does not
+	// mean the commit is authentic.
 	Exists []string
 }
 
@@ -1434,7 +1435,7 @@ func endpoint(e Endpoint) (Endpoint, error) {
 	case KindCommit:
 		ref = strings.ToLower(ref)
 		if !shaPattern.MatchString(ref) {
-			return Endpoint{}, fmt.Errorf("commit ref must be 40 hex characters")
+			return Endpoint{}, fmt.Errorf("commit ref must be 40 hex characters, or 64 for sha256")
 		}
 	default:
 		return Endpoint{}, fmt.Errorf("kind must be decision, session, or commit")

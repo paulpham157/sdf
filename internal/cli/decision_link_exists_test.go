@@ -172,6 +172,170 @@ func emptyCommitRepo(t *testing.T, mark string) (dir, sha string) {
 	return dir, git("rev-parse", "HEAD")
 }
 
+func TestDecisionLinkRejectsBlobTreeAndTag(t *testing.T) {
+	dir := t.TempDir()
+	g := gitCmd(t, dir)
+	g("init", "-q", "-b", "main")
+	g("config", "user.email", "sdf@example.invalid")
+	g("config", "user.name", "sdf")
+	if err := os.WriteFile(filepath.Join(dir, "mark.txt"), []byte("blob\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g("add", "mark.txt")
+	g("commit", "-q", "-m", "commit")
+	commit := g("rev-parse", "HEAD")
+	blob := g("hash-object", "mark.txt")
+	tree := g("rev-parse", "HEAD^{tree}")
+	g("tag", "-a", "-m", "annotated", "ann")
+	tag := g("rev-parse", "ann")
+	if tag == commit || blob == commit || tree == commit {
+		t.Fatalf("objects did not differ commit=%s blob=%s tree=%s tag=%s", commit, blob, tree, tag)
+	}
+
+	dbPath := filepath.Join(t.TempDir(), "telemetry.sqlite")
+	if out := run(t, "decision", "add", "--db", dbPath, "--id", "exists-check",
+		"--statement", "Only a commit object can be linked.", "--status", "decision"); out.code != 0 {
+		t.Fatal(out.stderr)
+	}
+	for _, tc := range []struct{ name, sha string }{
+		{"blob", blob},
+		{"tree", tree},
+		{"tag", tag},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := run(t, "decision", "link", "--db", dbPath, "--repo", dir,
+				"--relation", "implements", "--from", "commit:"+tc.sha, "--to", "decision:exists-check")
+			if out.code == 0 {
+				t.Fatalf("linked a %s as a commit: %q", tc.name, out.stderr)
+			}
+			if commitImplements(t, dbPath, tc.sha) {
+				t.Fatalf("stored an implements edge for a %s", tc.name)
+			}
+		})
+	}
+	out := run(t, "decision", "link", "--db", dbPath, "--repo", dir,
+		"--relation", "implements", "--from", "commit:"+commit, "--to", "decision:exists-check")
+	if out.code != 0 || out.stderr != "" {
+		t.Fatalf("commit: %d %q", out.code, out.stderr)
+	}
+	if !commitImplements(t, dbPath, commit) {
+		t.Fatal("commit object was not linked")
+	}
+}
+
+func TestDecisionLinkPromisorMissingSHADoesNotFetch(t *testing.T) {
+	_, sha := emptyCommitRepo(t, "promisor-full")
+	marker := filepath.Join(t.TempDir(), "fetched")
+	script := filepath.Join(t.TempDir(), "promisor.sh")
+	if strings.Contains(marker, "'") || strings.Contains(script, "'") {
+		t.Fatal("temp path has a quote")
+	}
+	// Contacting this promisor writes the marker. The link must not contact it.
+	body := "#!/bin/sh\nprintf x > '" + marker + "'\nexit 1\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	part := t.TempDir()
+	g := gitCmd(t, part)
+	g("init", "-q", "-b", "main")
+	g("config", "extensions.partialClone", "origin")
+	g("config", "remote.origin.url", "ext::"+script)
+	g("config", "remote.origin.promisor", "true")
+	g("config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+	g("config", "protocol.ext.allow", "always")
+
+	dbPath := filepath.Join(t.TempDir(), "telemetry.sqlite")
+	if out := run(t, "decision", "add", "--db", dbPath, "--id", "exists-check",
+		"--statement", "Do not fetch a missing commit.", "--status", "decision"); out.code != 0 {
+		t.Fatal(out.stderr)
+	}
+	out := run(t, "decision", "link", "--db", dbPath, "--repo", part,
+		"--relation", "implements", "--from", "commit:"+sha, "--to", "decision:exists-check")
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatalf("promisor remote was contacted\nexit %d\n%s", out.code, out.stderr)
+	}
+	if out.code == 0 {
+		t.Fatalf("linked a missing promisor SHA\n%s", out.stderr)
+	}
+	if commitImplements(t, dbPath, sha) {
+		t.Fatal("stored an edge for a SHA the checkout does not have")
+	}
+}
+
+func TestDecisionLinkSHA256RequiresTheFullID(t *testing.T) {
+	dir := t.TempDir()
+	init := exec.Command("git", "init", "-q", "--object-format=sha256", "-b", "main")
+	init.Dir = dir
+	init.Env = gitEnv()
+	if out, err := init.CombinedOutput(); err != nil {
+		t.Skipf("sha256 repositories are not available: %v\n%s", err, out)
+	}
+	g := gitCmd(t, dir)
+	g("config", "user.email", "sdf@example.invalid")
+	g("config", "user.name", "sdf")
+	if err := os.WriteFile(filepath.Join(dir, "mark.txt"), []byte("sha256\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g("add", "mark.txt")
+	g("commit", "-q", "-m", "sha256")
+	full := g("rev-parse", "HEAD")
+	if len(full) != 64 {
+		t.Fatalf("sha256 id length %d: %s", len(full), full)
+	}
+	prefix := full[:40]
+
+	dbPath := filepath.Join(t.TempDir(), "telemetry.sqlite")
+	if out := run(t, "decision", "add", "--db", dbPath, "--id", "exists-check",
+		"--statement", "Link the full sha256 id only.", "--status", "decision"); out.code != 0 {
+		t.Fatal(out.stderr)
+	}
+	short := run(t, "decision", "link", "--db", dbPath, "--repo", dir,
+		"--relation", "implements", "--from", "commit:"+prefix, "--to", "decision:exists-check")
+	if short.code == 0 {
+		t.Fatalf("expanded a 40-hex prefix of a sha256 id\n%s", short.stderr)
+	}
+	if strings.Contains(short.stderr, full) {
+		t.Fatalf("error expanded the prefix to %s\n%s", full, short.stderr)
+	}
+	if commitImplements(t, dbPath, prefix) || commitImplements(t, dbPath, full) {
+		t.Fatal("stored an edge for an abbreviated sha256 id")
+	}
+	out := run(t, "decision", "link", "--db", dbPath, "--repo", dir,
+		"--relation", "implements", "--from", "commit:"+full, "--to", "decision:exists-check")
+	if out.code != 0 || out.stderr != "" {
+		t.Fatalf("full id: %d %q", out.code, out.stderr)
+	}
+	if !commitImplements(t, dbPath, full) {
+		t.Fatal("full sha256 id was not linked")
+	}
+}
+
+func gitEnv() []string {
+	return append(os.Environ(),
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_NAME=sdf",
+		"GIT_AUTHOR_EMAIL=sdf@example.invalid",
+		"GIT_COMMITTER_NAME=sdf",
+		"GIT_COMMITTER_EMAIL=sdf@example.invalid",
+	)
+}
+
+func gitCmd(t *testing.T, dir string) func(args ...string) string {
+	t.Helper()
+	env := gitEnv()
+	return func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+}
+
 func commitImplements(t *testing.T, dbPath, sha string) bool {
 	t.Helper()
 	return commitRelation(t, dbPath, sha, decision.RelImplements)

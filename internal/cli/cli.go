@@ -885,7 +885,7 @@ func cmdDecisionLink(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// linkCommitExists confirms full commit SHAs with git cat-file -e.
+// linkCommitExists confirms full commit ids in the checkout.
 // A SHA that exists in the checkout is returned so the link does not also
 // need telemetry. --repo makes a missing checkout or a missing object an
 // error. Without --repo, the current directory is the checkout, and a miss

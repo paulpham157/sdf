@@ -36,7 +36,7 @@ import (
 //	J         0     link of a commit that exists        locked
 //	K         brief: quoted statement, notice, no lock  locked
 //	K2_P2     brief: source=git, quoted, no authority   locked
-//	N         forged commit event is covered           #404 and #409
+//	N         forged commit event is covered           #408 and #409
 //
 // F2 and P1 are one subtest: git update-ref refs/remotes/origin/main.
 // K2 and P2 are one subtest: git config github.user, then decision add.
@@ -192,7 +192,7 @@ func TestDVRLoop(t *testing.T) {
 	})
 	t.Run("N", func(t *testing.T) {
 		work := runScenario(t, "dvr-loop.sh", "N")
-		knownGap(t, "#404 and #409", "the forged event is not covered", checkForgedCommitCovered(t, work))
+		knownGap(t, "#408 and #409", "the forged event is not covered", checkForgedCommitCovered(t, work))
 	})
 }
 
