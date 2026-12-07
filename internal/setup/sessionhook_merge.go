@@ -94,8 +94,10 @@ func mergeEventHooks(groups []any, tool, command string) ([]any, bool) {
 }
 
 // mergeInitHooks is the Claude and Codex init merge: session-edge hooks, then
-// the SessionStart decision-brief hook. The two are recognized separately so
-// a brief command is never treated as an edge hook, and vice versa.
+// the SessionStart decision-brief hook, then Claude Code's SDF_TASK hook.
+// Each command is recognized on its own, so a brief command is never treated
+// as an edge hook or as the task hook, and vice versa. Codex does not get
+// the task hook; its brief command stays decisionBriefCommand.
 func mergeInitHooks(root map[string]any, tool string, commands map[string]string) (bool, error) {
 	edge, err := mergeSessionHooks(root, tool, commands)
 	if err != nil {
@@ -105,11 +107,18 @@ func mergeInitHooks(root map[string]any, tool string, commands map[string]string
 	if err != nil {
 		return false, err
 	}
+	var task bool
+	if tool == "claude-code" {
+		task, err = mergeTaskHooks(root, taskHookCommand)
+		if err != nil {
+			return false, err
+		}
+	}
 	stop, err := mergeStopHook(root, "Stop", stopHookCommand(tool), stopHookTimeout, "", "")
 	if err != nil {
 		return false, err
 	}
-	return edge || brief || stop, nil
+	return edge || brief || task || stop, nil
 }
 
 // mergeStopHook adds sdf's decision-reminder command to one hook event
@@ -219,6 +228,18 @@ func isSdfStopHook(hook map[string]any) bool {
 // appended. A second run with the same command and a positive timeout
 // changes nothing.
 func mergeDecisionBriefHooks(root map[string]any, command string) (bool, error) {
+	return mergeMatchedSessionStart(root, command, isSdfDecisionBriefHook)
+}
+
+// mergeTaskHooks adds Claude Code's SDF_TASK SessionStart command. It is a
+// separate hook from the decision brief so a slow brief cannot skip it, and
+// so Codex and agy keep their brief commands. An earlier text in
+// sdfTaskCommands is updated in place.
+func mergeTaskHooks(root map[string]any, command string) (bool, error) {
+	return mergeMatchedSessionStart(root, command, isSdfTaskHook)
+}
+
+func mergeMatchedSessionStart(root map[string]any, command string, match func(map[string]any) bool) (bool, error) {
 	raw, present := root["hooks"]
 	hooks, ok := raw.(map[string]any)
 	if present && !ok {
@@ -233,14 +254,14 @@ func mergeDecisionBriefHooks(root map[string]any, command string) (bool, error) 
 	if present && !ok {
 		return false, fmt.Errorf("hooks.SessionStart is not an array (%s); it was not changed", jsonKind(raw))
 	}
-	merged, changed := mergeBriefEventHooks(groups, command)
+	merged, changed := mergeMatchedEventHooks(groups, command, match)
 	if changed {
 		hooks["SessionStart"] = merged
 	}
 	return changed, nil
 }
 
-func mergeBriefEventHooks(groups []any, command string) ([]any, bool) {
+func mergeMatchedEventHooks(groups []any, command string, match func(map[string]any) bool) ([]any, bool) {
 	found, changed := false, false
 	out := make([]any, 0, len(groups)+1)
 	for _, g := range groups {
@@ -253,7 +274,7 @@ func mergeBriefEventHooks(groups []any, command string) ([]any, bool) {
 		kept := make([]any, 0, len(list))
 		for _, h := range list {
 			hook, ok := h.(map[string]any)
-			if !ok || !isSdfDecisionBriefHook(hook) {
+			if !ok || !match(hook) {
 				kept = append(kept, h)
 				continue
 			}
@@ -365,6 +386,32 @@ var sdfDecisionBriefCommands = []string{
 	decisionBriefCommand,   // current, capture in sdf_out
 	decisionBriefCommandV2, // unreleased, exec
 	decisionBriefCommandV1, // unreleased, no capture, || exit 0
+}
+
+// isSdfTaskHook recognizes Claude Code's SDF_TASK SessionStart command.
+// Only the exact text in sdfTaskCommands matches, with or without the Grok
+// guard. A user's hook that mentions SDF_TASK, or wraps this command, is
+// not matched. The decision-brief commands are not in this list, so re-init
+// still upgrades those on their own recognizer.
+func isSdfTaskHook(hook map[string]any) bool {
+	if t, _ := hook["type"].(string); t != "command" {
+		return false
+	}
+	command, _ := hook["command"].(string)
+	command = strings.TrimPrefix(command, claudeGuard)
+	for _, form := range sdfTaskCommands {
+		if command == form {
+			return true
+		}
+	}
+	return false
+}
+
+// sdfTaskCommands is every SDF_TASK hook body sdf has written, without the
+// Claude Grok guard. Newest first. Add a replaced body here so re-init
+// upgrades it in place; do not drop a body this branch has installed.
+var sdfTaskCommands = []string{
+	taskEnvCommand,
 }
 
 // positiveHookTimeout reports whether v is a positive integer timeout, as
@@ -509,4 +556,11 @@ const codexHooksTrustNote = "Review and trust the new or changed sdf hooks in Co
 // run in.
 func decisionBriefStoreNote() string {
 	return "The decision brief hook reads sdf-telemetry.sqlite in the session working directory, the same default as sdf serve and the other sdf decision commands (override only with --db; there is no env var). Start the session from the directory that holds the store, or the hook injects nothing.\n"
+}
+
+// taskSkillNote is appended to every agent's sdf init output. Claude Code's
+// SessionStart hook sets SDF_TASK. Other agents do not get that hook.
+// The skill text is unproven; this note does not claim an agent will follow it.
+func taskSkillNote() string {
+	return "SDF_TASK names the task in .sdf/tasks/<id>.json. Claude Code's SessionStart hook sets it. Other agents must export SDF_TASK=<id> in the launching shell, or the skill falls back to listing .sdf/tasks. See skills/sdf-task/SKILL.md. Copy it the same way as sdf-decisions: mkdir -p ~/.claude/skills && cp -R skills/sdf-task ~/.claude/skills/\n"
 }

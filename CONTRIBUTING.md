@@ -69,6 +69,11 @@ fail-open). For `agy`, that hook lives in the `sdf-agy` bundle and wraps
 stdout as `injectSteps` with a `systemMessage` (plain text is not
 injected). Other agents run the command or use the `sdf-decisions` skill
 ([Decisions at session start](docs/agents.md#decisions-at-session-start)).
+Claude Code's `sdf init` also installs a SessionStart hook that sets
+`SDF_TASK` from `.sdf/tasks` when that is unambiguous
+([SDF_TASK and the agent skill](docs/tasks.md#sdf_task-and-the-agent-skill)).
+Other agents `export SDF_TASK=<id>` in the launching shell. The
+`sdf-task` skill is unproven.
 The `pre-push` git hook from `sdf init --git-hooks --db PATH` warns
 about pushed commits that implement no decision
 ([pre-push decision check](docs/receiver.md#pre-push-decision-check)).
@@ -246,6 +251,7 @@ check decisions. Record user-visible changes in `CHANGELOG.md` under
 | --- | --- |
 | [design/tokens.md](design/tokens.md) | Shared cream, charcoal, and rust tokens, and how the UI, the docs site, and the landing page use them. Sits beside `design/tokens.json`, `design/tokens.py`, and `design/tokens.css`. |
 | [dev-docs/gaps.md](dev-docs/gaps.md) | Known limits of the collector and the summary |
+| [dev-docs/sdf-task-manual-run.md](dev-docs/sdf-task-manual-run.md) | One manual Grok Build run against the `sdf-task` skill (#405): did the agent edit a designated file. Two samples, not a measurement. |
 | [GLOSSARY.md](GLOSSARY.md) | Shared domain terms (agents, hook export, session open, stop reminder) |
 | [dev-docs/research/session-boundary.md](dev-docs/research/session-boundary.md) | How each agent marks session open and close |
 | [dev-docs/research/antigravity-cli.md](dev-docs/research/antigravity-cli.md) | Antigravity CLI (`agy`) for `sdf init`: hooks, session ids, Stop polarity, OTLP gap vs Gemini, usage/quota. Checked against agy 1.5.23 on 2026-12-04; several live payload rows remain needs verification. |

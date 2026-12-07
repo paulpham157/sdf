@@ -136,3 +136,63 @@ the id with a different hash, nothing is written. `sdf task show` reads
 every place, checks each copy is canonical, and fails if they disagree.
 `--json` prints the canonical JSON, indented for reading; the stored hash
 covers the compact form. Without `--json`, a text listing is printed.
+
+## SDF_TASK and the agent skill
+
+`SDF_TASK` is the id of the task this session is working on. The file is
+`.sdf/tasks/$SDF_TASK.json` under `${CLAUDE_PROJECT_DIR:-.}` (the working
+directory when `CLAUDE_PROJECT_DIR` is unset). `sdf init` for every agent
+prints a short note that names `SDF_TASK`, says Claude Code's SessionStart
+hook sets it, says other agents must `export SDF_TASK=<id>` in the
+launching shell (or the skill falls back to listing `.sdf/tasks`), and
+points at [skills/sdf-task/SKILL.md](../skills/sdf-task/SKILL.md) with the
+same kind of `cp -R` command as the sdf-decisions skill.
+
+Claude Code gets that resolution as its own SessionStart hook, next to the
+decision-brief hook, with the same 2 second timeout and the same
+`GROK_HOOK_EVENT` guard. A Grok session that also reads
+`~/.claude/settings.json` exits before any task file is read. Codex and
+agy keep their decision-brief commands; this hook is not added to them.
+The hook does not run `sdf`. It only looks at file names.
+
+An id is the task id from above: 1 to 128 ASCII letters, digits, `.`,
+`_`, or `-`, starting with a letter or digit. A file whose name is not
+that id plus `.json` is ignored, so a name cannot be written into the env
+file or run as shell. A name the shell glob `*.json` does not select (a
+leading `.`) is ignored too. When several ids are listed, they are in
+C-locale byte order.
+
+The hook is fail-open. It exits 0, including when the env file cannot be
+written. It never blocks the session.
+
+- `SDF_TASK` is set and `.sdf/tasks/$SDF_TASK.json` is a regular file: keep
+  it. Write nothing. Print nothing.
+- `SDF_TASK` is set, the id is valid, and that file is gone: do not pick
+  another id. When `CLAUDE_ENV_FILE` is set, append `unset SDF_TASK`.
+  Print one line: `sdf: task <id> is gone; do not recreate it or guess another. See skills/sdf-task/SKILL.md`.
+- `SDF_TASK` is set and is not a task id: do not open a path with it, do
+  not print the value, and do not pick another id. When `CLAUDE_ENV_FILE`
+  is set, append `unset SDF_TASK`. Print one line: `sdf: SDF_TASK is not a task id; do not recreate it or guess another. See skills/sdf-task/SKILL.md`.
+- `SDF_TASK` is unset and exactly one valid task file is present: when
+  `CLAUDE_ENV_FILE` is set, append `export SDF_TASK=<id>`. Print nothing.
+- `SDF_TASK` is unset and no valid task file is present: do nothing.
+- `SDF_TASK` is unset and more than one valid task file is present: set
+  nothing. Print one line: `sdf: SDF_TASK is unset and several tasks match: <ids>; ask which one this session is working on. See skills/sdf-task/SKILL.md`.
+
+Writes happen only when `CLAUDE_ENV_FILE` is set. That variable is how
+Claude Code's SessionStart hook exports into the session. Other agents
+leave it unset, so this command writes nothing for them. The deleted-task
+line and the several-tasks line are still printed, so a session that shows
+hook stdout still sees them. A single task is not exported and nothing is
+printed in that case. An empty `SDF_TASK` is treated as unset.
+
+The skill at `skills/sdf-task/SKILL.md` tells the agent that the task is
+`$SDF_TASK`, to read it with `sdf task show`, to run the criteria with
+`sdf verify` as [docs/verify.md](verify.md) documents, and not to edit
+`.sdf/tasks/` or a file listed as designated (`sdf task show --json`).
+If `SDF_TASK` is unset, ambiguous, or the task is missing, the skill says
+to stop and not declare or edit a task. That prompt is unproven. It has
+not been measured. The decisions skill's recall on the labeled set is 0
+([#284](https://github.com/paulpham157/sdf/issues/284)). Do not treat the
+file as evidence that an agent will follow it. Handing the task to an
+agent (Route) is not part of this hook.

@@ -145,4 +145,5 @@ nav:
       - Antigravity CLI Stop polarity: adr/0003-agy-stop-polarity.md
     - Agent skills: skills/README.md
     - sdf-decisions skill: skills/sdf-decisions/SKILL.md
+    - sdf-task skill: skills/sdf-task/SKILL.md
     - sdf-decisions scripts: skills/sdf-decisions/scripts/index.md

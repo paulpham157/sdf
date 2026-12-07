@@ -111,6 +111,17 @@ func Run(req Request) (Result, error) {
 	if err := normalize(&req); err != nil {
 		return Result{}, err
 	}
+	res, err := runAgent(req)
+	if res.Text != "" {
+		if !strings.HasSuffix(res.Text, "\n") {
+			res.Text += "\n"
+		}
+		res.Text += taskSkillNote()
+	}
+	return res, err
+}
+
+func runAgent(req Request) (Result, error) {
 	switch req.Agent {
 	case "claude-code":
 		return claude(req)
