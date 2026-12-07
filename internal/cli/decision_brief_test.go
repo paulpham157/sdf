@@ -40,7 +40,7 @@ func TestDecisionBriefPrintsRankedText(t *testing.T) {
 	}
 }
 
-func TestDecisionBriefLocksALogin(t *testing.T) {
+func TestDecisionBriefMaxItemsZeroOmitsALogin(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "telemetry.sqlite")
 	db, err := store.Open(dbPath)
 	if err != nil {

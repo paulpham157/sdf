@@ -308,7 +308,7 @@ func TestResolveDecidedByHungGitAfterFailedGH(t *testing.T) {
 	}
 }
 
-func TestLockedDecidedBy(t *testing.T) {
+func TestDecidedByStaysValidWithoutALockMarker(t *testing.T) {
 	// The brief lock is gone. These strings stay what they were as
 	// decided_by values: a login shape is valid, including legacy user,
 	// and agent stays a legal value. Nothing in this package promotes

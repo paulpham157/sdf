@@ -267,8 +267,8 @@ func normalizeOSUser(name string) string {
 // the exact case the caller passed. Auto-resolution rejects user and
 // agent without regard to case, so User and AGENT are not stored. A
 // stored login from flag, gh, or git, and the exact word user, are
-// locked brief constraints. A login from the OS username is not. The
-// exact word agent is not.
+// brief constraints (recorded data, not a lock). A login from the OS
+// username is not. The exact word agent is not.
 func acceptedLogin(s string) (string, bool) {
 	if !ValidDecidedBy(s) || strings.EqualFold(s, DecidedByUser) || strings.EqualFold(s, DecidedByAgent) {
 		return "", false
