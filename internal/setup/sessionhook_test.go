@@ -57,22 +57,6 @@ func TestCodexInitInstallsTheSessionHook(t *testing.T) {
 	}
 }
 
-func TestOpenCodeInitInstallsTheSessionPlugin(t *testing.T) {
-	home := t.TempDir()
-	res, err := Run(Request{Agent: "opencode", Home: home, Write: true, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}})
-	if err != nil || !res.Wrote {
-		t.Fatal(err, res.Text)
-	}
-	body, err := os.ReadFile(filepath.Join(home, ".config", "opencode", "plugins", "sdf-session.js"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(body)
-	if !strings.Contains(text, "session.created") || strings.Contains(text, "session.deleted") || !strings.Contains(text, `"opencode"`) {
-		t.Fatal(text)
-	}
-}
-
 func TestPiInitInstallsTheSessionExtension(t *testing.T) {
 	home := t.TempDir()
 	dir := t.TempDir()

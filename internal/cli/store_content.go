@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/paulpham157/sdf/internal/record"
+	"github.com/paulpham157/sdf/internal/setup"
 	"github.com/paulpham157/sdf/internal/summary"
 )
 
@@ -13,14 +14,13 @@ import (
 // classes. The short names match sdf init.
 var contentAgents = map[string]string{
 	"claude-code": "claude-code", "claude": "claude-code",
-	"codex":    "codex",
-	"opencode": "opencode",
-	"pi":       "pi",
-	"gemini":   "gemini-cli", "gemini-cli": "gemini-cli",
-	"qwen": "qwen-code", "qwen-code": "qwen-code",
-	"grok":    "grok",
-	"copilot": "copilot-cli", "copilot-cli": "copilot-cli",
+	"codex": "codex",
+	"pi":    "pi",
+	"qwen":  "qwen-code", "qwen-code": "qwen-code",
+	"grok": "grok",
 }
+
+const contentAgentList = "claude-code, codex, pi, qwen-code, grok"
 
 // storeContentSpec is the parsed --store-content / SDF_STORE_CONTENT value:
 // off, every agent, or a set of agents.
@@ -52,9 +52,12 @@ func parseStoreContent(v string) (storeContentSpec, error) {
 			all = true
 			continue
 		}
+		if msg, removed := setup.RemovedSupportError(name); removed {
+			return storeContentSpec{}, fmt.Errorf("%s", msg)
+		}
 		tool, ok := contentAgents[name]
 		if !ok {
-			return storeContentSpec{}, fmt.Errorf("unknown agent %q (want all, or a list of: claude-code, codex, opencode, pi, gemini-cli, qwen-code, grok, copilot-cli)", part)
+			return storeContentSpec{}, fmt.Errorf("unknown agent %q (want all, or a list of: %s)", part, contentAgentList)
 		}
 		spec.agents[tool] = true
 	}

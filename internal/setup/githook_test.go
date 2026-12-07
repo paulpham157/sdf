@@ -58,7 +58,7 @@ func TestGitHookInstallChainsAndUninstalls(t *testing.T) {
 			t.Fatalf("%s not executable", name)
 		}
 	}
-	sha := commitIn(t, dir, "commit-message-not-posted", "SDF_CHAIN_PROOF="+proof, "OPENCODE_SESSION_ID=ses_payload")
+	sha := commitIn(t, dir, "commit-message-not-posted", "SDF_CHAIN_PROOF="+proof, "CLAUDE_CODE_SESSION_ID=ses_payload")
 	proofBody, err := os.ReadFile(proof)
 	if err != nil || !strings.Contains(string(proofBody), "chained") {
 		t.Fatalf("previous hook did not run: %s %v", proofBody, err)
@@ -75,11 +75,11 @@ func TestGitHookInstallChainsAndUninstalls(t *testing.T) {
 		t.Fatalf("payload contained the commit message: %s", bodies[0])
 	}
 	attrs := payloadAttrs(t, bodies[0])
-	if attrs["session.id"] != "ses_payload" || attrs["event.name"] != "sdf.git.commit" || attrs["vcs.ref.head.revision"] != sha || attrs["sdf.git.agent"] != "opencode" {
+	if attrs["session.id"] != "ses_payload" || attrs["event.name"] != "sdf.git.commit" || attrs["vcs.ref.head.revision"] != sha || attrs["sdf.git.agent"] != "claude-code" {
 		t.Fatalf("%v", attrs)
 	}
 	if _, ok := attrs["conversation.id"]; ok {
-		t.Fatal("opencode payload set conversation.id")
+		t.Fatal("claude payload set conversation.id")
 	}
 	off, err := UninstallGitHooks(dir)
 	restoredHook := filepath.Join(hooks, "post-commit")
@@ -118,7 +118,7 @@ func TestGitHookSessionIDsAndSilence(t *testing.T) {
 	)
 	commitIn(t, dir, "human subject")
 	commitIn(t, dir, "two agents",
-		"OPENCODE_SESSION_ID=ses_one",
+		"CLAUDE_CODE_SESSION_ID=ses_one",
 		"CODEX_THREAD_ID=019d2bae-7c39-7c73-b058-7b45e6aabef7",
 	)
 	bodies := got.all()
@@ -161,7 +161,7 @@ func TestGitHookSessionIDsAndSilence(t *testing.T) {
 	next := strings.Repeat("cd", 20)
 	cmd := exec.Command(filepath.Join(hooksPath(t, dir), "post-rewrite"), "rebase")
 	cmd.Dir = dir
-	cmd.Env = gitEnv("OPENCODE_SESSION_ID=ses_rewrite")
+	cmd.Env = gitEnv("CLAUDE_CODE_SESSION_ID=ses_rewrite")
 	cmd.Stdin = strings.NewReader(old + " " + next + "\n")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("post-rewrite: %v %s", err, out)
@@ -290,7 +290,7 @@ func TestGitHookClaudeAndQwenSessionIDs(t *testing.T) {
 		{"CLAUDE_CODE_SESSION_ID=" + claudeID, "QWEN_CODE_SESSION_ID=" + qwenID},
 		{"CLAUDE_CODE_SESSION_ID=" + claudeID, "GROK_SESSION_ID=" + grokID},
 		{"QWEN_CODE_SESSION_ID=" + qwenID, "CODEX_THREAD_ID=" + threadID},
-		{"CLAUDE_CODE_SESSION_ID=" + claudeID, "OPENCODE_SESSION_ID=ses_one"},
+		{"CLAUDE_CODE_SESSION_ID=" + claudeID, "PI_SESSION_FILE=/tmp/pi/2026-01-01T00-00-00-000Z_conflict.jsonl"},
 	}
 	for i, env := range conflicts {
 		sha := commitIn(t, dir, "ambiguous subject", env...)
@@ -504,7 +504,7 @@ func TestGitHookWorksFromALinkedWorktree(t *testing.T) {
 	if _, err := InstallGitHooks(dir, endpointOf(t, srv)); err != nil {
 		t.Fatal(err)
 	}
-	commitIn(t, wt, "from worktree", "OPENCODE_SESSION_ID=ses_worktree")
+	commitIn(t, wt, "from worktree", "CLAUDE_CODE_SESSION_ID=ses_worktree")
 	bodies := got.all()
 	if len(bodies) != 1 {
 		t.Fatalf("posts %d", len(bodies))
@@ -531,7 +531,7 @@ func TestGitHookCommitSucceedsWhenTheReceiverIsDown(t *testing.T) {
 	if _, err := InstallGitHooks(dir, Endpoint{Host: "127.0.0.1", HTTPPort: 1}); err != nil {
 		t.Fatal(err)
 	}
-	sha := commitIn(t, dir, "offline", "OPENCODE_SESSION_ID=ses_offline")
+	sha := commitIn(t, dir, "offline", "CLAUDE_CODE_SESSION_ID=ses_offline")
 	msg := commitLog(t, dir, sha)
 	if !strings.Contains(msg, "SDF-Session: ses_offline") {
 		t.Fatalf("trailer missing while receiver is down: %s", msg)
@@ -561,7 +561,7 @@ func TestGitHookEscapesTheCheckoutPath(t *testing.T) {
 	if _, err := InstallGitHooks(dir, endpointOf(t, srv)); err != nil {
 		t.Fatal(err)
 	}
-	commitIn(t, dir, "quoted", "OPENCODE_SESSION_ID=ses_quote")
+	commitIn(t, dir, "quoted", "CLAUDE_CODE_SESSION_ID=ses_quote")
 	if len(got.all()) != 1 {
 		t.Fatalf("posts %d", len(got.all()))
 	}
@@ -604,7 +604,7 @@ func TestGitHookSendsOnlySDFDecisionTrailerValues(t *testing.T) {
 		"--trailer", `SDF-Decision: bad"quote`,
 		"--trailer", "SDF-Decision: -leading-hyphen",
 	)
-	cmd.Env = gitEnv("OPENCODE_SESSION_ID=ses_trailer")
+	cmd.Env = gitEnv("CLAUDE_CODE_SESSION_ID=ses_trailer")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("commit: %v %s", err, out)
 	}
@@ -677,7 +677,7 @@ func TestGitHookCommitWithDecisionTrailerSucceedsWhenTheReceiverIsDown(t *testin
 	}
 	cmd := exec.Command("git", "-C", dir, "commit", "--allow-empty", "-m", "offline trailer",
 		"--trailer", "SDF-Decision: store-columns")
-	cmd.Env = gitEnv("OPENCODE_SESSION_ID=ses_offline_trailer")
+	cmd.Env = gitEnv("CLAUDE_CODE_SESSION_ID=ses_offline_trailer")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("commit failed while receiver is down: %v %s", err, out)
 	}
@@ -711,7 +711,7 @@ func TestGitHookSessionOnlyPostDoesNotReadTheCommitMessage(t *testing.T) {
 	if _, err := InstallGitHooks(dir, endpointOf(t, srv)); err != nil {
 		t.Fatal(err)
 	}
-	sha := commitIn(t, dir, "option-a-must-not-send-this-subject", "OPENCODE_SESSION_ID=ses_option_a")
+	sha := commitIn(t, dir, "option-a-must-not-send-this-subject", "CLAUDE_CODE_SESSION_ID=ses_option_a")
 	bodies := got.all()
 	if len(bodies) != 1 {
 		t.Fatalf("posts %d", len(bodies))
@@ -870,14 +870,14 @@ func isolateGit(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
-	for _, key := range []string{"PI_SESSION_FILE", "PI_SESSION_ID", "OPENCODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "GROK_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "QWEN_CODE_SESSION_ID", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "AI_AGENT"} {
+	for _, key := range []string{"PI_SESSION_FILE", "PI_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "GROK_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "QWEN_CODE_SESSION_ID", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "AI_AGENT"} {
 		t.Setenv(key, "")
 	}
 }
 
 func gitEnv(extra ...string) []string {
 	drop := map[string]bool{
-		"PI_SESSION_FILE": true, "PI_SESSION_ID": true, "OPENCODE_SESSION_ID": true,
+		"PI_SESSION_FILE": true, "PI_SESSION_ID": true,
 		"CODEX_THREAD_ID": true, "CODEX_SESSION_ID": true, "GROK_SESSION_ID": true, "CLAUDE_CODE_SESSION_ID": true, "QWEN_CODE_SESSION_ID": true,
 		"CODEX_INTERNAL_ORIGINATOR_OVERRIDE": true, "AI_AGENT": true, "CURSOR_CONVERSATION_ID": true,
 	}

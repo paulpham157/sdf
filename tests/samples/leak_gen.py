@@ -44,7 +44,7 @@ def log(service, event, attrs, body=None, res_extra=None, at=0):
     return {"resource": res(service, res_extra), "scopeLogs": [{"scope": {"name": service}, "logRecords": [rec]}]}
 
 L = []
-for svc, ev in [("qwen-code", "qwen-code.api_request"), ("github-copilot", "gen_ai.client.inference.operation.details"),
+for svc, ev in [("qwen-code", "qwen-code.api_request"),
                 ("grok-cli", "grok_code.tool_result"), ("claude-code", "claude_code.user_prompt"), ("codex", "codex.tool_result")]:
     a = {k: tag(svc + "-log-" + k) for k in LOGKEYS}
     # Kept: numeric values under content-like keys, and metadata.
@@ -52,9 +52,9 @@ for svc, ev in [("qwen-code", "qwen-code.api_request"), ("github-copilot", "gen_
     L.append(log(svc, ev, a))
 L.append(log("qwen-code", "qwen-code.api_request", {"gen_ai": {"input": {"messages": tag("nested-genai")}}, "meta": {"prompt": tag("nested-prompt"), "count": 3}}))
 L.append(log("qwen-code", "qwen-code.api_request", {}, res_extra={"gen_ai.input.messages": tag("resource-genai"), "prompt": tag("resource-prompt")}))
-L.append(log("github-copilot", "gen_ai.client.inference.operation.details", {}, body={"gen_ai.input.messages": tag("body-kvlist")}))
-L.append(log("github-copilot", "gen_ai.client.inference.operation.details", {}, body=tag("body-string")))
-L.append(log("gemini-cli", "gemini_cli.api_response", {}, body="API response " + tag("gemini-body-prose")))
+L.append(log("qwen-code", "qwen-code.api_request", {}, body={"gen_ai.input.messages": tag("body-kvlist")}))
+L.append(log("claude-code", "claude_code.user_prompt", {}, body=tag("body-string")))
+L.append(log("pi", "pi.session.end", {}, body="session " + tag("body-prose")))
 L.append(log("grok-cli", "grok_code.tool_result", {"error_message": tag("grok-error_message")}))
 L.append(log("qwen-code", "qwen-code.api_error", {"error": tag("qwen-api_error-error"), "error.message": tag("qwen-api_error-error.message"), "error.type": "rate_limit"}))
 L.append(log("claude-code", "claude_code.api_error", {"error": tag("claude-api_error-error"), "status_code": "529"}))
@@ -90,14 +90,14 @@ metrics = {"resourceMetrics": [{"resource": res("qwen-code"), "scopeMetrics": [{
 
 # Review of #224: a log with no event name (the decoder copies its body into
 # name), lists of maps, error text below the top level, Vercel AI SDK keys
-# (opencode experimental.openTelemetry), more content keys, an error class
+# (ai.*) that a stored row may still carry, more content keys, an error class
 # that is free text, and an OK span carrying a message.
-AGENTS = ["claude-code", "codex", "gemini-cli", "qwen-code", "grok-cli", "github-copilot", "opencode", "pi"]
+AGENTS = ["claude-code", "codex", "qwen-code", "grok-cli", "pi"]
 for svc in AGENTS:
     for body in ["the user typed " + tag(svc + "-noevent-prose"), tag(svc + "-noevent-token")]:
         rec = {"timeUnixNano": str(T), "attributes": [kv("session.id", SID)], "body": val(body)}
         L.append({"resource": res(svc), "scopeLogs": [{"scope": {"name": svc}, "logRecords": [rec]}]})
-L.append(log("opencode", "opencode.event", {
+L.append(log("pi", "pi.session.end", {
     "conversation": [{"role": "user", "content": tag("list-content")}, [{"prompt": tag("list-in-list")}]],
     "tool": {"name": "bash", "error": tag("nested-error"), "result": {"stack": tag("nested-stack")}},
     "errorMessage": tag("camel-errorMessage"), "error.stack": tag("error.stack"), "exception.stack": tag("exception.stack")}))
@@ -105,10 +105,10 @@ extra = {k: tag("span-extra-" + k) for k in ["ai.prompt", "ai.prompt.messages", 
          "ai.toolCall.args", "ai.toolCall.result", "stdout", "stderr", "command", "query", "user_prompt", "message", "text",
          "gen_ai.choice", "tool.input", "tool.output"]}
 extra.update({"ai.usage.promptTokens": 10, "error.type": "free text " + tag("error.type-prose"), "session.id": SID})
-span("ai.streamText", extra, status=tag("ai-status"), service="opencode")
+span("ai.streamText", extra, status=tag("ai-status"), service="pi")
 span("execute_tool bash", {"gen_ai.tool.name": "bash", "error.type": "FileNotFoundError"}, status=tag("tool-status"))
 span("chat m-1", {"http.response.status_code": 429}, status=tag("http-status"))
-span("SessionStep.attempt", {}, status=tag("ok-status"), code=1)
+span("pi.turn", {}, status=tag("ok-status"), code=1)
 
 for name, body in [("logs", {"resourceLogs": L}), ("traces", traces), ("metrics", metrics)]:
     with open("tests/samples/leak_%s.json" % name, "w") as f:

@@ -609,17 +609,16 @@ func piInstallHome(prefix string) string {
 }
 
 // installEnv is an allowlist. The parent environment is not copied, so
-// npm tokens and cloud keys are not visible to the installer. OpenCode
-// is the adapter that must run scripts, so it does not set
-// NPM_CONFIG_IGNORE_SCRIPTS.
+// npm tokens and cloud keys are not visible to the installer. Every
+// supported adapter sets NPM_CONFIG_IGNORE_SCRIPTS.
 func installEnv(ignoreScripts bool, home, prefix string) []string {
 	env := allowEnv(home, joinPath(filepath.Join(prefix, "bin")))
 	env = append(env,
 		"NPM_CONFIG_PREFIX="+prefix,
 		"NPM_CONFIG_CACHE="+filepath.Join(prefix, "npm-cache"),
 	)
-	// OpenCode's postinstall downloads a platform binary, so the installer
-	// keeps the proxy and CA variables and nothing else from the parent.
+	// The installer keeps the proxy and CA variables and nothing else from
+	// the parent.
 	for _, name := range []string{
 		"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
 		"http_proxy", "https_proxy", "no_proxy", "all_proxy",

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/paulpham157/sdf/internal/netlimit"
+	"github.com/paulpham157/sdf/internal/setup"
 )
 
 // command is one top-level subcommand and the line sdf --help shows for it.
@@ -30,7 +31,7 @@ var commands = []command{
 }
 
 // initAgents are the agent names sdf init accepts, in the order help lists them.
-var initAgents = []string{"claude-code", "codex", "opencode", "pi", "qwen", "grok", "gemini", "copilot", "agy"}
+var initAgents = setup.SupportedAgents
 
 func knownCommand(name string) bool {
 	for _, c := range commands {
@@ -135,7 +136,7 @@ line per case. not_checked is reported and is not a failure. No network.
   --cases DIR            run the cases in DIR instead`
 
 const initHelp = `Prints the settings that point an agent at sdf serve. Nothing is written
-without --write. Agents: claude-code, codex, opencode, pi, qwen, grok, gemini, copilot, agy.
+without --write. Agents: claude-code, codex, pi, qwen, grok.
 
   --write                write the settings to the agent's file (an existing file is
                          copied to a .sdf-bak sibling first); see docs/receiver.md

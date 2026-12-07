@@ -42,9 +42,6 @@ const (
 	grokToolSpan2       = "grok_code.tool"
 	grokBlockedSpan     = "grok_code.tool.blocked_on_user"
 	grokExecSpan2       = "grok_code.tool.execution"
-	geminiTokenMetric   = "gemini_cli.token.usage"
-	geminiAPIResponse   = "gemini_cli.api_response"
-	geminiToolCall      = "gemini_cli.tool_call"
 )
 
 var (
@@ -52,7 +49,6 @@ var (
 		"claude_code.tool_result": true,
 		"codex.tool_result":       true,
 		"grok_code.tool_result":   true,
-		"gemini_cli.tool_call":    true,
 	}
 	claudeSpans = map[string]bool{
 		"claude_code.interaction":          true,
@@ -110,14 +106,6 @@ var (
 		grokBlockedSpan:                     true,
 		grokExecSpan2:                       true,
 	}
-	opencodeSpans = map[string]bool{
-		"SessionRunner.drain":   true,
-		"SessionRunner.runStep": true,
-		"SessionStep.attempt":   true,
-		"Tool.execute":          true,
-		"FileWrite.write":       true,
-		"POST":                  true,
-	}
 	piSpanHeads = map[string]bool{
 		genai.OperationInvokeAgent: true,
 		"pi.turn":                  true,
@@ -131,11 +119,12 @@ var (
 	// usageAliases folds gen_ai.usage.* labels that name the same quantity
 	// into one key. GenAI semconv v0.1.0 renamed
 	// gen_ai.usage.cache_creation.input_tokens to
-	// gen_ai.usage.cache_write.input_tokens and removed the old name;
-	// OpenCode still sends the old one. reasoning_tokens is the pre-v0.1.0
-	// spelling of reasoning.output_tokens. When a span carries more than one
-	// of them, the largest value is kept; they are never added. Only the
-	// per-span values are then summed across requests (issue #200).
+	// gen_ai.usage.cache_write.input_tokens and removed the old name.
+	// Qwen Code still sends the old name on llm_request spans. reasoning_tokens
+	// is the pre-v0.1.0 spelling of reasoning.output_tokens. When a span
+	// carries more than one of them, the largest value is kept; they are
+	// never added. Only the per-span values are then summed across requests
+	// (issue #200).
 	usageAliases = map[string]string{
 		"cache_creation.input_tokens": "cache_write.input_tokens",
 		"cache_creation_input_tokens": "cache_write.input_tokens",
@@ -177,10 +166,6 @@ var (
 		"grok_code.api_error":            true,
 		"grok_code.turn_completed":       true,
 		"grok_code.model_switched":       true,
-		"gemini_cli.config":              true,
-		"gemini_cli.api_request":         true,
-		"gemini_cli.api_response":        true,
-		"gemini_cli.api_error":           true,
 	}
 	modelSpans = map[string]bool{
 		"claude_code.interaction":          true,
@@ -262,8 +247,11 @@ func isGrokService(service string) bool {
 	return service == toolGrok || service == "grok-cli"
 }
 
-// ToolOf classifies a record as claude-code, codex, opencode, gemini-cli, pi,
-// grok, or unknown.
+// ToolOf classifies a record as claude-code, codex, qwen-code, pi, grok, or
+// unknown. Legacy agents are no longer classified. Rows already stored for
+// them stay in the database and read as unknown unless a kept agent's own
+// names match. A qwen-code service or qwen-code.* name stays qwen-code. A
+// record whose only agent-shaped names are gemini_cli.* is unknown.
 func ToolOf(rec record.Record) string {
 	service := strings.ToLower(deref(rec.ServiceName))
 	name := deref(rec.Name)
@@ -280,23 +268,11 @@ func ToolOf(rec record.Record) string {
 	if isQwenRecord(service, name, event) {
 		return "qwen-code"
 	}
-	if service == "opencode" {
-		return "opencode"
-	}
-	// Gemini CLI sets service.name=gemini-cli on the resource and names every
-	// log in the event.name attribute (gemini_cli.*). Its metrics also record
-	// gen_ai.client.token.usage, so it is classified before Pi.
-	if service == "gemini-cli" || strings.HasPrefix(name, "gemini_cli.") || strings.HasPrefix(event, "gemini_cli.") {
-		return "gemini-cli"
-	}
 	if service == "pi" || system == "pi" || strings.HasPrefix(name, "pi.session.") || strings.HasPrefix(event, "pi.session.") {
 		return "pi"
 	}
 	if isGrokService(service) || strings.HasPrefix(name, "grok_code.") || strings.HasPrefix(body, "grok_code.") || strings.HasPrefix(event, "grok_code.") {
 		return toolGrok
-	}
-	if isCopilotRecord(service, name, rec) {
-		return "copilot-cli"
 	}
 	return "unknown"
 }
@@ -479,12 +455,8 @@ func matchSession(rec record.Record, traceKeys, spanKeys map[string]map[sessionK
 		}
 	}
 	tool := ToolOf(rec)
-	// OpenCode startup spans and process logs overlap a session in time but
-	// are not that session. Pi metrics have no session id and still use the
-	// time window below. Pi logs carry pi.session.id and are scoped at ingest.
-	if tool == "opencode" && (rec.Signal == "logs" || rec.Signal == "traces") {
-		return sessionKey{}, false
-	}
+	// Pi metrics have no session id and still use the time window below. Pi
+	// logs carry pi.session.id and are scoped at ingest.
 	// Grok Build startup histograms have no session.id. They can overlap a
 	// session window but are process startup, not session work.
 	if tool == toolGrok && rec.Signal == "metrics" && strings.HasPrefix(deref(rec.Name), "grok_code.startup.") {
@@ -818,7 +790,7 @@ func interestingSpan(rec record.Record) bool {
 		// the default tree so each call shows once.
 		return grokSpans[name]
 	}
-	if opencodeSpans[name] || piSpanHeads[spanHead(name)] {
+	if piSpanHeads[spanHead(name)] {
 		return true
 	}
 	return callID(rec) != nil || toolName(rec) != nil
@@ -965,9 +937,6 @@ func childDuration(rec record.Record, spans []record.Record, names map[string]bo
 }
 
 func duration(records []record.Record, points []point) (*float64, *string) {
-	if total, source := copilotDuration(records); total != nil {
-		return total, source
-	}
 	var interactions []float64
 	for _, rec := range records {
 		if rec.Signal != "traces" || deref(rec.Name) != "claude_code.interaction" {
@@ -1006,9 +975,6 @@ func duration(records []record.Record, points []point) (*float64, *string) {
 	}
 	if invoke := sumSpanMS(records, func(name string) bool { return spanHead(name) == genai.OperationInvokeAgent }); invoke != nil {
 		return invoke, record.Str("traces " + genai.OperationInvokeAgent)
-	}
-	if drain := sumSpanMS(records, func(name string) bool { return name == "SessionRunner.drain" }); drain != nil {
-		return drain, record.Str("traces SessionRunner.drain")
 	}
 	var active []float64
 	for _, p := range points {
@@ -1050,9 +1016,6 @@ func duration(records []record.Record, points []point) (*float64, *string) {
 	}
 	if prompts := sumSpanMS(records, func(name string) bool { return name == grokInteractionSpan }); prompts != nil {
 		return prompts, record.Str("traces " + grokInteractionSpan)
-	}
-	if window := geminiWindow(records); window != nil {
-		return window, record.Str("logs and traces gemini_cli window")
 	}
 	var stampsAll []int64
 	for _, rec := range records {
@@ -1304,9 +1267,6 @@ func requestTokens(records []record.Record, source string) []map[string]float64 
 }
 
 func tokensOf(records []record.Record, points []point) (OrderedFloats, *string, *string) {
-	if tokens, source, method, ok := copilotTokens(records, points); ok {
-		return tokens, source, method
-	}
 	var claude []point
 	for _, p := range points {
 		if p.name == claudeTokenMetric {
@@ -1344,12 +1304,6 @@ func tokensOf(records []record.Record, points []point) (OrderedFloats, *string, 
 	}
 	if events := codexSSEEvents(records); len(events) > 0 {
 		return codexSSETokens(events)
-	}
-	if gemini, source, method, ok := geminiTokens(records, points); ok {
-		return gemini, source, method
-	}
-	if opencode, ok := genAIUsage(records, func(name string) bool { return name == "SessionStep.attempt" }, nil); ok {
-		return opencode, record.Str("traces SessionStep.attempt"), record.Str(openCodeTokensMethod)
 	}
 	if pi, ok := genAIUsage(records, func(name string) bool { return spanHead(name) == "chat" }, []string{"input_tokens", "output_tokens"}); ok {
 		return pi, record.Str("traces chat"), record.Str("sum of per-turn input_tokens and output_tokens; they are additive and are not added to gen_ai.client.token.usage; a span delivered more than once (same trace and span id) counts once")
@@ -1391,16 +1345,6 @@ func tokensOf(records []record.Record, points []point) (OrderedFloats, *string, 
 	}
 	return OrderedFloats{}, nil, nil
 }
-
-// openCodeTokensMethod explains the OpenCode SessionStep.attempt rule. One
-// attempt span is one provider request: anomalyco/opencode
-// packages/core/src/session/runner/step.ts annotates it with the finish
-// usage of that single llm.stream call, not a session running total. Each
-// request is billed its full input (the resent prefix is usually billed at
-// the cache-read rate, but it is billed again), and cache read and cache
-// write are what that request read and wrote. So every count is summed
-// across requests (issue #200).
-const openCodeTokensMethod = "sum over SessionStep.attempt spans (one span per provider request); input and cache counts are per request, because each request is billed its full input and its own cache reads and writes; old and new names of one count on the same span are one value (the largest), never added; a span delivered more than once (same trace and span id) counts once"
 
 const codexSSETokensMethod = "sum over response.completed events (one event per Responses API call; a turn makes one call per tool round trip); input, cached, cache_write, output, and reasoning are all summed, because each call is billed its full input and its own cache reads; an event stored twice (same conversation.id, event.timestamp, and counts) counts once"
 
@@ -1872,9 +1816,8 @@ func toolCalls(records []record.Record, points []point) []ToolCall {
 }
 
 // uniqueExactCopies drops tool logs whose exactCopyKey was already seen,
-// keeping the first copy (issue #258). gemini_cli.tool_call carries no call
-// id, so nothing looser than an exact copy can tell a re-sent log from a
-// second call of the same tool with the same result.
+// keeping the first copy (issue #258). A tool log with no call id cannot
+// be told from a second call of the same tool except by an exact copy.
 func uniqueExactCopies(records []record.Record) []record.Record {
 	seen := map[string]bool{}
 	out := records[:0:0]
@@ -2032,9 +1975,6 @@ func metricFailures(records []record.Record) [][2]string {
 }
 
 func missing(tool string, records []record.Record, points []point, failures [][2]string) []Missing {
-	if tool == "copilot-cli" {
-		return copilotMissing(records, points)
-	}
 	var out []Missing
 	if countSignal(records, "traces") == 0 {
 		var reason string
@@ -2043,8 +1983,6 @@ func missing(tool string, records []record.Record, points []point, failures [][2
 			reason = "no spans exported. Beta traces need CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 and OTEL_TRACES_EXPORTER=otlp."
 		case "codex":
 			reason = "no spans exported. Set otel.trace_exporter to an otlp-http endpoint ending in /v1/traces."
-		case "opencode":
-			reason = "no spans exported. OpenCode v2 exports traces when OTEL_EXPORTER_OTLP_ENDPOINT is set."
 		case "pi":
 			reason = "no spans exported. Pi has no built-in OTLP exporter; install pi-otel and set OTEL_EXPORTER_OTLP_PROTOCOL=http/json."
 		case toolGrok:
@@ -2053,8 +1991,6 @@ func missing(tool string, records []record.Record, points []point, failures [][2
 			// source (xai-grok-config/src/endpoints.rs) only switches the internal
 			// span pipeline, whose exports carry the user's xAI bearer token.
 			reason = "no spans exported. Grok Build's external OTEL stream is logs and metrics only. Its internal spans reach this receiver only with GROK_INTERNAL_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4318/v1/traces, GROK_INTERNAL_OTLP_HEADERS=\"Authorization=Bearer <sdf token or any value>\" so the xAI token is not sent, and Grok telemetry not disabled (spans are dropped when it is off; it was on by default in the 2026-11-23 check). Internal spans may need an xAI login with trace upload; none arrived on a Cursor login with 2.0.13."
-		case "gemini-cli":
-			reason = "no spans attributed to this session. Gemini CLI spans carry gen_ai.conversation.id and are exported once telemetry.enabled is true and otlpEndpoint is set."
 		default:
 			reason = "no spans exported for this session."
 		}
@@ -2067,14 +2003,10 @@ func missing(tool string, records []record.Record, points []point, failures [][2
 			reason = "no log events exported. Set OTEL_LOGS_EXPORTER=otlp."
 		case "codex":
 			reason = "no log events exported. otel.exporter defaults to none."
-		case "opencode":
-			reason = "no log events attributed to this session. None carried session.id or sessionID. OpenCode process, CLI, and watcher logs typically have neither."
 		case "pi":
 			reason = "pi-otel logs only session start and end (pi.session.start, pi.session.end) and only when PI_OTEL_LOGS=1. None are attributed to this session."
 		case toolGrok:
 			reason = "no log events attributed to this session. Set GROK_EXTERNAL_OTEL=1 and OTEL_LOGS_EXPORTER=otlp. Events carry session.id once a session exists."
-		case "gemini-cli":
-			reason = "no log events attributed to this session. Set telemetry.enabled=true and telemetry.otlpEndpoint in ~/.gemini/settings.json; telemetry.outfile overrides the endpoint."
 		default:
 			reason = "no log events exported for this session."
 		}
@@ -2129,24 +2061,14 @@ func missing(tool string, records []record.Record, points []point, failures [][2
 			reason = "no metrics exported. Set OTEL_METRICS_EXPORTER=otlp."
 		case "codex":
 			reason = "no metrics exported. otel.metrics_exporter defaults to statsig, which does not send to this receiver."
-		case "opencode":
-			reason = "OpenCode v2 does not export OTLP metrics."
 		case "pi":
 			reason = "pi-otel metrics have no session id and are off unless PI_OTEL_METRICS=1. None were attributed by trace, span, or this session's time window."
 		case toolGrok:
 			reason = "no metrics attributed to this session. Set GROK_EXTERNAL_OTEL=1 and OTEL_METRICS_EXPORTER=otlp. session.id is on metrics by default (OTEL_METRICS_INCLUDE_SESSION_ID=1)."
-		case "gemini-cli":
-			reason = "no metrics attributed to this session. Gemini CLI exports cumulative metrics every 10 seconds, so a run shorter than one interval may end before the first export."
 		default:
 			reason = "no metrics exported for this session."
 		}
 		out = append(out, Missing{Signal: "metrics", Reason: reason})
-	}
-	if tool == "gemini-cli" {
-		out = append(out, Missing{
-			Signal: "agent cost",
-			Reason: "Gemini CLI exports no cost metric or cost attribute (docs/cli/telemetry.md). Agent-reported cost stays unknown; computed cost is shown only when a pricing rule covers the token source.",
-		})
 	}
 	return out
 }
@@ -2281,7 +2203,7 @@ func later(a, b point) bool {
 
 // cumulativeTotal is the session total of one cumulative series (same name,
 // kind, and attributes). A cumulative counter restarts at 0 when its process
-// restarts, for example after `gemini --resume` reuses the session.id. Each
+// restarts, for example after a resume reuses the session.id. Each
 // run is one segment, and the total is the sum of every segment's last value:
 // 1000 in the first run and 500 after a resume is 1500, not 500.
 //
@@ -2408,7 +2330,7 @@ func toolName(rec record.Record) *string {
 }
 
 func isDirectToolSpan(name string) bool {
-	return name == "claude_code.tool" || name == "exec_command" || name == "Tool.execute" || name == grokToolSpan || name == grokToolSpan2 || spanHead(name) == genai.OperationExecuteTool
+	return name == "claude_code.tool" || name == "exec_command" || name == grokToolSpan || name == grokToolSpan2 || spanHead(name) == genai.OperationExecuteTool
 }
 
 func isToolCallSpan(name string) bool {
@@ -2441,9 +2363,6 @@ func statusCodeOf(rec record.Record) string {
 // labeled, the source. An explicit success attribute or pi.tool.is_error wins.
 // A tool-call span with OTLP status ERROR and no explicit flag is false.
 func reportedSuccess(rec record.Record) (*string, *string) {
-	if success, source, ok := copilotToolSuccess(rec); ok {
-		return success, source
-	}
 	if _, ok := rec.Attributes["pi.tool.is_error"]; ok {
 		flag, parsed := record.Boolish(rec.Attributes["pi.tool.is_error"])
 		if !parsed {
@@ -2461,7 +2380,7 @@ func reportedSuccess(rec record.Record) (*string, *string) {
 		return record.Str("false"), record.Str("traces status")
 	}
 	name := deref(rec.Name)
-	if name == "Tool.execute" || spanHead(name) == genai.OperationExecuteTool {
+	if spanHead(name) == genai.OperationExecuteTool {
 		return record.Str("unknown"), nil
 	}
 	return nil, nil
@@ -2748,66 +2667,6 @@ func nonNilCalls(s []ToolCall) []ToolCall {
 	return s
 }
 
-// geminiTokens reads Gemini CLI token counts. gemini_cli.token.usage is a
-// cumulative counter by type (input, output, thought, cache, tool); each
-// series adds up the latest point of each process run (cumulativeTotal), so a
-// resumed session is not undercounted. Without those points it sums the token
-// attributes on gemini_cli.api_response. gen_ai.client.token.usage and the
-// gen_ai.client.inference.operation.details log repeat the same input and
-// output counts and are not added again. Field meanings follow
-// packages/core/src/telemetry (ApiResponseEvent): input_token_count is the
-// prompt count and includes cached_content_token_count; output_token_count
-// excludes thoughts_token_count; tool_token_count is the tool-use prompt.
-func geminiTokens(records []record.Record, points []point) (OrderedFloats, *string, *string, bool) {
-	var metricPoints []point
-	for _, p := range points {
-		if p.name == geminiTokenMetric {
-			metricPoints = append(metricPoints, p)
-		}
-	}
-	if len(metricPoints) > 0 {
-		return sumBy(metricPoints, "type"), record.Str("metrics " + geminiTokenMetric), record.Str("sum of delta points; a cumulative series adds up the latest point of each process run. Gemini CLI type=input|output|thought|cache|tool; cache is a subset of input, thought and tool are not part of input or output"), true
-	}
-	totals := OrderedFloats{}
-	found := false
-	seen := map[string]bool{}
-	for _, rec := range records {
-		if rec.Signal != "logs" || logEventName(rec) != geminiAPIResponse {
-			continue
-		}
-		if key := geminiResponseKey(rec); key != "" {
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-		}
-		if addFields(&totals, rec, []string{"input_token_count", "output_token_count", "cached_content_token_count", "thoughts_token_count", "tool_token_count"}) {
-			found = true
-		}
-	}
-	if found {
-		return totals, record.Str("logs " + geminiAPIResponse), record.Str("sum of per-response token attributes from gemini_cli.api_response (input_token_count, output_token_count, cached_content_token_count, thoughts_token_count, tool_token_count); total_token_count is not added; " + geminiResponseDedupMethod), true
-	}
-	return OrderedFloats{}, nil, nil, false
-}
-
-const geminiResponseDedupMethod = "a log stored twice (same session, log time, body, and every attribute) counts once"
-
-// geminiResponseKey identifies one gemini_cli.api_response log for
-// de-duplication (issue #248), like apiRequestKey for Claude and Grok. The
-// event carries no response or request id: prompt_id is shared by every
-// response of one prompt (each tool round trip is another response), and two
-// responses may have the same model and counts. So the key is an exact copy:
-// the session id, the log record time, the body, and every attribute
-// (event.timestamp, prompt_id, duration_ms, status_code, counts, and the
-// rest). A record stored twice, for example after an OTLP export retry, has
-// all of them; two real responses differ at least in event.timestamp or log
-// time. The key is empty, and the record is never merged, when it has
-// neither event.timestamp nor a log time.
-func geminiResponseKey(rec record.Record) string {
-	return exactCopyKey(rec)
-}
-
 // exactCopyKey identifies a log record by everything it carries: session id,
 // log record time, body, and every attribute. Only a record stored twice
 // (for example after an OTLP export retry) shares it with another. It is
@@ -2837,42 +2696,8 @@ func lengthKey(parts ...string) string {
 	return b.String()
 }
 
-// logToolName is the tool name on a tool-result log. Gemini CLI's
-// gemini_cli.tool_call uses function_name; the others use tool_name.
+// logToolName is the tool name on a tool-result log. Qwen Code's tool_call
+// log uses function_name; Claude, Codex, and Grok use tool_name.
 func logToolName(rec record.Record) *string {
 	return firstText(rec.Attributes, "tool_name", "function_name")
-}
-
-// geminiWindow is the min-to-max timestamp of a Gemini CLI session's logs and
-// spans. Gemini CLI exports no session or turn duration. Its metrics are
-// cumulative, start at process start, and are exported every 10 seconds, so
-// they are left out of the window.
-func geminiWindow(records []record.Record) *float64 {
-	var lo, hi int64
-	seen := 0
-	gemini := false
-	for _, rec := range records {
-		if rec.Signal == "metrics" {
-			continue
-		}
-		if ToolOf(rec) != "gemini-cli" {
-			continue
-		}
-		if rec.Signal == "logs" && strings.HasPrefix(logEventName(rec), "gemini_cli.") {
-			gemini = true
-		}
-		for _, stamp := range stamps(rec) {
-			if seen == 0 || stamp < lo {
-				lo = stamp
-			}
-			if seen == 0 || stamp > hi {
-				hi = stamp
-			}
-			seen++
-		}
-	}
-	if !gemini || seen < 2 {
-		return nil
-	}
-	return record.Float(float64(hi-lo) / 1_000_000)
 }

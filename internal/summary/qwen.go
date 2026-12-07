@@ -10,7 +10,7 @@ import (
 	"github.com/paulpham157/sdf/internal/record"
 )
 
-// Qwen Code (QwenLM/qwen-code) forked Gemini CLI's telemetry and renamed it:
+// Qwen Code (QwenLM/qwen-code) forked that CLI's telemetry layout and renamed it:
 // qwen-code.* events, metrics, and spans, service.name qwen-code. Names and
 // attributes here follow docs/developers/development/telemetry.md and
 // packages/core/src/telemetry at v0.28.4 (e8424c88). Differences that matter
@@ -24,8 +24,8 @@ import (
 //     qwen-code.hook, and qwen-code.subagent spans;
 //   - there is no tool_token_count and no "tool" token type.
 //
-// Once Gemini CLI support lands, the Gemini-family log handling could be
-// shared; it is kept separate so neither branch depends on the other.
+// Qwen's names are qwen-code.*, not gemini_cli.*. A record that only carries
+// gemini_cli.* is not classified as Qwen.
 const (
 	qwenService      = "qwen-code"
 	qwenPrefix       = "qwen-code."
@@ -192,7 +192,7 @@ func qwenTokens(records []record.Record, points []point, sessionID string, idx *
 		}
 	}
 	if found {
-		return totals, record.Str("logs " + qwenAPIResponse), record.Str("sum of input_token_count, output_token_count, cached_content_token_count, and thoughts_token_count on qwen-code.api_response; total_token_count is not added; a log stored twice (same session, log time, body, and every attribute) counts once. Input includes cached tokens. With OpenAI-compatible providers output includes thoughts (which may be estimated from text); with Gemini-native responses it does not")
+		return totals, record.Str("logs " + qwenAPIResponse), record.Str("sum of input_token_count, output_token_count, cached_content_token_count, and thoughts_token_count on qwen-code.api_response; total_token_count is not added; a log stored twice (same session, log time, body, and every attribute) counts once. Input includes cached tokens. With OpenAI-compatible providers output includes thoughts (which may be estimated from text); with the provider's native content API it does not")
 	}
 	for _, rec := range qwenUnique(qwenRecords(records, "traces", qwenLLMRequest)) {
 		if addFields(&totals, rec, qwenSpanTokens) {

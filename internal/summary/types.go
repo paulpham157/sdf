@@ -1,6 +1,6 @@
 // Package summary turns collected telemetry into one block per session.
 //
-// Claude Code, Codex, OpenCode, and Pi do not emit the same signals. Every
+// Claude Code, Codex, Qwen Code, Grok Build, and Pi do not emit the same signals. Every
 // number names the signal it came from. A signal that did not arrive is
 // listed as missing, with the reason when the telemetry itself explains it.
 package summary

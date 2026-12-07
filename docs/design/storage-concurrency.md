@@ -6,7 +6,7 @@ collector. SQLite is unchanged. The tables below are one run of
 run before treating a later machine as the same.
 
 The question is what to do when one person runs many coding agents at
-once (Claude Code, Codex, OpenCode, Qwen, Grok Build, and the others),
+once (Claude Code, Codex, Qwen, Grok Build, Pi, and the others),
 each of them calling `sdf decision add`, `sdf hook stop`, and
 `sdf decision brief`, and each of them exporting OTLP to one
 `sdf serve`. The store is one SQLite file in WAL mode. Related open

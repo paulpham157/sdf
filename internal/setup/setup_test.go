@@ -121,18 +121,21 @@ func TestCodexWriteRefusesAnExistingTable(t *testing.T) {
 	}
 }
 
-func TestOpenCodeWriteIsASnippet(t *testing.T) {
-	home := t.TempDir()
-	res, err := Run(Request{Agent: "opencode", Home: home, Write: true, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}})
-	if err != nil || !res.Wrote {
-		t.Fatal(err, res.Text)
-	}
-	if !strings.Contains(res.Text, "does not load that file") || !strings.Contains(res.Text, "OTEL_EXPORTER_OTLP_ENDPOINT='http://127.0.0.1:4318'") {
-		t.Fatal(res.Text)
-	}
-	body, err := os.ReadFile(filepath.Join(home, ".config", "sdf", "opencode.env"))
-	if err != nil || !strings.Contains(string(body), "export OTEL_EXPORTER_OTLP_ENDPOINT='http://127.0.0.1:4318'\n") {
-		t.Fatal(string(body), err)
+func TestRemovedAgentsFailAndWriteNothing(t *testing.T) {
+	for _, name := range []string{"copilot", "copilot-cli", "opencode", "agy", "antigravity", "antigravity-cli", "gemini", "gemini-cli", "Copilot", "AGY"} {
+		home := t.TempDir()
+		res, err := Run(Request{Agent: name, Home: home, Write: true, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}})
+		if err == nil || res.Wrote {
+			t.Fatalf("%s: %v wrote=%v", name, err, res.Wrote)
+		}
+		want, ok := RemovedSupportError(name)
+		if !ok || err.Error() != want {
+			t.Fatalf("%s: %v", name, err)
+		}
+		entries, _ := os.ReadDir(home)
+		if len(entries) != 0 {
+			t.Fatalf("%s wrote %v", name, entries)
+		}
 	}
 }
 
@@ -432,23 +435,23 @@ func TestInstallFlagIsPiOnly(t *testing.T) {
 	}
 }
 
-func TestRunUnknownAgentListsCopilot(t *testing.T) {
+func TestRunUnknownAgentListsSupported(t *testing.T) {
 	_, err := Run(Request{Agent: "not-an-agent", Home: t.TempDir()})
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	want := `unknown agent "not-an-agent" (claude-code, codex, opencode, pi, qwen, grok, gemini, copilot, agy)`
+	want := `unknown agent "not-an-agent" (claude-code, codex, pi, qwen, grok)`
 	if err.Error() != want {
 		t.Fatalf("got %q, want %q", err.Error(), want)
 	}
 }
 
-func TestConfiguredUnknownAgentListsCopilot(t *testing.T) {
+func TestConfiguredUnknownAgentListsSupported(t *testing.T) {
 	_, err := Configured(Request{Agent: "not-an-agent", Home: t.TempDir()})
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	want := `unknown agent "not-an-agent" (claude-code, codex, opencode, pi, qwen, grok, gemini, copilot, agy)`
+	want := `unknown agent "not-an-agent" (claude-code, codex, pi, qwen, grok)`
 	if err.Error() != want {
 		t.Fatalf("got %q, want %q", err.Error(), want)
 	}

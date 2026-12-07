@@ -179,13 +179,6 @@ func promptRule(source string) (names map[string]string, ignore string, overlap 
 			"cache_write_token_count": "cache_write", "output_token_count": "output",
 			"reasoning_token_count": "reasoning",
 		}, "", true, ""
-	case "traces SessionStep.attempt":
-		return map[string]string{
-			"input_tokens": "input", "output_tokens": "output",
-			"cache_read.input_tokens": "cache_read", "cache_read_input_tokens": "cache_read",
-			"cache_write.input_tokens": "cache_write", "cache_write_input_tokens": "cache_write",
-			"reasoning_tokens": "reasoning",
-		}, "", true, ""
 	case "traces chat":
 		return map[string]string{"input_tokens": "input", "output_tokens": "output"}, "", false, ""
 	case "metrics gen_ai.client.token.usage":

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/paulpham157/sdf/internal/decision"
+	"github.com/paulpham157/sdf/internal/setup"
 	"github.com/paulpham157/sdf/internal/store"
 )
 
@@ -55,7 +56,7 @@ func cmdHookStop(args []string, stdout, stderr io.Writer) int {
 		switch {
 		case arg == "--help" || arg == "-h":
 			fmt.Fprintln(stdout, hookUsage)
-			fmt.Fprintln(stdout, "Reads the Stop payload on stdin. Prints a refuse-stop payload only when this session has an sdf.git.commit and no decision linked to it, or no implements edge from the session or those commits. Most agents use decision \"block\"; agy refuses stop with decision \"continue\" (ADR 0003). Exits 0 either way, except for a usage error.")
+			fmt.Fprintln(stdout, "Reads the Stop payload on stdin. Prints a refuse-stop payload only when this session has an sdf.git.commit and no decision linked to it, or no implements edge from the session or those commits. Agents use decision \"block\" except Pi, which uses continue plus a custom message. Exits 0 either way, except for a usage error.")
 			return 0
 		case arg == "--agent":
 			v, ok := take(&i, args)
@@ -86,6 +87,10 @@ func cmdHookStop(args []string, stdout, stderr io.Writer) int {
 	}
 	if !agentSet {
 		fmt.Fprintln(stderr, hookUsage)
+		return 2
+	}
+	if msg, ok := setup.RemovedSupportError(agent); ok {
+		fmt.Fprintf(stderr, "sdf hook stop %s: %s\n", agent, msg)
 		return 2
 	}
 	canonical, ok := canonicalStopAgent(agent)
@@ -130,20 +135,14 @@ func canonicalStopAgent(name string) (string, bool) {
 		return "claude-code", true
 	case "codex":
 		return "codex", true
-	case "gemini", "gemini-cli":
-		return "gemini", true
 	case "qwen", "qwen-code":
 		return "qwen", true
 	case "grok":
 		return "grok", true
 	case "pi":
 		return "pi", true
-	case "copilot", "copilot-cli":
-		return "copilot", true
 	case "cursor":
 		return "cursor", true
-	case "agy", "antigravity", "antigravity-cli":
-		return "agy", true
 	default:
 		return "", false
 	}
@@ -209,14 +208,8 @@ func stopSessionID(agent string, payload map[string]any) string {
 		}
 	case "cursor":
 		id = field("conversation_id", "session_id", "sessionId")
-	case "copilot":
-		id = field("sessionId", "session_id")
-	case "agy":
-		id = field("conversationId")
 	default:
-		if id = field("session_id", "sessionId"); id == "" {
-			id = env("GEMINI_SESSION_ID")
-		}
+		id = field("session_id", "sessionId")
 	}
 	if !validStopSessionID(id) {
 		return ""
@@ -250,15 +243,6 @@ func stopAlreadyContinuing(agent string, payload map[string]any) bool {
 		if jsonNumber(payload["loop_count"]) > 0 {
 			return true
 		}
-	case "agy":
-		// ADR 0003 / #391: refuse-stop uses continue. Live 1.5.23 print-mode
-		// kept continuationActive false after a successful continue while
-		// executionNum advanced 0→1, so gate on executionNum first; still
-		// honor continuationActive when true (docs / future builds).
-		if jsonNumber(payload["executionNum"]) > 0 {
-			return true
-		}
-		return truthy(payload["continuationActive"])
 	}
 	return false
 }
@@ -304,9 +288,9 @@ type piStopOutput struct {
 }
 
 // writeStopBlock prints the agent-specific refuse-stop JSON. Most agents use
-// decision "block"; agy's refuse-stop decision is "continue" (ADR 0003) —
-// any other value allows the stop. The helper name stays writeStopBlock
-// because callers treat every agent branch as the refuse-stop path.
+// decision "block". Pi uses continue plus a custom message. The helper name
+// stays writeStopBlock because callers treat every agent branch as the
+// refuse-stop path.
 func writeStopBlock(w io.Writer, agent string) error {
 	var v any
 	switch agent {
@@ -324,12 +308,6 @@ func writeStopBlock(w io.Writer, agent string) error {
 				Display:    false,
 			}},
 		}
-	case "agy":
-		// ADR 0003: agy's refuse-stop decision is continue, not block.
-		v = struct {
-			Decision string `json:"decision"`
-			Reason   string `json:"reason"`
-		}{"continue", stopRemindReason}
 	default:
 		v = struct {
 			Decision string `json:"decision"`

@@ -67,7 +67,7 @@ func TestBundledFreeRowsPriceCacheReadAtZero(t *testing.T) {
 	}
 }
 
-func TestFlintCodexAndOpenCodeCacheReadIsZero(t *testing.T) {
+func TestFlintCacheReadIsZero(t *testing.T) {
 	cat := Bundled()
 	codex := Price(cat, Usage{
 		Models: []string{"recursive/flint-v1.0:free"},
@@ -77,13 +77,13 @@ func TestFlintCodexAndOpenCodeCacheReadIsZero(t *testing.T) {
 	if codex.Status != "known" || codex.USD != "0" {
 		t.Fatalf("codex %+v", codex)
 	}
-	openCode := Price(cat, Usage{
+	routed := Price(cat, Usage{
 		Models: []string{"openrouter/recursive/flint-v1.0:free"},
-		Source: "traces SessionStep.attempt",
-		Tokens: map[string]float64{"input_tokens": 11423, "output_tokens": 306, "cache_read.input_tokens": 6016},
+		Source: "logs codex.sse_event response.completed",
+		Tokens: map[string]float64{"input_token_count": 11423, "output_token_count": 306, "cached_token_count": 6016},
 	})
-	if openCode.Status != "known" || openCode.USD != "0" {
-		t.Fatalf("opencode %+v", openCode)
+	if routed.Status != "known" || routed.USD != "0" {
+		t.Fatalf("routed flint %+v", routed)
 	}
 }
 

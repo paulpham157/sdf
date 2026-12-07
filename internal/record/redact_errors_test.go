@@ -109,9 +109,8 @@ func TestRedactBuildsTheStatusFromKeptFields(t *testing.T) {
 		want  string
 	}{
 		{"execute_tool bash", map[string]any{"error.type": "tool_error"}, "tool error: tool_error"},
-		{"Tool.execute", map[string]any{}, "tool error"},
 		{"tool_call", map[string]any{"exception.type": "FileNotFoundError"}, "tool error: FileNotFoundError"},
-		{"gemini_cli.tool_call", map[string]any{}, "tool error"},
+		{"execute_tool", map[string]any{}, "tool error"},
 		{"Qwen-Code.Hook", map[string]any{"error.type": "hook_failed"}, "hook error: hook_failed"},
 		{"qwen-code.hook", map[string]any{}, "hook error"},
 		{"chat m-1", map[string]any{"http.response.status_code": int64(429)}, "error: HTTP 429 Too Many Requests"},
@@ -120,7 +119,6 @@ func TestRedactBuildsTheStatusFromKeptFields(t *testing.T) {
 		{"grpc call", map[string]any{"rpc.grpc.status_code": int64(14)}, "error: gRPC code 14"},
 		{"invoke_agent", map[string]any{"gen_ai.operation.name": "execute_tool"}, "tool error"},
 		{"chat m-1", map[string]any{"error.type": "not a token SDF-LEAK-j"}, "error"},
-		{"SessionStep.attempt", map[string]any{}, "error"},
 	} {
 		out := redactOneRec(t, Record{Signal: "traces", Name: Str(tc.name), StatusCode: "ERROR", StatusMessage: Str(msg), Attributes: tc.attrs})
 		if deref(out.StatusMessage) != tc.want {

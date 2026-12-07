@@ -46,9 +46,7 @@ not merged. Each block has:
 
 The default span tree keeps Claude's `claude_code.*` spans, the Codex spans
 `run_turn`, `codex.sampling`, `codex.turn_input`, `exec_command`,
-`unified_exec.exec_command`, and `codex.tool_blocking`, OpenCode's
-`SessionRunner.drain`, `SessionRunner.runStep`, `SessionStep.attempt`,
-`Tool.execute`, `FileWrite.write`, and `POST`, and Pi's `invoke_agent`,
+`unified_exec.exec_command`, and `codex.tool_blocking`, and Pi's `invoke_agent`,
 `pi.turn`, `chat`, and `execute_tool` (the span name may continue with the
 agent, model, or tool). For Grok Build internal spans it keeps only
 `agent.prompt`, `session.process_conversation_turn`, `turn.sampling`,
@@ -59,8 +57,7 @@ any other span that carries a call id or tool name is kept too. Internal names s
 them.
 
 Tool calls join `exec_command` or `claude_code.tool` to `codex.tool_result` /
-`claude_code.tool_result` on `call_id` or `tool_use_id`. OpenCode tool calls
-come from `Tool.execute` (`gen_ai.tool.name`, `gen_ai.tool.call.id`). Grok Build tool calls come from `tool.execution` (`tool_name`, `tool_use_id`,
+`claude_code.tool_result` on `call_id` or `tool_use_id`. Grok Build tool calls come from `tool.execution` (`tool_name`, `tool_use_id`,
 `success`) joined to `grok_code.tool_result` on `tool_use_id`; without spans
 they come from the log alone. Pi tool
 calls come from `execute_tool` (`gen_ai.tool.name`, `gen_ai.tool.call.id`,
@@ -68,14 +65,11 @@ calls come from `execute_tool` (`gen_ai.tool.name`, `gen_ai.tool.call.id`,
 A tool span stored twice (same trace id and span id, for example after an
 OTLP export retry) is one call, and a span without both ids is never merged.
 A tool log (`claude_code.tool_result`, `codex.tool_result`,
-`grok_code.tool_result`, `gemini_cli.tool_call`) stored twice is one call
-only when it is an exact copy (same session, log time, body, and every
-attribute); `gemini_cli.tool_call` has no call id, so two calls of the same
-tool with the same result are both listed (issue #258). Qwen Code tool
+`grok_code.tool_result`) stored twice is one call only when it is an exact
+copy (same session, log time, body, and every attribute). Qwen Code tool
 calls follow the same rule: `qwen-code.tool` spans by trace and span id,
-`qwen-code.tool_call` logs only as exact copies (issue #261). An
-OpenCode tool span has no success flag, so the call is `unknown`, unless the
-span status is `ERROR`. An `ERROR` span is marked in the text tree
+`qwen-code.tool_call` logs only as exact copies (issue #261). An `ERROR`
+span is marked in the text tree
 (`status=ERROR`, plus the status message when one was exported, and
 `error_type=` when the span's `error.type`, `error_type`, or
 `exception.type` is not already in that message). By default the stored
@@ -125,57 +119,33 @@ session that day has an unknown cost). Sessions with no start time are
 
 So the same numbers are not added twice:
 
-- GitHub Copilot CLI sessions are read first and on their own: duration is
-  the union of the intervals of top-level `invoke_agent` and
-  `invoke_workflow` spans (`traces invoke_agent and invoke_workflow
-  (top-level, union of intervals, github-copilot)`; parallel runs and nested
-  subagent spans count once), and tokens are the
-  sum of `gen_ai.usage.*` on `chat` spans (`traces chat github-copilot`),
-  else the top-level `invoke_agent` totals, else the
-  `gen_ai.client.inference.usage.*` counters. A span stored twice (same
-  trace id and span id, for example after an OTLP export retry) counts once
-  (issue #248). Copilot reports no USD cost.
 - Duration: sum of `claude_code.interaction` spans, else `codex.turn.e2e_duration_ms`,
-  else sum of `run_turn` spans, else sum of Pi `invoke_agent` spans, else sum
-  of OpenCode `SessionRunner.drain` spans, else `claude_code.active_time.total`
-  (active seconds, not wall clock), else Grok Build `grok_code.session_end`
-  `duration_secs`, else the sum of `grok_code.turn_completed` `duration_ms`,
-  else the sum of Grok `agent.prompt` spans,
-  else for Gemini CLI the min-to-max timestamp of its logs and spans (`logs
-  and traces gemini_cli window`; its cumulative metrics start at process
-  start and export every 10 seconds, so they are left out), else the
-  min-to-max timestamp (`observed_window`).
+  else sum of `run_turn` spans, else sum of Pi `invoke_agent` spans, else
+  `claude_code.active_time.total` (active seconds, not wall clock), else Grok
+  Build `grok_code.session_end` `duration_secs`, else the sum of
+  `grok_code.turn_completed` `duration_ms`, else the sum of Grok `agent.prompt`
+  spans, else the min-to-max timestamp (`observed_window`). A span stored twice
+  (same trace id and span id) counts once.
 - Tokens: `claude_code.token.usage` by `type`, else `codex.turn.token_usage`
   by `token_type`, else the sum of Claude `api_request` token attributes,
-  else Codex `response.completed` with the rule below, else Gemini CLI
-  `gemini_cli.token.usage` by `type` (`input`, `output`, `thought`, `cache`,
-  `tool`; cumulative, so each series adds up the latest point of each process
-  run), else the sum of
-  Gemini CLI `gemini_cli.api_response` `input_token_count`,
-  `output_token_count`, `cached_content_token_count`, `thoughts_token_count`,
-  and `tool_token_count` (`total_token_count` is not added). A log stored
-  twice counts once (issue #248). The event has no response id, and
-  `prompt_id` is shared by every response of one prompt, so only an exact
-  copy is merged: same session, log time, body, and every attribute
-  (`event.timestamp`, `prompt_id`, `duration_ms`, counts, and the rest). A
-  log with neither `event.timestamp` nor a log time is never merged. Gemini CLI's
-  `gen_ai.client.token.usage` and `gen_ai.client.inference.operation.details`
-  repeat the same input and output and are not added. Else OpenCode
-  `SessionStep.attempt` `gen_ai.usage.*` (one span per provider request; input,
-  cache, output, and reasoning are summed across requests;
-  `cache_creation.input_tokens` is read as
-  `cache_write.input_tokens` and `reasoning_tokens` as
-  `reasoning.output_tokens`), else the sum of Pi `chat` `gen_ai.usage.input_tokens` and
-  `output_tokens`. That Pi sum is not added to `gen_ai.client.token.usage`.
-  If the chat spans have no usage attributes, the Pi token metric is the
-  fallback. Else Grok Build `grok_code.token.usage` by `type`, else the sum of
-  `grok_code.api_request` token attributes (including `cache_creation_tokens` when present). Live Grok Build 1.0.92 capture, 2026-11-23.
+  else Codex `response.completed` with the rule below, else the sum of Pi
+  `chat` `gen_ai.usage.input_tokens` and `output_tokens`. That Pi sum is not
+  added to `gen_ai.client.token.usage`. If the chat spans have no usage
+  attributes, the Pi token metric is the fallback. `gen_ai.usage.cache_creation.input_tokens`
+  is read as `cache_write.input_tokens` and `reasoning_tokens` as
+  `reasoning.output_tokens` (Qwen Code still sends the old cache name). Else
+  Grok Build `grok_code.token.usage` by `type`, else the sum of
+  `grok_code.api_request` token attributes (including `cache_creation_tokens`
+  when present). Live Grok Build 1.0.92 capture, 2026-11-23. A log stored
+  twice counts once only when it is an exact copy.
 - Cost the agent reported: `claude_code.cost.usage` (USD), else
   `codex.turn.cost_microusd` divided by 1,000,000, else `cost_usd` on
   `claude_code.api_request`, else `usage.estimated_usd` on `codex.turn_cost`,
   else the sum of `pi.cost.usd` on Pi `chat` spans. Claude's figure is
-  labeled as the agent's estimate, not the provider price. OpenCode emits
-  no cost. Gemini CLI emits no cost either. Grok Build reports `grok_code.cost.usage` in USD (live 2026-11-23 capture; the published guide omitted it), else the sum of `grok_code.api_request` `cost_usd_micros` / 1,000,000. The text calls this `agent_reported_cost_usd`. `cost_usd` in
+  labeled as the agent's estimate, not the provider price. Grok Build reports
+  `grok_code.cost.usage` in USD (live 2026-11-23 capture; the published guide
+  omitted it), else the sum of `grok_code.api_request` `cost_usd_micros` /
+  1,000,000. The text calls this `agent_reported_cost_usd`. `cost_usd` in
   the text and in `--json` is the same number.
 - Cost SDF computed: those same token totals, after the de-dup rule above,
   times the OpenRouter per-token price. See below.
@@ -246,7 +216,6 @@ What one value is, per source, and how values are combined:
 | Claude Code `claude_code.api_request` logs | one API request | summed; one value per `session.id`, `prompt.id`, `request_id`, `client_request_id`, `event.sequence`, `event.timestamp`, log time, counts, and cost |
 | Codex `codex.turn.token_usage` | delta histogram `sum`: every turn of one model in one export interval, each turn summed over its Responses calls | summed like other metrics; a cumulative series as Claude metrics |
 | Codex `response.completed` logs | one Responses API call | all counts summed; one value per `conversation.id`, `event.timestamp`, and counts |
-| OpenCode `SessionStep.attempt` spans | one provider request (finish usage of one `llm.stream`) | all counts summed; aliases on one span are one value (max); one value per trace and span id |
 | Pi `chat` spans | one model turn | input and output summed; one value per trace and span id |
 | Pi `gen_ai.client.token.usage`, Grok Build `grok_code.token.usage` | metric point | as Claude metrics |
 | Grok Build `grok_code.api_request` logs | one API request | summed; same one-value rule as Claude `api_request` logs |
@@ -254,8 +223,7 @@ What one value is, per source, and how values are combined:
 Delta metric points are summed. Gauges keep the latest point for that
 attribute set. A cumulative series (same name and attributes) keeps the
 latest value of each process run and adds the runs up. So when an agent
-resumes a session in a new process (`gemini --resume` keeps the
-`session.id`, but its counters restart at 0), 1000 before the resume and 500
+resumes a session in a new process (the counters restart at 0), 1000 before the resume and 500
 after it is 1500, not 500.
 
 - A point with `StartTimeUnixNano` belongs to the run with that start time.
@@ -335,7 +303,7 @@ status `unknown` with a reason. The `usd` field is omitted in that case.
 It is not `0`.
 
 Matching is exact on the catalog id, or on an `openrouter/` prefix stripped
-once (OpenCode's `--model openrouter/...` form), or on a suffix that hits
+once (an `openrouter/` model id prefix), or on a suffix that hits
 exactly one catalog id. Two hits is unknown. Two models that resolve to
 different rows are unknown.
 
@@ -344,8 +312,8 @@ on `x-ai/grok-4.6`, `x-ai/grok-4.7`, Claude Sonnet 4.5, Gemini 2.5 Pro, and
 other long-context rows in the bundled table) is priced at the base rates
 when the prompt token count is below that threshold, and at the matching
 override rates when a per-request prompt count is at or above it. Prompt
-tokens are the request's input total: for overlap sources (Grok, Codex,
-OpenCode) that is the input count, which already includes cache; for
+tokens are the request's input total: for overlap sources (Grok, Codex)
+that is the input count, which already includes cache; for
 disjoint sources (Claude Code) it is input plus cache read plus cache write.
 When only a session aggregate exists and that prompt total is at or above
 the lowest threshold, the cost stays `unknown`: a request could have crossed
@@ -382,12 +350,9 @@ How a count is turned into a bucket:
 | Token source | Rule |
 | --- | --- |
 | Claude Code `claude_code.token.usage` and `api_request` | `input` excludes cache read and cache creation. Each is priced on its own. [Monitoring](https://code.claude.com/docs/en/monitoring-usage) documents that split. |
-| Qwen Code `qwen-code.api_response`, `llm_request`, and `token.usage` | No pricing rule yet, so computed cost is `unknown` (or unknown earlier when the model is not in the catalog). From `ApiResponseEvent` and the OpenAI converter at v0.28.4: input includes `cached_content_token_count`; with OpenAI-compatible providers output includes `thoughts_token_count` (possibly estimated), with Gemini-native responses it does not. A rule would have to know the provider. |
+| Qwen Code `qwen-code.api_response`, `llm_request`, and `token.usage` | No pricing rule yet, so computed cost is `unknown` (or unknown earlier when the model is not in the catalog). From `ApiResponseEvent` and the OpenAI converter at v0.28.4: input includes `cached_content_token_count`; with OpenAI-compatible providers output includes `thoughts_token_count` (possibly estimated), and with the provider's native content API it does not. A rule would have to know the provider. Qwen still sends `gen_ai.usage.cache_creation.input_tokens`; the summary folds that name into `cache_write.input_tokens`. |
 | Codex `codex.turn.token_usage` and `response.completed` | `cached_input` is part of `input` (`TokenUsage.non_cached_input` in `codex-rs/protocol` at the commit cited above). `cache_write_input` is subtracted from input too. `reasoning_output` is subtracted from output. `total` is not priced. A negative remainder is unknown. |
-| OpenCode `SessionStep.attempt` | The summary has already summed input and cache over requests (one span per request; issue #200). `gen_ai.usage.cache_read.input_tokens` is priced as a subset of input. `gen_ai.usage.cache_creation.input_tokens` (what OpenCode sends) and `cache_creation_input_tokens` are the pre-v0.1.0 names for `gen_ai.usage.cache_write.input_tokens`; the summary folds them into `cache_write.input_tokens`, and when a span carries more than one of them the largest is kept, never the sum. Cache write is priced as a subset of input. When old and new names for one bucket arrive together, the largest is priced whatever the key order; two spellings of one bucket with no renamed key among them (for example `cache_write.input_tokens` and `cache_write_input_tokens`) still leave the cost unknown. `gen_ai.usage.reasoning.output_tokens` (the summary folds `reasoning_tokens` into it) is priced as a subset of output. Per-modality keys `gen_ai.usage.{text,image,audio,video}.{input_tokens,output_tokens,cache_read.input_tokens,cache_write.input_tokens}` are breakdowns of the totals: they stay in the token map, are summed over requests like their total, are not priced again, and are named in the cost `method`. If the matching total is missing (for example only `text.input_tokens` and `text.output_tokens`), the cost is unknown, not $0. The v0.1.0 registry defines only text, image, and audio with `input_tokens`, `output_tokens`, and `cache_read.input_tokens`; `video.*` and `<modality>.cache_write.input_tokens` are not in it and are accepted for forward compatibility only. Any other modality or unrecognized key still leaves the computed cost unknown. |
-| Gemini CLI `gemini_cli.token.usage` and `api_response` | No pricing rule yet, so computed cost is `unknown` with the reason `no pricing rule for token source`. From `ApiResponseEvent` in `packages/core/src/telemetry/types.ts`: `input` / `input_token_count` is Gemini's `promptTokenCount` and includes `cache` / `cached_content_token_count`; `output` excludes `thought`; `tool` is the tool-use prompt count. `google/gemini-2.5-pro` also has `pricing.overrides` in the bundled table. |
 | Pi `chat` and `gen_ai.client.token.usage` | The summary's input and output only. Cache and reasoning attributes are left out of that total, so they are not priced. |
-| GitHub Copilot CLI `chat` spans, `invoke_agent`, and `gen_ai.client.inference.usage.*` | Never priced per token, so computed cost is always `unknown`. Copilot bills premium requests (`github.copilot.cost` multiplier) and AI units (`nano_aiu`), not tokens, and a token price would mislead. `TestCopilotIsNeverPricedPerToken` fails if a pricing rule for these sources is added. For reference, per the Copilot docs `input_tokens` includes `cache_read` and `cache_write`, and `output_tokens` includes `reasoning`. |
 | Grok Build `grok_code.token.usage` and `api_request` | Live session (grok 1.0.92, 2026-11-23): `cache_read` is a subset of `input`, `cache_creation` (when present) is also subtracted from input, and `reasoning` is a subset of `output`. OpenRouter base rates matched `cost.usage` / `cost_usd_micros` only under that overlap. Reasoning uses `internal_reasoning` when the row has it, otherwise the completion price. Agent-reported cost is `grok_code.cost.usage` (USD) or `cost_usd_micros`. `x-ai/grok-4.6` and `x-ai/grok-4.7` have `min_prompt_tokens` 200000 overrides; a live `grok-4.7` api_request of 14454/177/121/10112 input/output/reasoning/cache_read prices at `$0.014802` (base rates), and the session totals 64649/384/167/51072 price at `$0.054994` because that prompt total is below the threshold. A metric-only total at or above 200000 stays unknown, including a 300000-input / 20-output aggregate that would be `$0.60012` at the base rates (that figure is not used, because the session might have been one request over the threshold). If de-duplicated `api_request` logs are also present and their totals match the metrics, each request is priced on its own (two 150000-input / 10-output grok-4.7 requests summing to that 300000-input aggregate price at `$0.60012` at the base rates). If those totals do not match, the cost stays unknown. |
 
 
@@ -411,7 +376,7 @@ to `0`. The
 says they are served without cost. So for a row whose id ends in `:free`
 and whose prompt and completion are both 0, cache-read tokens are priced at
 0. The cost `note` says so. On that model a Claude Code session with
-10752 cache-read tokens, a Codex session, and an OpenCode session all
+10752 cache-read tokens and a Codex session both
 compute `$0`, and so does a Pi session, whose totals are input and output
 only. The agent's `$0.065` on that model is still shown as
 `agent_reported_cost_usd`. The rule covers cache read only. A cache-write

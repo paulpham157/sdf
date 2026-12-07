@@ -10,13 +10,12 @@ import (
 // bracketed IPv6 host.
 func TestPrintedEndpointExportsAreQuoted(t *testing.T) {
 	t.Setenv("GROK_HOME", "")
-	for _, key := range []string{"OTEL_EXPORTER_OTLP_ENDPOINT", "GEMINI_TELEMETRY_OTLP_ENDPOINT", "QWEN_TELEMETRY_OTLP_ENDPOINT"} {
+	for _, key := range []string{"OTEL_EXPORTER_OTLP_ENDPOINT", "QWEN_TELEMETRY_OTLP_ENDPOINT"} {
 		t.Setenv(key, "")
 	}
 	want := map[string]string{
 		"claude-code": "export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT='http://[::1]:4318/v1/logs'\n",
 		"grok":        "export OTEL_EXPORTER_OTLP_ENDPOINT='http://[::1]:4318'\n",
-		"gemini":      "export GEMINI_TELEMETRY_OTLP_ENDPOINT='http://[::1]:4318'\n",
 		"pi":          "export OTEL_EXPORTER_OTLP_ENDPOINT='http://[::1]:4318'\n",
 		"qwen":        "export QWEN_TELEMETRY_OTLP_ENDPOINT='http://[::1]:4318'\n",
 	}

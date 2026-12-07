@@ -214,7 +214,7 @@ check.
 ```bash
 export TOKENROUTER_API_KEY=...   # or SDF_RECALL_API_KEY for the agent run
 go run ./cmd/sdf-recall
-go run ./cmd/sdf-recall --agents opencode,claude-code --scenarios decide-commit --k 1
+go run ./cmd/sdf-recall --agents pi,claude-code --scenarios decide-commit --k 1
 go run ./cmd/sdf-recall --parallel 4
 go run ./cmd/sdf-recall --json
 go run ./cmd/sdf-recall --merge a.json,b.json
@@ -223,8 +223,8 @@ go run ./cmd/sdf-recall --no-install
 
 With no key the command prints a skip line and exits 0. Nothing is sent
 to a model. A written report also exits 0, including when recall is low.
-`--agents` selects ids from `sdf init` (`opencode`, `pi`, `qwen`, `grok`,
-`copilot`, `codex`, `claude-code`, `gemini`). `--scenarios` limits the
+`--agents` selects ids from the live registry (`pi`, `qwen`, `grok`,
+`codex`, `claude-code`). `--scenarios` limits the
 fixtures (the default is all seven). `--k` is 1 to 100 and defaults to 5.
 `--parallel` is how many scenario runs proceed at once (1 to 32, default
 1). `--merge` pools JSON reports from separate invocations into one
@@ -268,10 +268,9 @@ temp directory behind.
 
 | Agent | Protocol | Base |
 | --- | --- | --- |
-| [OpenCode](agents.md#opencode-v2), [Pi](agents.md#pi), [Qwen Code](agents.md#qwen-code), [Grok Build](agents.md#grok-build), [Copilot CLI](agents.md#github-copilot-cli) | OpenAI Chat Completions, `POST /v1/chat/completions` | `SDF_RECALL_OPENAI_BASE_URL`, else `SDF_RECALL_BASE_URL`, else `https://api.tokenrouter.com/v1` |
+| [Pi](agents.md#pi), [Qwen Code](agents.md#qwen-code), [Grok Build](agents.md#grok-build) | OpenAI Chat Completions, `POST /v1/chat/completions` | `SDF_RECALL_OPENAI_BASE_URL`, else `SDF_RECALL_BASE_URL`, else `https://api.tokenrouter.com/v1` |
 | [Codex](agents.md#codex-cli) | OpenAI Responses, `POST /v1/responses` | unsupported with this provider |
 | [Claude Code](agents.md#claude-code) | Anthropic Messages, `POST /v1/messages` | `SDF_RECALL_ANTHROPIC_BASE_URL`, else `https://api.tokenrouter.com` (Claude appends `/v1/messages`) |
-| [Gemini CLI](agents.md#gemini-cli) | native `generateContent` | unsupported with this provider |
 
 Chat Completions and Messages on TokenRouter were checked live with
 `deepseek/deepseek-v4.1-flash-1017-free` and returned HTTP 200. A plain
@@ -284,14 +283,7 @@ body. The [TokenRouter Codex guide](https://www.tokenrouter.com/docs/codex-chatg
 describes the provider block; this command does not apply it.
 Claude Code setup is the [TokenRouter Claude Code guide](https://www.tokenrouter.com/docs/claude-code-setup/).
 The Anthropic base does not fall back to the OpenAI base, because that
-URL already ends in `/v1`. Gemini's native `generateContent` paths on
-this provider do not succeed (the v1beta path returns HTTP 500 and the v1
-path returns HTTP 404). The runner reports Gemini CLI as unsupported
-with that reason. It does not point Gemini at Chat Completions.
-
-Copilot selects the model as `tokenrouter/recall`. The proxy rewrites that
-alias to `SDF_RECALL_MODEL` on the way upstream and answers `GET /v1/models`
-with that id, so Copilot's model lookup is not a 404.
+URL already ends in `/v1`.
 
 Qwen Code's model comes from `OPENAI_BASE_URL`, `OPENAI_MODEL`, and
 `OPENAI_API_KEY`. That variable holds the local token, not the provider
@@ -321,17 +313,14 @@ capped. Other knobs are `SDF_RECALL_MAX_TURNS`, `SDF_RECALL_MAX_TOKENS`,
 is rejected when a key is set. With no key the command still skips and
 does not check the URL. `https://` is unchanged.
 
-`--install` installs the packages this repo already names for OpenCode
-(`@opencode/cli@2.4.1`), Pi (`@earendil-works/pi-coding-agent@1.5.1` and
-`pi-otel@0.3.0`), Qwen Code (`@qwen-code/qwen-code@0.28.4`), and Copilot
-(`@github/copilot@1.0.114`) when the binary is missing. It is off unless
+`--install` installs the packages this repo already names for Pi
+(`@earendil-works/pi-coding-agent@1.5.1` and `pi-otel@0.3.0`) and Qwen Code
+(`@qwen-code/qwen-code@0.28.4`) when the binary is missing. It is off unless
 you pass `--install`. Packages go into a prefix this run creates, with
 `HOME` set to a directory this run owns and an environment limited to
 `PATH`, `HOME`, `TMPDIR`, `LANG`, `TERM`, the npm prefix variables, and
-the process proxy and CA settings. OpenCode is the exception: `@opencode/cli` runs its postinstall, which
-places the platform binary. Without that script the `opencode` file is
-the wrong format and exec fails. Every other adapter keeps
-`--ignore-scripts`, and its install commands also set
+the process proxy and CA settings. Installs keep
+`--ignore-scripts`, and their install commands also set
 `NPM_CONFIG_IGNORE_SCRIPTS=true`, including `pi install`. `pi` is taken
 from that prefix's `bin` when the file is there. The installer otherwise
 looks the name up on the parent `PATH` and misses the binary this run
@@ -358,7 +347,7 @@ the name is taken from `PATH`. Claude Code and
 Grok are located on `PATH` and are not installed. `--no-install` or
 `SDF_RECALL_NO_INSTALL=1` keeps installation
 off. An agent that is supported but has no binary is `unavailable`.
-Codex and Gemini are `unsupported` and are not looked up.
+Codex is `unsupported` and is not looked up.
 
 ## LLM judge
 
@@ -378,7 +367,7 @@ calls a model.
 
 ```bash
 export TOKENROUTER_API_KEY=...
-go run ./cmd/sdf-recall --agents opencode --scenarios reject,many-to-many --k 1 --judge --judge-provider openai --judge-model deepseek/deepseek-v4.1-flash-1017-free --json
+go run ./cmd/sdf-recall --agents pi --scenarios reject,many-to-many --k 1 --judge --judge-provider openai --judge-model deepseek/deepseek-v4.1-flash-1017-free --json
 go run ./cmd/sdf-recall --judge-cases sdf-recall-out/cases --json
 go run ./cmd/sdf-recall --judge-cases sdf-recall-out/cases --judge-provider anthropic
 ```
@@ -462,7 +451,7 @@ Schema `sdf.decision.recall.ab/v1`.
 
 ```bash
 export TOKENROUTER_API_KEY=...
-go run ./cmd/sdf-recall --agents opencode --scenarios reject,many-to-many --k 1 --judge --judge-provider openai --judge-model deepseek/deepseek-v4.1-flash-1017-free --json > baseline.json
+go run ./cmd/sdf-recall --agents pi --scenarios reject,many-to-many --k 1 --judge --judge-provider openai --judge-model deepseek/deepseek-v4.1-flash-1017-free --json > baseline.json
 go run ./cmd/sdf-recall --agents pi --scenarios reject,many-to-many --k 1 --judge --judge-provider openai --judge-model deepseek/deepseek-v4.1-flash-1017-free --json > candidate.json
 go run ./cmd/sdf-recall --compare baseline.json,candidate.json
 ```
@@ -548,9 +537,7 @@ passed.
 
 ## Out of scope
 
-Gemini stays out until this provider has a working `generateContent`
-endpoint, or Gemini CLI can be pointed at an OpenAI-compatible base this
-runner can target. Codex stays out until this provider accepts Responses
+Codex stays out until this provider accepts Responses
 requests that include `tool_choice` and `reasoning`. The CI gates are the
 two fixture harnesses. The weekly workflow is opt-in and does not gate a
 pull request. The suggested acceptance targets are not met on the

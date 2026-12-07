@@ -48,8 +48,7 @@ var jsonUnmarshal = protojson.UnmarshalOptions{DiscardUnknown: true}
 
 // First match wins among these canonical keys. Pi spans set session.id
 // together with pi.session.id and gen_ai.conversation.id. Pi logs set only
-// pi.session.id. OpenCode runner spans set session.id, the same key Claude
-// Code uses.
+// pi.session.id. Claude Code sets session.id.
 var sessionKeys = []string{
 	"session.id",
 	"conversation.id",
@@ -70,9 +69,9 @@ func HTTPMedia(contentType string) (media string, ok bool) {
 	}
 }
 
-// sessionIDAlias is the camelCase key OpenCode v2.3.2 emits on session
-// error logs (for example "Failed to drain Session") instead of session.id.
-// Other JS/Effect exporters may do the same. It is consulted only when no
+// sessionIDAlias is the camelCase key some JS exporters emit on session
+// error logs instead of session.id.
+// It is consulted only when no
 // canonical key is present. If both are present and differ, the canonical
 // value is kept and the alias is ignored.
 const sessionIDAlias = "sessionID"

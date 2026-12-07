@@ -52,8 +52,7 @@ sdf_json_escape() {
 
 # One agent only. Pi's exported session id is the session-file stem: pi-otel
 # 0.3.0 uses basename of the session file with a trailing .jsonl removed.
-# PI_SESSION_ID is the short id and does not match. OpenCode's
-# OPENCODE_SESSION_ID matches session.id. Codex's CODEX_THREAD_ID matches
+# PI_SESSION_ID is the short id and does not match. Codex's CODEX_THREAD_ID matches
 # conversation.id. On a Codex 0.167.0 root thread CODEX_SESSION_ID is that
 # same id; a subagent can set CODEX_SESSION_ID to the root id instead, so
 # this script does not read CODEX_SESSION_ID. Grok Build puts GROK_SESSION_ID
@@ -71,12 +70,11 @@ sdf_json_escape() {
 # process.env QWEN_CODE_SESSION_ID to Config.getSessionId() (config.ts) and
 # passes it to its shell tool (services/shellContextEnv.ts, from QwenLM
 # qwen-code #4649); telemetry/loggers.ts puts the same getSessionId() in
-# session.id. More than one of Pi, OpenCode, Codex, Grok Build, Claude Code,
-# and Qwen Code set means the commit is not attributed: a Qwen started from
-# Claude Code's Bash tool inherits CLAUDE_CODE_SESSION_ID, for example.
+# session.id. More than one of Pi, Codex, Grok Build, Claude Code, and Qwen
+# Code set means the commit is not attributed: a Qwen started from Claude
+# Code's Bash tool inherits CLAUDE_CODE_SESSION_ID, for example.
 sdf_session() {
   pi_id=''
-  oc_id=''
   cx_id=''
   gk_id=''
   cc_id=''
@@ -94,10 +92,6 @@ sdf_session() {
     if [ -n "$pi_id" ]; then
       n=$((n + 1))
     fi
-  fi
-  if [ -n "${OPENCODE_SESSION_ID:-}" ]; then
-    oc_id=$OPENCODE_SESSION_ID
-    n=$((n + 1))
   fi
   if [ -n "${CODEX_THREAD_ID:-}" ]; then
     cx_id=$CODEX_THREAD_ID
@@ -120,8 +114,6 @@ sdf_session() {
   fi
   if [ -n "$pi_id" ]; then
     printf '%s\n' "pi $pi_id"
-  elif [ -n "$oc_id" ]; then
-    printf '%s\n' "opencode $oc_id"
   elif [ -n "$gk_id" ]; then
     printf '%s\n' "grok $gk_id"
   elif [ -n "$cc_id" ]; then
@@ -399,10 +391,6 @@ SDF_DECISION_EOF
           "{\"key\":\"pi.session.id\",\"value\":{\"stringValue\":\"$esc_sid\"}}," \
           "{\"key\":\"` + genai.AttrConversationID + `\",\"value\":{\"stringValue\":\"$esc_sid\"}}," \
           "{\"key\":\"` + genai.AttrSystem + `\",\"value\":{\"stringValue\":\"pi\"}},")
-        ;;
-      opencode)
-        service=opencode
-        sess=$(printf '%s' "{\"key\":\"session.id\",\"value\":{\"stringValue\":\"$esc_sid\"}},")
         ;;
       grok|claude-code|qwen-code)
         service=$agent

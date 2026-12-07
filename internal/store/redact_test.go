@@ -251,8 +251,8 @@ func TestInsertStoresNoContentByDefault(t *testing.T) {
 			t.Fatalf("marked kept: %v", rec.Attributes)
 		}
 	}
-	if kept != 9 {
-		t.Fatalf("%d records kept their token counts, want 9", kept)
+	if kept != 8 {
+		t.Fatalf("%d records kept their token counts, want 8", kept)
 	}
 }
 
