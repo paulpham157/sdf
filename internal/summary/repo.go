@@ -29,7 +29,7 @@ const gitHookEvent = "sdf.git.commit"
 // https://code.claude.com/docs/en/monitoring-usage
 //
 // sdf.session.cwd is on the sdf.session.open and sdf.session.close logs the
-// Grok CLI session hook from `sdf init grok --write` posts. It is Grok's hook
+// Grok Build session hook from `sdf init grok --write` posts. It is Grok's hook
 // workspaceRoot (or cwd), which Grok's telemetry does not carry, and it is
 // read only from those two logs.
 //

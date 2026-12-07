@@ -12,7 +12,7 @@ What each tool exports:
 | Claude Code | Beta spans when `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1` and `OTEL_TRACES_EXPORTER=otlp` | Event catalog when `OTEL_LOGS_EXPORTER=otlp` | Counters, including tokens and cost, with `session.id` by default, when `OTEL_METRICS_EXPORTER=otlp` | Nothing is exported until `CLAUDE_CODE_ENABLE_TELEMETRY=1`. Traces also need both trace flags. HTTP is port 4318. gRPC is port 4317. |
 | Codex CLI | Process spans when `otel.trace_exporter` is an OTLP/HTTP URL | Session record (`codex.sse_event`, `codex.tool_result`, and the other `codex.*` events) | Large catalog. Turn metrics carry `conversation.id` only when every tag is valid | Does not read `OTEL_*`. `metrics_exporter` defaults to `statsig`. A model id containing `:` drops the turn metrics. |
 | Qwen Code (`@qwen-code/qwen-code`) | Built in. `qwen-code.interaction`, `qwen-code.llm_request`, `qwen-code.tool` (with `blocked_on_user` and `execution` children), `qwen-code.subagent`, and `qwen-code.hook` spans with `session.id` and `gen_ai.*` | `qwen-code.*` events (`api_response`, `tool_call`, `user_prompt`, ...) with `session.id`. Prompts and request/response text when `logPrompts` is on, which is the default. Every `tool_call` carries the full tool arguments and error text whatever `logPrompts` says. sdf stores none of that text unless `sdf serve --store-content` | `qwen-code.*` cumulative counters, including `qwen-code.token.usage`. No session id unless `telemetry.metrics.includeSessionId` | Off until `telemetry.enabled`. Default protocol is gRPC on port 4317. No cost metric. `sdf init qwen` sets `logPrompts: false`. Mapping is from the docs and source (v0.28.4), not a live capture. |
-| Grok CLI (`grok`) | The external stream has no traces. Internal spans are a separate pipeline, mapped from a signed-in 1.0.92 run (`agent.prompt`, `tool.execution`, ...), when `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` points here and `GROK_INTERNAL_OTLP_HEADERS` replaces the xAI token. One custom-model run with no xAI login sent no traces | `grok_code.*` events (`user_prompt`, `api_request`, `tool_result`, `session_end`, ...) with `session.id`, when `GROK_EXTERNAL_OTEL=1` and `OTEL_LOGS_EXPORTER=otlp`. Prompt text and tool bodies are off by default | `grok_code.*` delta counters, including `grok_code.token.usage` and `grok_code.cost.usage` (USD), with `session.id` by default. Startup metrics have none | Off until `GROK_EXTERNAL_OTEL=1` and an exporter are both set. HTTP protobuf uses port 4318; gRPC uses port 4317. No working directory on the events; the session hook from `sdf init grok --write` supplies it, and `--repo` is the fallback. A literal space in the token header always works; 1.0.92 was also seen live to accept `%20`. Mapped from a live 1.0.92 session; `sdf init grok --write`, its session hook (with the working directory), and the git-hook session id were also checked live with 1.0.92. |
+| Grok Build (`grok`) | The external stream has no traces. Internal spans are a separate pipeline, mapped from a signed-in 1.0.92 run (`agent.prompt`, `tool.execution`, ...), when `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` points here and `GROK_INTERNAL_OTLP_HEADERS` replaces the xAI token. One custom-model run with no xAI login sent no traces | `grok_code.*` events (`user_prompt`, `api_request`, `tool_result`, `session_end`, ...) with `session.id`, when `GROK_EXTERNAL_OTEL=1` and `OTEL_LOGS_EXPORTER=otlp`. Prompt text and tool bodies are off by default | `grok_code.*` delta counters, including `grok_code.token.usage` and `grok_code.cost.usage` (USD), with `session.id` by default. Startup metrics have none | Off until `GROK_EXTERNAL_OTEL=1` and an exporter are both set. HTTP protobuf uses port 4318; gRPC uses port 4317. No working directory on the events; the session hook from `sdf init grok --write` supplies it, and `--repo` is the fallback. A literal space in the token header always works; 1.0.92 was also seen live to accept `%20`. Mapped from a live 1.0.92 session; `sdf init grok --write`, its session hook (with the working directory), and the git-hook session id were also checked live with 1.0.92. |
 | OpenCode v2 (`@opencode/cli`) | Built in. Chunked OTLP/HTTP JSON when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Runner spans set `session.id` | Process logs only (`cli starting`, watcher, shutdown). No `session.id` | Not exported | No per-session log catalog and no metrics. npm `opencode-ai` is v1, not this CLI. |
 | Gemini CLI (`@google/gemini-cli`) | Built in. `llm_call` and `tool_call` spans with `gen_ai.conversation.id`. Prompt and tool payloads only with `telemetry.traces=true`; sdf drops them before storing unless `sdf serve --store-content` | `gemini_cli.*` events (`config`, `user_prompt`, `api_request`, `api_response`, `api_error`, `tool_call`, ...) with `session.id` | Cumulative counters, including `gemini_cli.token.usage`, with `session.id` | Off until `telemetry.enabled`. Default protocol is gRPC on port 4317. No cost metric. `logPrompts` defaults to true; sdf drops the prompt text it adds unless `--store-content`. Mapping is from the docs and source, not a live capture. |
 | Antigravity CLI (`agy`) | None. No native OTLP exporter | None | None | Hook export only. `sdf init agy --write` merges named bundle `sdf-agy` into `~/.gemini/config/hooks.json` (SessionStart open + decision brief, Stop reminder). Does not write `~/.gemini/settings.json` (that file is Gemini CLI). Interactive tokens and cost stay unknown. Restart after init. Distinct from Gemini CLI even though both use `~/.gemini/`. Live [#391](https://github.com/paulpham157/sdf/issues/391) print-mode probe (agy 1.5.23) confirmed SessionStart `conversationId`, Stop `continuationActive`/`executionNum`, and refuse-stop via `continue`. |
@@ -72,7 +72,7 @@ and [Checking an action](outcomes.md#checking-an-action).
 | Claude Code | `SessionStart` and `SessionEnd` in `~/.claude/settings.json` post open and close | Yes, after `sdf init claude-code --write`: a second SessionStart hook runs `sdf decision brief` (2s timeout, fail-open) | If the hook is not installed, or `sdf` is not on `PATH`, run `sdf decision brief` or use the `sdf-decisions` skill |
 | Codex CLI | `SessionStart` and `SessionEnd` in `$CODEX_HOME/hooks.json` post open and close | Yes, after `sdf init codex --write`: a second SessionStart hook runs `sdf decision brief` (2s timeout, fail-open) | If the hook is not installed, or `sdf` is not on `PATH`, run `sdf decision brief` or use the `sdf-decisions` skill |
 | Antigravity CLI (`agy`) | `SessionStart` in `~/.gemini/config/hooks.json` under named bundle `sdf-agy` posts open only (no SessionEnd). Tool id is `agy`; session id is stdin `conversationId` | Yes, after `sdf init agy --write`: a second SessionStart hook runs `sdf decision brief` and wraps stdout as `injectSteps` with a nested `systemMessage` (2s timeout, fail-open). Live [#391](https://github.com/paulpham157/sdf/issues/391): plain brief stdout is **not** injected | If the hook is not installed, inject fails open, or `sdf` is not on `PATH`, use the `sdf-decisions` skill or run `sdf decision brief` |
-| Grok CLI | `$GROK_HOME/hooks/sdf-session.json` posts open and close (and `cwd`). Grok may also run Claude's `SessionStart` hooks, but sdf's brief hook exits because `GROK_HOOK_EVENT` is set | Not injected | The `sdf-decisions` skill, or run `sdf decision brief` |
+| Grok Build | `$GROK_HOME/hooks/sdf-session.json` posts open and close (and `cwd`). Grok may also run Claude's `SessionStart` hooks, but sdf's brief hook exits because `GROK_HOOK_EVENT` is set | Not injected | The `sdf-decisions` skill, or run `sdf decision brief` |
 | OpenCode v2 | `~/.config/opencode/plugins/sdf-session.js` posts open only | Not injected | The `sdf-decisions` skill, or run `sdf decision brief` |
 | Pi | `.pi/extensions/sdf-session.js` (or `~/.pi/agent/extensions` with `--global`) posts open and close | Not injected | The `sdf-decisions` skill, or run `sdf decision brief` |
 | Qwen Code | None. The session window is inferred from the records | Not injected | The `sdf-decisions` skill (install path in [skills/README.md](../skills/README.md)), or run `sdf decision brief` |
@@ -114,7 +114,7 @@ those two is below so it can be installed by hand.
 | Gemini CLI | `AfterAgent` in `~/.gemini/settings.json`, matcher `*`, timeout 2000 (milliseconds) | same `decision`/`reason` (`block` is an alias of `deny`) | payload `session_id`, else `GEMINI_SESSION_ID` | [Hooks reference](https://geminicli.com/docs/hooks/reference/) |
 | Antigravity CLI (`agy`) | `Stop` in `~/.gemini/config/hooks.json` under named bundle `sdf-agy`, timeout 2 (seconds) | `{"decision":"continue","reason":"..."}` (agy refuse-stop polarity; `"block"` would allow exit — [ADR 0003](adr/0003-agy-stop-polarity.md)) | payload `conversationId` | [Hooks](https://antigravity.google/docs/hooks.md) (`executionNum` / `continuationActive`; any decision other than `continue` allows stop; live [#391](https://github.com/paulpham157/sdf/issues/391) gates on `executionNum`) |
 | Qwen Code | `Stop` in the user `settings.json`, timeout 2 (seconds) | same `decision`/`reason` | payload `session_id`, else `QWEN_CODE_SESSION_ID` | [Qwen Code hooks](https://qwenlm.github.io/qwen-code-docs/en/users/features/hooks/) |
-| Grok CLI | `Stop` in `$GROK_HOME/hooks/sdf-session.json`, timeout 2 | same `decision`/`reason` | `GROK_SESSION_ID`, else `sessionId` | [Grok hooks](https://grokbook.dev/chapter/10-hooks) (`stopHookActive`, gate only `reason: end_turn`, cap 8) |
+| Grok Build | `Stop` in `$GROK_HOME/hooks/sdf-session.json`, timeout 2 | same `decision`/`reason` | `GROK_SESSION_ID`, else `sessionId` | [Grok hooks](https://grokbook.dev/chapter/10-hooks) (`stopHookActive`, gate only `reason: end_turn`, cap 8) |
 | Pi | `agent_before_settle` in the sdf session extension | `{"continue":true,"entries":[{"type":"custom_message",...}]}`, appended after the entries earlier handlers proposed | payload `session_id` (`getSessionId()`), else `PI_SESSION_ID` | [Extensions](https://docs.pi.dev/latest/extensions) |
 | Copilot CLI | not installed (hook files live under `~/.copilot/hooks/` or `$COPILOT_HOME/hooks/`, which `sdf init` does not write) | same `decision`/`reason` | payload `sessionId` | [Copilot hooks](https://docs.github.com/en/copilot/reference/hooks-reference) (`agentStop`, cap 8) |
 | Cursor | not installed (no `sdf init` target; hooks are `~/.cursor/hooks.json` or `.cursor/hooks.json`) | `{"followup_message":"..."}` | payload `conversation_id` | [Cursor hooks](https://cursor.com/docs/hooks) (`stop`, `loop_count`, default cap 5) |
@@ -469,7 +469,7 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20$SDF_OTLP_TOKEN"
 The space after `Bearer` is written as `%20`, as the OpenTelemetry
 specification requires for `OTEL_EXPORTER_OTLP_HEADERS`.
 
-For Grok CLI a literal space always works, as Grok's own guide writes it:
+For Grok Build a literal space always works, as Grok's own guide writes it:
 
 ```bash
 export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $SDF_OTLP_TOKEN"
@@ -948,16 +948,35 @@ trace id.
 - Metrics carry no session id. A point is attached to a session only when it
   falls inside exactly one Copilot session window.
 
-## Grok CLI
+## Grok Build
+
+sdf supports xAI's official Grok Build, the `grok` binary
+([xai-org/grok-build](https://github.com/xai-org/grok-build)), not the
+community npm package `grok-dev`
+([superagent-ai/grok-cli](https://github.com/superagent-ai/grok-cli)).
+sdf's name for this agent is `grok`. `sdf init grok` is the setup command.
+Summaries and the UI say `grok`.
+
+Grok Build builds its OTLP resource with `Resource::builder_empty()` and a
+fixed service name (`xai-grok-telemetry` `build_resource` and
+`xai-grok-otel` `build_base_resource` at grok-build `2bdd1d6`).
+`OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` are not applied, and
+`TelemetryConfig` / `~/.grok/config.toml` has no key for that name, so
+`sdf init grok` does not try to set one. sdf stores the resource as sent
+and reports the session tool as `grok`. Grok Build hard-codes service.name
+`grok-cli` on the wire, so raw rows and `sdf summary` show `service: grok-cli`,
+which sdf classifies as tool `grok`. Stored rows are not rewritten.
+`sdf init grok --write` replaces `hooks/sdf-session.json` when an older sdf
+wrote that file, so the hook posts `grok` once.
 
 > Mapping below was first sketched from the public xAI guide
 > [Monitoring Usage (External OpenTelemetry)](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/24-monitoring-usage.md)
 > (`grok_code.schema.version = v1`, status alpha) and then corrected against
 > an authenticated `grok` 1.0.92 session on 2026-11-23 (Asia/Bangkok).
 
-A custom model is in [Grok CLI through a gateway](#grok-cli-through-a-gateway).
+A custom model is in [Grok Build through a gateway](#grok-build-through-a-gateway).
 
-Grok CLI's external stream is **metrics and logs only** when both the master
+Grok Build's external stream is **metrics and logs only** when both the master
 switch and an exporter are set (spans: see **Traces** below):
 
 ```bash
@@ -983,7 +1002,7 @@ check below). One later run, a custom model and no xAI login, exported
 `sdf init grok --check` says the table alone may not be enough when the
 shell does not have them. The external stream has no traces exporter.
 
-`service.name` is `grok-cli`. Events always carry `session.id`; metrics do
+The export's resource service name is fixed by Grok Build. sdf stores that value and reports the session tool as `grok`. Events always carry `session.id`; metrics do
 too unless `OTEL_METRICS_INCLUDE_SESSION_ID=0`. Startup metrics
 (`grok_code.startup.*`) in the live capture had no `session.id` and stay
 unattributed even when they overlap a session window.
@@ -1020,7 +1039,7 @@ The official protocol list includes `grpc`. A cheap gRPC check is recorded
 in the 2026-11-23 notes when it was run; http/protobuf is the documented
 default and was used for the live capture.
 
-**Working directory.** Grok CLI's telemetry carries none. The session hook
+**Working directory.** Grok Build's telemetry carries none. The session hook
 that `sdf init grok --write` installs supplies it instead: Grok's hook input
 has `workspaceRoot` (the git toplevel of the session directory) and `cwd`,
 and the hook posts that path to `/v1/sessions`, where it is stored as
@@ -1035,8 +1054,8 @@ checked against the public source at `xai-org/grok-build` commit `2bdd1d6`
   `grok_code.schema.version`
   ([guide L207-L215](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/24-monitoring-usage.md#L207-L215),
   [`build_resource`](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-telemetry/src/external/providers.rs#L131-L154)).
-- `OTEL_RESOURCE_ATTRIBUTES` is ignored on purpose. The resource is built with
-  `Resource::builder_empty()` so the env detector never runs
+- `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` are ignored on purpose. The resource is built with
+  `Resource::builder_empty()` so the env detector never runs, and `TelemetryConfig` has no service-name field. `sdf init grok` does not set one.
   ([guide L119-L120](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/24-monitoring-usage.md#L119-L120),
   [providers.rs L132](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-telemetry/src/external/providers.rs#L132)).
   `sdf init` cannot add a cwd attribute that way.
@@ -1058,7 +1077,7 @@ commit in the session window the link is `heuristic`. In that case the
 outcome reason says Grok's telemetry has no working directory and names both
 `sdf init grok --write` and `--repo`.
 
-**Traces.** Grok CLI's external OTEL stream has no traces exporter
+**Traces.** Grok Build's external OTEL stream has no traces exporter
 ([guide L175-L176](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/24-monitoring-usage.md#L175-L176)). Grok also has an internal span pipeline
 that normally goes to xAI. It can be pointed at sdf; this was checked live
 with `grok` 1.0.92 headless (`grok -p`) on 2026-11-23:
@@ -1079,7 +1098,7 @@ export GROK_INTERNAL_OTLP_HEADERS="Authorization=Bearer $SDF_OTLP_TOKEN"
   it and replaces it ([xai-grok-otel config.rs L87-L93](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-otel/src/config.rs#L87-L93)).
   In the live run the receiver had a token set and every `/v1/traces` POST
   returned 200, so the override reached it. `x-userid`, `x-teamid`,
-  `x-grok-client-version`, and `X-XAI-Token-Auth: xai-grok-cli` are still
+  `x-grok-client-version`, and the token-auth header are still
   sent ([config.rs L53-L95](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-otel/src/config.rs#L53-L95)).
   sdf reads headers only to check the token and never stores them; no
   stored row in the live database contained the token or `Authorization`.
@@ -1092,7 +1111,7 @@ export GROK_INTERNAL_OTLP_HEADERS="Authorization=Bearer $SDF_OTLP_TOKEN"
 - This schema is internal to Grok and undocumented. The names below are what
   1.0.92 sent; a newer release can change them.
 
-Resource: `service.name=grok-cli`, `service.version` (`1.0.92 (b06756fd6256)`),
+Resource: `service.version` (`1.0.92 (b06756fd6256)`),
 `client.name` (`grok-pager`), `client.version`, `app.entrypoint`
 (`headless`), `terminal.type`, `host.arch`, `os.type`, `os.version`, and
 `user.id` / `team.id` (also `organization.id`, `api_key.id`, `deployment.id`
@@ -1103,7 +1122,7 @@ No working directory, on the resource or on any span. The only path seen was
 The session id is the snake_case span attribute `session_id`, not
 `session.id`. It is on `agent.prompt`, `session`, `session.spawn`,
 `session.process_conversation_turn`, `tools.execute`, `tool.execution`, and
-a few `session.*` spans. sdf reads `session_id` only on `grok-cli` spans; the
+a few `session.*` spans. sdf reads `session_id` only on Grok Build spans; the
 rest of a trace joins by trace id, and parentless spans (for example
 `sampling.stream_decode`) by the session's time window. One prompt produced
 about 230 spans in some 40 traces. The prompt trace:
@@ -1124,7 +1143,7 @@ agent.prompt                                session_id
 Startup (`startup.*`, `session.new_session`, `session.spawn`) is a separate
 trace, and teardown (`session_end.*`) hangs off a `session` span.
 
-[![Grok CLI internal spans that sdf summary keeps by default: agent.prompt, session.process_conversation_turn, turn.sampling, http.create_response_stream, tools.execute, permission.wait, and tool.execution.](diagrams/13-grok-spans.png)](diagrams/13-grok-spans.png)
+[![Grok Build internal spans that sdf summary keeps by default: agent.prompt, session.process_conversation_turn, turn.sampling, http.create_response_stream, tools.execute, permission.wait, and tool.execution.](diagrams/13-grok-spans.png)](diagrams/13-grok-spans.png)
 
 Source: [13-grok-spans.tldr](diagrams/13-grok-spans.tldr) (open in [tldraw](https://www.tldraw.com); the official file extension is `.tldr`).
 
@@ -1489,7 +1508,7 @@ GitHub's docs say a model call in this mode does not need `copilot login`.
 Telemetry without that login was not observed in the run these notes come
 from. Treat that as unconfirmed.
 
-### Grok CLI through a gateway
+### Grok Build through a gateway
 
 Grok reads a custom model from `[model.<name>]` in `~/.grok/config.toml`
 (`$GROK_HOME/config.toml`). `base_url` includes `/v1`. `env_key` names the
@@ -1508,7 +1527,7 @@ env_key = "TOKENROUTER_API_KEY"
 One run with this kind of model and no xAI login exported 18 logs and 62
 metrics, and no traces, once `GROK_EXTERNAL_OTEL=1`,
 `OTEL_LOGS_EXPORTER=otlp`, and `OTEL_METRICS_EXPORTER=otlp` were set in the
-shell. See the Grok CLI section above.
+shell. See the Grok Build section above.
 
 ### Gemini CLI through a gateway
 

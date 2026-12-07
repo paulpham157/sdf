@@ -265,6 +265,45 @@ func TestProbeReportsHTTPAndLeavesGRPCClosed(t *testing.T) {
 	}
 }
 
+func TestGrokWriteReplacesOldSessionHook(t *testing.T) {
+	home := t.TempDir()
+	grokHome := filepath.Join(home, "grok")
+	hookPath := filepath.Join(grokHome, "hooks", "sdf-session.json")
+	if err := os.MkdirAll(filepath.Dir(hookPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := `{
+  "hooks": {
+    "SessionStart": [
+      {"hooks": [{"type": "command", "command": "printf '%s' \"{\\\"tool\\\":\\\"grok-cli\\\"}\""}]},
+      {"hooks": [{"type": "command", "command": "printf '%s' \"{\\\"tool\\\":\\\"grok-cli\\\"}\""}]}
+    ],
+    "Stop": [
+      {"hooks": [{"type": "command", "command": "sdf hook stop --agent grok", "timeout": 2}]}
+    ]
+  }
+}
+`
+	if err := os.WriteFile(hookPath, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Run(Request{Agent: "grok", Home: home, GrokHome: grokHome, Write: true, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}})
+	if err != nil || !res.Wrote {
+		t.Fatal(err, res.Text)
+	}
+	hook, err := os.ReadFile(hookPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(hook)
+	if strings.Count(text, "SessionStart") != 1 || strings.Count(text, "SessionEnd") != 1 || strings.Count(text, `"Stop"`) != 1 {
+		t.Fatalf("duplicate hooks:\n%s", text)
+	}
+	if strings.Contains(text, "grok-cli") || !strings.Contains(text, `tool\":\"grok\"`) || !strings.Contains(text, "sdf hook stop --agent grok") {
+		t.Fatal(text)
+	}
+}
+
 func TestGrokWriteAppendsTelemetryAndLeavesAnExistingTable(t *testing.T) {
 	home := t.TempDir()
 	grokHome := filepath.Join(home, "grok")
@@ -292,7 +331,7 @@ func TestGrokWriteAppendsTelemetryAndLeavesAnExistingTable(t *testing.T) {
 		t.Fatalf("backup %s %v", backup, err)
 	}
 	hook, err := os.ReadFile(filepath.Join(grokHome, "hooks", "sdf-session.json"))
-	if err != nil || !strings.Contains(string(hook), "SessionStart") || !strings.Contains(string(hook), "SessionEnd") || !strings.Contains(string(hook), "GROK_SESSION_ID") || !strings.Contains(string(hook), "grok-cli") || !strings.Contains(string(hook), "/v1/sessions") {
+	if err != nil || !strings.Contains(string(hook), "SessionStart") || !strings.Contains(string(hook), "SessionEnd") || !strings.Contains(string(hook), "GROK_SESSION_ID") || !strings.Contains(string(hook), `tool\":\"grok\"`) || strings.Contains(string(hook), "grok-cli") || !strings.Contains(string(hook), "/v1/sessions") {
 		t.Fatal(string(hook), err)
 	}
 	again, err := Run(Request{Agent: "grok", Home: home, GrokHome: grokHome, Write: true, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}})

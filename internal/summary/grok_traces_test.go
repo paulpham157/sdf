@@ -79,7 +79,7 @@ func TestGrokSpanSessionIDAttributesTheTrace(t *testing.T) {
 		t.Fatalf("unattributed %+v", report.Unattributed)
 	}
 	got := grokLiveSessionOf(t, report)
-	if got.Tool != "grok-cli" {
+	if got.Tool != "grok" {
 		t.Fatal(got.Tool)
 	}
 	for _, item := range got.Missing {

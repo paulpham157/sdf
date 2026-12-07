@@ -37,15 +37,16 @@ func grokLog(name, session string, when int64, attrs map[string]any) record.Reco
 	}
 }
 
-func TestToolOfRecognizesGrokCLI(t *testing.T) {
-	if ToolOf(record.Record{ServiceName: record.Str("grok-cli")}) != "grok-cli" {
-		t.Fatal("service.name")
-	}
-	if ToolOf(record.Record{Name: record.Str("grok_code.token.usage")}) != "grok-cli" {
-		t.Fatal("metric name")
-	}
-	if ToolOf(record.Record{Attributes: map[string]any{"event.name": "grok_code.session_start"}}) != "grok-cli" {
-		t.Fatal("event.name")
+func TestToolOfRecognizesGrok(t *testing.T) {
+	for _, rec := range []record.Record{
+		{ServiceName: record.Str("grok")},
+		{ServiceName: record.Str("grok-cli")},
+		{Name: record.Str("grok_code.token.usage")},
+		{Attributes: map[string]any{"event.name": "grok_code.session_start"}},
+	} {
+		if ToolOf(rec) != "grok" {
+			t.Fatalf("tool %q for %+v", ToolOf(rec), rec)
+		}
 	}
 }
 
@@ -83,7 +84,7 @@ func TestGrokDocsSchemaSessionTokensCostToolsAndDuration(t *testing.T) {
 		t.Fatalf("sessions=%d unattributed=%+v", len(report.Sessions), report.Unattributed)
 	}
 	got := report.Sessions[0]
-	if got.Tool != "grok-cli" || strings.Join(got.Models, ",") != model {
+	if got.Tool != "grok" || strings.Join(got.Models, ",") != model {
 		t.Fatalf("tool=%s models=%v", got.Tool, got.Models)
 	}
 	if deref(got.TokensSource) != "metrics grok_code.token.usage" {
@@ -351,7 +352,7 @@ func TestCapturedGrokStartupMetricsWithoutSessionStayUnattributed(t *testing.T) 
 	if len(report.Sessions) != 0 {
 		t.Fatalf("sessions %+v", report.Sessions)
 	}
-	if len(report.Unattributed) != 1 || report.Unattributed[0].Tool != "grok-cli" || report.Unattributed[0].Metrics != 3 {
+	if len(report.Unattributed) != 1 || report.Unattributed[0].Tool != "grok" || report.Unattributed[0].Metrics != 3 {
 		t.Fatalf("unattributed %+v", report.Unattributed)
 	}
 }
@@ -504,7 +505,7 @@ func TestGrokStartupWithoutSessionIDStaysUnattributedNextToSession(t *testing.T)
 	if len(report.Sessions) != 1 || report.Sessions[0].Metrics != 0 {
 		t.Fatalf("session metrics should exclude startup: %+v", report.Sessions)
 	}
-	if len(report.Unattributed) != 1 || report.Unattributed[0].Tool != "grok-cli" || report.Unattributed[0].Metrics != 2 {
+	if len(report.Unattributed) != 1 || report.Unattributed[0].Tool != "grok" || report.Unattributed[0].Metrics != 2 {
 		t.Fatalf("unattributed %+v", report.Unattributed)
 	}
 }

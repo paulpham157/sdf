@@ -268,7 +268,7 @@ temp directory behind.
 
 | Agent | Protocol | Base |
 | --- | --- | --- |
-| [OpenCode](agents.md#opencode-v2), [Pi](agents.md#pi), [Qwen Code](agents.md#qwen-code), [Grok CLI](agents.md#grok-cli), [Copilot CLI](agents.md#github-copilot-cli) | OpenAI Chat Completions, `POST /v1/chat/completions` | `SDF_RECALL_OPENAI_BASE_URL`, else `SDF_RECALL_BASE_URL`, else `https://api.tokenrouter.com/v1` |
+| [OpenCode](agents.md#opencode-v2), [Pi](agents.md#pi), [Qwen Code](agents.md#qwen-code), [Grok Build](agents.md#grok-build), [Copilot CLI](agents.md#github-copilot-cli) | OpenAI Chat Completions, `POST /v1/chat/completions` | `SDF_RECALL_OPENAI_BASE_URL`, else `SDF_RECALL_BASE_URL`, else `https://api.tokenrouter.com/v1` |
 | [Codex](agents.md#codex-cli) | OpenAI Responses, `POST /v1/responses` | unsupported with this provider |
 | [Claude Code](agents.md#claude-code) | Anthropic Messages, `POST /v1/messages` | `SDF_RECALL_ANTHROPIC_BASE_URL`, else `https://api.tokenrouter.com` (Claude appends `/v1/messages`) |
 | [Gemini CLI](agents.md#gemini-cli) | native `generateContent` | unsupported with this provider |

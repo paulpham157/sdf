@@ -20,17 +20,17 @@ const verifyUsage = `usage: sdf verify SHA --task ID [--task-ref REF] [--task-ha
                   [--go-cache DIR] [--go-mod-cache DIR] [--expect-prefix SEQ:HASH]
                   [--allow-unisolated] [--allow-network NAME]...
                   [--writable-checkout NAME]...
-                  [--allow-tamper-capable] [--keep]
+                  [--allow-tamper-capable] [--allow-no-change] [--keep]
 
 Runs task ID's checks against commit SHA (a full id) in a fresh checkout
-outside the repository. The task is read from --task-ref (the protected
-branch as just fetched, for example origin/main) and the sdf data dir;
-every copy found has to agree, and --task-hash pins the hash they must
-have. PASS needs --task-ref, --task-hash, or a ledger pinned with
---expect-prefix SEQ:sha256:<entry hash>: a task found only in the data dir
-or an unpinned ledger, which the agent can write, gives at best ERROR
-(TASK_UNTRUSTED). A local branch as --task-ref draws a warning: pass a
-freshly fetched remote ref or a commit id.
+outside the repository. The task is read from --task-ref (a full commit
+id) and the sdf data dir; every copy found has to agree, and --task-hash
+pins the hash they must have. PASS needs a full commit id as --task-ref,
+--task-hash, or a ledger pinned with --expect-prefix SEQ:sha256:<entry
+hash>: a task found only in the data dir or an unpinned ledger, which the
+agent can write, gives at best ERROR (TASK_UNTRUSTED). A local branch,
+tag, HEAD, or remote-tracking ref such as origin/main as --task-ref is
+ERROR (TASK_REF_UNTRUSTED) and cannot PASS. Pass the full commit id.
 
 Each check runs as pid 1's child in new Linux user, pid, mount and network
 namespaces, with an empty /tmp, /run, /dev/shm and home, only loopback,
@@ -52,6 +52,11 @@ working tree's .sdf/tasks file is never read. Checks run in the checkout
 root with --path (default: this PATH, relative entries dropped) as their
 only PATH, a new HOME, and new Go caches unless --go-cache/--go-mod-cache
 name ones the agent cannot write.
+
+A revision with the same tree as the task's base (the base commit
+itself, an empty commit, or a revert back to that tree) is ERROR
+(NO_CHANGE). --allow-no-change runs the checks anyway and can PASS. A
+FAIL from another check still makes the verdict FAIL.
 
 --ledger PATH (or $SDF_LEDGER) also reads the task from that ledger and
 appends the evidence and then the verdict to it in one transaction; with
@@ -83,6 +88,9 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 			continue
 		case "--allow-tamper-capable":
 			opt.AllowTamperCapable = true
+			continue
+		case "--allow-no-change":
+			opt.AllowNoChange = true
 			continue
 		}
 		if v, ok, err := flagValue("--allow-network", &i, args); ok {

@@ -27,13 +27,21 @@ func TestCheckTouchesStatuses(t *testing.T) {
 		active("other", "elsewhere", "ada", "docs/**"),
 	}}
 	got := CheckTouches(g, []PushPath{path})
-	if len(got.Decisions) != 1 || got.Decisions[0].ID != "no-cgo" || !got.Decisions[0].Locked {
+	if len(got.Decisions) != 1 || got.Decisions[0].ID != "no-cgo" {
 		t.Fatalf("%+v", got)
 	}
 	agent := g
 	agent.Decisions[0].DecidedBy = "agent"
-	if CheckTouches(agent, []PushPath{path}).Decisions[0].Locked {
-		t.Fatal("agent decision labelled locked")
+	gotAgent := CheckTouches(agent, []PushPath{path})
+	if len(gotAgent.Decisions) != 1 || gotAgent.Decisions[0].ID != "no-cgo" {
+		t.Fatalf("agent decision dropped: %+v", gotAgent)
+	}
+	var buf bytes.Buffer
+	if err := WriteTouchText(&buf, got, TouchForPush(true)); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "(locked)") {
+		t.Fatalf("touch warning still labels a login locked: %q", buf.String())
 	}
 }
 
@@ -103,7 +111,7 @@ func TestWriteTouchTextSamplesAndEscapes(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	err := WriteTouchText(&buf, TouchReport{Decisions: []TouchDecision{{
-		ID: "no-cgo", Statement: "Do not add cgo to the store", Locked: true, Matches: matches,
+		ID: "no-cgo", Statement: "Do not add cgo to the store", Matches: matches,
 	}}}, TouchForPush(true))
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +121,7 @@ func TestWriteTouchTextSamplesAndEscapes(t *testing.T) {
 	if !strings.HasPrefix(got, wantHead) {
 		t.Fatalf("%q", got)
 	}
-	if !strings.Contains(got, `  decision:no-cgo (locked) "Do not add cgo to the store"`) {
+	if !strings.Contains(got, `  decision:no-cgo "Do not add cgo to the store"`) || strings.Contains(got, "(locked)") {
 		t.Fatalf("%q", got)
 	}
 	if !strings.Contains(got, "internal/store/** matches internal/store/store.go (commit 1a2b3c4d), internal/store/a.go (commit 1a2b3c4d)") {
@@ -133,7 +141,7 @@ func TestWriteTouchTextSamplesAndEscapes(t *testing.T) {
 	}
 	buf.Reset()
 	if err := WriteTouchText(&buf, TouchReport{Decisions: []TouchDecision{{
-		ID: "no-cgo", Statement: "Do not add cgo", Locked: true, Matches: matches[:1],
+		ID: "no-cgo", Statement: "Do not add cgo", Matches: matches[:1],
 	}}}, TouchForPush(false)); err != nil {
 		t.Fatal(err)
 	}

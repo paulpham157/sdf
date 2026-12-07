@@ -121,7 +121,7 @@ func sessionHookCommand(tool, edge, url string) string {
 // ~/.claude/settings.json (see mergeSessionHooks). Both events carry
 // session_id, which is the session.id the exporter sends.
 //
-// Grok CLI also runs the hooks in ~/.claude/settings.json by default
+// Grok Build also runs the hooks in ~/.claude/settings.json by default
 // (grok-build user-guide/10-hooks.md, "Hook Locations") and sets
 // GROK_HOOK_EVENT on every hook process (xai-grok-hooks/src/runner/command.rs).
 // Without the guard a Grok session would post a claude-code open and close.
@@ -334,7 +334,7 @@ func grokHooks(url string) string {
 // quote or backslash in the path stays escaped and cannot end the payload
 // string; the server decodes it.
 func grokSessionHookCommand(edge, url string) string {
-	body := fmt.Sprintf(`{"tool":"grok-cli","session_id":"%%s","edge":%q,"reason":"%%s","cwd":"%%s"}`, edge)
+	body := fmt.Sprintf(`{"tool":"grok","session_id":"%%s","edge":%q,"reason":"%%s","cwd":"%%s"}`, edge)
 	return fmt.Sprintf(`export PATH="${PATH:-}:/usr/bin:/bin"; sdf_json=$(cat); `+
 		`case "$sdf_json" in *'"subagentType"'*) exit 0 ;; esac; `+
 		`sdf_sid=${GROK_SESSION_ID:-}; `+

@@ -308,27 +308,34 @@ func TestResolveDecidedByHungGitAfterFailedGH(t *testing.T) {
 	}
 }
 
-func TestLockedDecidedBy(t *testing.T) {
-	for _, s := range []string{"paulpham157", "user", "A", "a-b", "User"} {
-		if !LockedDecidedBy(s) {
-			t.Errorf("want locked %q", s)
+func TestDecidedByStaysValidWithoutALockMarker(t *testing.T) {
+	// The brief lock is gone. These strings stay what they were as
+	// decided_by values: a login shape is valid, including legacy user,
+	// and agent stays a legal value. Nothing in this package promotes
+	// one of them to a lock. Source is attribution, not authority.
+	for _, s := range []string{"paulpham157", "user", "agent", "A", "a-b", "User"} {
+		if !ValidDecidedBy(s) {
+			t.Errorf("want valid decided_by %q", s)
 		}
 	}
-	for _, s := range []string{"", "agent", "not a login", "a_b", strings.Repeat("a", 40)} {
-		if LockedDecidedBy(s) {
-			t.Errorf("want unlocked %q", s)
+	for _, s := range []string{"", "not a login", "a_b", strings.Repeat("a", 40)} {
+		if ValidDecidedBy(s) {
+			t.Errorf("want invalid decided_by %q", s)
 		}
 	}
-	if LocksBrief("paulpham157", DecidedBySourceOS) || LocksBrief("user", DecidedBySourceOS) {
-		t.Fatal("os source locked")
+	for _, src := range []string{"", DecidedBySourceFlag, DecidedBySourceGH, DecidedBySourceGit, DecidedBySourceOS} {
+		if got := DecidedByText("paulpham157", src); got == "" || strings.Contains(got, "locked") {
+			t.Errorf("source %q text %q", src, got)
+		}
+		if got := DecidedByText("user", src); !strings.Contains(got, "legacy") {
+			t.Errorf("source %q legacy text %q", src, got)
+		}
+		if got := DecidedByText("agent", src); !strings.Contains(got, "legacy") {
+			t.Errorf("source %q agent text %q", src, got)
+		}
 	}
-	for _, src := range []string{"", DecidedBySourceFlag, DecidedBySourceGH, DecidedBySourceGit} {
-		if !LocksBrief("paulpham157", src) || !LocksBrief("user", src) {
-			t.Errorf("source %q did not lock a login", src)
-		}
-		if LocksBrief("agent", src) {
-			t.Errorf("source %q locked agent", src)
-		}
+	if !strings.Contains(DecidedByText("ada", DecidedBySourceOS), "(local)") {
+		t.Fatal("os source lost its local marker")
 	}
 }
 

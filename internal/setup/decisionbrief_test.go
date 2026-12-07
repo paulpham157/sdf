@@ -385,6 +385,7 @@ func TestDecisionBriefCommandFailOpen(t *testing.T) {
 
 func TestGrokInitDoesNotInstallADecisionBriefHook(t *testing.T) {
 	home := t.TempDir()
+	t.Setenv("GROK_HOME", filepath.Join(home, ".grok"))
 	res, err := Run(Request{Agent: "grok", Home: home, Write: true, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}})
 	if err != nil || !res.Wrote {
 		t.Fatal(err, res.Text)
