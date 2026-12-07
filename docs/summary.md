@@ -334,6 +334,8 @@ $0.26 cached input / $4.40 output per 1M
 The written cache file stays the OpenRouter snapshot; those official rates
 are applied when the cache is loaded, including when a refresh dropped the
 id. A `--prices` file overrides those rates and is not relabeled.
+Official GLM rows keep only the three official rates, with no leftover
+OpenRouter overrides or extra price keys.
 `z-ai/glm-5.3` is not cheaper than `glm-5p3`: both are that official rate.
 `glm-5p3` remains a sourced id because the Grok TUI spells it that way; it
 is not an alias of the catalog id `z-ai/glm-5.3`.
@@ -358,7 +360,8 @@ $1.98/$3.96. A bare suffix such as `deepseek-v4.1-flash-1017`, and an
 unknown after refresh even when the cache file contains the id. A `--prices`
 catalog that contains the id still prices it. The `:batch` rows stay at the
 OpenRouter rate. The suffix index keeps `:batch` on the suffix, so the bare
-id does not pick the batch row.
+id does not pick the batch row. A bare unpriced DeepSeek id stays unknown
+even when another catalog row has the same suffix.
 
 `composer-2.5`, `default`, and `deepseek-v41-flash-1017` stay `unknown` with
 a reason: Composer 2.5 has two published tiers and the TUI variant is not in

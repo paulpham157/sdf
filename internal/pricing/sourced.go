@@ -50,6 +50,16 @@ var sourcedModels = []*Model{
 	glm5p3(),
 }
 
+// officialOverride is the vendor price copied onto one catalog id.
+// Prices are USD per token.
+type officialOverride struct {
+	source     string
+	priceDate  string
+	prompt     string
+	completion string
+	cacheRead  string
+}
+
 // officialOverrides are the vendor's single published price for catalog ids
 // whose OpenRouter rate is not that price. applyCatalogPolicy copies these
 // onto table "bundled" and "cache" only. An existing row is replaced with
@@ -62,13 +72,7 @@ var sourcedModels = []*Model{
 //
 // https://docs.z.ai/guides/overview/pricing checked 2026-12-07.
 // GLM-5.2 and GLM-5.3: $1.40 input / $0.26 cached input / $4.40 output per 1M.
-var officialOverrides = map[string]struct {
-	source     string
-	priceDate  string
-	prompt     string
-	completion string
-	cacheRead  string
-}{
+var officialOverrides = map[string]officialOverride{
 	"z-ai/glm-5.2": {source: zaiPricingURL, priceDate: sourcedAt, prompt: glmPrompt, completion: glmCompletion, cacheRead: glmCacheRead},
 	"z-ai/glm-5.3": {source: zaiPricingURL, priceDate: sourcedAt, prompt: glmPrompt, completion: glmCompletion, cacheRead: glmCacheRead},
 }
@@ -99,30 +103,13 @@ func applyCatalogPolicy(cat *Catalog) {
 			if cat.Table != "cache" {
 				continue
 			}
-			cat.Models[id] = &Model{
-				ID: id,
-				Prices: map[string]string{
-					"prompt":           ov.prompt,
-					"completion":       ov.completion,
-					"input_cache_read": ov.cacheRead,
-				},
-				HasOverrides: false,
-				Overrides:    nil,
-				Source:       ov.source,
-				PriceDate:    ov.priceDate,
-			}
+			model = &Model{ID: id}
+			applyOfficialOverride(model, ov)
+			cat.Models[id] = model
 			indexSuffix(cat, id)
 			continue
 		}
-		model.Prices = map[string]string{
-			"prompt":           ov.prompt,
-			"completion":       ov.completion,
-			"input_cache_read": ov.cacheRead,
-		}
-		model.HasOverrides = false
-		model.Overrides = nil
-		model.Source = ov.source
-		model.PriceDate = ov.priceDate
+		applyOfficialOverride(model, ov)
 	}
 	for id := range unpricedOpenRouterIDs {
 		if cat.Models[id] == nil {
@@ -134,6 +121,22 @@ func applyCatalogPolicy(cat *Catalog) {
 	if model := cat.Models[glmLatestID]; model != nil {
 		model.Note = glmLatestFallbackNote
 	}
+}
+
+// applyOfficialOverride writes the three official rates onto model and
+// clears override tiers and any extra price key. Insert and replace both
+// call it, so neither path can keep a key the other drops. The insert path
+// indexes the suffix itself.
+func applyOfficialOverride(model *Model, ov officialOverride) {
+	model.Prices = map[string]string{
+		"prompt":           ov.prompt,
+		"completion":       ov.completion,
+		"input_cache_read": ov.cacheRead,
+	}
+	model.HasOverrides = false
+	model.Overrides = nil
+	model.Source = ov.source
+	model.PriceDate = ov.priceDate
 }
 
 const (

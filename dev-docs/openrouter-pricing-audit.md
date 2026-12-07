@@ -135,6 +135,8 @@ What changed:
   and `price_date` is `2026-12-07T00:00:00Z`. The written cache file stays
   the OpenRouter snapshot; the official rates are applied when that cache is
   loaded. A `--prices` catalog overrides those rates and is not relabeled.
+  Official GLM rows keep only the three official rates, with no leftover
+  OpenRouter overrides or extra price keys.
 - These six ids are absent from the bundle and price as `unknown` (no USD),
   including after refresh if a cache snapshot brings them back:
   `deepseek/deepseek-v4.1-flash`, `deepseek/deepseek-v4.1-flash-1017`,
@@ -142,6 +144,8 @@ What changed:
   `deepseek/deepseek-v4-pro`, `deepseek/deepseek-v4-pro-0813`. They stay
   unknown after refresh unless a `--prices` catalog contains them. Their
   peak and off-peak numbers stay in `official.json` with `"unpriced": true`.
+  A bare unpriced DeepSeek id stays unknown even when another catalog row
+  has the same suffix.
 - `~z-ai/glm-latest` keeps the OpenRouter cheapest-endpoint rate and is
   labelled as that fallback, not an official vendor rate. It is not one of
   the official GLM rows. `price_source` stays the OpenRouter models URL. A
