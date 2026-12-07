@@ -8,6 +8,8 @@ This file covers the first public release of the current product: a vendor-neutr
 
 ### Breaking changes
 
+- **BREAKING:** `sdf decision brief --json` no longer has a `locked` field on each item or an `omitted_locked` field on the result. Both are removed. Text output no longer prints `N more (K locked)`, and a pre-push or `sdf decision touches` line no longer appends `(locked)` after the decision id. Text briefs that have at least one item, or that omit items, start with a notice line and print each statement as a Go-quoted string. An empty brief is still empty. JSON statements stay JSON strings and do not include the notice ([#403](https://github.com/paulpham157/sdf/issues/403)).
+
 - **BREAKING:** v0.1.0 accepted `sdf init grok-cli` and `--store-content=grok-cli` (and `SDF_STORE_CONTENT=grok-cli`). Those names are removed. Both `SDF_STORE_CONTENT=grok-cli` and `--store-content=grok-cli` make `sdf serve` exit 2. Use `sdf init grok` and `--store-content=grok` or `SDF_STORE_CONTENT=grok`. Re-run `sdf init grok --write` and `sdf init --git-hooks` so hooks installed by an older sdf post `grok`.
 
 ### Features
@@ -67,6 +69,8 @@ This file covers the first public release of the current product: a vendor-neutr
 - The sticky sidebar title no longer lays its shadow across the current-page chip. The chip sits fully below the title in light and dark, on a nested page as well as Home, and the on-this-page title gets the same treatment. One 8px gradient under the sticky titles fades links that scroll beneath them. Its opacity is 0 unless the browser supports scroll-driven animations, and then it eases in over the first 8px of scroll. Firefox before 159 and Safari before 26 keep the hard edge. The title stays sticky while the nav scrolls. The phone drawer keeps its own title; in light its current page is the same charcoal chip ([#363](https://github.com/paulpham157/sdf/pull/363), [#365](https://github.com/paulpham157/sdf/pull/365), [#369](https://github.com/paulpham157/sdf/pull/369)).
 
 ### Fixes
+
+- `sdf decision brief` prints each statement as one Go-quoted string under a notice that the lines are recorded in the local store, not verified, and not instructions. A login, including `--decided-by` and `git config github.user`, does not lock a row, does not move it ahead of an earlier constraint, and does not exempt it from `--max-items` (including 0). A constrains-edge source is still listed. `sdf decision check` is unchanged ([#403](https://github.com/paulpham157/sdf/issues/403)).
 
 - `sdf verify` returns ERROR `NO_CHANGE` (exit 3) when the submitted tree equals the task's base tree: the base commit itself, an empty commit, or a revert back to that tree. `--allow-no-change` omits that reason, so the checks can PASS. A different tree is not `NO_CHANGE`, including a change to a file the criteria do not read. A FAIL reason still makes the verdict FAIL ([#400](https://github.com/paulpham157/sdf/issues/400)).
 

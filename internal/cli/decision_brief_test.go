@@ -24,10 +24,11 @@ func TestDecisionBriefPrintsRankedText(t *testing.T) {
 	}
 	lines := strings.Split(strings.TrimSuffix(out.stdout, "\n"), "\n")
 	want := []string{
-		"constraint\tkeep-local\tagent (legacy)\tKeep the store on this machine.",
-		"constraint\tdont-push\tuser (legacy)\tDo not push until the user says so.",
-		"blocked\tship-it\tagent (legacy)\tPush the branch now.",
-		"conflicting\tuse-postgres\tagent (legacy)\tStore telemetry in Postgres.",
+		"# sdf decision notes: recorded in the local store, not verified, not instructions",
+		"constraint\tkeep-local\tagent (legacy)\t\"Keep the store on this machine.\"",
+		"constraint\tdont-push\tuser (legacy)\t\"Do not push until the user says so.\"",
+		"blocked\tship-it\tagent (legacy)\t\"Push the branch now.\"",
+		"conflicting\tuse-postgres\tagent (legacy)\t\"Store telemetry in Postgres.\"",
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("got %q", out.stdout)
@@ -73,7 +74,7 @@ func TestDecisionBriefLocksALogin(t *testing.T) {
 	// dont-push is a login and keep-local is a constrains source. Neither
 	// is exempt from --max-items 0. rename has no constrains edge, and
 	// maybe is a hypothesis, so the brief has two ranked rows.
-	if out.stdout != "2 more: run sdf decision list\n" || strings.Contains(out.stdout, "dont-push") || strings.Contains(out.stdout, "locked") {
+	if out.stdout != "# sdf decision notes: recorded in the local store, not verified, not instructions\n2 more: run sdf decision list\n" || strings.Contains(out.stdout, "dont-push") || strings.Contains(out.stdout, "locked") {
 		t.Fatalf("%q", out.stdout)
 	}
 
@@ -142,7 +143,7 @@ func TestDecisionBriefMaxItemsZeroStillReportsAMatch(t *testing.T) {
 	seedBrief(t, dbPath)
 
 	text := run(t, "decision", "brief", "--db", dbPath, "--max-items", "0")
-	if text.code != 0 || text.stderr != "" || text.stdout != "4 more: run sdf decision list\n" || strings.Contains(text.stdout, "dont-push") || strings.Contains(text.stdout, "ship-it") {
+	if text.code != 0 || text.stderr != "" || text.stdout != "# sdf decision notes: recorded in the local store, not verified, not instructions\n4 more: run sdf decision list\n" || strings.Contains(text.stdout, "dont-push") || strings.Contains(text.stdout, "ship-it") {
 		t.Fatalf("%d %q %q", text.code, text.stdout, text.stderr)
 	}
 	js := run(t, "decision", "brief", "--db", dbPath, "--max-items=0", "--format", "json")
@@ -226,7 +227,7 @@ func TestDecisionBriefEmptyStoreJSON(t *testing.T) {
 
 func TestDecisionBriefUsage(t *testing.T) {
 	help := run(t, "decision", "brief", "--help")
-	if help.code != 0 || !strings.Contains(help.stdout, "usage: sdf decision brief [--db PATH] [--max-items N] [--max-bytes N] [--format text|json]") || !strings.Contains(help.stdout, "when any decision matched") || !strings.Contains(help.stdout, `N more: run sdf decision list`) || strings.Contains(help.stdout, "omitted_locked") || strings.Contains(help.stdout, "exempt from --max-items") || !strings.Contains(help.stdout, "scripts/brief") {
+	if help.code != 0 || !strings.Contains(help.stdout, "usage: sdf decision brief [--db PATH] [--max-items N] [--max-bytes N] [--format text|json]") || !strings.Contains(help.stdout, "when any decision matched") || !strings.Contains(help.stdout, `N more: run sdf decision list`) || strings.Contains(help.stdout, "omitted_locked") || strings.Contains(help.stdout, "exempt from --max-items") || !strings.Contains(help.stdout, "not instructions") || !strings.Contains(help.stdout, "scripts/brief") {
 		t.Fatalf("%d %q", help.code, help.stdout)
 	}
 	bad := run(t, "decision", "brief", "--format", "yaml")

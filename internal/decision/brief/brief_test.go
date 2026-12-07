@@ -248,7 +248,7 @@ func TestTrimByteCapDropsAnotherItem(t *testing.T) {
 	// The omitted note is kept even when it alone is over the cap. No row is
 	// exempt, so the footer does not name a locked count.
 	note := brief.Trim(items, 15, 1, render)
-	if note.Omitted != 3 || len(note.Items) != 0 || brief.FormatText(note) != "3 more: run sdf decision list\n" {
+	if note.Omitted != 3 || len(note.Items) != 0 || brief.FormatText(note) != "# sdf decision notes: recorded in the local store, not verified, not instructions\n3 more: run sdf decision list\n" {
 		t.Fatalf("%+v %q", note, brief.FormatText(note))
 	}
 }
@@ -419,6 +419,10 @@ func TestEveryLockedRuleSurvivesDefaultCaps(t *testing.T) {
 		wide.Decisions = append(wide.Decisions, rec(fmt.Sprintf("w%02d", i), decision.StatusDecision, decision.DecidedByUser, decision.EffectiveActive, strings.Repeat("x", 200)))
 	}
 	ranked = brief.Classify(wide)
+	classified := map[string]string{}
+	for _, item := range ranked {
+		classified[item.ID] = item.Statement
+	}
 	textGot = brief.Trim(ranked, 15, 2048, textRender)
 	text = brief.FormatText(textGot)
 	js = brief.JSONBytes(textGot)
@@ -426,8 +430,8 @@ func TestEveryLockedRuleSurvivesDefaultCaps(t *testing.T) {
 		t.Fatalf("text kept %d omitted %d\n%s\njson %s", len(textGot.Items), textGot.Omitted, text, js)
 	}
 	for _, item := range textGot.Items {
-		if item.ID != "no-push" && len(item.Statement) != 200 {
-			t.Fatalf("trim shortened %s to %d", item.ID, len(item.Statement))
+		if item.Statement != classified[item.ID] {
+			t.Fatalf("trim shortened %s from %q to %q", item.ID, classified[item.ID], item.Statement)
 		}
 	}
 }
@@ -446,7 +450,7 @@ func TestPathologicalLockedDropNamesThem(t *testing.T) {
 	text := brief.FormatText(got)
 	// One full statement is wider than 120 bytes, so the cap keeps none.
 	// The footer names the cut and does not call any of them locked.
-	if got.Omitted != 5 || len(got.Items) != 0 || text != "5 more: run sdf decision list\n" || strings.Contains(text, "locked") {
+	if got.Omitted != 5 || len(got.Items) != 0 || text != "# sdf decision notes: recorded in the local store, not verified, not instructions\n5 more: run sdf decision list\n" || strings.Contains(text, "locked") {
 		t.Fatalf("%+v\n%s", got, text)
 	}
 	jsGot := brief.Trim(items, 15, 800, func(r brief.Result) []byte { return brief.JSONBytes(r) })
@@ -480,7 +484,7 @@ func TestStatementBudgetCountsTheQuotedField(t *testing.T) {
 	text := brief.FormatText(brief.Result{Items: []brief.Item{{
 		ID: "emoji", Kind: brief.KindConstraint, Statement: zwj, Status: "decision", DecidedBy: "user",
 	}}})
-	if !strings.Contains(text, zwj) || strings.Contains(text, `\u200d`) {
+	if !strings.Contains(text, strconv.Quote(zwj)) || strings.Contains(text, zwj) {
 		t.Fatalf("%q", text)
 	}
 }
