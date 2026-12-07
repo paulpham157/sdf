@@ -320,6 +320,83 @@ func TestDecisionLinkDubiousCwdDoesNotVetoTelemetry(t *testing.T) {
 	}
 }
 
+// A dubious checkout passed with --repo stays closed even when telemetry
+// already names the SHA: only the current directory is a guess.
+func TestDecisionLinkDubiousRepoFlagFailsClosedEvenWithTelemetry(t *testing.T) {
+	repo, _ := emptyCommitRepo(t, "owned-repo")
+	dbPath := filepath.Join(t.TempDir(), "telemetry.sqlite")
+	if out := run(t, "decision", "add", "--db", dbPath, "--id", "exists-check",
+		"--statement", "A --repo checkout git refuses is an error.", "--status", "decision"); out.code != 0 {
+		t.Fatal(out.stderr)
+	}
+	db := openStore(t, dbPath)
+	if _, err := db.Insert([]record.Record{{
+		Signal:     "logs",
+		Name:       record.Str("sdf.git.commit"),
+		Attributes: map[string]any{"vcs.ref.head.revision": deadbeefSHA},
+		Resource:   map[string]any{},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	dubiousOwnerEnv(t)
+	out := run(t, "decision", "link", "--db", dbPath, "--repo", repo, "--relation", "implements",
+		"--from", "commit:"+deadbeefSHA, "--to", "decision:exists-check")
+	if out.code == 0 || !strings.Contains(out.stderr, dubiousOwnerMessage) {
+		t.Fatalf("%d %q", out.code, out.stderr)
+	}
+	if commitImplements(t, dbPath, deadbeefSHA) {
+		t.Fatal("stored an edge from a checkout git refuses")
+	}
+}
+
+// A current directory that was removed is not a reason to reject a SHA
+// telemetry already named.
+func TestDecisionLinkRemovedCwdDoesNotVetoTelemetry(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "telemetry.sqlite")
+	if out := run(t, "decision", "add", "--db", dbPath, "--id", "exists-check",
+		"--statement", "Telemetry still links from a removed directory.", "--status", "decision"); out.code != 0 {
+		t.Fatal(out.stderr)
+	}
+	db := openStore(t, dbPath)
+	if _, err := db.Insert([]record.Record{{
+		Signal:     "logs",
+		Name:       record.Str("sdf.git.commit"),
+		Attributes: map[string]any{"vcs.ref.head.revision": deadbeefSHA},
+		Resource:   map[string]any{},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	gone := filepath.Join(t.TempDir(), "gone")
+	if err := os.Mkdir(gone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(gone)
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	out := run(t, "decision", "link", "--db", dbPath, "--relation", "implements",
+		"--from", "commit:"+deadbeefSHA, "--to", "decision:exists-check")
+	if out.code != 0 || out.stderr != "" {
+		t.Fatalf("%d %q", out.code, out.stderr)
+	}
+	if !commitImplements(t, dbPath, deadbeefSHA) {
+		t.Fatal("telemetry-known SHA was not linked")
+	}
+}
+
+func dubiousOwnerEnv(t *testing.T) {
+	t.Helper()
+	gitconfig := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(gitconfig, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", gitconfig)
+	t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+}
+
+const dubiousOwnerMessage = "checkout is owned by another user; git refuses it (safe.directory)"
+
 func TestDecisionLinkSHA256RequiresTheFullID(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := gitRun(dir, "init", "-q", "--object-format=sha256", "-b", "main"); err != nil {
