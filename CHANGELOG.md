@@ -87,6 +87,8 @@ This file covers the first public release of the current product: a vendor-neutr
 
 - `sdf verify` returns ERROR `NO_CHANGE` (exit 3) when the submitted tree equals the task's base tree: the base commit itself, an empty commit, or a revert back to that tree. `--allow-no-change` omits that reason, so the checks can PASS. A different tree is not `NO_CHANGE`, including a change to a file the criteria do not read. A FAIL reason still makes the verdict FAIL ([#400](https://github.com/paulpham157/sdf/issues/400)).
 
+- `sdf verify` returns ERROR `NO_CHANGE` (exit 3) when the submitted tree differs from the task's base only under `.sdf/tasks/` (the declare commit, or a later commit that edits nothing else). `--allow-no-change` omits that reason, so the checks can PASS, including for that revision. A change outside `.sdf/tasks/` is not `NO_CHANGE`, including when a task file also changed and including a change to a file the criteria do not read. A FAIL reason still makes the verdict FAIL ([#421](https://github.com/paulpham157/sdf/issues/421)).
+
 - Live recall's default `GOCACHE` honors `XDG_CACHE_HOME` before `os.UserCacheDir`. On Darwin that helper ignores XDG and uses `$HOME/Library/Caches`, so an unset `GOCACHE` under a temporary test `HOME` pinned the build cache there instead of `$XDG_CACHE_HOME/go-build` ([#284](https://github.com/paulpham157/sdf/issues/284)).
 
 - A decision brief trim no longer keeps running after its caller has stopped waiting. Cancelling the trim's context stops the call, including a render probe blocked on that context, so the goroutine exits.

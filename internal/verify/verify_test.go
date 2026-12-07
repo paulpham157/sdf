@@ -418,6 +418,18 @@ func TestNoChange(t *testing.T) {
 		if res.Status != StatusError || len(res.Reasons) != 1 || res.Reasons[0].Code != CodeNoChange {
 			t.Fatalf("%s %+v", res.Status, res.Reasons)
 		}
+		if strings.Contains(res.Reasons[0].Detail, "same tree") || !strings.Contains(res.Reasons[0].Detail, "only under "+task.RepoTaskDir+"/") {
+			t.Fatalf("detail %q", res.Reasons[0].Detail)
+		}
+	})
+	t.Run("allow no change task file only", func(t *testing.T) {
+		f := passingFixture(t)
+		o := f.opts(f.taskRef)
+		o.AllowNoChange = true
+		res := mustRun(t, o)
+		if res.Status != StatusPass || hasCode(res, CodeNoChange) {
+			t.Fatalf("%s %+v", res.Status, res.Reasons)
+		}
 	})
 	t.Run("file outside the criterion", func(t *testing.T) {
 		f := passingFixture(t)
