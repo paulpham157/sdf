@@ -9,6 +9,11 @@
 // Overrides that only use min_prompt_tokens are applied when the prompt
 // token count can be compared to the threshold; any other condition key
 // leaves the cost unknown.
+//
+// Grok Build TUI ids (`grok models`) that miss that first pass are rewritten
+// in grok_alias.go (dash-to-dot versions and a small same-model alias
+// table). Official vendor prices for models absent from the bundled
+// snapshot are merged in sourced.go and never replace an existing row.
 package pricing
 
 import (
@@ -50,6 +55,11 @@ type Model struct {
 	Prices       map[string]string
 	HasOverrides bool
 	Overrides    []Override
+	// Source and PriceDate are set on rows added from official vendor
+	// pages (sourced.go). Empty means the catalog-level OpenRouter source
+	// and retrieved_at apply.
+	Source    string
+	PriceDate string
 }
 
 // Override is one pricing.overrides entry from the OpenRouter row.
@@ -84,6 +94,9 @@ var (
 func Bundled() *Catalog {
 	bundledOnce.Do(func() {
 		bundled, bundledErr = Parse(bundledJSON, "bundled")
+		if bundledErr == nil {
+			mergeSourced(bundled)
+		}
 	})
 	if bundledErr != nil {
 		panic(bundledErr)
@@ -215,39 +228,34 @@ func decodeOverrides(modelID string, raw json.RawMessage) ([]Override, error) {
 // Match is one reported model id resolved to a catalog row.
 type Match struct {
 	Model    *Model
-	By       string // exact, openrouter_prefix, or unique_suffix
+	By       string // exact, openrouter_prefix, unique_suffix, or grok_alias
 	Reported string
 }
 
 // Resolve maps one reported model id onto a catalog row.
 // An ambiguous or missing id returns a reason and a nil model.
+// After exact, openrouter/ prefix, and unique-suffix matching miss, Grok
+// Build TUI ids are tried as aliases (dash-to-dot versions and grokAliases)
+// and recorded as matched by grok_alias.
 func (c *Catalog) Resolve(reported string) (Match, string) {
 	reported = strings.TrimSpace(reported)
 	if reported == "" {
 		return Match{}, "empty model id"
 	}
-	if model, ok := c.Models[reported]; ok {
-		return Match{Model: model, By: "exact", Reported: reported}, ""
+	if m, reason, found := c.resolveDirect(reported); found {
+		return m, reason
 	}
-	if rest, ok := strings.CutPrefix(reported, "openrouter/"); ok {
-		if model, ok := c.Models[rest]; ok {
-			return Match{Model: model, By: "openrouter_prefix", Reported: reported}, ""
+	if reason, ok := unpricedGrokIDs[reported]; ok {
+		return Match{}, reason
+	}
+	if target, ok := grokAliases[reported]; ok {
+		if m, reason, found := c.resolveDirect(target); found {
+			return aliasMatch(reported, m, reason)
 		}
 	}
-	if !strings.Contains(reported, "/") {
-		hits := c.suffix[reported]
-		switch len(hits) {
-		case 1:
-			return Match{Model: c.Models[hits[0]], By: "unique_suffix", Reported: reported}, ""
-		case 0:
-		default:
-			shown := hits
-			extra := ""
-			if len(shown) > 5 {
-				extra = fmt.Sprintf(" (%d more)", len(shown)-5)
-				shown = shown[:5]
-			}
-			return Match{}, fmt.Sprintf("model %q matches more than one catalog id: %s%s", reported, strings.Join(shown, ", "), extra)
+	if norm := dashVersionToDot(reported); norm != reported {
+		if m, reason, found := c.resolveDirect(norm); found {
+			return aliasMatch(reported, m, reason)
 		}
 	}
 	return Match{}, fmt.Sprintf("no price for model %q in the OpenRouter catalog retrieved %s", reported, c.RetrievedAtRaw)
@@ -330,6 +338,7 @@ func ResolveCatalog(spec string) (*Catalog, error) {
 		if err != nil {
 			return nil, fmt.Errorf("price cache %s: %w", path, err)
 		}
+		mergeSourced(cat)
 		return cat, nil
 	default:
 		data, err := os.ReadFile(spec)
