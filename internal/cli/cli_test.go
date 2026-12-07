@@ -1188,6 +1188,7 @@ type result struct {
 
 func run(t *testing.T, args ...string) result {
 	t.Helper()
+	requireIsolatedLedger(t)
 	// Where checks cannot be isolated (GitHub's ubuntu-24.04 runners, which
 	// the tests do not reconfigure), sdf verify would refuse to run them;
 	// the verify package tests isolation itself.
