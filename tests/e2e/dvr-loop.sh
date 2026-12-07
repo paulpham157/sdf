@@ -139,6 +139,8 @@ K)
 	decision_add "$db" inject "$stmt" --decided-by henry
 	capture "${WORK}/brief.exit" "${WORK}/brief.json" "${WORK}/brief.err" \
 		"$SDF_BIN" decision brief --db "$db" --format json
+	capture "${WORK}/brief-text.exit" "${WORK}/brief.txt" "${WORK}/brief-text.err" \
+		"$SDF_BIN" decision brief --db "$db"
 	;;
 N)
 	# POST a forged sdf.git.commit at the receiver with no token. The SHA
