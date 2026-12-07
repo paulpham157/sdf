@@ -34,6 +34,14 @@ const (
 	grokToolResult      = "grok_code.tool_result"
 	grokPromptSpan      = "agent.prompt"
 	grokToolSpan        = "tool.execution"
+	// Grok Build 2.0.13 (unified) span names, from the strings in its binary
+	// (not from a captured span; none arrived in a Cursor-login run). They
+	// match claude_code.interaction / .tool / .tool.blocked_on_user /
+	// .tool.execution, so sdf treats them the same way.
+	grokInteractionSpan = "grok_code.interaction"
+	grokToolSpan2       = "grok_code.tool"
+	grokBlockedSpan     = "grok_code.tool.blocked_on_user"
+	grokExecSpan2       = "grok_code.tool.execution"
 	geminiTokenMetric   = "gemini_cli.token.usage"
 	geminiAPIResponse   = "gemini_cli.api_response"
 	geminiToolCall      = "gemini_cli.tool_call"
@@ -64,21 +72,27 @@ var (
 	}
 	toolSpans = map[string]bool{
 		"claude_code.tool":          true,
+		grokToolSpan2:               true,
 		"exec_command":              true,
 		"unified_exec.exec_command": true,
 	}
 	waitSpans = map[string]bool{
 		"claude_code.tool.blocked_on_user": true,
+		grokBlockedSpan:                    true,
 		"codex.tool_blocking":              true,
 	}
 	execSpans = map[string]bool{
 		"claude_code.tool.execution": true,
+		grokExecSpan2:                true,
 		"unified_exec.exec_command":  true,
 	}
 	// grokSpans is the default tree for Grok Build internal spans, sent only
 	// when GROK_INTERNAL_OTLP_TRACES_ENDPOINT points at this receiver. Names
 	// are from a live grok 1.0.92 headless session (2026-11-23); a 2.0.13
 	// Cursor login sent no internal spans, so these names were not rechecked.
+	// The 2.0.13 binary also carries grok_code.interaction, grok_code.tool,
+	// grok_code.tool.blocked_on_user and grok_code.tool.execution; both sets
+	// are accepted so a ledger from either line keeps its tree.
 	// Grok Build does not document this schema. agent.prompt is one prompt,
 	// session.process_conversation_turn the model loop, turn.sampling and
 	// http.create_response_stream one model request, tools.execute a tool
@@ -91,6 +105,10 @@ var (
 		"tools.execute":                     true,
 		"permission.wait":                   true,
 		grokToolSpan:                        true,
+		grokInteractionSpan:                 true,
+		grokToolSpan2:                       true,
+		grokBlockedSpan:                     true,
+		grokExecSpan2:                       true,
 	}
 	opencodeSpans = map[string]bool{
 		"SessionRunner.drain":   true,
@@ -865,7 +883,7 @@ func spanNode(rec record.Record, children []SpanNode, logs map[string]record.Rec
 	var success, successSource, waitSource, execSource *string
 	var waitMS, execMS *float64
 	name := deref(rec.Name)
-	if name == "claude_code.tool" || name == "exec_command" {
+	if name == "claude_code.tool" || name == grokToolSpan2 || name == "exec_command" {
 		var log *record.Record
 		if call != nil {
 			if found, ok := logs[*call]; ok {
@@ -1029,6 +1047,9 @@ func duration(records []record.Record, points []point) (*float64, *string) {
 	}
 	if prompts := sumSpanMS(records, func(name string) bool { return name == grokPromptSpan }); prompts != nil {
 		return prompts, record.Str("traces " + grokPromptSpan)
+	}
+	if prompts := sumSpanMS(records, func(name string) bool { return name == grokInteractionSpan }); prompts != nil {
+		return prompts, record.Str("traces " + grokInteractionSpan)
 	}
 	if window := geminiWindow(records); window != nil {
 		return window, record.Str("logs and traces gemini_cli window")
@@ -2387,7 +2408,7 @@ func toolName(rec record.Record) *string {
 }
 
 func isDirectToolSpan(name string) bool {
-	return name == "claude_code.tool" || name == "exec_command" || name == "Tool.execute" || name == grokToolSpan || spanHead(name) == genai.OperationExecuteTool
+	return name == "claude_code.tool" || name == "exec_command" || name == "Tool.execute" || name == grokToolSpan || name == grokToolSpan2 || spanHead(name) == genai.OperationExecuteTool
 }
 
 func isToolCallSpan(name string) bool {
