@@ -81,7 +81,8 @@ func TestPrePushHookWarnsBlocksAndFailsOpen(t *testing.T) {
 		"--decided-by=e2e", "--statement", "Store hot attributes in their own columns.")
 	must(nil, repo, "git", "config", "sdf.prePush", "block")
 	code, out = run(nil, repo, "git", "push", "origin", c2+":refs/heads/main")
-	if code != 0 || !strings.Contains(out, "each implements a decision") {
+	if code != 0 || !strings.Contains(out, "each has a stored decision link or an SDF-Decision trailer claim") ||
+		strings.Contains(out, "each implements a decision") {
 		t.Fatalf("trailer: exit %d\n%s", code, out)
 	}
 	code, out = run(nil, repo, "git", "push", "origin", c3+":refs/heads/main")

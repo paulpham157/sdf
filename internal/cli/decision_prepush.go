@@ -382,13 +382,17 @@ const decisionPrePushHelp = `Checks the commits a git push sends. The pre-push h
 --git-hooks runs it with the hook's stdin; you rarely run it by hand.
 
 A pushed commit SDF recorded (through the git hooks) or that carries an
-SDF-Decision: ID trailer should implement a decision: an implements edge
-from commit:SHA, or the trailer, naming a recorded decision that is not
-retracted. Commits SDF never saw are not judged. Only the SDF-Decision
-trailer is read from commit messages. File names of pushed commits are
-read, never content, and matched against path globs on active decisions.
-A path match warns and does not block, even with --mode block. git config
-sdf.prePushTouches off silences that warning only.
+SDF-Decision: ID trailer should have a recorded, non-retracted decision:
+an implements edge from commit:SHA, or the trailer naming one. The
+SDF-Decision trailer is a claim in the commit message, not a verified
+implements edge. Commits with no stored event and no trailer are not
+judged. Only the SDF-Decision trailer is read from commit messages.
+File names of pushed commits are read, never content, and matched
+against path globs on active decisions. A path match warns and does
+not block, even with --mode block. git config sdf.prePushTouches off
+silences that warning only. --mode block is advisory: the check lets
+the push continue after 5 seconds, and git push --no-verify skips the
+hook.
 
   --db PATH        the sdf serve store (default SDF_PRE_PUSH_DB; none: skip)
   --remote NAME    the remote being pushed to (the hook's first argument)
@@ -396,5 +400,6 @@ sdf.prePushTouches off silences that warning only.
                    then git config sdf.prePush
 
 Exit 0 lets the push go on, including whenever the check cannot run and
-including a path match. Exit 1 is block mode with a commit that implements
-no decision. Bypass with git push --no-verify or SDF_PRE_PUSH=off.`
+including a path match. Exit 1 is block mode with a recorded commit that
+has no decision and no valid SDF-Decision trailer claim. Bypass with
+git push --no-verify or SDF_PRE_PUSH=off.`

@@ -1067,7 +1067,12 @@ checked against the public source at `xai-org/grok-build` commit `2bdd1d6`
 
 - The resource is a fixed set: `service.name`, `service.version`,
   `client.version`, `app.entrypoint`, `terminal.type`,
-  `grok_code.schema.version`
+  `grok_code.schema.version`; Grok Build 2.x adds `grok_code.release_line` and
+  `grok_code.release_channel` (a live 2.0.13 run sent `unified` for both and
+  `service.version` `2.0.13 (c886b8920efa, public 1.0.104)`; the guide's example for the
+  older public line is `public` / `stable`). sdf stores them as resource
+  attributes and does not interpret them. 2.x metric data points repeat
+  `grok_code.release_line` as an attribute
   ([guide L207-L215](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/24-monitoring-usage.md#L207-L215),
   [`build_resource`](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-telemetry/src/external/providers.rs#L131-L154)).
 - `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` are ignored on purpose. The resource is built with
@@ -1135,7 +1140,16 @@ export GROK_INTERNAL_OTLP_HEADERS="Authorization=Bearer $SDF_OTLP_TOKEN"
   `GROK_TELEMETRY_TRACE_UPLOAD`).
 - This schema is internal to Grok and undocumented. The names below are what
   1.0.92 sent; a newer release can change them. 2.0.13 (Cursor login) sent
-  none, so the span-name mapping was not rechecked and is unchanged.
+  none, so these names were not rechecked. Its binary also contains the span
+  names `grok_code.interaction`, `grok_code.tool`,
+  `grok_code.tool.blocked_on_user`, and `grok_code.tool.execution` (with the
+  attribute names `span.type`, `session.id`, `prompt.id`, and
+  `interaction.sequence` on the interaction). sdf accepts both sets and treats the
+  new ones like the Claude Code spans of the same names: `grok_code.interaction`
+  is the prompt, `grok_code.tool` the call, `grok_code.tool.blocked_on_user` its
+  approval wait, and `grok_code.tool.execution` its run time. That mapping
+  comes from the names only; no 2.x span has been captured, so the real parent
+  and child layout is unverified.
 
 Resource: `service.version` (`1.0.92 (b06756fd6256)`),
 `client.name` (`grok-pager`), `client.version`, `app.entrypoint`

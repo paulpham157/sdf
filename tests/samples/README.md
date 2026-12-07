@@ -72,3 +72,20 @@ four model requests and three `tool.execution` calls, a `session` teardown
 trace, and one parentless `sampling.stream_decode` span. It was not captured
 from a live session: timestamps and token counts are made up, the ids are
 fake, and there is no prompt text, path, or credential.
+
+`grok2_logs.json` and `grok2_metrics.json` are the one sample that comes from
+a real run: the logs and metrics of a Grok Build 2.0.13 (`unified` line,
+Cursor login) `grok -p` session on 2026-12-07, run with `GROK_EXTERNAL_OTEL=1`
+and exported to sdf (service `grok-cli`, scope `ai.xai.grok_code`, resource
+`grok_code.release_line` / `grok_code.release_channel` = `unified`,
+`service.version` `2.0.13 (c886b8920efa, public 1.0.104)`, no cost fields,
+`grok_code.auth` without `session.id`, `permission_mode=always_approve`). Names,
+attributes, values, and timestamps are as captured. Only the session, prompt,
+tool call, service instance, and `user.id` values were replaced, the prompt and
+response text were never exported, and `sdf.fixture=sample` was added to each
+resource. The run's `grok_code.startup.subtimer_duration` points and three
+other short-lived sessions were left out. The raw `eventName` spelling on the
+wire was not kept in the capture, so the logs carry the full event name. There
+is no 2.x span sample: no internal span reached sdf on 2.0.13, so the span
+tests in `internal/summary/grok2_test.go` build spans in code from the names
+in the 2.0.13 binary, and are not captures.
