@@ -408,6 +408,17 @@ func TestNoChange(t *testing.T) {
 			t.Fatalf("%s %+v", res.Status, res.Reasons)
 		}
 	})
+	t.Run("task file only", func(t *testing.T) {
+		f := passingFixture(t)
+		sha := f.taskRef
+		if g(t, f.repo, "rev-parse", sha+"^{tree}") == g(t, f.repo, "rev-parse", f.base+"^{tree}") {
+			t.Fatal("declare commit tree matches the base")
+		}
+		res := mustRun(t, f.opts(sha))
+		if res.Status != StatusError || len(res.Reasons) != 1 || res.Reasons[0].Code != CodeNoChange {
+			t.Fatalf("%s %+v", res.Status, res.Reasons)
+		}
+	})
 	t.Run("file outside the criterion", func(t *testing.T) {
 		f := passingFixture(t)
 		sha := f.agentCommit(t, map[string]string{"README": "note\n"})
