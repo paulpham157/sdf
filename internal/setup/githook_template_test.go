@@ -17,7 +17,7 @@ func TestGitTemplateRefusesToSetConfigUntilAsked(t *testing.T) {
 	if strings.Contains(readFile(t, cfg), "templateDir") {
 		t.Fatal(readFile(t, cfg))
 	}
-	if _, err := os.Stat(filepath.Join(home, ".config", "sdf", "git-template")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(home, ".sdf", "git-template")); !os.IsNotExist(err) {
 		t.Fatal("template directory was created")
 	}
 }
@@ -30,7 +30,7 @@ func TestGitTemplateInstallsForNewReposAndUninstalls(t *testing.T) {
 	if err != nil || !res.Wrote {
 		t.Fatalf("%v %s", err, res.Text)
 	}
-	managed := filepath.Join(home, ".config", "sdf", "git-template")
+	managed := filepath.Join(home, ".sdf", "git-template")
 	if !strings.Contains(res.Text, "set git config --global init.templateDir "+managed) || !strings.Contains(res.Text, "previous value: unset") || !strings.Contains(res.Text, "Existing repositories are unchanged") {
 		t.Fatal(res.Text)
 	}
@@ -127,7 +127,7 @@ func TestGitTemplateChainsAnExistingTemplateAndDoesNotReplaceIt(t *testing.T) {
 	if prev != original {
 		t.Fatalf("previous %q", prev)
 	}
-	managed := filepath.Join(home, ".config", "sdf", "git-template")
+	managed := filepath.Join(home, ".sdf", "git-template")
 	if _, err := os.Stat(managed); !os.IsNotExist(err) {
 		t.Fatal("sdf template was created beside the user's")
 	}

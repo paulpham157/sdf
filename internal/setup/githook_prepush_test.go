@@ -129,7 +129,7 @@ func TestPrePushIsInTheTemplateAndTheChainInstructions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v %s", err, res.Text)
 	}
-	body := readFile(t, filepath.Join(home, ".config", "sdf", "git-template", "hooks", "pre-push"))
+	body := readFile(t, filepath.Join(home, ".sdf", "git-template", "hooks", "pre-push"))
 	if !strings.Contains(body, "SDF_HOOK_KIND='pre-push'") || !strings.Contains(body, "SDF_HOOK_DB='/var/sdf/db.sqlite'") {
 		t.Fatal(body)
 	}

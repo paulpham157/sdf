@@ -16,7 +16,12 @@ type command struct {
 }
 
 var commands = []command{
-	{"serve", "Run the OTLP receiver and the read-only UI at http://127.0.0.1:4320/"},
+	{"serve", "Run the OTLP receiver and the read-only UI at http://127.0.0.1:4320/ (foreground)"},
+	{"install", "Create ~/.sdf, copy this binary to ~/.sdf/bin/sdf, migrate ~/.config/sdf"},
+	{"start", "Self-daemonize the OTLP receiver (macOS/Linux); logs under ~/.sdf/log/"},
+	{"stop", "Stop the sdf daemon recorded in ~/.sdf/sdf.pid"},
+	{"status", "Show whether the daemon is running and where PID, DB, and logs live"},
+	{"restart", "Stop then start the daemon with the saved or flag config"},
 	{"summary", "Print one block per stored session (tokens, cost, tools, outcome)"},
 	{"check", "Run the case set embedded in the binary against the summary"},
 	{"init", "Print or write an agent's telemetry settings; --check probes the receiver"},
@@ -45,8 +50,9 @@ func knownCommand(name string) bool {
 func writeTopHelp(w io.Writer) {
 	var b strings.Builder
 	b.WriteString(usageLine + "\n\n")
-	b.WriteString("Start here: run sdf serve in its own terminal, then sdf init <agent> --write,\n")
-	b.WriteString("restart the agent, and open http://127.0.0.1:4320/ or run sdf summary.\n\n")
+	b.WriteString("Start here: sdf install, then sdf start (or sdf serve in a terminal), then\n")
+	b.WriteString("sdf init <agent> --write, restart the agent, and open http://127.0.0.1:4320/\n")
+	b.WriteString("or run sdf summary.\n\n")
 	b.WriteString("Commands:\n")
 	for _, c := range commands {
 		fmt.Fprintf(&b, "  %-9s %s\n", c.name, c.summary)
@@ -85,7 +91,7 @@ while an agent works; stop it with Ctrl-C.
   --host HOST            OTLP bind host (default 127.0.0.1; keep it on localhost)
   --port PORT            OTLP/HTTP port (default 4318)
   --grpc-port PORT       OTLP/gRPC port (default 4317)
-  --db PATH              SQLite file (default sdf-telemetry.sqlite in the current directory)
+  --db PATH              SQLite file (default ~/.sdf/data/sdf-telemetry.sqlite)
   --ui-addr HOST:PORT    UI address (default 127.0.0.1:4320)
   --no-ui                OTLP ports only
   --otlp-token TOKEN     require Authorization: Bearer TOKEN on OTLP writes

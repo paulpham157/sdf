@@ -49,7 +49,7 @@ func TestDemoCommandIsGone(t *testing.T) {
 		t.Fatalf("code %d\n%s%s", out.code, out.stdout, out.stderr)
 	}
 	help := run(t, "--help")
-	if help.code != 0 || strings.Contains(help.stdout, "demo") || !strings.Contains(help.stdout, "usage: sdf <serve|summary|check|") {
+	if help.code != 0 || strings.Contains(help.stdout, "demo") || !strings.Contains(help.stdout, "usage: sdf <serve|install|start|stop|status|restart|summary|check|") {
 		t.Fatalf("code %d\n%s", help.code, help.stdout)
 	}
 }

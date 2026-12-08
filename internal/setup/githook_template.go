@@ -64,7 +64,7 @@ func InstallGitTemplate(opts TemplateOptions, ep Endpoint) (Result, error) {
 		if !opts.SetConfig {
 			b.WriteString("No init.templateDir is set, and GIT_TEMPLATE_DIR is unset.\n")
 			b.WriteString("sdf did not change git config and did not write a template.\n")
-			b.WriteString("Pass --set-template-dir to create ~/.config/sdf/git-template, copy Git's default template into it when that directory is empty, install the sdf hooks there, and set init.templateDir to that directory.\n")
+			b.WriteString("Pass --set-template-dir to create ~/.sdf/git-template, copy Git's default template into it when that directory is empty, install the sdf hooks there, and set init.templateDir to that directory.\n")
 			b.WriteString(templateExistingRepos)
 			return Result{Text: b.String()}, ErrTemplateDirUnset
 		}
@@ -108,7 +108,8 @@ func InstallGitTemplate(opts TemplateOptions, ep Endpoint) (Result, error) {
 
 // UninstallGitTemplate removes sdf hooks from the active git template directory.
 // UnsetConfig unsets init.templateDir only when it is the directory sdf created
-// (~/.config/sdf/git-template). Another template directory is left configured.
+// (~/.sdf/git-template, or the legacy ~/.config/sdf/git-template). Another
+// template directory is left configured.
 func UninstallGitTemplate(opts TemplateOptions) (Result, error) {
 	home, err := templateHome(opts.Home)
 	if err != nil {
@@ -153,9 +154,10 @@ func UninstallGitTemplate(opts TemplateOptions) (Result, error) {
 		}
 	}
 	if opts.UnsetConfig {
+		legacy := legacyManagedTemplateDir(home)
 		switch {
 		case env != "":
-		case hasGlobal && samePath(global, managed):
+		case hasGlobal && (samePath(global, managed) || samePath(global, legacy)):
 			if err := unsetGlobalGitConfig("init.templateDir"); err != nil {
 				return Result{Text: b.String()}, err
 			}
@@ -187,7 +189,11 @@ func managedTemplateDir(home string) (string, error) {
 	if home == "" {
 		return "", errors.New("home directory is unknown")
 	}
-	return filepath.Join(home, ".config", "sdf", "git-template"), nil
+	return filepath.Join(home, ".sdf", "git-template"), nil
+}
+
+func legacyManagedTemplateDir(home string) string {
+	return filepath.Join(home, ".config", "sdf", "git-template")
 }
 
 func seedManagedTemplate(dir string) (string, error) {

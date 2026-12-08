@@ -65,13 +65,18 @@ newer.
 
 ```bash
 go install github.com/paulpham157/sdf/cmd/sdf@latest
-sdf serve
+sdf install
+sdf start                 # background daemon (macOS/Linux)
+# or: sdf serve           # foreground, same defaults
 ```
 
-It listens for OTLP/HTTP on `127.0.0.1:4318` and OTLP/gRPC on
-`127.0.0.1:4317`, writes `sdf-telemetry.sqlite` in the current directory,
-and serves the UI at <http://127.0.0.1:4320/>. Leave it running. In
-another terminal:
+`sdf install` creates `~/.sdf/{bin,config,log,data}`, copies the binary to
+`~/.sdf/bin/sdf`, and migrates known files from `~/.config/sdf`. It prints
+PATH guidance and does not edit shell rc files. `sdf start` self-daemonizes
+and writes rotating logs under `~/.sdf/log/`. Both `serve` and `start`
+default the store to `~/.sdf/data/sdf-telemetry.sqlite`. The receiver
+listens for OTLP/HTTP on `127.0.0.1:4318` and OTLP/gRPC on `127.0.0.1:4317`,
+and serves the UI at <http://127.0.0.1:4320/>. In another terminal:
 
 ```bash
 sdf init claude-code --write   # or codex, pi, qwen, grok
@@ -116,12 +121,13 @@ What each tool exports, and how to point it at the receiver, is in
 
 ## Usage
 
-`sdf serve`, `sdf init`, `sdf summary`, `sdf decision`, `sdf audit`,
-`sdf task`, `sdf verify`, `sdf redact`, `sdf check`,
-`sdf prices refresh`, and `sdf version`. What each one does, and the
-decision relations, are in [Usage](CONTRIBUTING.md#usage). Every
-command prints its flags with `--help` (or `sdf help <command>`).
-Authentication is off by default; keep the binds on localhost.
+`sdf install`, `sdf start` / `stop` / `status` / `restart`, `sdf serve`,
+`sdf init`, `sdf summary`, `sdf decision`, `sdf audit`, `sdf task`,
+`sdf verify`, `sdf redact`, `sdf check`, `sdf prices refresh`, and
+`sdf version`. What each one does, and the decision relations, are in
+[Usage](CONTRIBUTING.md#usage). Every command prints its flags with
+`--help` (or `sdf help <command>`). Authentication is off by default;
+keep the binds on localhost.
 
 ## Decision recall
 
@@ -152,9 +158,10 @@ the rubric, and the A/B table are in
 
 ## Configuration
 
-`sdf serve` writes `sdf-telemetry.sqlite` in the current directory
-(`--db PATH` to change it). The same path is the default for
-`sdf summary`, `sdf decision`, and `sdf redact`.
+`sdf serve` and `sdf start` default the store to
+`~/.sdf/data/sdf-telemetry.sqlite` (`--db PATH` to change it).
+`sdf summary`, `sdf decision`, and `sdf redact` still default to
+`sdf-telemetry.sqlite` in the current directory unless you pass `--db`.
 
 | Flag or variable | What it does |
 | --- | --- |
