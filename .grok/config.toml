@@ -1,0 +1,7 @@
+# Shared team pack: skills via overlay.manifest. No secrets.
+
+[permission]
+ask = [
+  "Bash(git push*)",
+  "Bash(gh pr create*)",
+]

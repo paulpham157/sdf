@@ -1,0 +1,38 @@
+# sdf-core Grok overlay allowlist. Sync: ./.grok/scripts/sync-grok-overlay.sh
+# Source: ~/.grok. No secrets/auth/bin/token MCP/hooks.
+
+[skills]
+# Feature pipeline (Matt → pstack)
+poteto-mode
+ship
+grill-me
+grill-with-docs
+grilling
+to-spec
+blast-radius
+no-comments
+unslop
+interrogate
+pr
+debugging
+pstack-tdd
+pstack-teach
+setup-pstack
+codebase-design
+prototype
+ask-matt
+correct
+figure-it-out
+writing-for-agents
+
+# Domain / stack
+github
+github-actions-templates
+domain-modeling
+
+[agents]
+poteto-agent.md
+comment-sicko.md
+
+[workflows]
+implement-spec.js

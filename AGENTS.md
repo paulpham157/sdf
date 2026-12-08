@@ -50,3 +50,7 @@ update the doc that describes it rather than growing the README.
 
 `CONTRIBUTING.md` holds the command list, how to build from a clone, and
 which of these to read first.
+
+## Grok overlay
+
+Shared pack in `.grok/` (see `.grok/README.md`). Sync: `./.grok/scripts/sync-grok-overlay.sh`.
