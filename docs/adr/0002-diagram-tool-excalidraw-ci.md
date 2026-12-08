@@ -1,6 +1,6 @@
 # Diagram tool: move docs figures to Excalidraw with CI render
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-02
 - Supersedes: [0001-diagram-tool-excalidraw-vs-tldraw.md](0001-diagram-tool-excalidraw-vs-tldraw.md)
 
