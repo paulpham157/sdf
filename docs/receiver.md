@@ -25,7 +25,8 @@ fatal lines also appended to `~/.sdf/log/sdf-error.log`. Both files rotate
 in-process at about 50 MiB and keep 10 backups. `sdf stop`, `sdf status`, and
 `sdf restart` manage that daemon. On Windows those commands fail with a clear
 error; use `sdf serve` in the foreground. Optional OS logrotate and newsyslog
-samples are in [examples/](examples/).
+samples are in [examples/sdf.logrotate](examples/sdf.logrotate) and
+[examples/sdf.newsyslog.conf](examples/sdf.newsyslog.conf).
 
 [![sdf serve: agent exporters, session hooks, and git hooks each POST to HTTP :4318 on their own (OTLP, JSON /v1/sessions, and /v1/logs); agents may also use gRPC :4317; an optional bearer token applies to both listeners; both paths run record.Redact inside Store.Insert before the row is written to local SQLite; the UI and read-only commands read that store.](diagrams/02-receiver.png)](diagrams/02-receiver.png)
 
