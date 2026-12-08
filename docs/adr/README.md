@@ -11,13 +11,13 @@ directory does not change runtime behavior by itself.
 | Record | Status | Recommendation |
 | --- | --- | --- |
 | [Diagram tool: Excalidraw and tldraw](0001-diagram-tool-excalidraw-vs-tldraw.md) | Superseded by 0002 | Keep tldraw (historical) |
-| [Diagram tool: Excalidraw with CI render](0002-diagram-tool-excalidraw-ci.md) | Proposed | Move docs figures to Excalidraw; render PNGs in CI |
+| [Diagram tool: Excalidraw with CI render](0002-diagram-tool-excalidraw-ci.md) | Accepted | Move docs figures to Excalidraw; render PNGs in CI |
 
 ## How this differs from a design spec
 
 [Decision categories](../design/decision-category.md) is a design spec
 for a field on a decision record inside the product (`category` on
-`sdf decision`). Its status line is "accepted design, not implemented."
+`sdf decision`). Its status line records what is implemented vs still open; see that file.
 It specifies a schema, a CLI flag, and phased work, and it leaves the
 code unchanged until a later change implements that spec.
 
