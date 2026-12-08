@@ -17,15 +17,19 @@ is optional bearer authentication, described below.
 `init.templateDir` when it still points at the legacy template path. It does
 not start the daemon and does not edit shell rc files.
 
-`sdf start` self-daemonizes (setsid), refuses a second start while a live PID
-is recorded in `~/.sdf/sdf.pid`, and reads `~/.sdf/config/serve.json` when
-present. Flags override the file; `--write-config` writes the effective
-settings back. Process output goes to `~/.sdf/log/sdf.log`, with error and
-fatal lines also appended to `~/.sdf/log/sdf-error.log`. Both files rotate
-in-process at about 50 MiB and keep 10 backups. `sdf stop`, `sdf status`, and
-`sdf restart` manage that daemon. On Windows those commands fail with a clear
-error; use `sdf serve` in the foreground. Optional OS logrotate and newsyslog
-samples are in [examples/sdf.logrotate](examples/sdf.logrotate) and
+`sdf start` self-daemonizes (setsid), claims `~/.sdf/sdf.pid` with an exclusive
+create before spawning so a concurrent second start fails, and reads
+`~/.sdf/config/serve.json` when present. Flags override the file;
+`--write-config` writes the effective settings back at mode `0600` and omits a
+raw `--otlp-token` value (use `--otlp-token-file` / `otlp_token_file` to
+persist a path). `sdf stop` signals only a live process whose cmdline looks
+like this binary's `__daemon` child; a reused foreign PID is refused.
+Process output goes to `~/.sdf/log/sdf.log`, with error and fatal lines also
+appended to `~/.sdf/log/sdf-error.log`. Both files rotate in-process at about
+50 MiB and keep 10 backups. `sdf stop`, `sdf status`, and `sdf restart` manage
+that daemon. On Windows those commands fail with a clear error; use `sdf serve`
+in the foreground. Optional OS logrotate and newsyslog samples are in
+[examples/sdf.logrotate](examples/sdf.logrotate) and
 [examples/sdf.newsyslog.conf](examples/sdf.newsyslog.conf).
 
 [![sdf serve: agent exporters, session hooks, and git hooks each POST to HTTP :4318 on their own (OTLP, JSON /v1/sessions, and /v1/logs); agents may also use gRPC :4317; an optional bearer token applies to both listeners; both paths run record.Redact inside Store.Insert before the row is written to local SQLite; the UI and read-only commands read that store.](diagrams/02-receiver.png)](diagrams/02-receiver.png)

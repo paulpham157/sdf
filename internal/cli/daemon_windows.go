@@ -16,6 +16,22 @@ func processAlive(pid int) bool {
 	return false
 }
 
+func processIsOurDaemon(pid int) bool {
+	return false
+}
+
+func processLooksLikeSDF(pid int) bool {
+	return false
+}
+
+func processHoldsDaemonSlot(pid int) bool {
+	return false
+}
+
+func claimPIDFile(home string) error {
+	return fmt.Errorf("daemon mode is not supported on Windows")
+}
+
 func stopDaemon(pid int) error {
 	return fmt.Errorf("daemon mode is not supported on Windows")
 }

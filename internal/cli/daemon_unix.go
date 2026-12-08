@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -29,7 +30,128 @@ func processAlive(pid int) bool {
 	return err == nil
 }
 
+// processArgs returns the command line for pid (best effort).
+func processArgs(pid int) (string, error) {
+	if b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline"); err == nil {
+		parts := strings.Split(string(b), "\x00")
+		return strings.TrimSpace(strings.Join(parts, " ")), nil
+	}
+	out, err := exec.Command("ps", "-p", strconv.Itoa(pid), "-o", "args=").Output()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func argsLookLikeSDF(args string) bool {
+	fields := strings.Fields(args)
+	if len(fields) == 0 {
+		return false
+	}
+	base := filepath.Base(fields[0])
+	if base == "sdf" || strings.HasPrefix(base, "sdf-") {
+		return true
+	}
+	// macOS ps may show only the basename without a path separator match above.
+	return base == "sdf"
+}
+
+func argsLookLikeOurDaemon(args string) bool {
+	if !argsLookLikeSDF(args) {
+		return false
+	}
+	for _, f := range strings.Fields(args) {
+		if f == "__daemon" {
+			return true
+		}
+	}
+	return false
+}
+
+// processIsOurDaemon reports whether pid is this product's detached daemon
+// child (argv contains __daemon and looks like sdf). If identity cannot be
+// read, returns false so callers refuse to signal.
+func processIsOurDaemon(pid int) bool {
+	if pid <= 0 || !processAlive(pid) {
+		return false
+	}
+	args, err := processArgs(pid)
+	if err != nil || args == "" {
+		return false
+	}
+	return argsLookLikeOurDaemon(args)
+}
+
+// processLooksLikeSDF reports whether pid's argv looks like an sdf binary.
+func processLooksLikeSDF(pid int) bool {
+	if pid <= 0 || !processAlive(pid) {
+		return false
+	}
+	args, err := processArgs(pid)
+	if err != nil || args == "" {
+		return false
+	}
+	return argsLookLikeSDF(args)
+}
+
+// processHoldsDaemonSlot reports whether a live pid in the pid file should
+// block a new start: our __daemon child, or any still-alive process (the
+// O_EXCL claimer may be a short-lived sdf start parent).
+func processHoldsDaemonSlot(pid int) bool {
+	return pid > 0 && processAlive(pid)
+}
+
+// claimPIDFile creates ~/.sdf/sdf.pid with O_EXCL and writes this process's
+// PID. A second concurrent claim fails while the first claimer (or daemon)
+// is still alive. Call before spawning the daemon child.
+func claimPIDFile(home string) error {
+	path, err := sdfhome.PIDPath(home)
+	if err != nil {
+		return err
+	}
+	for attempt := 0; attempt < 8; attempt++ {
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err == nil {
+			_, writeErr := fmt.Fprintf(f, "%d\n", os.Getpid())
+			closeErr := f.Close()
+			if writeErr != nil {
+				_ = os.Remove(path)
+				return writeErr
+			}
+			if closeErr != nil {
+				_ = os.Remove(path)
+				return closeErr
+			}
+			return nil
+		}
+		if !os.IsExist(err) {
+			return err
+		}
+		body, readErr := os.ReadFile(path)
+		if readErr != nil {
+			if os.IsNotExist(readErr) {
+				continue
+			}
+			return readErr
+		}
+		pid, parseErr := strconv.Atoi(strings.TrimSpace(string(body)))
+		if parseErr == nil && processHoldsDaemonSlot(pid) {
+			return fmt.Errorf("%w (pid %d)", errDaemonRunning, pid)
+		}
+		if remErr := os.Remove(path); remErr != nil && !os.IsNotExist(remErr) {
+			return remErr
+		}
+	}
+	return fmt.Errorf("could not claim pid file %s", path)
+}
+
 func stopDaemon(pid int) error {
+	if !processIsOurDaemon(pid) {
+		if processAlive(pid) {
+			return fmt.Errorf("pid %d is not an sdf daemon; refusing to signal it", pid)
+		}
+		return fmt.Errorf("pid %d is not running", pid)
+	}
 	p, err := os.FindProcess(pid)
 	if err != nil {
 		return err
@@ -66,7 +188,7 @@ func startDaemon(home string, opts serveOpts) (int, error) {
 	}
 	args := append([]string{"__daemon"}, opts.argv()...)
 	cmd := exec.Command(exe, args...)
-	cmd.Env = append(os.Environ(), "SDF_HOME="+filepath.Join(home, sdfhome.DirName))
+	cmd.Env = os.Environ()
 	cmd.Dir = home
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Stdin = nil

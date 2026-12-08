@@ -174,6 +174,8 @@ func (o serveOpts) persistable() serveOpts {
 	out.contentSet = false
 	out.writeConfig = false
 	out.limits = limitFlags{}
+	// Never persist a raw bearer token; keep a file path reference only.
+	out.OTLPToken = ""
 	if o.limits.maxConnsSet {
 		out.MaxConns = o.limits.maxConns
 	}
@@ -210,7 +212,8 @@ func writeServeConfig(path string, o serveOpts) error {
 		return err
 	}
 	body = append(body, '\n')
-	return os.WriteFile(path, body, 0o644)
+	// 0o600: serve.json may retain otlp_token_file and other local paths.
+	return os.WriteFile(path, body, 0o600)
 }
 
 // parseServeArgs fills opts from argv. cmd is the command name for errors
