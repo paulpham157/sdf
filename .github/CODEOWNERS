@@ -1,0 +1,3 @@
+# Changes to CI and to declared sdf tasks need the owner's review.
+/.github/**      @paulpham157
+/.sdf/tasks/**   @paulpham157
