@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-var topCommands = []string{"serve", "summary", "check", "init", "prices", "decision", "audit", "task", "verify", "redact", "hook", "version"}
+var topCommands = []string{"serve", "install", "start", "stop", "status", "restart", "summary", "check", "init", "prices", "decision", "audit", "task", "verify", "redact", "hook", "version"}
 
 // Every command in the usage line has a help line, so a new command (as
 // redact was) cannot be added to the dispatch without one.
@@ -28,7 +28,7 @@ func TestTopHelpListsEveryCommandWithADescription(t *testing.T) {
 		if out.code != 0 || out.stderr != "" {
 			t.Fatalf("%v: %d %q", args, out.code, out.stderr)
 		}
-		if strings.Contains(out.stdout, "demo") || !strings.Contains(out.stdout, "Start here: run sdf serve") {
+		if strings.Contains(out.stdout, "demo") || !strings.Contains(out.stdout, "Start here: sdf install") {
 			t.Fatalf("%v: no starting point\n%s", args, out.stdout)
 		}
 		for _, name := range topCommands {

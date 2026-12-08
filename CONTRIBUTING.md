@@ -42,7 +42,12 @@ Every command prints its flags with `--help` (or `sdf help <command>`).
 
 | Command | What it does |
 | --- | --- |
-| `sdf serve` | Receive OTLP, store it in local SQLite, and serve the UI |
+| `sdf install` | Create `~/.sdf`, copy the binary to `~/.sdf/bin/sdf`, migrate `~/.config/sdf` |
+| `sdf start` | Self-daemonize the receiver (macOS/Linux); logs under `~/.sdf/log/` |
+| `sdf stop` | Stop the daemon recorded in `~/.sdf/sdf.pid` |
+| `sdf status` | Show whether the daemon is running and where PID, DB, and logs live |
+| `sdf restart` | Stop then start the daemon |
+| `sdf serve` | Receive OTLP in the foreground, store it in local SQLite, and serve the UI |
 | `sdf init` | Print or write the settings that point an agent at the receiver |
 | `sdf summary` | Print sessions: duration, tokens, tool calls, and cost |
 | `sdf decision` | Record, link, list, graph, brief, check, retract, audit, scope, check path touches, or pre-push decisions (`add`, `link`, `list`, `graph`, `brief`, `check`, `retract`, `audit`, `scope`, `touches`, `pre-push`) |

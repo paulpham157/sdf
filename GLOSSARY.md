@@ -4,6 +4,14 @@ Shared language for the SDF collector and the coding agents it observes.
 
 ## Language
 
+**SDF home**:
+The per-user directory `~/.sdf` that holds `bin/`, `config/`, `log/`, and `data/` after `sdf install`. Default daemon PID is `~/.sdf/sdf.pid`, serve settings are `~/.sdf/config/serve.json`, and the default telemetry store for `serve`/`start` is `~/.sdf/data/sdf-telemetry.sqlite`.
+_Avoid_: XDG config alone, `/var/log` as the default process log location
+
+**Daemon mode**:
+`sdf start` / `stop` / `status` / `restart` self-daemonize on macOS and Linux (setsid; no launchd/systemd requirement). Process logs go to `~/.sdf/log/sdf.log` and `~/.sdf/log/sdf-error.log`. Foreground collection stays `sdf serve`. Unsupported on Windows.
+_Avoid_: systemd service (as the required supervisor), `serve --daemon` as the primary API
+
 **Grok Build**:
 xAI's official terminal coding agent, invoked as `grok` (repository `xai-org/grok-build`). sdf's tool name is `grok`.
 _Avoid_: the community npm package `grok-dev` (repository superagent-ai/grok-cli)

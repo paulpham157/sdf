@@ -1,0 +1,15 @@
+# Optional host logrotate for ~/.sdf/log when you prefer OS rotate
+# instead of (or in addition to) sdf's in-process ~50MiB × 10 policy.
+# Install as /etc/logrotate.d/sdf (adjust the home path).
+
+/home/*/.sdf/log/sdf.log
+/home/*/.sdf/log/sdf-error.log {
+    weekly
+    rotate 10
+    size 50M
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+}

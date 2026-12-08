@@ -45,6 +45,18 @@ func mainWith(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "serve":
 		return cmdServe(args[1:], stdout, stderr)
+	case "install":
+		return cmdInstall(args[1:], stdout, stderr)
+	case "start":
+		return cmdStart(args[1:], stdout, stderr)
+	case "stop":
+		return cmdStop(args[1:], stdout, stderr)
+	case "status":
+		return cmdStatus(args[1:], stdout, stderr)
+	case "restart":
+		return cmdRestart(args[1:], stdout, stderr)
+	case "__daemon":
+		return cmdDaemon(args[1:], stdout, stderr)
 	case "summary":
 		return cmdSummary(args[1:], stdout, stderr)
 	case "prices":
@@ -78,7 +90,7 @@ func mainWith(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-const usageLine = "usage: sdf <serve|summary|check|init|prices|decision|audit|task|verify|redact|hook|version> [flags]"
+const usageLine = "usage: sdf <serve|install|start|stop|status|restart|summary|check|init|prices|decision|audit|task|verify|redact|hook|version> [flags]"
 
 func cmdVersion(args []string, stdout, stderr io.Writer) int {
 	for _, arg := range args {
@@ -97,178 +109,34 @@ func cmdVersion(args []string, stdout, stderr io.Writer) int {
 }
 
 func cmdServe(args []string, stdout, stderr io.Writer) int {
-	host := "127.0.0.1"
-	port := 4318
-	grpcPort := 4317
-	dbPath := "sdf-telemetry.sqlite"
-	uiOn := true
-	uiAddr := ui.DefaultAddr
-	pricesSpec := ""
-	repoPath := ""
-	github := false
-	budgetPath := ""
-	tokenFlag := ""
-	tokenFlagSet := false
-	tokenFileFlag := ""
-	tokenFileFlagSet := false
-	contentFlag := ""
-	contentFlagSet := false
-	var limits limitFlags
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if name, val, ok, err := takeLimitFlag(arg, &i, args); ok {
-			if err != nil {
-				fmt.Fprintln(stderr, "sdf serve: "+err.Error())
-				return 2
-			}
-			limits.set(name, val)
-			continue
-		}
-		switch {
-		case arg == "--help" || arg == "-h":
-			fmt.Fprintln(stdout, "usage: sdf serve [--host HOST] [--port PORT] [--grpc-port PORT] [--db PATH] [--otlp-token TOKEN | --otlp-token-file PATH] [--no-ui] [--ui-addr HOST:PORT] [--prices bundled|PATH] [--repo PATH] [--github] [--budget PATH] [--store-content[=AGENTS]]")
-			fmt.Fprintln(stdout, "       sdf serve [--max-conns N] [--max-conns-per-ip N] [--max-conns-per-token N] [--max-body-bytes N] [--max-inflight-bytes N] [--read-header-timeout DUR] [--read-timeout DUR] [--idle-timeout DUR]")
-			fmt.Fprintln(stdout, "UI default: "+ui.DefaultAddr+" (localhost only; --host does not change it)")
-			fmt.Fprintln(stdout, "Prompt, response, tool, and error text is dropped before storing, for every agent. --store-content (or SDF_STORE_CONTENT=1) keeps it; --store-content=qwen,claude-code (or SDF_STORE_CONTENT=qwen,claude-code) keeps it for those agents only.")
-			fmt.Fprintln(stdout, "Optional OTLP token: --otlp-token TOKEN, --otlp-token-file PATH, SDF_OTLP_TOKEN, or SDF_OTLP_TOKEN_FILE. Unset leaves the receiver open.")
-			fmt.Fprintln(stdout, limitsHelp())
-			fmt.Fprintln(stdout, "")
-			fmt.Fprintln(stdout, serveHelp)
-			return 0
-		case arg == "--host":
-			v, ok := take(&i, args)
-			if !ok {
-				fmt.Fprintln(stderr, "sdf serve: --host requires a value")
-				return 2
-			}
-			host = v
-		case strings.HasPrefix(arg, "--host="):
-			host = strings.TrimPrefix(arg, "--host=")
-		case arg == "--port":
-			v, ok := take(&i, args)
-			n, err := parsePort(v, ok)
-			if err != nil {
-				fmt.Fprintln(stderr, "sdf serve: --port requires a port number (plain decimal, like 4318)")
-				return 2
-			}
-			port = n
-		case strings.HasPrefix(arg, "--port="):
-			n, err := parsePort(strings.TrimPrefix(arg, "--port="), true)
-			if err != nil {
-				fmt.Fprintln(stderr, "sdf serve: --port requires a port number (plain decimal, like 4318)")
-				return 2
-			}
-			port = n
-		case arg == "--grpc-port":
-			v, ok := take(&i, args)
-			n, err := parsePort(v, ok)
-			if err != nil {
-				fmt.Fprintln(stderr, "sdf serve: --grpc-port requires a port number (plain decimal, like 4318)")
-				return 2
-			}
-			grpcPort = n
-		case strings.HasPrefix(arg, "--grpc-port="):
-			n, err := parsePort(strings.TrimPrefix(arg, "--grpc-port="), true)
-			if err != nil {
-				fmt.Fprintln(stderr, "sdf serve: --grpc-port requires a port number (plain decimal, like 4318)")
-				return 2
-			}
-			grpcPort = n
-		case arg == "--db":
-			v, ok := take(&i, args)
-			if !ok {
-				fmt.Fprintln(stderr, "sdf serve: --db requires a value")
-				return 2
-			}
-			dbPath = v
-		case strings.HasPrefix(arg, "--db="):
-			dbPath = strings.TrimPrefix(arg, "--db=")
-		case arg == "--no-ui":
-			uiOn = false
-		case arg == "--ui-addr":
-			v, ok := take(&i, args)
-			if !ok {
-				fmt.Fprintln(stderr, "sdf serve: --ui-addr requires HOST:PORT")
-				return 2
-			}
-			parsed, err := parseUIAddr(v)
-			if err != nil {
-				fmt.Fprintln(stderr, "sdf serve: --ui-addr requires HOST:PORT")
-				return 2
-			}
-			uiAddr = parsed
-		case strings.HasPrefix(arg, "--ui-addr="):
-			parsed, err := parseUIAddr(strings.TrimPrefix(arg, "--ui-addr="))
-			if err != nil {
-				fmt.Fprintln(stderr, "sdf serve: --ui-addr requires HOST:PORT")
-				return 2
-			}
-			uiAddr = parsed
-		case arg == "--prices":
-			v, ok := take(&i, args)
-			if !ok {
-				fmt.Fprintln(stderr, "sdf serve: --prices requires bundled or a path")
-				return 2
-			}
-			pricesSpec = v
-		case strings.HasPrefix(arg, "--prices="):
-			pricesSpec = strings.TrimPrefix(arg, "--prices=")
-		case arg == "--repo":
-			v, ok := take(&i, args)
-			if !ok {
-				fmt.Fprintln(stderr, "sdf serve: --repo requires a path")
-				return 2
-			}
-			repoPath = v
-		case strings.HasPrefix(arg, "--repo="):
-			repoPath = strings.TrimPrefix(arg, "--repo=")
-		case arg == "--github":
-			github = true
-		case arg == "--budget":
-			v, ok := take(&i, args)
-			if !ok {
-				fmt.Fprintln(stderr, "sdf serve: --budget requires a path")
-				return 2
-			}
-			budgetPath = v
-		case strings.HasPrefix(arg, "--budget="):
-			budgetPath = strings.TrimPrefix(arg, "--budget=")
-		case arg == "--otlp-token":
-			v, ok := take(&i, args)
-			if !ok {
-				fmt.Fprintln(stderr, "sdf serve: --otlp-token requires a value")
-				return 2
-			}
-			tokenFlag = v
-			tokenFlagSet = true
-		case strings.HasPrefix(arg, "--otlp-token="):
-			tokenFlag = strings.TrimPrefix(arg, "--otlp-token=")
-			tokenFlagSet = true
-		case arg == "--otlp-token-file":
-			v, ok := take(&i, args)
-			if !ok {
-				fmt.Fprintln(stderr, "sdf serve: --otlp-token-file requires a path")
-				return 2
-			}
-			tokenFileFlag = v
-			tokenFileFlagSet = true
-		case strings.HasPrefix(arg, "--otlp-token-file="):
-			tokenFileFlag = strings.TrimPrefix(arg, "--otlp-token-file=")
-			tokenFileFlagSet = true
-		case arg == "--store-content":
-			contentFlag, contentFlagSet = "all", true
-		case strings.HasPrefix(arg, "--store-content="):
-			contentFlag, contentFlagSet = strings.TrimPrefix(arg, "--store-content="), true
-			if strings.TrimSpace(contentFlag) == "" {
-				fmt.Fprintln(stderr, "sdf serve: --store-content= needs all or a list of agents")
-				return 2
-			}
-		default:
-			unrecognizedArgs(stderr, arg)
-			return 2
-		}
+	opts, code := parseServeArgs(args, "serve", stdout, stderr, false)
+	if code == -1 {
+		return 0
 	}
-	token, code := resolveServeOTLPToken(tokenFlag, tokenFlagSet, tokenFileFlag, tokenFileFlagSet, os.Getenv, stderr)
+	if code != 0 {
+		return code
+	}
+	if opts.writeConfig {
+		fmt.Fprintln(stderr, "sdf serve: --write-config is for sdf start; use sdf start --write-config")
+		return 2
+	}
+	return runServe(opts, stdout, stderr)
+}
+
+func runServe(opts serveOpts, stdout, stderr io.Writer) int {
+	host := opts.Host
+	port := opts.Port
+	grpcPort := opts.GRPCPort
+	dbPath := opts.DBPath
+	uiOn := opts.UIOn
+	uiAddr := opts.UIAddr
+	pricesSpec := opts.Prices
+	repoPath := opts.Repo
+	github := opts.GitHub
+	budgetPath := opts.Budget
+	limits := opts.limits
+
+	token, code := resolveServeOTLPToken(opts.OTLPToken, opts.tokenSet, opts.OTLPTokenFile, opts.tokenFileSet, os.Getenv, stderr)
 	if code != 0 {
 		return code
 	}
@@ -291,8 +159,9 @@ func cmdServe(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "warning: a shared bearer token is not a substitute for a trusted network; binding beyond localhost still exposes telemetry that can include prompts and paths. The UI does not follow --host.")
 		}
 	}
+	contentFlag := opts.StoreContent
 	contentSource := "--store-content"
-	if !contentFlagSet {
+	if !opts.contentSet {
 		contentFlag, contentSource = os.Getenv("SDF_STORE_CONTENT"), "SDF_STORE_CONTENT"
 	}
 	content, err := parseStoreContent(contentFlag)

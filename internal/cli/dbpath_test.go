@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -60,13 +61,42 @@ func TestStoreErrorsNameTheAbsolutePath(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(ro, 0o755) })
 	t.Chdir(ro)
-	out := run(t, "serve", "--port", "0", "--grpc-port", "0", "--no-ui")
 	want := filepath.Join(ro, "sdf-telemetry.sqlite")
+	// serve defaults to ~/.sdf/data; point --db at the read-only dir so Open fails.
+	out := run(t, "serve", "--port", "0", "--grpc-port", "0", "--no-ui", "--db", want)
 	if out.code != 1 || !strings.Contains(out.stderr, "database "+want) || !strings.Contains(out.stderr, "writable") {
 		t.Fatalf("%d %q", out.code, out.stderr)
 	}
 	out = run(t, "decision", "add", "--id", "d1", "--statement", "s", "--status", "hypothesis")
 	if out.code != 1 || !strings.Contains(out.stderr, "database "+want) {
 		t.Fatalf("%d %q", out.code, out.stderr)
+	}
+}
+
+func TestServeDefaultDBIsUnderSDFHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	httpAddr := freeLoopback(t)
+	grpcAddr := freeLoopback(t)
+	_, httpPort, err := net.SplitHostPort(httpAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, grpcPort, err := net.SplitHostPort(grpcAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan int, 1)
+	go func() {
+		done <- run(t, "serve", "--no-ui", "--port", httpPort, "--grpc-port", grpcPort).code
+	}()
+	t.Cleanup(func() { stopServe(t, done) })
+	base := "http://" + httpAddr
+	if err := waitForServe(base+"/health", done); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(home, ".sdf", "data", "sdf-telemetry.sqlite")
+	if _, err := os.Stat(want); err != nil {
+		t.Fatalf("default db missing: %v", err)
 	}
 }

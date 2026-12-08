@@ -1,12 +1,31 @@
 # Receiver
 
-`./sdf serve` listens for OTLP/HTTP on `http://127.0.0.1:4318` and OTLP/gRPC on
-`127.0.0.1:4317`, and writes `sdf-telemetry.sqlite` in the current directory.
-4318 is the OTLP/HTTP default. 4317 is the OTLP/gRPC default, which is where
-pi-otel exports unless you change it. Authentication is off by default; keep
-the bind address on localhost. Override with `--host`, `--port` (HTTP),
-`--grpc-port`, and `--db`. `--otlp-token`, `--otlp-token-file`, `SDF_OTLP_TOKEN`, or
-`SDF_OTLP_TOKEN_FILE` is optional bearer authentication, described below.
+`./sdf serve` (foreground) and `sdf start` (daemon mode on macOS/Linux) listen
+for OTLP/HTTP on `http://127.0.0.1:4318` and OTLP/gRPC on `127.0.0.1:4317`, and
+write `~/.sdf/data/sdf-telemetry.sqlite` by default. 4318 is the OTLP/HTTP
+default. 4317 is the OTLP/gRPC default, which is where pi-otel exports unless
+you change it. Authentication is off by default; keep the bind address on
+localhost. Override with `--host`, `--port` (HTTP), `--grpc-port`, and `--db`.
+`--otlp-token`, `--otlp-token-file`, `SDF_OTLP_TOKEN`, or `SDF_OTLP_TOKEN_FILE`
+is optional bearer authentication, described below.
+
+### SDF home and daemon mode
+
+`sdf install` creates `~/.sdf/{bin,config,log,data}`, copies this binary to
+`~/.sdf/bin/sdf`, migrates known artifacts from `~/.config/sdf` (including
+`git-template` and an `otlp-token` file when present), and rewrites
+`init.templateDir` when it still points at the legacy template path. It does
+not start the daemon and does not edit shell rc files.
+
+`sdf start` self-daemonizes (setsid), refuses a second start while a live PID
+is recorded in `~/.sdf/sdf.pid`, and reads `~/.sdf/config/serve.json` when
+present. Flags override the file; `--write-config` writes the effective
+settings back. Process output goes to `~/.sdf/log/sdf.log`, with error and
+fatal lines also appended to `~/.sdf/log/sdf-error.log`. Both files rotate
+in-process at about 50 MiB and keep 10 backups. `sdf stop`, `sdf status`, and
+`sdf restart` manage that daemon. On Windows those commands fail with a clear
+error; use `sdf serve` in the foreground. Optional OS logrotate and newsyslog
+samples are in [examples/](examples/).
 
 [![sdf serve: agent exporters, session hooks, and git hooks each POST to HTTP :4318 on their own (OTLP, JSON /v1/sessions, and /v1/logs); agents may also use gRPC :4317; an optional bearer token applies to both listeners; both paths run record.Redact inside Store.Insert before the row is written to local SQLite; the UI and read-only commands read that store.](diagrams/02-receiver.png)](diagrams/02-receiver.png)
 
@@ -476,10 +495,10 @@ A hook only sees the environment of the agent, or of `git`, that runs it.
 One way to share the token with `sdf serve`:
 
 ```bash
-umask 077; mkdir -p ~/.config/sdf
-head -c 32 /dev/urandom | base64 > ~/.config/sdf/otlp-token
+umask 077; mkdir -p ~/.sdf/config
+head -c 32 /dev/urandom | base64 > ~/.sdf/config/otlp-token
 # in the shell profile, so sdf serve, the agents, and git all see it
-export SDF_OTLP_TOKEN_FILE=~/.config/sdf/otlp-token
+export SDF_OTLP_TOKEN_FILE=~/.sdf/config/otlp-token
 sdf serve
 ```
 
@@ -894,11 +913,13 @@ calls has the same rule: the sdf line has to run before any `exit 0`. If
 sdf init --git-template --set-template-dir
 ```
 
-`--set-template-dir` creates `~/.config/sdf/git-template`, copies Git's
-default template into it when the directory is empty (so new repositories
-still get the stock sample hooks and `info/exclude`), installs the sdf hooks
-there, and runs `git config --global init.templateDir` to that path. The
-command prints the previous value, which is unset the first time.
+`--set-template-dir` creates `~/.sdf/git-template`, copies Git's default
+template into it when the directory is empty (so new repositories still get
+the stock sample hooks and `info/exclude`), installs the sdf hooks there, and
+runs `git config --global init.templateDir` to that path. The command prints
+the previous value, which is unset the first time. `sdf install` migrates a
+legacy `~/.config/sdf/git-template` into `~/.sdf` and rewrites
+`init.templateDir` when it still points at the old path.
 `sdf init --git-template` alone does not change git config.
 
 If `init.templateDir` is already set, `sdf init --git-template` installs into
