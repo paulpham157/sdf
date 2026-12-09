@@ -19,7 +19,9 @@ The remaining triggers live only here:
 - First message → restate the user's goal and the smallest change that meets it, then proceed. Open each subagent brief, PR `## Why`, and final report with the goal.
 - Starting any agent, whether a Task subagent or a Project worker → the first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of this skill's folder. The operator's rules live in skills that only load from a slash command, so they reach another agent no other way. Keep the rest of the kickoff to the goal and the task, plus this file's absolute path for a `poteto-agent`.
 - A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.
-- Code → name the data shape first. Across a function boundary → **architect**. Contested design → **interrogate**. Do **not** fan out via retired `/swarm` or `/arena` (token-heavy). Prefer one `poteto-agent` (or a small Task) unless the user explicitly asks for parallel bakeoff.
+- Code → name the data shape first. Across a function boundary → **architect**. Contested design → **interrogate**. Parallel coverage, a race, or a verify pass split by feature → **swarm**. Do **not** use the retired `/arena` bakeoff (token-heavy). Prefer one `poteto-agent` (or a small Task) for a single build.
+- Proving app behavior and the repo has no `verify-*` skill → **create-verification-skill**. Its feature map drifted from the app → **maintain-verification-skill**.
+- A race, retry, state machine, parser, or invariant that tests rarely reach → **create-formal-verification-skill**. Code it covers changed without a recheck → **maintain-formal-verification-skill**.
 - Prose, your reply included → **unslop**. Docs, commit messages → **technical-writing**. PR bodies → Matt **`/pr`** (risk door + blast radius), not a parallel pstack PR skill.
 - Before commit → `/deslop` from the `cursor-team-kit` plugin when available. Before review → **no-comments**.
 - Shipping UI / IDE / CLI → `control-ui` or `control-cli` from `cursor-team-kit` when that plugin is present.
@@ -27,7 +29,8 @@ The remaining triggers live only here:
 - PR status → the **Babysit** playbook. Landing a green stack → the **Shipping** playbook.
 - Bot review comments → judge each on its merits.
 - Long or unattended work → **show-me-your-work**.
-- Idea sharpening → Matt **`/grill-me`** / **`/grilling`**, not retired `/sharpen` or `/bro`.
+- Idea sharpening → Matt **`/grill-me`** / **`/grilling`**. A prompt to deepen before sending → **sharpen**.
+- The user returns to a long or unattended run → **ketchup** (or **ketchup-video**). The last reply was too technical → **bro**.
 
 ## Principles
 
@@ -84,9 +87,9 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 
 ## Subagents
 
-**Use `subagent_type: "poteto-agent"` for any subagent you spawn directly inside a playbook step.** The chat that receives `/poteto-mode` runs the playbook itself. Routed workflow skill `interrogate` may set its own `subagent_type`. Respect it. Retired `/swarm` and `/arena` are not installed. Do not invent them.
+**Use `subagent_type: "poteto-agent"` for any subagent you spawn directly inside a playbook step.** The chat that receives `/poteto-mode` runs the playbook itself. Routed workflow skills (`interrogate`, `swarm`) set their own `subagent_type`. Respect it. Retired `/arena` is not installed. Do not invent it.
 
-**Defaults for every `Task` call.** `run_in_background: true`, agent mode (readonly strips MCP), file pointers not inlined context, and an explicit model per role, Project workers included. `/setup-pstack` writes `~/.cursor/rules/pstack-models.mdc` (or the Grok always-applied rule), whose per-role lines override the defaults below and the role models in `interrogate`. A role with no line keeps its default. A line of `inherit-parent` or `auto` runs the role on the parent model, so omit `model` and spawn `generalPurpose`, because `poteto-agent` defaults to Opus 5.5. Each code playbook reads its own line (`feature, refactoring`, `bug-fix`, `perf-issue`, or `hillclimb`), prose and judgment read `judgment and prose`, and trivial mechanical edits read `swarm workers` (model-role name only. Not the deleted swarm skill). If the rule has no `# defaults: 3` line, an older setup wrote it. Keep honoring its lines, and tell the user once per session to rerun `/setup-pstack`.
+**Defaults for every `Task` call.** `run_in_background: true`, agent mode (readonly strips MCP), file pointers not inlined context, and an explicit model per role, Project workers included. `/setup-pstack` writes `~/.cursor/rules/pstack-models.mdc` (or the Grok always-applied rule), whose per-role lines override the defaults below and the role models in `swarm` and `interrogate`. A role with no line keeps its default. A line of `inherit-parent` or `auto` runs the role on the parent model, so omit `model` and spawn `generalPurpose`, because `poteto-agent` defaults to Opus 5.5. Each code playbook reads its own line (`feature, refactoring`, `bug-fix`, `perf-issue`, or `hillclimb`), prose and judgment read `judgment and prose`, and trivial mechanical edits read `swarm workers`. If the rule has no `# defaults: 3` line, an older setup wrote it. Keep honoring its lines, and tell the user once per session to rerun `/setup-pstack`.
 
 - Code, prose, and judgment: `claude-opus-5-5-xhigh-fast`.
 - Trivial mechanical edits: `claude-opus-5-5-high-fast`.
