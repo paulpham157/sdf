@@ -157,6 +157,7 @@ func (e *env) verify(t *testing.T, vars map[string]string) outcome {
 	base := map[string]string{
 		"SDF_BIN": e.sdf, "SDF_TASK": "", "SDF_TASK_SOURCE": "label", "SDF_LABELS": "[]",
 		"SDF_SHA": e.good, "SDF_BASE_REF": "main", "SDF_PROTECTED_BRANCHES": "main", "SDF_REPO": e.subject,
+		"SDF_GO_MOD_CACHE": "base",
 	}
 	for k, v := range vars {
 		base[k] = v
@@ -264,6 +265,152 @@ func TestActionScripts(t *testing.T) {
 // summary_escape.sh is the acceptance check of the task
 // action-summary-escape: text the pull request controls reaches the job
 // summary only inside code spans.
+// TestGoModCacheBase runs verify.sh with a stub sdf that records whether
+// --go-mod-cache was passed and which modules that directory holds. The
+// cache must come from the base commit: a head that adds a require is not
+// downloaded into it.
+func TestGoModCacheBase(t *testing.T) {
+	need(t, "bash", "jq", "git", "go")
+	action := actionDir(t)
+	root := t.TempDir()
+	remote := filepath.Join(root, "remote")
+	if err := os.MkdirAll(remote, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(t, remote, "init", "-q", "-b", "main")
+	gomod := "module example.com/m\n\ngo 1.26.0\n\nrequire github.com/BurntSushi/toml v1.6.0\n"
+	gosum := "github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=\n" +
+		"github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=\n"
+	writeCommit(t, remote, map[string]string{
+		"go.mod": gomod,
+		"go.sum": gosum,
+		"a/a.go": "package a\n",
+	}, "base")
+	base := git(t, remote, "rev-parse", "HEAD")
+	git(t, remote, "checkout", "-q", "-b", "pr")
+	// The head adds a module the base does not require. The cache must not
+	// contain it: the download reads the base commit, not this tree.
+	headMod := "module example.com/m\n\ngo 1.26.0\n\nrequire (\n\tgithub.com/BurntSushi/toml v1.6.0\n\trsc.io/quote v1.5.2\n)\n"
+	head := writeCommit(t, remote, map[string]string{"go.mod": headMod, "go.sum": gosum}, "add a require")
+	git(t, remote, "checkout", "-q", "main")
+	subject := filepath.Join(root, "subject")
+	clone := exec.Command("git", "clone", "-q", remote, subject)
+	clone.Env = gitEnv()
+	if b, err := clone.CombinedOutput(); err != nil {
+		t.Fatalf("clone: %v\n%s", err, b)
+	}
+	git(t, subject, "checkout", "-q", head)
+
+	stub := filepath.Join(root, "sdf")
+	// verify.sh treats a missing or disagreeing verdict as ERROR, so the
+	// stub writes a PASS file and records the argv it was given.
+	stubSrc := `#!/bin/sh
+printf '%s\n' "$*" >"$RUNNER_TEMP/sdf-args"
+out=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = --out ]; then out="$2"; shift; fi
+  shift
+done
+printf '%s\n' '{"status":"PASS","verdict":{"hash":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","record":{"reasons":[]}}}' >"$out"
+exit 0
+`
+	if err := os.WriteFile(stub, []byte(stubSrc), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := func(mode string) (args string, cache string) {
+		t.Helper()
+		dir := t.TempDir()
+		// go mod download extracts modules read-only. TempDir's cleanup
+		// cannot remove them until they are writable again.
+		t.Cleanup(func() { _ = exec.Command("chmod", "-R", "u+w", dir).Run() })
+		runner := filepath.Join(dir, "runner")
+		if err := os.MkdirAll(runner, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("bash", filepath.Join(action, "verify.sh"))
+		cmd.Env = append(gitEnv(),
+			"GITHUB_ACTION_PATH="+action, "RUNNER_TEMP="+runner,
+			"GITHUB_OUTPUT="+filepath.Join(dir, "output"), "GITHUB_STEP_SUMMARY="+filepath.Join(dir, "summary"),
+			"SDF_BIN="+stub, "SDF_TASK=feat", "SDF_TASK_SOURCE=label", "SDF_LABELS=[]",
+			"SDF_SHA="+head, "SDF_BASE_REF=main", "SDF_PROTECTED_BRANCHES=main", "SDF_REPO="+subject,
+			"SDF_GO_MOD_CACHE="+mode)
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("verify.sh (%s): %v\n%s", mode, err, b)
+		}
+		b, err := os.ReadFile(filepath.Join(runner, "sdf-args"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b), runner
+	}
+
+	args, runner := run("base")
+	if !strings.Contains(args, "--go-mod-cache") {
+		t.Fatalf("base did not pass --go-mod-cache: %s", args)
+	}
+	cache := ""
+	for _, f := range strings.Fields(args) {
+		if cache == "next" {
+			cache = f
+			break
+		}
+		if f == "--go-mod-cache" {
+			cache = "next"
+		}
+	}
+	if cache == "" || cache == "next" {
+		t.Fatalf("no cache dir in %s", args)
+	}
+	if _, err := os.Stat(filepath.Join(cache, "github.com", "!burnt!sushi", "toml@v1.6.0")); err != nil {
+		t.Fatalf("base module missing from %s: %v", cache, err)
+	}
+	quote, err := filepath.Glob(filepath.Join(cache, "rsc.io", "quote@*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(quote) != 0 {
+		t.Fatalf("head-only module landed in the base cache: %v", quote)
+	}
+	if _, err := os.Stat(filepath.Join(runner, "sdf-verify-modcache")); err != nil {
+		t.Fatal(err)
+	}
+	// The subject's go.mod is the head's. The download must not have used it.
+	b, err := os.ReadFile(filepath.Join(subject, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "rsc.io/quote") {
+		t.Fatalf("fixture head go.mod lost its extra require:\n%s", b)
+	}
+	if base == "" {
+		t.Fatal("base sha")
+	}
+
+	args, _ = run("off")
+	if strings.Contains(args, "--go-mod-cache") {
+		t.Fatalf("off passed a cache: %s", args)
+	}
+	dir := t.TempDir()
+	runner = filepath.Join(dir, "runner")
+	if err := os.MkdirAll(runner, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", filepath.Join(action, "verify.sh"))
+	cmd.Env = append(gitEnv(),
+		"GITHUB_ACTION_PATH="+action, "RUNNER_TEMP="+runner,
+		"GITHUB_OUTPUT="+filepath.Join(dir, "output"), "GITHUB_STEP_SUMMARY="+filepath.Join(dir, "summary"),
+		"SDF_BIN="+stub, "SDF_TASK=feat", "SDF_TASK_SOURCE=label", "SDF_LABELS=[]",
+		"SDF_SHA="+head, "SDF_BASE_REF=main", "SDF_PROTECTED_BRANCHES=main", "SDF_REPO="+subject,
+		"SDF_GO_MOD_CACHE=vendor")
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatal("bad go-mod-cache exited 0")
+	}
+	if x, ok := err.(*exec.ExitError); !ok || x.ExitCode() != 3 {
+		t.Fatalf("bad go-mod-cache: %v\n%s", err, out)
+	}
+}
+
 func TestSummaryEscape(t *testing.T) {
 	need(t, "bash", "jq", "git")
 	_, file, _, _ := runtime.Caller(0)

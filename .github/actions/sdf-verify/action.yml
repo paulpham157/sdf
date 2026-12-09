@@ -52,6 +52,16 @@ inputs:
     description: Name of the uploaded verdict artifact. Empty skips the upload.
     required: false
     default: sdf-verdict
+  go-mod-cache:
+    description: >-
+      `base` (default) fills a module cache from the protected base commit's
+      go.mod and go.sum, before any pull request code runs, and passes it to
+      sdf verify as --go-mod-cache. Checks have no network, and that cache is
+      bound read-only, so a module the base did not require is not fetched
+      and a pull request cannot write the cache. A go.mod or go.sum that
+      differs from the base still FAILs. `off` leaves the cache empty.
+    required: false
+    default: base
 
 outputs:
   status:
@@ -106,6 +116,7 @@ runs:
         SDF_SHA: ${{ inputs.sha }}
         SDF_BASE_REF: ${{ inputs.base-ref }}
         SDF_PROTECTED_BRANCHES: ${{ inputs.protected-branches }}
+        SDF_GO_MOD_CACHE: ${{ inputs.go-mod-cache }}
         SDF_REPO: ${{ github.workspace }}/${{ inputs.path }}
       run: '"$GITHUB_ACTION_PATH/verify.sh"'
 

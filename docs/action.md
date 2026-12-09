@@ -49,6 +49,11 @@ skipped, so it cannot block the existing checks.
    `.sdf/tasks/<id>.json` on the base branch as GitHub served it. The
    summary records that commit. An id that is not declared there is
    `TASK_SNAPSHOT_MISSING`, a FAIL.
+   With `go-mod-cache: base` (the default) the same step, still this
+   action's script, runs `go mod download` from that commit's `go.mod`,
+   `go.sum` and `go.work` files (read with `git show`, not from the
+   working tree) into a fresh directory and passes it as `--go-mod-cache`.
+   `off` skips the download.
 5. Writes the status, task, commit, task commit, verdict hash, and every
    reason code and detail to the job summary, and uploads `verdict.json`
    plus check output (named by sha256) as the `sdf-verdict` artifact. Each
@@ -87,7 +92,13 @@ network namespaces, with every host directory read-only, and the action
 never passes `--allow-unisolated` or
 `--allow-network`, so on a runner where namespaces do not work the verdict
 is ERROR `ISOLATION_UNAVAILABLE`, never an unisolated PASS. Checks have no
-network: a task whose `go test` needs module downloads must vendor them.
+network. `go-mod-cache: base` (the default) is how a `go test` criterion
+compiles modules: the cache was filled from the base commit, and `sdf
+verify` binds it read-only, so the check cannot download a module and
+cannot change one. A repository that vendors instead still works; a
+criterion that needs a module the base did not require FAILs. A module
+the base requires that `go mod download` cannot fetch is ERROR from this
+step.
 
 Outputs: `status`, `task`, `verdict-hash`.
 
@@ -118,6 +129,16 @@ asks for nothing more: `contents: read`, no secrets, no cache.
   `protected-branches`: list only branches that are protected (push and
   force-push restricted), since whoever can push there decides the task. A head commit that changes
   `.sdf/tasks/<id>.json` fails with `TASK_FILE_MODIFIED`.
+- The module cache, when `go-mod-cache` is `base`: filled by this action's
+  script from the base commit's `go.mod`, `go.sum` and `go.work`, before
+  `sdf verify` runs and before any pull request code runs. The directory
+  is under the runner's temp, not in the checkout, and a check with no
+  network receives it read-only. A head that changes `go.mod`, `go.sum`,
+  `go.work` or `go.work.sum` FAILs (`DESIGNATED_FILE_MODIFIED`) before the
+  criterion runs, and a module only the head requires is not in the cache
+  and cannot be fetched. Go does not re-check extracted files in a trusted
+  cache, which is why the download uses the base commit and the check
+  cannot write the directory. `off` leaves the cache empty.
 - The task id: a label, which only people with triage access can set. A
   trailer is written by the pull request author, who could then pick an
   easier declared task, so it is off by default.
