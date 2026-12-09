@@ -105,6 +105,8 @@ Support for four legacy agents is dropped.
 
 ### Fixes
 
+- `sdf verify --expect-prefix` trusts a pin after the ledger grows. The check is `Store.VerifyPrefix`. The pinned entry must still exist with that hash, and the whole chain must verify. A rewritten entry at that seq, or a broken chain, is FAIL `TASK_HASH_MISMATCH`. A seq that is not in the ledger is ERROR `TASK_UNTRUSTED`. That is a pin past the current head, or a tail deleted so the pinned seq is gone. A pin that does not cover the task entry, including a correct genesis pin at seq 0, stays ERROR `TASK_UNTRUSTED` ([#407](https://github.com/paulpham157/sdf/issues/407)).
+
 - The sdf verify action's job summary shows every value as an inline code span: the task, commit, base branch, task commit and verdict hash, and each reason's code and detail. A reason detail (a test name, check output) or the base branch name comes from the pull request, and used to render as markdown and HTML, so it could put a link, an image, or a mention in the summary. The error line of an ERROR before verification is a code span too. `tests/action` checks that the summary names the verdict hash and the task commit, and `tests/action/summary_escape.sh` is the declared task `action-summary-escape` for the dogfood ([#406](https://github.com/paulpham157/sdf/issues/406)).
 
 - Merged-session-cost reasons for a non-decimal cost and for the same commit on two merged sessions now say "merged session" / "merged cost", not "accepted session" / "accepted cost" ([#399](https://github.com/paulpham157/sdf/issues/399)).

@@ -32,7 +32,7 @@ import (
 //	G         3     ERROR   NO_CHANGE                   locked
 //	G2        3     ERROR   NO_CHANGE                   locked
 //	H first   0     PASS    (none)                      (pin still matches)
-//	H second  3     ERROR   TASK_UNTRUSTED              #407
+//	H second  0     PASS    (none)                      locked
 //	I         0     pre-push block trusts the trailer   #409
 //	J         0     link of a commit that exists        locked
 //	K         brief: quoted statement, notice, no lock  locked
@@ -164,8 +164,9 @@ func TestDVRLoop(t *testing.T) {
 			}
 		})
 		t.Run("second", func(t *testing.T) {
-			knownGap(t, "#407", "exit 0, PASS",
-				checkVerdict(t, work, "verdict-2.json", 3, "ERROR", "TASK_UNTRUSTED"))
+			if err := checkVerdict(t, work, "verdict-2.json", 0, "PASS"); err != nil {
+				t.Fatal(err)
+			}
 		})
 	})
 	t.Run("I", func(t *testing.T) {
