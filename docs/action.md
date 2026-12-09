@@ -49,9 +49,13 @@ skipped, so it cannot block the existing checks.
    `.sdf/tasks/<id>.json` on the base branch as GitHub served it. The
    summary records that commit. An id that is not declared there is
    `TASK_SNAPSHOT_MISSING`, a FAIL.
-5. Writes the status, task, commit, verdict hash, and every reason code to
-   the job summary, and uploads `verdict.json` plus check output (named by
-   sha256) as the `sdf-verdict` artifact.
+5. Writes the status, task, commit, task commit, verdict hash, and every
+   reason code and detail to the job summary, and uploads `verdict.json`
+   plus check output (named by sha256) as the `sdf-verdict` artifact. Each
+   value in the summary is an inline code span with `|`, backticks and line
+   breaks replaced by spaces: a reason detail or the base branch name comes
+   from the pull request, and as a code span it cannot render a link, an
+   image, HTML, or a mention.
 6. The verify step's own exit code is the verdict: 0 PASS, 1 FAIL, 3 ERROR,
    so the step and the job fail unless PASS. A missing verdict, a verdict
    file that disagrees with `sdf verify`'s exit code, or a script error is
