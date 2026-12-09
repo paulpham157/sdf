@@ -1,8 +1,8 @@
 /**
  * ---
  * name: implement-spec
- * description: Execute a locked SPEC (SPEC.md, specs/<slug>/SPEC.md, or a GitHub issue) with /poteto-mode — implement, verify against real checks, report evidence
- * when_to_use: When a SPEC already exists (file path, #<n>, or issue URL) and the user wants automatic build+verify via poteto-mode, not more grilling
+ * description: Execute a locked SPEC (SPEC.md, specs/<slug>/SPEC.md, or ticket 123) with /poteto-mode — implement, verify against real checks, report evidence
+ * when_to_use: When a SPEC already exists (file path, ticket 123, or issue URL) and the user wants automatic build+verify via poteto-mode, not more grilling
  * phase: Locate -- Resolve the SPEC ref and confirm it is readable
  * phase: Poteto -- One agent runs poteto-mode against that SPEC
  * phase: Report -- Summarize what shipped and how it was verified
@@ -10,7 +10,7 @@
  */
 
 const DEFAULT_SPECS = ["SPEC.md", "spec.md", "PRD.md", "prd.md"];
-const ISSUE_REF = /^(?:#(\d+)|https:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/issues\/(\d+))$/;
+const ISSUE_REF = /^(?:ticket\s+#?(\d+)|#(\d+)|https:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/issues\/(\d+))$/i;
 
 function pickSpecPath(args) {
   const candidates = [
@@ -29,8 +29,9 @@ function pickSpecPath(args) {
 async function readIssue(ref) {
   const m = ref.match(ISSUE_REF);
   if (!m) return null;
-  const repo = m[2] ? ` -R ${m[2]}` : "";
-  const out = await host.run(`gh issue view ${m[1] ?? m[3]}${repo} --json number,title,body,url`).wait();
+  const number = m[1] || m[2] || m[4];
+  const repo = m[3] ? ` -R ${m[3]}` : "";
+  const out = await host.run(`gh issue view ${number}${repo} --json number,title,body,url`).wait();
   if (out.exit?.code !== 0) return null;
   const issue = JSON.parse(out.text);
   return { path: issue.url, issue: issue.number, text: `# ${issue.title}\n\n${issue.body}` };
@@ -92,7 +93,7 @@ export default async function implementSpec(args) {
   if (!found) {
     return [
       "No SPEC found.",
-      "Pass a path or issue: /implement-spec path/to/SPEC.md | #12 | https://github.com/<owner>/<repo>/issues/12",
+      "Pass a path or ticket: /implement-spec path/to/SPEC.md | ticket 12 | https://github.com/<owner>/<repo>/issues/12",
       "Or create one first with /grill-me → /to-spec (orchestrator: /ship).",
     ].join("\n");
   }
@@ -101,7 +102,7 @@ export default async function implementSpec(args) {
     "Read /Users/paulpham157/.grok/skills/poteto-mode/SKILL.md before anything else. Then follow /poteto-mode for this task.",
     `Goal: implement and verify the locked spec at \`${found.path}\`.`,
     found.issue
-      ? `Read that SPEC issue in full with \`gh issue view ${found.path} --json title,body,comments\` (do not rely only on the excerpt below). The PR body gets \`Closes #${found.issue}\`. Follow poteto-mode playbooks for feature (or the matching playbook).`
+      ? `Read that SPEC ticket in full with \`gh issue view ${found.path} --json title,body,comments\` (do not rely only on the excerpt below). Call it ticket ${found.issue}. The PR body gets \`Closes #${found.issue}\`. Speak the pull request as PR#<n>. Follow poteto-mode playbooks for feature (or the matching playbook).`
       : "Read that SPEC file in full from disk (do not rely only on the excerpt below). Follow poteto-mode playbooks for feature (or the matching playbook).",
     "Do not re-grill or rewrite the SPEC unless a contradiction blocks progress; note blockers instead.",
     "Implement the smallest change that meets the SPEC. Verify against real runtime checks (tests, commands, or live surface).",

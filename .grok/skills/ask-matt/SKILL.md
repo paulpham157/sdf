@@ -15,7 +15,7 @@ For a **new feature or large refactor**, prefer **`/ship`** (Matt lock-in → ps
 1. **Sharpen:** `/grill-with-docs` in a repo (keeps `GLOSSARY.md` / ADRs). No working directory → `/grill-me`. Both use `/grilling`.
 2. **Prototype detour (optional):** if a question needs a runnable answer, `/handoff` → `/prototype` → `/handoff` back.
 3. **Lock:** `/to-spec` → one `SPEC.md` (or a short plan in-chat for tiny work). Optional module options: `/codebase-design`. One SPEC — no ticket chopping.
-4. **Build:** fresh chat → `/poteto-mode` on that SPEC (runtime verify until done). Shortcut: `/implement-spec [path]`.
+4. **Build:** fresh chat → `/poteto-mode` on that SPEC (runtime verify until done). Shortcut: `/implement-spec ticket 123` or `/implement-spec <path>`. A pull request is `PR#123`. An issue is `ticket 123`.
 5. **Clean:** `/blast-radius`, `/no-comments`, `/unslop`. Contested → `/interrogate`.
 6. **Hand off:** `/pr`. Afterward → `/retro` when the environment should learn.
 

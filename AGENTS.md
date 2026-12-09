@@ -59,7 +59,7 @@ Shared pack in `.grok/` (see `.grok/README.md`). Sync: `./.grok/scripts/sync-gro
 
 ### Issue tracker
 
-GitHub issues via `gh` (repo is public). See `docs/agents/issue-tracker.md`.
+GitHub issues via `gh` (repo is public). See `docs/agents/issue-tracker.md`. A pull request is `PR#123`. An issue is `ticket 123` (`/ship ticket 123`).
 
 ### Domain docs
 
