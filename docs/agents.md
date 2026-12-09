@@ -935,11 +935,22 @@ that normally goes to xAI. It can be pointed at sdf; this was checked live
 with `grok` 1.0.92 headless (`grok -p`) on 2026-11-23:
 
 ```bash
-export GROK_INTERNAL_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4318/v1/traces
-# Replaces the xAI bearer token on these exports. Use the sdf token if the
-# receiver has one, or any value if it does not. A literal space always works.
-export GROK_INTERNAL_OTLP_HEADERS="Authorization=Bearer $SDF_OTLP_TOKEN"
+export GROK_INTERNAL_OTLP_TRACES_ENDPOINT='http://127.0.0.1:4318/v1/traces'
+# Replaces the xAI bearer. The space after :- is the value when
+# SDF_OTLP_TOKEN is unset or empty. An empty header leaves the xAI bearer.
+export GROK_INTERNAL_OTLP_HEADERS="Authorization=Bearer ${SDF_OTLP_TOKEN:- }"
 ```
+
+`sdf init grok` prints those two lines for the shell that launches `grok`.
+It does not write them into `config.toml`, an env table, or the session hook.
+`sdf init grok --check` adds one line. The endpoint half is true only when
+`GROK_INTERNAL_OTLP_TRACES_ENDPOINT` equals that traces URL with nothing
+added or removed. The header half is true only when
+`GROK_INTERNAL_OTLP_HEADERS` is non-empty after trimming. The line does not
+print the header value, and a missing variable does not change the exit code.
+A host other than `localhost`, an address in `127.0.0.0/8`, or `::1` also
+prints that internal spans send `x-userid`, `x-teamid`, and
+`x-grok-client-version`.
 
 - Point the internal pipeline with `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` (used
   verbatim) and `GROK_INTERNAL_OTLP_HEADERS`. Repointing it via
