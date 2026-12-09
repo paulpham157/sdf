@@ -513,10 +513,13 @@ setting) as described in [docs/agents.md](agents.md#optional-receiver-token).
 `--write` also does not set `SDF_OTLP_TOKEN` or `SDF_OTLP_TOKEN_FILE`, and
 it does not write either value into a file.
 
-`sdf serve`, `sdf start`, and the session hooks open that file only when
-`SDF_OTLP_TOKEN_FILE`, `--otlp-token-file`, or `otlp_token_file` in
-`~/.sdf/config/serve.json` names it. Grok Build's printed exporter lines
-do not. `sdf init grok` prints
+Each reader finds that file in different ways. Foreground `sdf serve` opens
+it only when `SDF_OTLP_TOKEN_FILE` or `--otlp-token-file` names it, because
+it never reads `~/.sdf/config/serve.json`. `sdf start` (and `sdf restart`)
+also uses `otlp_token_file` in `serve.json`. The session hooks and the git
+hooks read only the environment, `SDF_OTLP_TOKEN` or `SDF_OTLP_TOKEN_FILE`,
+never the flag or `serve.json`. Grok Build's printed exporter lines do not
+open the file either. `sdf init grok` prints
 
 ```bash
 export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $SDF_OTLP_TOKEN"
@@ -551,7 +554,7 @@ launches `grok`:
 
 ```bash
 unset SDF_OTLP_TOKEN_FILE
-export SDF_OTLP_TOKEN="$(tr -d '[:space:]' < ~/.sdf/config/otlp-token)"
+export SDF_OTLP_TOKEN="$(awk 'NF{sub(/^[[:space:]]+/,"");sub(/[[:space:]]+$/,"");print;exit}' ~/.sdf/config/otlp-token)"
 export GROK_INTERNAL_OTLP_TRACES_ENDPOINT='http://127.0.0.1:4318/v1/traces'
 export GROK_INTERNAL_OTLP_HEADERS="Authorization=Bearer ${SDF_OTLP_TOKEN:- }"
 export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $SDF_OTLP_TOKEN"
