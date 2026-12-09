@@ -22,11 +22,11 @@ The poteto step runs in a fresh session that step 2 launches, so grill/spec cont
 1. Run **`/grill-me`** (no repo) or **`/grill-with-docs`** (in a repo) until edge cases and vocabulary are settled. When the ask is one shallow line, run **`/sharpen`** on it first and grill the sharpened prompt.
 2. Run **`/to-spec`** with these overrides, which win over its own text:
    - **Where the SPEC goes.** Every SPEC gets its own home; an existing one is never rewritten unless it is the same feature. Read `gh repo view --json visibility,nameWithOwner`:
-     - Private → a new GitHub issue labelled `ready-for-agent` (per `docs/agents/issue-tracker.md`). The SPEC ref is the issue URL.
+     - Private → a new GitHub issue labelled `ready-for-agent` (per `docs/agents/issue-tracker.md` when present). Create the label with `gh label create ready-for-agent` when the repo lacks it. The SPEC ref is the issue URL.
      - Public → ask the user whether to publish publicly. Yes → issue as above. No → file `specs/<slug>/SPEC.md` under the repo root, with `specs/` added to `.git/info/exclude`; when that path already holds a different feature, pick a new slug. The SPEC ref is the absolute path.
      - No GitHub remote → the file option.
    - Use to-spec's template, then append these sections after `## Out of Scope`:
-     - `## Done Criteria`: checkable runtime checks (commands, tests, observable behaviour) that prove the SPEC is met. poteto verifies against these.
+     - `## Done Criteria`: checkable runtime checks (commands, tests, observable behaviour) that prove the SPEC is met. poteto verifies against these. Run each command once before publishing: it must execute and go red for the missing feature, not error on its own syntax.
      - `## Rejected Alternatives`: every option raised and dropped during the grill, each with its reason.
      - `## What Was Tried`: prototypes, spikes and dead ends with their outcome, or `None.`
      - `## Context Pointers`: repo paths, ADRs, glossary, issues and URLs to read first. File paths belong here.
@@ -40,7 +40,7 @@ Run this right after the SPEC is written. When the user says to continue in this
 1. **Handoff file.** Read `/handoff` and write `${TMPDIR:-/tmp}/ship-handoff-<repo>-<slug>.md` by its rules. It carries what the SPEC lacks: the SPEC ref, repo root, branch, `git status --short`, live state (dev servers, sandboxes, env var names), preferences the user voiced this session, and suggested skills (`/poteto-mode`, `/blast-radius`, `/no-comments`, `/unslop`, `/pr`). Point at the SPEC rather than copying it.
 2. **Kickoff.** One line, absolute paths:
    `/poteto-mode Implement the locked SPEC at <SPEC ref> (an issue: read it with gh issue view <n> --json title,body,comments). Read the handoff at <HANDOFF> first. If poteto-mode did not load, read <skills root>/poteto-mode/SKILL.md before anything else. Note blockers instead of re-grilling. Follow steps 3-5 of <skills root>/ship/SKILL.md from the start: set up its proof harness before you verify.`
-3. **Pick the checkout.** The current checkout is *free* when `git status --short` is empty and `orca agent list --json` lists no agent other than this session (its `paneKey` equals `$ORCA_AGENT_PANE`) in it with `state` other than `done`. Free → launch here. Busy → launch in a new Orca worktree, so each SPEC gets its own branch and diffs never mix. The SPEC stays uncommitted; its absolute path or issue URL reaches either checkout.
+3. **Pick the checkout.** The current checkout is *free* when `git status --short` is empty and `orca agent list --json` lists no agent other than this session (its `paneKey` equals `$ORCA_AGENT_PANE`) in it with `state` other than `done`. Free → launch here. Busy → launch in a new Orca worktree, so each SPEC gets its own branch and diffs never mix. A repo with no commit yet (`git rev-parse HEAD` fails) cannot seed a worktree: launch here unless another agent is working in it, in which case report that and stop. The SPEC stays uncommitted; its absolute path or issue URL reaches either checkout.
 4. **Launch.** Use `--agent grok`, or the current harness's id from `orca agent installed --json`. First match wins:
    - Orca running (`orca status --json` shows `app.running`):
      - Free: `orca agent launch --agent grok --worktree path:<repo root> --prompt "<kickoff>" --json`.

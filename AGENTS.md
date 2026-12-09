@@ -54,3 +54,13 @@ which of these to read first.
 ## Grok overlay
 
 Shared pack in `.grok/` (see `.grok/README.md`). Sync: `./.grok/scripts/sync-grok-overlay.sh`.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub issues via `gh` (repo is public). See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
