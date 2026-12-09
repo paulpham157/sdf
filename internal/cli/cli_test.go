@@ -156,6 +156,52 @@ func TestInitCheckReachesTheHTTPReceiver(t *testing.T) {
 	}
 }
 
+func TestInitCheckWritePrintsTheReceiverLineAgain(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GROK_HOME", "")
+	t.Setenv("SDF_OTLP_TOKEN", "")
+	t.Setenv("SDF_OTLP_TOKEN_FILE", "")
+	var mu sync.Mutex
+	var healthHits int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			mu.Lock()
+			healthHits++
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"status":"ok"}`))
+			return
+		}
+		if r.URL.Path == "/v1/logs" {
+			w.WriteHeader(http.StatusUnsupportedMediaType)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	parsed, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, port, err := net.SplitHostPort(parsed.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := run(t, "init", "grok", "--check", "--write", "--host", host, "--port", port, "--grpc-port", "1")
+	want := "http://" + net.JoinHostPort(host, port)
+	falseLine := "has [telemetry] pointing at " + want + ": false"
+	trueLine := "has [telemetry] pointing at " + want + ": true"
+	mu.Lock()
+	hits := healthHits
+	mu.Unlock()
+	if out.code != 0 || strings.Count(out.stdout, falseLine) != 1 || strings.Count(out.stdout, trueLine) != 1 || hits != 1 {
+		t.Fatalf("code %d health hits %d\n%s%s", out.code, hits, out.stdout, out.stderr)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".grok", "config.toml")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestServeResourceLimits(t *testing.T) {
 	help := run(t, "serve", "--help")
 	for _, s := range []string{

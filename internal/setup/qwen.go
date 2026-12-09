@@ -389,6 +389,12 @@ func qwen(req Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	// Record a file this run created (old == nil, which is !exists here).
+	// Do not record an overwrite: a Qwen backup may be shared or reused,
+	// and undo must not restore it.
+	if !exists {
+		noteInitWrite(path, target, "", true)
+	}
 	b.WriteString("wrote " + target + "\n")
 	if msg := linkEscape(path, target); msg != "" {
 		b.WriteString("warning: " + msg + "; sdf wrote through it\n")
@@ -609,6 +615,13 @@ func qwenBackup(target string, previous []byte, mode os.FileMode) (string, bool,
 			continue
 		}
 		if err != nil {
+			return "", false, err
+		}
+		// Chmod after create so the umask cannot narrow the backup below
+		// the source mode. An identical existing backup is left as it is.
+		if err := f.Chmod(mode); err != nil {
+			_ = f.Close()
+			_ = os.Remove(name)
 			return "", false, err
 		}
 		_, werr := f.Write(previous)

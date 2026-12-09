@@ -70,15 +70,23 @@ func undoOneInitWrite(w initWrite) error {
 	if w.backup == "" {
 		return nil
 	}
-	body, err := os.ReadFile(w.backup)
+	return restoreFromBackup(w.path, w.backup)
+}
+
+// restoreFromBackup writes the bytes of backup back to path, using the
+// backup's mode, then removes backup. path may be a symlink; the bytes are
+// written through it. Undo and rollback both use this, so a restored file
+// keeps the mode the backup was given (the mode the file had before the write).
+func restoreFromBackup(path, backup string) error {
+	body, err := os.ReadFile(backup)
 	if err != nil {
 		return err
 	}
-	mode := fileMode(w.backup, 0o600)
-	if err := writeAtomicKeepMode(w.path, body, mode); err != nil {
+	mode := fileMode(backup, 0o600)
+	if err := writeAtomicKeepMode(path, body, mode); err != nil {
 		return err
 	}
-	if err := os.Remove(w.backup); err != nil && !os.IsNotExist(err) {
+	if err := os.Remove(backup); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	return nil
@@ -623,9 +631,10 @@ func writeAtomicMode(path string, body []byte, fallback os.FileMode, keepFallbac
 	return nil
 }
 
-// copyAside copies an existing path (through a symlink) to path.sdf-bak. An
-// existing backup is never overwritten: the next free name is
-// path.sdf-bak.<UTC timestamp>, then that name with -2, -3, and so on.
+// copyAside copies an existing path (through a symlink) to path.sdf-bak.
+// The backup is then chmod'd to the source mode, so the process umask
+// cannot narrow it. An existing backup is never overwritten: the next free
+// name is path.sdf-bak.<UTC timestamp>, then that name with -2, -3, and so on.
 func copyAside(path string) (string, error) {
 	body, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -646,6 +655,11 @@ func copyAside(path string) (string, error) {
 			continue
 		}
 		if err != nil {
+			return "", err
+		}
+		if err := f.Chmod(mode); err != nil {
+			_ = f.Close()
+			_ = os.Remove(dest)
 			return "", err
 		}
 		if _, err := f.Write(body); err != nil {

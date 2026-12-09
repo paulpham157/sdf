@@ -15,7 +15,8 @@ import (
 //
 //   - owned: init replaces the whole file (Grok's hooks/sdf-session.json,
 //     Pi's extensions/sdf-session.js, and a Codex hooks.json that is still
-//     the document init creates). No .sdf-bak means init created it.
+//     the document init creates). No .sdf-bak is a file init created only
+//     when the creation ledger still matches these bytes.
 //   - append: init appends a TOML block (Grok config.toml, Codex config.toml)
 //     unless the file already has that table, in which case init leaves it
 //     alone.
@@ -32,27 +33,32 @@ const (
 
 // rollbackFile is one path sdf init --write may have changed.
 type rollbackFile struct {
-	path  string
-	kind  string
-	owned []byte // exact bytes init writes for an owned file
-	block string // the TOML block an append writes
-	key   string // top-level TOML key an append refuses to duplicate
-	merge func(map[string]any) (bool, error)
+	path       string
+	target     string // resolved file; set while planning
+	backupBase string // path whose .sdf-bak is this file's: the caller path, or the target for qwen
+	kind       string
+	owned      []byte // exact bytes init writes for an owned file
+	block      string // the TOML block an append writes
+	key        string // top-level TOML key an append refuses to duplicate
+	merge      func(map[string]any) (bool, error)
 }
 
 type rollbackStep struct {
-	file   rollbackFile
-	backup string // empty when the step deletes a file init created
+	file       rollbackFile
+	backup     string // empty when the step deletes a file init created
+	current    []byte // bytes the plan compared; rechecked before any change
+	backupBody []byte // plain .sdf-bak bytes, for a restore step
 }
 
 // Rollback undoes one agent's sdf init --write. Every file is planned
 // before any of them changes. A file init created is deleted only while it
-// is still the bytes init wrote. A file init overwrote is restored only
-// from the one plain path.sdf-bak, and only when no path.sdf-bak.<stamp>
-// sibling exists and those backup bytes still produce the current file. If
-// any file cannot be identified, the command names each one and changes
-// nothing. Git hooks, the telemetry database, and the sdf start daemon are
-// left alone.
+// is still the bytes init wrote and ~/.sdf/init-created.json records that
+// init created it. A matching file with no .sdf-bak and no such record is
+// refused. A file init overwrote is restored only from the one plain
+// path.sdf-bak, and only when no path.sdf-bak.<stamp> sibling exists and
+// those backup bytes still produce the current file. If any file cannot be
+// identified, the command names each one and changes nothing. Git hooks,
+// the telemetry database, and the sdf start daemon are left alone.
 func Rollback(req Request) (Result, error) {
 	if err := normalize(&req); err != nil {
 		return Result{}, err
@@ -64,7 +70,11 @@ func Rollback(req Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	steps, blocks, err := planRollback(files, req.Endpoint)
+	ledger, err := loadCreatedLedger(req.Home)
+	if err != nil {
+		return Result{}, err
+	}
+	steps, blocks, err := planRollback(files, req.Endpoint, ledger)
 	if err != nil {
 		return Result{}, err
 	}
@@ -74,16 +84,25 @@ func Rollback(req Request) (Result, error) {
 	if err := checkRollbackWritable(steps); err != nil {
 		return Result{}, err
 	}
+	if err := recheckRollback(steps); err != nil {
+		return Result{}, err
+	}
 	var b strings.Builder
+	forgot := false
 	for _, step := range steps {
 		if err := applyRollback(step); err != nil {
 			return Result{Text: b.String()}, fmt.Errorf("%s: %w", step.file.path, err)
 		}
 		if step.backup == "" {
+			ledger.forget(step.file.target)
+			forgot = true
 			fmt.Fprintf(&b, "removed %s\n", step.file.path)
 			continue
 		}
 		fmt.Fprintf(&b, "restored %s from %s\n", step.file.path, step.backup)
+	}
+	if forgot {
+		_ = ledger.save(req.Home)
 	}
 	if len(steps) == 0 {
 		b.WriteString("nothing to roll back\n")
@@ -196,11 +215,11 @@ func grokRollbackFiles(req Request) []rollbackFile {
 // cannot be restored or deleted; the command reports all of them and writes
 // nothing. A file that is absent, or that init would have left unchanged, is
 // neither a step nor a block.
-func planRollback(files []rollbackFile, ep Endpoint) ([]rollbackStep, []string, error) {
+func planRollback(files []rollbackFile, ep Endpoint, ledger *createdLedger) ([]rollbackStep, []string, error) {
 	var steps []rollbackStep
 	var blocks []string
 	for _, file := range files {
-		step, ok, block, err := planOneRollback(file, ep)
+		step, ok, block, err := planOneRollback(file, ep, ledger)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -218,15 +237,20 @@ func planRollback(files []rollbackFile, ep Endpoint) ([]rollbackStep, []string, 
 // planOneRollback plans one file. ok is true when the file should be
 // restored or deleted. block is set when this file stops the whole command.
 // An error is a problem reading the directory, not a file the user edited.
-func planOneRollback(file rollbackFile, ep Endpoint) (rollbackStep, bool, string, error) {
-	if file.kind == rollbackQwen {
-		target, err := qwenResolveLink(file.path)
-		if err != nil {
-			return rollbackStep{}, false, "", err
-		}
-		file.path = target
+func planOneRollback(file rollbackFile, ep Endpoint, ledger *createdLedger) (rollbackStep, bool, string, error) {
+	target, err := resolveTarget(file.path)
+	if err != nil {
+		return rollbackStep{}, false, "", err
 	}
-	current, err := os.ReadFile(file.path)
+	file.target = target
+	// Qwen stores .sdf-bak beside the resolved file. Every other agent
+	// stores it beside the path the caller passed (the symlink, when the
+	// config is a link). Messages keep the caller's path.
+	file.backupBase = file.path
+	if file.kind == rollbackQwen {
+		file.backupBase = target
+	}
+	current, err := os.ReadFile(target)
 	if os.IsNotExist(err) {
 		return rollbackStep{}, false, "", nil
 	}
@@ -238,22 +262,33 @@ func planOneRollback(file rollbackFile, ep Endpoint) (rollbackStep, bool, string
 	if file.merge != nil && file.kind == rollbackOwned && !bytes.Equal(current, file.owned) {
 		file.kind = rollbackMerge
 	}
-	plain, siblings, err := rollbackBackupSet(file.path)
+	plain, siblings, err := rollbackBackupSet(file.backupBase)
 	if err != nil {
 		return rollbackStep{}, false, "", err
 	}
+	var step rollbackStep
+	var ok bool
+	var block string
 	switch file.kind {
 	case rollbackOwned:
-		return planOwnedRollback(file, current, plain, siblings)
+		step, ok, block, err = planOwnedRollback(file, current, plain, siblings, ledger)
 	case rollbackAppend:
-		return planAppendRollback(file, current, plain, siblings)
+		step, ok, block, err = planAppendRollback(file, current, plain, siblings, ledger)
 	case rollbackMerge:
-		return planMergeRollback(file, current, plain, siblings)
+		step, ok, block, err = planMergeRollback(file, current, plain, siblings, ledger)
 	case rollbackQwen:
-		return planQwenRollback(file, current, plain, siblings, ep)
+		step, ok, block, err = planQwenRollback(file, current, plain, siblings, ep, ledger)
 	default:
 		return rollbackStep{}, false, "", fmt.Errorf("internal: unknown rollback kind %q", file.kind)
 	}
+	if err != nil || block != "" || !ok {
+		return step, ok, block, err
+	}
+	step.current = bytes.Clone(current)
+	if step.backup != "" && plain != nil {
+		step.backupBody = bytes.Clone(plain.body)
+	}
+	return step, true, "", nil
 }
 
 // rollbackBackupSet reads the plain path.sdf-bak, when it exists, and lists
@@ -303,7 +338,7 @@ func refuseSiblings(file string, siblings []string) (rollbackStep, bool, string,
 	return rollbackStep{}, false, fmt.Sprintf("%s has more than one .sdf-bak, so the file from before this sdf init write cannot be identified; it was not changed", file), nil
 }
 
-func planOwnedRollback(file rollbackFile, current []byte, plain *rollbackBackup, siblings []string) (rollbackStep, bool, string, error) {
+func planOwnedRollback(file rollbackFile, current []byte, plain *rollbackBackup, siblings []string, ledger *createdLedger) (rollbackStep, bool, string, error) {
 	if !bytes.Equal(current, file.owned) {
 		return rollbackStep{}, false, fmt.Sprintf("%s is not the file this sdf init would write for this endpoint; it was not changed", file.path), nil
 	}
@@ -311,17 +346,28 @@ func planOwnedRollback(file rollbackFile, current []byte, plain *rollbackBackup,
 		return step, ok, block, err
 	}
 	if plain == nil {
-		return rollbackStep{file: file}, true, "", nil
+		if ledger.has(file.target, current) {
+			return rollbackStep{file: file}, true, "", nil
+		}
+		return rollbackStep{}, false, unprovenCreate(file.path), nil
 	}
 	return rollbackStep{file: file, backup: plain.path}, true, "", nil
 }
 
-func planAppendRollback(file rollbackFile, current []byte, plain *rollbackBackup, siblings []string) (rollbackStep, bool, string, error) {
-	// No backup of any kind. An existing table is a file init leaves
-	// unchanged. A file that is only the block is one init created.
+func planAppendRollback(file rollbackFile, current []byte, plain *rollbackBackup, siblings []string, ledger *createdLedger) (rollbackStep, bool, string, error) {
+	// No backup of any kind. An existing table whose bytes are not the
+	// block is a file init leaves unchanged. A file that is only the block
+	// is one init created, and only the ledger proves that. A longer file
+	// that ends in the block is an append whose .sdf-bak is gone.
 	if plain == nil && len(siblings) == 0 {
 		if bytes.Equal(current, []byte(file.block)) {
-			return rollbackStep{file: file}, true, "", nil
+			if ledger.has(file.target, current) {
+				return rollbackStep{file: file}, true, "", nil
+			}
+			return rollbackStep{}, false, unprovenCreate(file.path), nil
+		}
+		if appendWithoutBackup(current, file.block) {
+			return rollbackStep{}, false, fmt.Sprintf("%s has no .sdf-bak that is the file from before this sdf init write; it was not changed", file.path), nil
 		}
 		has, err := tomlHasKey(current, file.key)
 		if err != nil {
@@ -351,7 +397,7 @@ func planAppendRollback(file rollbackFile, current []byte, plain *rollbackBackup
 	return rollbackStep{file: file, backup: plain.path}, true, "", nil
 }
 
-func planMergeRollback(file rollbackFile, current []byte, plain *rollbackBackup, siblings []string) (rollbackStep, bool, string, error) {
+func planMergeRollback(file rollbackFile, current []byte, plain *rollbackBackup, siblings []string, ledger *createdLedger) (rollbackStep, bool, string, error) {
 	fresh, err := mergeInitBytes(nil, file.merge)
 	if err != nil {
 		return rollbackStep{}, false, "", fmt.Errorf("%s: %w", file.path, err)
@@ -364,7 +410,10 @@ func planMergeRollback(file rollbackFile, current []byte, plain *rollbackBackup,
 	// A file that is exactly the merge of an empty document is one init created.
 	if plain == nil && len(siblings) == 0 {
 		if bytes.Equal(current, fresh) {
-			return rollbackStep{file: file}, true, "", nil
+			if ledger.has(file.target, current) {
+				return rollbackStep{file: file}, true, "", nil
+			}
+			return rollbackStep{}, false, unprovenCreate(file.path), nil
 		}
 		if !changed {
 			return rollbackStep{}, false, "", nil
@@ -386,7 +435,7 @@ func planMergeRollback(file rollbackFile, current []byte, plain *rollbackBackup,
 	return rollbackStep{file: file, backup: plain.path}, true, "", nil
 }
 
-func planQwenRollback(file rollbackFile, current []byte, plain *rollbackBackup, siblings []string, ep Endpoint) (rollbackStep, bool, string, error) {
+func planQwenRollback(file rollbackFile, current []byte, plain *rollbackBackup, siblings []string, ep Endpoint, ledger *createdLedger) (rollbackStep, bool, string, error) {
 	fresh, err := qwenRollbackBytes(nil, false, ep)
 	if err != nil {
 		return rollbackStep{}, false, "", fmt.Errorf("%s: %w", file.path, err)
@@ -397,7 +446,10 @@ func planQwenRollback(file rollbackFile, current []byte, plain *rollbackBackup, 
 	}
 	if plain == nil && len(siblings) == 0 {
 		if bytes.Equal(current, fresh) {
-			return rollbackStep{file: file}, true, "", nil
+			if ledger.has(file.target, current) {
+				return rollbackStep{file: file}, true, "", nil
+			}
+			return rollbackStep{}, false, unprovenCreate(file.path), nil
 		}
 		if !changed {
 			return rollbackStep{}, false, "", nil
@@ -487,23 +539,54 @@ func qwenRollbackBytes(existing []byte, exists bool, ep Endpoint) ([]byte, error
 	return merged, err
 }
 
+// unprovenCreate is the block for a file that matches what init would write
+// and has no .sdf-bak, when the creation ledger does not record it.
+func unprovenCreate(path string) string {
+	return path + " matches what sdf init would write but has no .sdf-bak and no record that init created it, so rollback will not delete it; it was not changed (delete it yourself if you want it gone)"
+}
+
+// appendWithoutBackup reports a file that ends in the block init appends
+// and is longer than that block. That is an overwrite whose plain .sdf-bak
+// (the only copy of the prefix) is missing. A table init left unchanged
+// does not end in the block, and a file created from nothing is the block alone.
+func appendWithoutBackup(current []byte, block string) bool {
+	suffix := []byte("\n" + block)
+	return len(current) > len(suffix) && bytes.HasSuffix(current, suffix)
+}
+
+// recheckRollback re-reads every planned target, and each restore's backup,
+// after the writable check and before the first change. Any drift names the
+// file and leaves every file as it was.
+func recheckRollback(steps []rollbackStep) error {
+	for _, step := range steps {
+		body, err := os.ReadFile(step.file.target)
+		if err != nil {
+			return fmt.Errorf("%s changed between planning and applying rollback (%v); nothing was changed", step.file.path, err)
+		}
+		if !bytes.Equal(body, step.current) {
+			return fmt.Errorf("%s changed between planning and applying rollback; nothing was changed", step.file.path)
+		}
+		if step.backup == "" {
+			continue
+		}
+		bak, err := os.ReadFile(step.backup)
+		if err != nil {
+			return fmt.Errorf("%s changed between planning and applying rollback (%v); nothing was changed", step.file.path, err)
+		}
+		if !bytes.Equal(bak, step.backupBody) {
+			return fmt.Errorf("%s changed between planning and applying rollback; nothing was changed", step.file.path)
+		}
+	}
+	return nil
+}
+
 func applyRollback(step rollbackStep) error {
 	if step.backup == "" {
-		if err := os.Remove(step.file.path); err != nil && !os.IsNotExist(err) {
+		// Remove the resolved file. A symlink the caller passed stays.
+		if err := os.Remove(step.file.target); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 		return nil
 	}
-	body, err := os.ReadFile(step.backup)
-	if err != nil {
-		return err
-	}
-	mode := fileMode(step.backup, 0o600)
-	if err := writeAtomicKeepMode(step.file.path, body, mode); err != nil {
-		return err
-	}
-	if err := os.Remove(step.backup); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return nil
+	return restoreFromBackup(step.file.path, step.backup)
 }

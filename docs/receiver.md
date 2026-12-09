@@ -690,12 +690,16 @@ fail. When it does, a file this run created is removed, and a file this run
 overwrote is put back from the `.sdf-bak` this run made. An older backup is
 left where it is. Git hooks are separate: each hook restores itself.
 `sdf init <agent> --rollback` undoes one agent's `--write` after the fact.
-It restores a file from the one plain `.sdf-bak` of that write, and deletes
-a file that init created, only while the file is still the bytes that init
-would write for the same `--host`, `--port`, and `--global`. A timestamped
-or numbered `.sdf-bak` beside that file means the pre-write copy cannot be
-identified. The command names every file it cannot restore or delete, then
-exits with an error and changes nothing. User hooks in a merged `hooks.json`
+It restores a file from the one plain `.sdf-bak` of that write. It deletes
+a file init created only while that file is still the bytes init wrote and
+`~/.sdf/init-created.json` records that init created it. A matching file
+with no `.sdf-bak` and no record is refused. A timestamped or numbered
+`.sdf-bak` beside that file means the pre-write copy cannot be identified.
+The command names every file it cannot restore or delete, then exits with
+an error and changes nothing. A symlink is followed: the link stays, the
+file it points at is removed or restored, and the backup sits beside the
+path you passed (beside the file a Qwen link points at). A restored file
+keeps the mode it had before the write. User hooks in a merged `hooks.json`
 come back with the whole pre-write file; they are not removed from the
 current file. `--rollback` does not combine with `--write` or `--check`,
 and it does not uninstall git hooks, delete the telemetry database, or stop

@@ -89,13 +89,14 @@ func Run(req Request) (Result, error) {
 		return Result{}, errors.New(msg)
 	}
 	// One ledger for this --write. A later file that fails before the agent
-	// returns any text undoes the files this run created or overwrote. An
-	// error returned with text (pi --install after both files are written)
-	// is a finished write: those files stay. A run that does not write
-	// records nothing.
+	// returns any text is undone (runWasUndone) and nothing is recorded.
+	// An error returned with text (pi --install after both files are
+	// written) is a finished write: those files stay, and a file this run
+	// created is recorded so a later --rollback can prove it.
 	beginInitWrites()
 	res, err := runAgent(req)
-	if err != nil && res.Text == "" && len(initWrites) > 0 {
+	undone := runWasUndone(err, res)
+	if undone {
 		err = undoInitWrites(err)
 	}
 	if res.Text != "" {
@@ -104,7 +105,18 @@ func Run(req Request) (Result, error) {
 		}
 		res.Text += taskSkillNote()
 	}
+	if !undone {
+		noteCreatedLedger(req.Home, &res)
+	}
 	return res, err
+}
+
+// runWasUndone reports a --write that failed before the agent returned any
+// text. Run undoes those files and does not record them. An error returned
+// with text is a finished write: the files stay. The empty-text check is
+// the whole rule; pi --install is the case that returns both text and an error.
+func runWasUndone(err error, res Result) bool {
+	return err != nil && res.Text == "" && len(initWrites) > 0
 }
 
 func runAgent(req Request) (Result, error) {

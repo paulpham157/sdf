@@ -148,10 +148,15 @@ without --write. Agents: claude-code, codex, pi, qwen, grok.
   --write                write the settings to the agent's file (an existing file is
                          copied to a .sdf-bak sibling first); see docs/receiver.md
   --rollback             undo that agent's --write: restore a file from its one plain
-                         .sdf-bak, or delete a file init created, only while the file
-                         is still what sdf wrote. A .sdf-bak.<stamp> sibling, or any
-                         file that cannot be identified, refuses the whole command
-                         and changes nothing. Does not uninstall git hooks
+                         .sdf-bak, or delete a file init created only while it is still
+                         the bytes init wrote and ~/.sdf/init-created.json records that
+                         init created it. A matching file with no .sdf-bak and no record
+                         is refused. A symlink stays; the file it points at is removed
+                         or restored, and the backup sits beside the path you passed
+                         (beside the file a Qwen link points at). A restored file keeps
+                         its original mode. A .sdf-bak.<stamp> sibling, or any file that
+                         cannot be identified, refuses the whole command and changes
+                         nothing. Does not uninstall git hooks
   --install              pi: run pi install npm:pi-otel
   --global               pi: write ~/.pi/agent/settings.json, not the project file
   --check                probe the receiver on --port and --grpc-port, and whether
