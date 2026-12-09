@@ -21,7 +21,9 @@ import (
 // mount namespaces where every mount is read-only except a fresh TMPDIR
 // and HOME (and the checkout with --writable-checkout), so it cannot
 // replace another package's test binary in go's work directory, poison the
-// build cache, or reach go and this launcher.
+// build cache, or reach go and this launcher. The test binary's GOTMPDIR
+// is that TMPDIR: Go 1.26's t.TempDir follows GOTMPDIR, and the one the
+// criterion set is go's work directory, which stays read-only here.
 func launcherMain(args []string) int {
 	die := func(format string, a ...any) int {
 		fmt.Fprintf(os.Stderr, "sdf verify launcher: "+format+"\n", a...)
@@ -44,6 +46,16 @@ func launcherMain(args []string) int {
 		return die("the verifier refused this launcher: %v", err)
 	}
 	bin := args[1]
+	// The test binary inherits this process's environment, including the
+	// criterion's GOTMPDIR (go's work directory). Point it at the writable
+	// temp directory before the nested namespace starts, so t.TempDir does
+	// not try to create directories on a read-only mount. Unisolated, the
+	// same directory is already writable; keeping one value means a test
+	// sees the directory the criterion owns either way.
+	env := os.Environ()
+	if cfg.GoTmp != "" {
+		env = setEnv(env, "GOTMPDIR", cfg.GoTmp)
+	}
 	var cmd *exec.Cmd
 	if cfg.Isolated {
 		self, err := os.Executable()
@@ -64,6 +76,7 @@ func launcherMain(args []string) int {
 		cmd = exec.Command(bin, args[2:]...)
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	cmd.Env = env
 	cmd.ExtraFiles = []*os.File{ch}
 	if err := cmd.Start(); err != nil {
 		return die("%v", err)

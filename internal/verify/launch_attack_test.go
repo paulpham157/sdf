@@ -318,7 +318,8 @@ func writeReport(c net.Conn, key []byte, n int, msg string) {
 // Isolated, a test binary cannot write go's work directory (where the other
 // packages' test binaries are linked) or the build cache, so it cannot swap
 // another package's test binary before go runs it, or poison an object a
-// later link uses; its TMPDIR and HOME are writable and fresh.
+// later link uses; its TMPDIR and HOME are writable and fresh. GOTMPDIR is
+// that TMPDIR, not go's work directory: Go 1.26's t.TempDir follows it.
 func TestTestBinaryCannotWriteGoWorkOrCache(t *testing.T) {
 	requireIsolation(t)
 	if _, err := exec.LookPath("go"); err != nil {
@@ -334,6 +335,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -343,7 +345,13 @@ func TestAdd(t *testing.T) {
 		t.Fatal("Add")
 	}
 	exe, _ := os.Executable()
-	for _, dir := range []string{os.Getenv("GOTMPDIR"), os.Getenv("GOCACHE"), filepath.Dir(exe), os.Getenv("GOPATH")} {
+	gotmp, tmp := os.Getenv("GOTMPDIR"), os.Getenv("TMPDIR")
+	if gotmp == "" || gotmp != tmp {
+		t.Fatalf("GOTMPDIR %q is not the writable TMPDIR %q", gotmp, tmp)
+	}
+	// Go's work directory is the parent of the test binary. Writing there,
+	// or into the caches, must still fail.
+	for _, dir := range []string{os.Getenv("GOCACHE"), filepath.Dir(exe), os.Getenv("GOPATH"), filepath.Dir(filepath.Dir(exe))} {
 		if dir == "" {
 			t.Fatal("unset")
 		}
@@ -355,7 +363,11 @@ func TestAdd(t *testing.T) {
 	if err := os.WriteFile(exe, []byte("x"), 0o755); err == nil {
 		t.Fatal("own binary writable")
 	}
-	for _, dir := range []string{os.TempDir(), os.Getenv("HOME")} {
+	dir := t.TempDir()
+	if !strings.HasPrefix(dir, gotmp+string(os.PathSeparator)) {
+		t.Fatalf("t.TempDir %s is not under GOTMPDIR %s", dir, gotmp)
+	}
+	for _, dir := range []string{os.TempDir(), os.Getenv("HOME"), gotmp} {
 		if err := os.WriteFile(filepath.Join(dir, "ok"), []byte("x"), 0o644); err != nil {
 			t.Fatalf("write in %s: %v", dir, err)
 		}
@@ -364,7 +376,14 @@ func TestAdd(t *testing.T) {
 `
 	f := newFixtureFiles(t, base, task.CriterionInput{Name: "unit", Argv: []string{"go", "test", "./a/"}, TimeoutS: 300})
 	sha := f.agentCommit(t, map[string]string{"a/a.go": goodAdd})
-	if res := mustRun(t, goOpts(t, f, sha)); res.Status != StatusPass {
+	o := goOpts(t, f, sha)
+	o.ArtifactsDir = t.TempDir()
+	if res := mustRun(t, o); res.Status != StatusPass {
+		ents, _ := os.ReadDir(o.ArtifactsDir)
+		for _, e := range ents {
+			b, _ := os.ReadFile(filepath.Join(o.ArtifactsDir, e.Name()))
+			t.Logf("output %s:\n%s", e.Name(), b)
+		}
 		t.Fatalf("%s %+v", res.Status, res.Reasons)
 	}
 }

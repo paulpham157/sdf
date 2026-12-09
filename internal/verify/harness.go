@@ -50,7 +50,9 @@ import (
 //     it to the test binary as fd 3 and nothing else. Isolated, the test
 //     binary runs in its own nested user, pid and mount namespaces where
 //     every mount, including go's work directory and build cache, is
-//     read-only, except a fresh TMPDIR and HOME.
+//     read-only, except a fresh TMPDIR and HOME. The launcher points the
+//     test binary's GOTMPDIR at that TMPDIR, because Go 1.26's t.TempDir
+//     follows GOTMPDIR and the criterion's value is go's work directory.
 //   - The hook reads a 32-byte key from fd 3, moves the channel to a high
 //     descriptor (close-on-exec) and keeps it; it never dials anything. On
 //     amd64 and arm64 the channel is sealed (seal.go): only the hook's own

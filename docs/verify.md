@@ -251,11 +251,18 @@ the verdict is ERROR `TASK_REF_UNTRUSTED` (exit 3).
      directory with the other packages' test binaries, the build and
      module caches, the toolchain, the checkout of a `go test` criterion)
      except a fresh `TMPDIR` and `HOME` (and the checkout with
-     `--writable-checkout`). A test binary cannot swap another package's
-     test binary, poison the build cache, see `go` or the launcher, or
-     start anything outside its namespace. Tests that write elsewhere
-     (`-cover` profiles in go's work directory, `go build` into the cache,
-     fuzz corpora) fail there;
+     `--writable-checkout`). The launcher sets the test binary's
+     `GOTMPDIR` to that `TMPDIR`. Since Go 1.26, `testing.T.TempDir`
+     creates its directory under `GOTMPDIR` when the variable is set, and
+     the criterion's `GOTMPDIR` is go's own work directory, which this
+     namespace leaves read-only; leaving it unchanged makes every test
+     that calls `t.TempDir` fail. The test binary still cannot write go's
+     work directory, the build or module cache, or any host directory the
+     criterion's namespace made read-only. A test binary cannot swap
+     another package's test binary, poison the build cache, see `go` or
+     the launcher, or start anything outside its namespace. Tests that
+     write elsewhere (`-cover` profiles in go's work directory, `go build`
+     into the cache, fuzz corpora) fail there;
    - the hook takes a fresh random key from fd 3 and never dials anything.
      It moves the channel to a high odd descriptor (65535, or just below
      `RLIMIT_NOFILE`), close-on-exec, so no process the code under test
