@@ -7,11 +7,20 @@ set -uo pipefail
 out="$RUNNER_TEMP/sdf-verify-out"
 id_re='^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
 
+# md_code prints its argument as an inline code span for the job summary.
+# GitHub shows a code span as plain text: no link, image, HTML, mention or
+# emphasis. A reason detail or the base branch name comes from the pull
+# request, so the summary shows such text only this way.
+md_code() {
+  # shellcheck disable=SC2016 # the backticks are markdown, not expansions
+  printf '`%s`' "$(printf '%s' "$1" | tr '|`\r\n' '    ')"
+}
+
 finish() { # status, message
   echo "status=$1" >>"$GITHUB_OUTPUT"
   if [ -n "${2:-}" ]; then
     echo "::error title=sdf verify::$2"
-    printf '## sdf verify: %s\n\n%s\n' "$1" "$2" >>"$GITHUB_STEP_SUMMARY"
+    printf '## sdf verify: %s\n\n%s\n' "$1" "$(md_code "$2")" >>"$GITHUB_STEP_SUMMARY"
   fi
   case "$1" in PASS) exit 0 ;; FAIL) exit 1 ;; *) exit 3 ;; esac
 }
@@ -88,7 +97,7 @@ case "$code" in 0) want=PASS ;; 1) want=FAIL ;; *) want=ERROR ;; esac
 # written by this run of sdf verify.
 note=""
 if [ "$status" != "$want" ]; then
-  note="sdf verify exited $code but verdict.json says ${status:-nothing}"
+  note="sdf verify exited $code but verdict.json says $(md_code "${status:-nothing}")"
   status=ERROR
   hash=""
 fi
@@ -97,12 +106,12 @@ echo "verdict-hash=$hash" >>"$GITHUB_OUTPUT"
 {
   printf '## sdf verify: %s\n\n' "$status"
   printf '| | |\n|---|---|\n'
-  # shellcheck disable=SC2016 # the backticks are markdown, not expansions
-  printf '| task | `%s` |\n| commit | `%s` |\n| task ref | `origin/%s` at `%s` |\n| verdict | `%s` |\n\n' \
-    "$task" "$SDF_SHA" "$SDF_BASE_REF" "$task_sha" "${hash:-none}"
+  printf '| task | %s |\n| commit | %s |\n| task ref | %s at %s |\n| verdict | %s |\n\n' \
+    "$(md_code "$task")" "$(md_code "$SDF_SHA")" "$(md_code "origin/$SDF_BASE_REF")" \
+    "$(md_code "$task_sha")" "$(md_code "${hash:-none}")"
   if [ -n "$note" ]; then printf '%s\n\n' "$note"; fi
   jq -r '
-    def cell: tostring | gsub("[|`\r\n]"; " ");
+    def cell: tostring | gsub("[|`\r\n]"; " ") | if test("\\S") then "`" + . + "`" else "" end;
     if (.verdict.record.reasons | length) > 0 then
       "| code | detail |", "|---|---|",
       (.verdict.record.reasons[] | "| \(.code | cell) | \(.detail | cell) |")

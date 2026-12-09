@@ -74,6 +74,7 @@ func writeCommit(t *testing.T, dir string, files map[string]string, msg string) 
 type env struct {
 	action, runnerTemp, sdf, subject string
 	good, tampered, trailered        string
+	taskSHA                          string
 	isolated                         bool
 }
 
@@ -122,7 +123,7 @@ func setup(t *testing.T) *env {
 	if b, err := decl.CombinedOutput(); err != nil {
 		t.Fatalf("declare: %v\n%s", err, b)
 	}
-	writeCommit(t, remote, nil, "declare task")
+	e.taskSHA = writeCommit(t, remote, nil, "declare task")
 	git(t, remote, "checkout", "-q", "-b", "pr", base)
 	e.good = writeCommit(t, remote, map[string]string{"src/feature.txt": "done\n"}, "work")
 	e.tampered = writeCommit(t, remote, map[string]string{"tests/run.sh": "exit 0\n"}, "weaken")
@@ -201,13 +202,21 @@ func TestActionScripts(t *testing.T) {
 		if !strings.Contains(o.summary, "## sdf verify: "+st) || !strings.Contains(o.log, "verdict "+st+" "+o.outputs["verdict-hash"]) {
 			t.Fatalf("summary %q log %q", o.summary, o.log)
 		}
+		for _, row := range []string{
+			"| verdict | `" + o.outputs["verdict-hash"] + "` |",
+			"| task ref | `origin/main` at `" + e.taskSHA + "` |",
+		} {
+			if !strings.Contains(o.summary, row) {
+				t.Fatalf("summary has no %q:\n%s", row, o.summary)
+			}
+		}
 		if _, err := os.Stat(filepath.Join(o.outputs["out-dir"], "verdict.json")); err != nil {
 			t.Fatal(err)
 		}
 	})
 	t.Run("tampered test fails with its code in the summary", func(t *testing.T) {
 		o := e.verify(t, map[string]string{"SDF_TASK": "feat", "SDF_SHA": e.tampered})
-		if o.outputs["status"] != "FAIL" || !strings.Contains(o.summary, "| DESIGNATED_FILE_MODIFIED |") {
+		if o.outputs["status"] != "FAIL" || !strings.Contains(o.summary, "| `DESIGNATED_FILE_MODIFIED` |") {
 			t.Fatalf("%v\n%s", o.outputs, o.summary)
 		}
 	})
@@ -249,6 +258,19 @@ func TestActionScripts(t *testing.T) {
 	}
 	if _, err := os.Stat(canary); err == nil {
 		t.Fatal("a label name ran as shell")
+	}
+}
+
+// summary_escape.sh is the acceptance check of the task
+// action-summary-escape: text the pull request controls reaches the job
+// summary only inside code spans.
+func TestSummaryEscape(t *testing.T) {
+	need(t, "bash", "jq", "git")
+	_, file, _, _ := runtime.Caller(0)
+	cmd := exec.Command("bash", filepath.Join(filepath.Dir(file), "summary_escape.sh"))
+	cmd.Env = gitEnv()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("summary_escape.sh: %v\n%s", err, out)
 	}
 }
 
