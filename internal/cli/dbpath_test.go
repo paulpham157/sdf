@@ -19,8 +19,11 @@ func TestSummaryOfAMissingDatabaseSaysWhereItLooked(t *testing.T) {
 	t.Chdir(dir)
 	out := run(t, "summary")
 	want := filepath.Join(dir, "sdf-telemetry.sqlite")
-	if out.code != 0 || out.stdout != "No telemetry sessions in the store.\n" || !strings.Contains(out.stderr, "no database at "+want+" yet") || !strings.Contains(out.stderr, "--db PATH") || !strings.Contains(out.stderr, "db=") {
+	if out.code != 0 || out.stdout != "No telemetry sessions in the store.\n" || !strings.Contains(out.stderr, "no database at "+want+" yet") || !strings.Contains(out.stderr, "--db PATH") || !strings.Contains(out.stderr, "db=") || !strings.Contains(out.stderr, "~/.sdf/data/sdf-telemetry.sqlite") || !strings.Contains(out.stderr, "current directory") {
 		t.Fatalf("%d %q %q", out.code, out.stdout, out.stderr)
+	}
+	if strings.Contains(out.stderr, "directory it was started from") {
+		t.Fatalf("hint still says serve writes the cwd file: %q", out.stderr)
 	}
 	if _, err := os.Stat(want); !os.IsNotExist(err) {
 		t.Fatalf("sdf summary created %s", want)

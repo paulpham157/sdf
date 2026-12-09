@@ -119,6 +119,13 @@ it, so protect the copy you trust (review on the protected branch).
   from `--task-ref` (that branch, as `REF:.sdf/tasks/<id>.json`), not from
   the working tree or the submitted revision. The [`sdf verify` GitHub
   Action](action.md) passes `--task-ref` for the pull request's base branch.
+  When the pull request that does the task has merged, delete
+  `.sdf/tasks/<id>.json` from the branch tip. The verdict is already in the
+  ledger and on the issue. The copy that was verified stays in git at the
+  commit that ran it (`git show <commit>:.sdf/tasks/<id>.json`). Do not
+  move the file into a `done/` directory, and do not add a status field to
+  schema `sdf.task/v1`. After the file is gone, the SessionStart hook no
+  longer exports that id as `SDF_TASK`.
 - `$XDG_DATA_HOME/sdf/tasks/<id>.json` (default
   `~/.local/share/sdf/tasks/`, directory mode 0700), read-only, outside the
   repository. Files are written to a temporary name and then linked into

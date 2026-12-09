@@ -66,6 +66,28 @@ func TestClaimPIDFileReclaimsStale(t *testing.T) {
 	}
 }
 
+func TestIsDaemonErrorLine(t *testing.T) {
+	// The HTTP 500 request line contains "error" only through its status
+	// text when something else logged it; the request line itself is
+	// method, path, and the number. "500" does not match. A line that
+	// already says error, fatal, or warning: does.
+	if isDaemonErrorLine([]byte(`"POST" "/v1/logs" 500` + "\n")) {
+		t.Fatal("bare 500 request line must not be classified as an error line")
+	}
+	for _, line := range []string{
+		"sdf serve: store error\n",
+		"fatal: listen\n",
+		"warning: cannot take the lock file\n",
+	} {
+		if !isDaemonErrorLine([]byte(line)) {
+			t.Fatalf("want error line: %q", line)
+		}
+	}
+	if isDaemonErrorLine([]byte("OTLP/HTTP listening on http://127.0.0.1:4318 db=/tmp/t.sqlite\n")) {
+		t.Fatal("listen line classified as an error")
+	}
+}
+
 func TestArgsLookLikeOurDaemon(t *testing.T) {
 	cases := []struct {
 		args string

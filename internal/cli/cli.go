@@ -208,6 +208,11 @@ func runServe(opts serveOpts, stdout, stderr io.Writer) int {
 		Store:    db,
 		Token:    token,
 		Limits:   lim,
+		// Same writer as the listen lines. Daemon mode passes the rotate
+		// tee, so request lines land in sdf.log and lines isDaemonErrorLine
+		// accepts also land in sdf-error.log. Foreground serve keeps stderr.
+		// The line is method, path, and status only; no prompt body.
+		Log: stderr,
 	}
 	// Notify before listen so a SIGTERM that arrives while Start is still
 	// binding is buffered and stops the process, instead of using the

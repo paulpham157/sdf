@@ -21,6 +21,11 @@ type launchConfig struct {
 	Isolated bool     `json:"isolated"`
 	Mask     []string `json:"mask"` // fresh tmpfs in the test binary's namespace
 	RW       []string `json:"rw"`   // bound back writable there
+	// GoTmp is the test binary's GOTMPDIR: a directory it can write, not
+	// go's. Since Go 1.26, testing.T.TempDir uses GOTMPDIR when it is set,
+	// and the criterion's GOTMPDIR is go's work directory, which this
+	// namespace leaves read-only.
+	GoTmp string `json:"gotmp,omitempty"`
 }
 
 // launcherPath is this executable, resolved.
@@ -35,10 +40,11 @@ func launcherPath() (string, error) {
 // writeLaunchConfig writes the launcher's config into the harness
 // directory and returns go test's -exec value.
 func (r *run) writeLaunchConfig(h *harness, c task.Criterion, d checkDirs) (string, error) {
-	cfg := launchConfig{Socket: h.socket, Isolated: r.isolation == IsolationNamespace}
+	cfg := launchConfig{Socket: h.socket, Isolated: r.isolation == IsolationNamespace, GoTmp: d.tmp}
 	// The test binary's namespace: everything read-only (go's work
 	// directory, the build and module caches, the toolchain, the
-	// checkout for go test) but a new TMPDIR and HOME.
+	// checkout for go test) but a new TMPDIR and HOME. GoTmp is that
+	// TMPDIR, so t.TempDir writes there instead of into go's GOTMPDIR.
 	cfg.Mask = []string{d.tmp, d.home}
 	if contains(r.opt.WritableCheckout, c.Name) {
 		cfg.RW = []string{r.checkout}
@@ -69,6 +75,18 @@ func shellWords(words ...string) string {
 		out[i] = w
 	}
 	return strings.Join(out, " ")
+}
+
+// setEnv returns env with name set to value, replacing an existing entry.
+func setEnv(env []string, name, value string) []string {
+	prefix := name + "="
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, prefix) {
+			out = append(out, kv)
+		}
+	}
+	return append(out, prefix+value)
 }
 
 func readLaunchConfig(p string) (launchConfig, error) {

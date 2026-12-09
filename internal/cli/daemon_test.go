@@ -200,6 +200,11 @@ func TestDaemonStartStopStatusAndSecondStart(t *testing.T) {
 	if !strings.Contains(combined, "listening") {
 		t.Fatalf("log missing listen line: live=%q rotated=%q", body, rotated)
 	}
+	// The health poll above is an OTLP request. Its line must share the
+	// rotate tee with the listen lines, not os.Stderr (which start discards).
+	if !strings.Contains(combined, `"GET" "/health" 200`) {
+		t.Fatalf("log missing request line: live=%q rotated=%q", body, rotated)
+	}
 	if len(rotated) == 0 && !strings.Contains(string(body), "OTLP/") {
 		t.Fatalf("expected process log content, got %q", body)
 	}

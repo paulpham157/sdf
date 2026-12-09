@@ -82,11 +82,37 @@ task_sha="$(git -C "$SDF_REPO" rev-parse --verify --quiet "$task_ref^{commit}")"
 mkdir -p "$out" "$RUNNER_TEMP/sdf-verify-work"
 echo "out-dir=$out" >>"$GITHUB_OUTPUT"
 
+# A go test criterion has no network. When go-mod-cache is "base", fill a
+# cache from the base commit's go.mod and go.sum (this script, not pull
+# request code) and pass it as --go-mod-cache. sdf verify binds that
+# directory read-only, so the check can compile those modules and cannot
+# add one the pull request introduced. The action input defaults to base
+# and always sets SDF_GO_MOD_CACHE. Unset, as in a hand run of this
+# script, is off: the cache stays empty and a task that needs a download
+# FAILs.
+cache_mode="${SDF_GO_MOD_CACHE:-off}"
+cache_args=()
+case "$cache_mode" in
+  off) ;;
+  base)
+    modcache="$RUNNER_TEMP/sdf-verify-modcache"
+    rm -rf "$modcache"
+    mkdir -p "$modcache"
+    "$GITHUB_ACTION_PATH/modcache.sh" --repo "$SDF_REPO" --commit "$task_sha" --cache "$modcache" ||
+      finish ERROR "go mod download from the base commit failed"
+    cache_args=(--go-mod-cache "$modcache")
+    ;;
+  *) finish ERROR "go-mod-cache must be base or off" ;;
+esac
+
 # stderr goes straight to the log: the verdict hash printed there is the
 # copy the pull request's checks could not rewrite afterwards.
+# Bash 3.2 with set -u treats an empty "${cache_args[@]}" as unbound
+# (macOS /bin/bash). ${name[@]+"${name[@]}"} is nothing when the array is
+# empty and the elements when it holds --go-mod-cache and the directory.
 "$SDF_BIN" verify "$SDF_SHA" --task "$task" --task-ref "$task_sha" --repo "$SDF_REPO" \
   --no-data-dir --out "$out/verdict.json" --artifacts "$out/artifacts" \
-  --work-dir "$RUNNER_TEMP/sdf-verify-work" >/dev/null
+  --work-dir "$RUNNER_TEMP/sdf-verify-work" ${cache_args[@]+"${cache_args[@]}"} >/dev/null
 code=$?
 
 status="$(jq -r '.status // empty' "$out/verdict.json" 2>/dev/null)"
