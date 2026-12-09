@@ -89,6 +89,7 @@ G2)
 H)
 	# First verify pins the current ledger head and passes. That verify
 	# appends its evidence, so the same pin is not the head the second time.
+	# The prefix still matches, and the second verify passes.
 	setup_task true
 	branch_agent
 	printf '// c\n' >"${REPO}/src/note.txt"

@@ -135,10 +135,10 @@ ledger.
 
 ### 08 Ledger chain
 
-The optional hash-chained ledger, and the difference between
-`sdf audit verify --expect-prefix` (`Store.VerifyPrefix`, later appends
-allowed) and `sdf verify`'s exact-head pin (a ledger grown past the pin
-is `TASK_UNTRUSTED`).
+The optional hash-chained ledger. `sdf audit verify --expect-prefix` and
+`sdf verify --expect-prefix` both use `Store.VerifyPrefix`. Later appends
+are allowed. A missing pinned seq is `TASK_UNTRUSTED` from `sdf verify`.
+A rewritten entry or a broken chain is `TASK_HASH_MISMATCH`.
 
 - Source: `docs/ledger.md`; `internal/ledger/ledger.go`, `pin.go`; `internal/verify/verify.go` (`ledgerPinned`); `internal/task/ledger.go`
 - Files: [08-ledger-chain.tldr](../docs/diagrams/08-ledger-chain.tldr), [08-ledger-chain.png](../docs/diagrams/08-ledger-chain.png)

@@ -37,28 +37,30 @@ to a commit before the pull request's code runs and passes that id.
 kind is recorded as `task_ref_kind` in the evidence.
 
 **Ledger pins.** `--expect-prefix SEQ:sha256:<entry hash>` is how
-`sdf verify` can trust a task found in the ledger. The ledger must
-verify as a chain.
+`sdf verify` trusts a task found in the ledger. The check is
+`Store.VerifyPrefix`, the same check as
+`sdf audit verify --expect-prefix`. The entry at that seq must still
+exist with that hash, and the whole chain must verify. Later appends
+are allowed. A pin taken before this run still works after `sdf verify`
+writes its evidence and verdict. See
+[Prefix pins](ledger.md#prefix-pins-library).
 
-- **`sdf verify` today only accepts an exact current head.** If the pin
-  names the current head and the hash matches, the ledger is trusted. If
-  the hash at that head does not match, the pin contradicts the ledger
-  (`TASK_HASH_MISMATCH`, FAIL). If the ledger has grown past the pinned
-  seq, `sdf verify` does not yet look up that earlier entry: the task is
-  `TASK_UNTRUSTED` (the checks still run, but the verdict cannot be PASS).
-  Every `sdf verify` that writes to the ledger appends its evidence and
-  verdict (about 20 entries), so a pin taken at the previous head becomes
-  untrusted on the next run. Take a new pin for each run: `sdf audit head`
-  prints `seq N entry_hash HASH`, which is `--expect-prefix N:HASH`.
-- **`sdf audit verify --expect-prefix` already uses
-  `Store.VerifyPrefix`:** the pinned entry must still exist with that hash
-  and the whole chain must verify; later legitimate appends are allowed.
-  See [Prefix pins](ledger.md#prefix-pins-library). `sdf verify` does not
-  call `VerifyPrefix` yet (`ledgerPinned` in `internal/verify/verify.go`
-  has a TODO to look up the pinned seq).
-- **Take the pin before the agent can write the ledger**, from a copy you
+- A matching pin trusts the ledger when the task entry's seq is at or
+  before the pin. A pin that does not cover the task is ERROR
+  `TASK_UNTRUSTED`. The task was appended after that seq. A correct
+  genesis pin at seq 0 is this case when the task is a later entry. The
+  checks still run. The verdict cannot be PASS.
+- A hash that does not match the entry at that seq, or a chain that
+  does not verify, contradicts the pin. The verdict is FAIL
+  `TASK_HASH_MISMATCH`.
+- A seq that is not in the ledger is ERROR `TASK_UNTRUSTED`. That is a
+  pin past the current head, or a ledger whose tail was deleted so the
+  pinned seq is gone. Those two look the same to `VerifyPrefix`. The
+  chain that remains can still verify.
+- Take the pin before the agent can write the ledger, from a copy you
   trust. A pin read after the agent had write access only pins what the
-  agent wrote.
+  agent wrote. `sdf audit head` prints `seq N entry_hash HASH`, which
+  is `--expect-prefix N:HASH`.
 
 ## What runs, in order
 
@@ -77,8 +79,9 @@ the verdict is ERROR `TASK_REF_UNTRUSTED` (exit 3).
 1. **Load the task.** Read `--task-ref`, the data dir, and the ledger
    (when given). Every copy found must have the same hash. PASS needs a
    trusted source: a full commit id as `--task-ref`, `--task-hash`, or an
-   exact-head `--expect-prefix` pin (see above). A local branch, a tag,
-   `HEAD`, or a remote-tracking ref is ERROR `TASK_REF_UNTRUSTED`. The
+   `--expect-prefix` pin that covers the task entry (see above). A local
+   branch, a tag, `HEAD`, or a remote-tracking ref is ERROR
+   `TASK_REF_UNTRUSTED`. The
    `.sdf/tasks` file in the
    working tree, or in the submitted commit, is never a source.
 2. **Checkout.** A new repository in a temporary directory outside the

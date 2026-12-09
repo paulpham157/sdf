@@ -2,12 +2,14 @@ package verify
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/paulpham157/sdf/internal/ledger"
 	"github.com/paulpham157/sdf/internal/task"
 )
 
@@ -167,9 +169,9 @@ func TestB4LedgerNeedsAPinnedPrefix(t *testing.T) {
 	if res := mustRun(t, o); res.Status != StatusPass {
 		t.Fatalf("pinned: %s %+v", res.Status, res.Reasons)
 	}
-	// That run appended to the ledger, so the old pin is now behind the
-	// head: not checkable, so not trusted.
-	if res := mustRun(t, o); res.Status != StatusError || !hasCode(res, CodeTaskUntrusted) {
+	// That run appended to the ledger. The pin is no longer the head.
+	// It still covers the task.
+	if res := mustRun(t, o); res.Status != StatusPass {
 		t.Fatalf("grown: %s %+v", res.Status, res.Reasons)
 	}
 	p := pin()
@@ -184,6 +186,110 @@ func TestB4LedgerNeedsAPinnedPrefix(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// A prefix pin is not an exact head. Seq 0 is genesis. The task is a later
+// entry, so a correct genesis hash does not cover it.
+func TestLedgerPrefixPin(t *testing.T) {
+	f := newFixture(t)
+	sha := f.agentCommit(t, map[string]string{"src/feature.txt": "done\n"})
+	o := f.opts(sha)
+	o.TaskRef, o.DataDir = "", ""
+
+	ctx := context.Background()
+	_, taskEntry, err := f.ledger.Get(ctx, task.KindTask, "feat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if taskEntry.Seq <= 0 {
+		t.Fatalf("task seq %d is not after genesis", taskEntry.Seq)
+	}
+	_, genesis, err := f.ledger.Get(ctx, ledger.GenesisKind, ledger.GenesisID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	o.ExpectPrefix = "0:" + genesis.EntryHash
+	if res := mustRun(t, o); res.Status != StatusError || !hasCode(res, CodeTaskUntrusted) {
+		t.Fatalf("seq 0: %s %+v", res.Status, res.Reasons)
+	}
+
+	rep, err := f.ledger.Verify(ctx)
+	if err != nil || !rep.OK || rep.Head == nil || rep.Head.Seq <= taskEntry.Seq {
+		t.Fatalf("head after an untrusted verify: %v %+v", err, rep)
+	}
+	grownPin := itoa(rep.Head.Seq) + ":" + rep.Head.EntryHash
+	grownSeq := rep.Head.Seq
+
+	o.ExpectPrefix = "0:sha256:" + strings.Repeat("0", 64)
+	if res := mustRun(t, o); res.Status != StatusFail || !hasCode(res, CodeTaskHashMismatch) {
+		t.Fatalf("seq 0 wrong hash: %s %+v", res.Status, res.Reasons)
+	}
+
+	rep, err = f.ledger.Verify(ctx)
+	if err != nil || !rep.OK || rep.Head == nil {
+		t.Fatalf("head before a future pin: %v %+v", err, rep)
+	}
+	o.ExpectPrefix = itoa(rep.Head.Seq+1) + ":sha256:" + strings.Repeat("ab", 32)
+	if res := mustRun(t, o); res.Status != StatusError || !hasCode(res, CodeTaskUntrusted) {
+		t.Fatalf("future: %s %+v", res.Status, res.Reasons)
+	}
+
+	path := f.ledger.Path()
+	if err := f.ledger.Close(); err != nil {
+		t.Fatal(err)
+	}
+	execLedger(t, path, `DELETE FROM ledger_entries WHERE seq >= ?`, grownSeq)
+	reopened, err := ledger.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	o.Ledger = reopened
+	o.ExpectPrefix = grownPin
+	if res := mustRun(t, o); res.Status != StatusError || !hasCode(res, CodeTaskUntrusted) {
+		t.Fatalf("truncated: %s %+v", res.Status, res.Reasons)
+	}
+}
+
+func TestLedgerPrefixRejectsABrokenChain(t *testing.T) {
+	f := newFixture(t)
+	sha := f.agentCommit(t, map[string]string{"src/feature.txt": "done\n"})
+	o := f.opts(sha)
+	o.TaskRef, o.DataDir = "", ""
+	ctx := context.Background()
+	rep, err := f.ledger.Verify(ctx)
+	if err != nil || !rep.OK || rep.Head == nil {
+		t.Fatalf("%v %+v", err, rep)
+	}
+	pin := itoa(rep.Head.Seq) + ":" + rep.Head.EntryHash
+	path := f.ledger.Path()
+	if err := f.ledger.Close(); err != nil {
+		t.Fatal(err)
+	}
+	execLedger(t, path, `UPDATE ledger_entries SET payload = ? WHERE seq = 0`, `{"schema":"forged"}`)
+	reopened, err := ledger.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	o.Ledger = reopened
+	o.ExpectPrefix = pin
+	if res := mustRun(t, o); res.Status != StatusFail || !hasCode(res, CodeTaskHashMismatch) {
+		t.Fatalf("broken chain: %s %+v", res.Status, res.Reasons)
+	}
+}
+
+func execLedger(t *testing.T, path, stmt string, args ...any) {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(stmt, args...); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestMovableTaskRefIsUntrusted(t *testing.T) {
 	f := newFixture(t)

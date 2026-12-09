@@ -581,45 +581,44 @@ func (r *run) loadTask() bool {
 	return true
 }
 
-// verifiableLedger is the part of ledger.Store a prefix pin needs.
-type verifiableLedger interface {
-	Verify(ctx context.Context) (ledger.Report, error)
+// prefixLedger is the part of ledger.Store a prefix pin needs.
+// ledger.Ledger stays without VerifyPrefix so existing fakes still compile.
+type prefixLedger interface {
+	VerifyPrefix(ctx context.Context, seq int64, entryHash string) error
 }
 
 var prefixRe = regexp.MustCompile(`^(0|[1-9][0-9]{0,18}):(sha256:[0-9a-f]{64})$`)
 
-// ledgerPinned checks the ledger against Options.ExpectPrefix. ok means the
-// task entry is inside the pinned, verified prefix. broken means the
-// ledger contradicts the pin (FAIL); otherwise detail says why the ledger
-// is not trusted.
+// ledgerPinned checks the ledger against Options.ExpectPrefix.
+// ok means VerifyPrefix accepts the pin and the task entry's seq is at or
+// before that pin. broken means the pin contradicts the ledger (FAIL).
+// Otherwise detail says why the ledger is not trusted.
 func (r *run) ledgerPinned(taskEntry task.Entry) (ok bool, detail string, broken bool) {
 	if r.opt.ExpectPrefix == "" {
 		return false, "no --expect-prefix; an unpinned ledger is not trusted", false
 	}
 	m := prefixRe.FindStringSubmatch(r.opt.ExpectPrefix)
 	seq, _ := strconv.ParseInt(m[1], 10, 64)
-	vl, can := r.opt.Ledger.(verifiableLedger)
+	pl, can := r.opt.Ledger.(prefixLedger)
 	if !can {
 		return false, "this ledger cannot be verified", false
 	}
-	rep, err := vl.Verify(r.ctx)
-	switch {
-	case err != nil:
-		return false, "verify: " + err.Error(), true
-	case !rep.OK:
-		return false, "the chain does not verify", true
-	case rep.Head == nil || rep.Head.Seq < seq:
-		return false, fmt.Sprintf("the ledger ends before the pinned seq %d", seq), true
-	case rep.Head.Seq == seq && rep.Head.EntryHash != m[2]:
-		return false, fmt.Sprintf("entry %d is %s, the pin says %s", seq, rep.Head.EntryHash, m[2]), true
-	case rep.Head.Seq > seq:
-		// TODO(ledger): check entry seq by lookup once internal/ledger has
-		// one; until then only an exact head pin can be checked.
-		return false, fmt.Sprintf("the ledger has grown past the pinned seq %d (head %d); only the current head can be checked", seq, rep.Head.Seq), false
-	case taskEntry.Seq > seq:
-		return false, fmt.Sprintf("the task entry (seq %d) is after the pinned seq %d", taskEntry.Seq, seq), false
+	err := pl.VerifyPrefix(r.ctx, seq, m[2])
+	if err == nil {
+		if taskEntry.Seq > seq {
+			return false, fmt.Sprintf("the task entry (seq %d) is after the pinned seq %d", taskEntry.Seq, seq), false
+		}
+		return true, "", false
 	}
-	return true, "", false
+	// A missing seq wraps ErrNotFound. A future pin and a truncated tail
+	// are the same observation, so neither is a hash mismatch.
+	if errors.Is(err, ledger.ErrNotFound) {
+		return false, strings.TrimPrefix(err.Error(), "ledger: "), false
+	}
+	if errors.Is(err, ledger.ErrPrefixMismatch) || errors.Is(err, ledger.ErrChainBroken) {
+		return false, strings.TrimPrefix(err.Error(), "ledger: "), true
+	}
+	return false, "verify: " + err.Error(), true
 }
 
 func withStatus(v map[string]any, status string) map[string]any {
