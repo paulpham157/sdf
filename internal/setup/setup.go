@@ -88,14 +88,35 @@ func Run(req Request) (Result, error) {
 	if msg, ok := RemovedSupportError(req.Agent); ok {
 		return Result{}, errors.New(msg)
 	}
+	// One ledger for this --write. A later file that fails before the agent
+	// returns any text is undone (runWasUndone) and nothing is recorded.
+	// An error returned with text (pi --install after both files are
+	// written) is a finished write: those files stay, and a file this run
+	// created is recorded so a later --rollback can prove it.
+	beginInitWrites()
 	res, err := runAgent(req)
+	undone := runWasUndone(err, res)
+	if undone {
+		err = undoInitWrites(err)
+	}
 	if res.Text != "" {
 		if !strings.HasSuffix(res.Text, "\n") {
 			res.Text += "\n"
 		}
 		res.Text += taskSkillNote()
 	}
+	if !undone {
+		noteCreatedLedger(req.Home, &res)
+	}
 	return res, err
+}
+
+// runWasUndone reports a --write that failed before the agent returned any
+// text. Run undoes those files and does not record them. An error returned
+// with text is a finished write: the files stay. The empty-text check is
+// the whole rule; pi --install is the case that returns both text and an error.
+func runWasUndone(err error, res Result) bool {
+	return err != nil && res.Text == "" && len(initWrites) > 0
 }
 
 func runAgent(req Request) (Result, error) {
@@ -312,6 +333,8 @@ func codex(req Request) (Result, error) {
 	b.WriteString(status)
 	hookStatus, err := codexHookFile(hooks, hookURL)
 	if err != nil {
+		// config.toml was written; the hook was not. Undo the config this
+		// run wrote. replaceFile already cleaned up only the hook.
 		return Result{}, err
 	}
 	b.WriteString(hookStatus)
@@ -392,6 +415,8 @@ func pi(req Request) (Result, error) {
 	b.WriteString(status)
 	extStatus, err := writeBytes(extension, []byte(piExtension(req.Endpoint.base()+"/v1/sessions")), req.Write)
 	if err != nil {
+		// settings.json was written; the extension was not. Run undoes the
+		// settings file this run wrote.
 		return Result{}, err
 	}
 	b.WriteString(extStatus)
@@ -455,6 +480,9 @@ func grok(req Request) (Result, error) {
 	// wrote. The new file has one SessionStart, one SessionEnd, and one Stop.
 	hookStatus, err := writeBytes(hookPath, []byte(grokHooks(req.Endpoint.base()+"/v1/sessions")), true)
 	if err != nil {
+		// config.toml was written; the hook was not. Run undoes the config
+		// this run wrote (removed if created, restored from this run's
+		// .sdf-bak if overwritten). An older backup is left alone.
 		return Result{}, err
 	}
 	b.WriteString(hookStatus)

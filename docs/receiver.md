@@ -681,7 +681,31 @@ ending in `.sdf-bak` before it is changed (an older `.sdf-bak` is kept, and
 the new copy gets a timestamped name). A path that is not there yet is
 created with no `.sdf-bak`, because there is no previous file to copy. A
 failed write removes the backup it just made and leaves the original in
-place. The new bytes are written to a temp file and renamed into place,
+place. That cleanup covers only the file whose write failed. One
+`sdf init --write` can write more than one file (Grok writes `config.toml`
+then `hooks/sdf-session.json`; Codex writes `config.toml` then `hooks.json`;
+Pi writes `settings.json` then `extensions/sdf-session.js`). The files are
+checked first, and that check is not a transaction: a later file can still
+fail. When it does, a file this run created is removed, and a file this run
+overwrote is put back from the `.sdf-bak` this run made. An older backup is
+left where it is. Git hooks are separate: each hook restores itself.
+`sdf init <agent> --rollback` undoes one agent's `--write` after the fact.
+It restores a file from the one plain `.sdf-bak` of that write. It deletes
+a file init created only while that file is still the bytes init wrote and
+`~/.sdf/init-created.json` records that init created it. A matching file
+with no `.sdf-bak` and no record is refused. A timestamped or numbered
+`.sdf-bak` beside that file means the pre-write copy cannot be identified.
+The command names every file it cannot restore or delete, then exits with
+an error and changes nothing. A symlink is followed: the link stays, the
+file it points at is removed or restored, and the backup sits beside the
+path you passed (beside the file a Qwen link points at). A restored file
+keeps the mode it had before the write. User hooks in a merged `hooks.json`
+come back with the whole pre-write file; they are not removed from the
+current file. `--rollback` does not combine with `--write` or `--check`,
+and it does not uninstall git hooks, delete the telemetry database, or stop
+the daemon.
+
+The new bytes are written to a temp file and renamed into place,
 keeping the file mode. A read-only file is refused and left alone. No
 backup is made when the write is refused, when the bytes would not change,
 or when `--write` is absent. A symlink is written through; a link to a file
@@ -702,13 +726,18 @@ sdf init pi --write --global
 sdf init pi --install
 sdf init grok
 sdf init grok --write
+sdf init grok --rollback
 sdf init --git-template --set-template-dir
 sdf init --check
 ```
 
 `--check` GETs `http://127.0.0.1:4318/health` and opens a TCP connection to
 `127.0.0.1:4317`. The TCP connect does not speak gRPC. Either listener
-counts as reachable. `--host`, `--port`, and `--grpc-port` match `sdf serve`.
+counts as reachable. With an agent name it also prints whether that agent's
+config or environment already points at this receiver. `--check` together
+with `--write` prints that again after the write, from the files just
+written. The receiver probe still runs once, before the write. `--host`,
+`--port`, and `--grpc-port` match `sdf serve`.
 `--host` must be a host name (a fully qualified name may end in one dot,
 `example.com.`; `localhost.` is written as `localhost`), a dotted-decimal
 IPv4 address (short, hex, and octal forms such as `127.1`, `0x7f.0.0.1`, or
@@ -807,7 +836,11 @@ it for Grok. `--write` appends that table to
 no `[telemetry]` table, and writes `hooks/sdf-session.json` in that
 directory. Both files are checked before either is written, as for the
 other agents, so a read-only `config.toml` or an unwritable `hooks/`
-directory leaves both unchanged, with no `.sdf-bak`. An existing
+directory leaves both unchanged, with no `.sdf-bak`. That check is not a
+transaction. If `config.toml` is written and `hooks/sdf-session.json` then
+fails, the `config.toml` this run created is removed, and one this run
+overwrote is restored from the `.sdf-bak` this run made. An older backup
+stays. An existing
 `[telemetry]` table is left unchanged; add the printed keys to it by hand.
 The file is parsed as TOML, so a `[ telemetry ]` header with spaces, an
 inline `telemetry = {...}`, dotted `telemetry.x = ...` keys, and a quoted

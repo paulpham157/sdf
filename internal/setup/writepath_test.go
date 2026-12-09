@@ -158,6 +158,181 @@ func TestDanglingSymlinkCreatesItsTarget(t *testing.T) {
 	}
 }
 
+// failRenameOn makes the rename onto base fail and lets every other rename
+// through, including a temp file, the backup copy, and the undo of an
+// earlier file.
+func failRenameOn(t *testing.T, base string) {
+	t.Helper()
+	renameFile = func(old, new string) error {
+		if filepath.Base(new) == base {
+			return errors.New("disk full")
+		}
+		return os.Rename(old, new)
+	}
+	t.Cleanup(func() { renameFile = os.Rename })
+}
+
+func TestInitWriteUndoesEarlierFileWhenLaterFileFails(t *testing.T) {
+	t.Run("grok created config is removed", func(t *testing.T) {
+		clearGrokEnv(t)
+		home := t.TempDir()
+		grokHome := filepath.Join(home, ".grok")
+		config := filepath.Join(grokHome, "config.toml")
+		hook := filepath.Join(grokHome, "hooks", "sdf-session.json")
+		failRenameOn(t, "sdf-session.json")
+		_, err := Run(Request{Agent: "grok", Home: home, GrokHome: grokHome, Write: true, Endpoint: endpoint()})
+		if err == nil || !strings.Contains(err.Error(), "disk full") {
+			t.Fatal(err)
+		}
+		if _, statErr := os.Stat(config); !os.IsNotExist(statErr) {
+			t.Fatalf("created config.toml left behind: %v", statErr)
+		}
+		if _, statErr := os.Stat(hook); !os.IsNotExist(statErr) {
+			t.Fatalf("hook left behind: %v", statErr)
+		}
+		if backups, _ := filepath.Glob(config + ".sdf-bak*"); len(backups) != 0 {
+			t.Fatal(backups)
+		}
+	})
+
+	t.Run("grok overwritten config restores this run's backup", func(t *testing.T) {
+		clearGrokEnv(t)
+		home := t.TempDir()
+		grokHome := filepath.Join(home, ".grok")
+		config := filepath.Join(grokHome, "config.toml")
+		original := "model = \"grok-4\"\n"
+		writeFileMode(t, config, original, 0o640)
+		older := config + ".sdf-bak"
+		if err := os.WriteFile(older, []byte("older\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		failRenameOn(t, "sdf-session.json")
+		_, err := Run(Request{Agent: "grok", Home: home, GrokHome: grokHome, Write: true, Endpoint: endpoint()})
+		if err == nil || !strings.Contains(err.Error(), "disk full") {
+			t.Fatal(err)
+		}
+		if got := mustReadString(t, config); got != original {
+			t.Fatalf("config = %q", got)
+		}
+		if info, _ := os.Stat(config); info.Mode().Perm() != 0o640 {
+			t.Fatalf("mode %v", info.Mode())
+		}
+		if got := mustReadString(t, older); got != "older\n" {
+			t.Fatalf("older backup = %q", got)
+		}
+		if backups, _ := filepath.Glob(config + ".sdf-bak.*"); len(backups) != 0 {
+			t.Fatalf("this run's backup left behind: %v", backups)
+		}
+		if _, statErr := os.Stat(filepath.Join(grokHome, "hooks", "sdf-session.json")); !os.IsNotExist(statErr) {
+			t.Fatal("hook left behind", statErr)
+		}
+	})
+
+	t.Run("grok existing telemetry writes only the hook", func(t *testing.T) {
+		clearGrokEnv(t)
+		home := t.TempDir()
+		grokHome := filepath.Join(home, ".grok")
+		config := filepath.Join(grokHome, "config.toml")
+		body := "[telemetry]\notel_enabled = false\n"
+		writeFileMode(t, config, body, 0o600)
+		failRenameOn(t, "sdf-session.json")
+		_, err := Run(Request{Agent: "grok", Home: home, GrokHome: grokHome, Write: true, Endpoint: endpoint()})
+		if err == nil || !strings.Contains(err.Error(), "disk full") {
+			t.Fatal(err)
+		}
+		assertUntouched(t, config, body)
+		if backups, _ := filepath.Glob(config + ".sdf-bak*"); len(backups) != 0 {
+			t.Fatal(backups)
+		}
+	})
+
+	t.Run("codex created config is removed", func(t *testing.T) {
+		home := t.TempDir()
+		codexHome := filepath.Join(home, ".codex")
+		config := filepath.Join(codexHome, "config.toml")
+		failRenameOn(t, "hooks.json")
+		_, err := Run(Request{Agent: "codex", Home: home, CodexHome: codexHome, Write: true, Endpoint: endpoint()})
+		if err == nil || !strings.Contains(err.Error(), "disk full") {
+			t.Fatal(err)
+		}
+		if _, statErr := os.Stat(config); !os.IsNotExist(statErr) {
+			t.Fatalf("created config.toml left behind: %v", statErr)
+		}
+	})
+
+	t.Run("codex overwritten config restores this run's backup", func(t *testing.T) {
+		home := t.TempDir()
+		codexHome := filepath.Join(home, ".codex")
+		config := filepath.Join(codexHome, "config.toml")
+		original := "model = \"o3\"\n"
+		writeFileMode(t, config, original, 0o640)
+		older := config + ".sdf-bak"
+		if err := os.WriteFile(older, []byte("older\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		failRenameOn(t, "hooks.json")
+		_, err := Run(Request{Agent: "codex", Home: home, CodexHome: codexHome, Write: true, Endpoint: endpoint()})
+		if err == nil || !strings.Contains(err.Error(), "disk full") {
+			t.Fatal(err)
+		}
+		if got := mustReadString(t, config); got != original {
+			t.Fatalf("config = %q", got)
+		}
+		if got := mustReadString(t, older); got != "older\n" {
+			t.Fatalf("older backup = %q", got)
+		}
+		if backups, _ := filepath.Glob(config + ".sdf-bak.*"); len(backups) != 0 {
+			t.Fatal(backups)
+		}
+	})
+
+	t.Run("pi created settings are removed", func(t *testing.T) {
+		home := t.TempDir()
+		dir := t.TempDir()
+		settings := filepath.Join(dir, ".pi", "settings.json")
+		failRenameOn(t, "sdf-session.js")
+		_, err := Run(Request{Agent: "pi", Home: home, ProjectDir: dir, Write: true, Endpoint: endpoint()})
+		if err == nil || !strings.Contains(err.Error(), "disk full") {
+			t.Fatal(err)
+		}
+		if _, statErr := os.Stat(settings); !os.IsNotExist(statErr) {
+			t.Fatalf("created settings.json left behind: %v", statErr)
+		}
+		if _, statErr := os.Stat(filepath.Join(dir, ".pi", "extensions", "sdf-session.js")); !os.IsNotExist(statErr) {
+			t.Fatal("extension left behind", statErr)
+		}
+	})
+
+	t.Run("pi overwritten settings restore this run's backup", func(t *testing.T) {
+		home := t.TempDir()
+		dir := t.TempDir()
+		settings := filepath.Join(dir, ".pi", "settings.json")
+		original := "{\"theme\":\"x\"}\n"
+		writeFileMode(t, settings, original, 0o644)
+		older := settings + ".sdf-bak"
+		if err := os.WriteFile(older, []byte("older\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		failRenameOn(t, "sdf-session.js")
+		_, err := Run(Request{Agent: "pi", Home: home, ProjectDir: dir, Write: true, Endpoint: endpoint()})
+		if err == nil || !strings.Contains(err.Error(), "disk full") {
+			t.Fatal(err)
+		}
+		if got := mustReadString(t, settings); got != original {
+			t.Fatalf("settings = %q", got)
+		}
+		if info, _ := os.Stat(settings); info.Mode().Perm() != 0o644 {
+			t.Fatalf("mode %v", info.Mode())
+		}
+		if got := mustReadString(t, older); got != "older\n" {
+			t.Fatalf("older backup = %q", got)
+		}
+		if backups, _ := filepath.Glob(settings + ".sdf-bak.*"); len(backups) != 0 {
+			t.Fatal(backups)
+		}
+	})
+}
+
 func TestCodexConfigWriteIsAtomicAndCleansUp(t *testing.T) {
 	home := t.TempDir()
 	codexHome := filepath.Join(home, ".codex")

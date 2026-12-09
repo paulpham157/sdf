@@ -14,6 +14,84 @@ import (
 	"time"
 )
 
+// initWrites is the set of files one init --write has replaced so far.
+// When a later file in that same run fails, undoInitWrites removes a file
+// this run created and restores a file this run overwrote from the .sdf-bak
+// this run made. Older backups stay. replaceFile still cleans up only the
+// file it is writing. Git hooks do not use this; installOne restores its
+// own file.
+//
+// Tests that fail a write replace renameFile or qwenRename. They must start
+// a fresh run with beginInitWrites, which Run does, or a file recorded by
+// an earlier test is undone too.
+var initWrites []initWrite
+
+type initWrite struct {
+	path    string // the path the caller passed (the symlink, when there is one)
+	target  string // the file that received the bytes
+	created bool   // the target did not exist before this run
+	backup  string // the .sdf-bak this run created, when it overwrote a file
+}
+
+func beginInitWrites() {
+	initWrites = nil
+}
+
+func noteInitWrite(path, target, backup string, created bool) {
+	initWrites = append(initWrites, initWrite{path: path, target: target, created: created, backup: backup})
+}
+
+// undoInitWrites rolls back every file this init --write changed, newest
+// first. A file this run created is removed. A file this run overwrote is
+// put back from the .sdf-bak this run made, and that backup is removed. An
+// older backup is left where it is. A restore that fails is remembered and
+// the walk continues; that error is returned with the original write error.
+func undoInitWrites(cause error) error {
+	var undoErr error
+	for i := len(initWrites) - 1; i >= 0; i-- {
+		if err := undoOneInitWrite(initWrites[i]); err != nil && undoErr == nil {
+			undoErr = err
+		}
+	}
+	initWrites = nil
+	if undoErr == nil {
+		return cause
+	}
+	return fmt.Errorf("%w; undoing this init's files also failed: %v", cause, undoErr)
+}
+
+func undoOneInitWrite(w initWrite) error {
+	if w.created {
+		if err := os.Remove(w.target); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	if w.backup == "" {
+		return nil
+	}
+	return restoreFromBackup(w.path, w.backup)
+}
+
+// restoreFromBackup writes the bytes of backup back to path, using the
+// backup's mode, then removes backup. path may be a symlink; the bytes are
+// written through it. Undo and rollback both use this, so a restored file
+// keeps the mode the backup was given (the mode the file had before the write).
+func restoreFromBackup(path, backup string) error {
+	body, err := os.ReadFile(backup)
+	if err != nil {
+		return err
+	}
+	mode := fileMode(backup, 0o600)
+	if err := writeAtomicKeepMode(path, body, mode); err != nil {
+		return err
+	}
+	if err := os.Remove(backup); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
 // A settings file is decoded with UseNumber, so integers wider than a float64
 // keep every digit. Its key order is read from the token stream and replayed
 // on encode: keys that were in the file keep their place, and keys sdf adds
@@ -409,10 +487,12 @@ func trimPathErr(err error) error {
 // it writes any, so a read-only second file, or a missing one under an
 // unwritable directory, does not leave the first one changed.
 //
-// This is a precheck, not a lock: between it and the rename another process
-// can change a mode, a directory, or a link (TOCTOU). The write still fails
-// safely then (temp file and backup removed, target unchanged), but a file
-// written earlier in the same init stays written.
+// This is a precheck, not a transaction. Between it and the rename another
+// process can change a mode, a directory, or a link (TOCTOU). The write
+// still fails safely then (temp file and that file's backup removed, target
+// unchanged). A file this same init already wrote is undone by
+// undoInitWrites: one this run created is removed, and one this run
+// overwrote is restored from the .sdf-bak this run made.
 func checkAllWritable(paths ...string) error {
 	for _, path := range paths {
 		if err := checkWritable(path); err != nil {
@@ -428,7 +508,10 @@ func checkAllWritable(paths ...string) error {
 // permission bits are kept, and its owner and group when the process may set
 // them; a new file gets fallback. A read-only target is refused before
 // anything is written. If the write fails, the temp file and the backup made
-// for it are removed and path is left as it was.
+// for this file are removed and path is left as it was. That cleanup is only
+// this file. A file an earlier step of the same init wrote is undone by the
+// caller through undoInitWrites, from the record noteInitWrite leaves here
+// on success.
 //
 // The rename gives the target a new inode, so other hard links to the old
 // file keep the old bytes, and extended attributes and ACLs are not copied.
@@ -447,6 +530,10 @@ func replaceFile(path string, body []byte, fallback os.FileMode) (string, error)
 	if msg := linkEscape(path, target); msg != "" {
 		warning = "warning: " + msg + "; sdf wrote through it\n"
 	}
+	existed, err := targetExists(target)
+	if err != nil {
+		return "", err
+	}
 	links := hardLinks(path)
 	backup, err := copyAside(path)
 	if err != nil {
@@ -458,6 +545,7 @@ func replaceFile(path string, body []byte, fallback os.FileMode) (string, error)
 		}
 		return "", err
 	}
+	noteInitWrite(path, target, backup, !existed)
 	text := wrote(path, backup) + warning
 	if links > 1 {
 		text += fmt.Sprintf("note: %s had %d hard links; the other links still hold the old contents\n", path, links)
@@ -465,15 +553,45 @@ func replaceFile(path string, body []byte, fallback os.FileMode) (string, error)
 	return text, nil
 }
 
+// targetExists reports whether target is already on disk. Only a missing
+// path is a create; any other stat error is returned so the write stops
+// before a backup, and undo never treats an unreadable file as one this
+// run created.
+func targetExists(target string) (bool, error) {
+	_, err := os.Stat(target)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // renameFile is os.Rename; tests replace it to make a write fail.
 var renameFile = os.Rename
 
 func writeAtomic(path string, body []byte, fallback os.FileMode) error {
+	return writeAtomicMode(path, body, fallback, false)
+}
+
+// writeAtomicKeepMode writes body and sets the temp file to fallback instead
+// of copying the mode of the file being replaced. Undo uses it so a restored
+// file gets the mode of this run's .sdf-bak, which is the mode the file had
+// before this run, rather than the mode of the bytes just written.
+func writeAtomicKeepMode(path string, body []byte, mode os.FileMode) error {
+	return writeAtomicMode(path, body, mode, true)
+}
+
+func writeAtomicMode(path string, body []byte, fallback os.FileMode, keepFallback bool) error {
 	target, err := resolveTarget(path)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	mode := fileMode(target, fallback)
+	mode := fallback
+	if !keepFallback {
+		mode = fileMode(target, fallback)
+	}
 	dir := filepath.Dir(target)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -513,9 +631,10 @@ func writeAtomic(path string, body []byte, fallback os.FileMode) error {
 	return nil
 }
 
-// copyAside copies an existing path (through a symlink) to path.sdf-bak. An
-// existing backup is never overwritten: the next free name is
-// path.sdf-bak.<UTC timestamp>, then that name with -2, -3, and so on.
+// copyAside copies an existing path (through a symlink) to path.sdf-bak.
+// The backup is then chmod'd to the source mode, so the process umask
+// cannot narrow it. An existing backup is never overwritten: the next free
+// name is path.sdf-bak.<UTC timestamp>, then that name with -2, -3, and so on.
 func copyAside(path string) (string, error) {
 	body, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -536,6 +655,11 @@ func copyAside(path string) (string, error) {
 			continue
 		}
 		if err != nil {
+			return "", err
+		}
+		if err := f.Chmod(mode); err != nil {
+			_ = f.Close()
+			_ = os.Remove(dest)
 			return "", err
 		}
 		if _, err := f.Write(body); err != nil {

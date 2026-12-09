@@ -1322,13 +1322,14 @@ func cmdPrices(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-const initUsage = "usage: sdf init [--check] [--host HOST] [--port PORT] [--grpc-port PORT] [--git-hooks | --uninstall-git-hooks] [--db PATH] [--git-template [--set-template-dir] | --uninstall-git-template [--unset-template-dir]] [claude-code|codex|pi|qwen|grok] [--write] [--global] [--install]"
+const initUsage = "usage: sdf init [--check] [--host HOST] [--port PORT] [--grpc-port PORT] [--git-hooks | --uninstall-git-hooks] [--db PATH] [--git-template [--set-template-dir] | --uninstall-git-template [--unset-template-dir]] [claude-code|codex|pi|qwen|grok] [--write | --rollback] [--global] [--install]"
 
 func cmdInit(args []string, stdout, stderr io.Writer) int {
 	host := "127.0.0.1"
 	port := 4318
 	grpcPort := 4317
 	write := false
+	rollback := false
 	install := false
 	global := false
 	check := false
@@ -1350,6 +1351,8 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 			return 0
 		case arg == "--write":
 			write = true
+		case arg == "--rollback":
+			rollback = true
 		case arg == "--install":
 			install = true
 		case arg == "--global":
@@ -1466,6 +1469,26 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "sdf init: --global applies to pi")
 		return 2
 	}
+	if rollback && write {
+		fmt.Fprintln(stderr, "sdf init: --rollback and --write cannot be combined")
+		return 2
+	}
+	if rollback && install {
+		fmt.Fprintln(stderr, "sdf init: --rollback and --install cannot be combined")
+		return 2
+	}
+	if rollback && check {
+		fmt.Fprintln(stderr, "sdf init: --rollback and --check cannot be combined")
+		return 2
+	}
+	if rollback && (gitHooks || uninstallHooks || gitTemplate || uninstallTemplate) {
+		fmt.Fprintln(stderr, "sdf init: --rollback does not change git hooks")
+		return 2
+	}
+	if rollback && agent == "" {
+		fmt.Fprintln(stderr, "sdf init: --rollback requires an agent")
+		return 2
+	}
 	if agent == "" && !check && !gitHooks && !uninstallHooks && !gitTemplate && !uninstallTemplate {
 		fmt.Fprintln(stderr, initUsage)
 		return 2
@@ -1483,7 +1506,7 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 		probed := setup.Probe(ep)
 		fmt.Fprint(stdout, probed.Text)
 		if agent != "" {
-			text, err := setup.Configured(setup.Request{Agent: agent, Endpoint: ep})
+			text, err := setup.Configured(setup.Request{Agent: agent, Endpoint: ep, Global: global})
 			if err != nil {
 				fmt.Fprintf(stderr, "sdf init: %v\n", err)
 				return 1
@@ -1504,7 +1527,16 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 	}
-	if agent != "" {
+	if agent != "" && rollback {
+		res, err := setup.Rollback(setup.Request{Agent: agent, Endpoint: ep, Global: global})
+		if res.Text != "" {
+			fmt.Fprint(stdout, res.Text)
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "sdf init: %v\n", err)
+			return 1
+		}
+	} else if agent != "" {
 		res, err := setup.Run(setup.Request{Agent: agent, Endpoint: ep, Write: write, Install: install, Global: global})
 		if res.Text != "" {
 			fmt.Fprint(stdout, res.Text)
@@ -1512,6 +1544,18 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			fmt.Fprintf(stderr, "sdf init: %v\n", err)
 			code = 1
+		}
+		// --check printed whether the agent pointed at this receiver before
+		// the write. With --write, print that again from the files just
+		// written. The receiver probe above is unchanged.
+		if check && write && err == nil {
+			text, cerr := setup.Configured(setup.Request{Agent: agent, Endpoint: ep, Global: global})
+			if cerr != nil {
+				fmt.Fprintf(stderr, "sdf init: %v\n", cerr)
+				code = 1
+			} else {
+				fmt.Fprint(stdout, text)
+			}
 		}
 	}
 	if uninstallHooks {

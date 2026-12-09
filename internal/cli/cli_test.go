@@ -156,6 +156,52 @@ func TestInitCheckReachesTheHTTPReceiver(t *testing.T) {
 	}
 }
 
+func TestInitCheckWritePrintsTheReceiverLineAgain(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GROK_HOME", "")
+	t.Setenv("SDF_OTLP_TOKEN", "")
+	t.Setenv("SDF_OTLP_TOKEN_FILE", "")
+	var mu sync.Mutex
+	var healthHits int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			mu.Lock()
+			healthHits++
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"status":"ok"}`))
+			return
+		}
+		if r.URL.Path == "/v1/logs" {
+			w.WriteHeader(http.StatusUnsupportedMediaType)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	parsed, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, port, err := net.SplitHostPort(parsed.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := run(t, "init", "grok", "--check", "--write", "--host", host, "--port", port, "--grpc-port", "1")
+	want := "http://" + net.JoinHostPort(host, port)
+	falseLine := "has [telemetry] pointing at " + want + ": false"
+	trueLine := "has [telemetry] pointing at " + want + ": true"
+	mu.Lock()
+	hits := healthHits
+	mu.Unlock()
+	if out.code != 0 || strings.Count(out.stdout, falseLine) != 1 || strings.Count(out.stdout, trueLine) != 1 || hits != 1 {
+		t.Fatalf("code %d health hits %d\n%s%s", out.code, hits, out.stdout, out.stderr)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".grok", "config.toml")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestServeResourceLimits(t *testing.T) {
 	help := run(t, "serve", "--help")
 	for _, s := range []string{
@@ -1167,8 +1213,52 @@ func TestInitGrokPrintsTheExternalOTELSwitch(t *testing.T) {
 		t.Fatal("grok config was written")
 	}
 	help := run(t, "init", "--help")
-	if help.code != 0 || !strings.Contains(help.stdout, "grok") {
+	if help.code != 0 || !strings.Contains(help.stdout, "grok") || !strings.Contains(help.stdout, "--rollback") {
 		t.Fatalf("%d %s", help.code, help.stdout)
+	}
+}
+
+func TestInitRollbackRefusesCombinedFlags(t *testing.T) {
+	both := run(t, "init", "grok", "--rollback", "--write")
+	if both.code != 2 || !strings.Contains(both.stderr, "--rollback and --write cannot be combined") {
+		t.Fatalf("%d %s", both.code, both.stderr)
+	}
+	withCheck := run(t, "init", "grok", "--rollback", "--check")
+	if withCheck.code != 2 || !strings.Contains(withCheck.stderr, "--rollback and --check cannot be combined") {
+		t.Fatalf("%d %s", withCheck.code, withCheck.stderr)
+	}
+	hooks := run(t, "init", "grok", "--rollback", "--uninstall-git-hooks")
+	if hooks.code != 2 || !strings.Contains(hooks.stderr, "--rollback does not change git hooks") {
+		t.Fatalf("%d %s", hooks.code, hooks.stderr)
+	}
+}
+
+func TestInitRollbackRestoresGrok(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GROK_HOME", "")
+	config := filepath.Join(home, ".grok", "config.toml")
+	hook := filepath.Join(home, ".grok", "hooks", "sdf-session.json")
+	if err := os.MkdirAll(filepath.Dir(config), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	original := "model = \"keep\"\n"
+	if err := os.WriteFile(config, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wrote := run(t, "init", "grok", "--write")
+	if wrote.code != 0 {
+		t.Fatalf("%d %s %s", wrote.code, wrote.stdout, wrote.stderr)
+	}
+	rolled := run(t, "init", "grok", "--rollback")
+	if rolled.code != 0 || !strings.Contains(rolled.stdout, "restored "+config) || !strings.Contains(rolled.stdout, "removed "+hook) {
+		t.Fatalf("%d %s %s", rolled.code, rolled.stdout, rolled.stderr)
+	}
+	if body := mustRead(t, config); body != original {
+		t.Fatalf("config: %q", body)
+	}
+	if _, err := os.Stat(hook); !os.IsNotExist(err) {
+		t.Fatal("created hook still exists")
 	}
 }
 
