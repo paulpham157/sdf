@@ -25,6 +25,17 @@ correct
 figure-it-out
 writing-for-agents
 
+# pstack proof, parallel checks, catch-up (arena stays retired)
+swarm
+sharpen
+ketchup
+ketchup-video
+bro
+create-verification-skill
+maintain-verification-skill
+create-formal-verification-skill
+maintain-formal-verification-skill
+
 # Domain / stack
 github
 github-actions-templates
