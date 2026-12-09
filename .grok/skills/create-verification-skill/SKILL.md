@@ -22,7 +22,18 @@ If the checkout doesn't build or start as-is, fix that first (or report it preci
 
 ## 2. Generate the skill
 
-If the repo has `.grok/overlay.manifest`, add `verify-<app>` under its `[skills.local]` section first, or `.grok/scripts/sync-grok-overlay.sh` prunes the new skill on its next run.
+If the repo has `.grok/overlay.manifest`, add `verify-<app>` under its `[skills.local]` section first (create the section before `[agents]` when it is missing), or `.grok/scripts/sync-grok-overlay.sh` prunes the new skill on its next run.
+
+### Grok specifics
+
+These override the generic recipes above and the example map wherever they differ.
+
+- **Web drive:** drive pages through the BrowserOS neo MCP server (`browseros-neo`, its `run` tool; send a long script as `$file:<path>` through `CallDynamicTool`). Never install Playwright, Puppeteer, Selenium, or headless Chrome, and say so in the generated skill. In the feature map, "the exact command" for a step is the script line plus that MCP call.
+- **Tabs:** open and close the drive's tab inside one `run` call. Tab ownership labels can flip between calls, so find leftovers by the app URL, not by label.
+- **Screenshots:** MCP tools return them inline. Ship a helper that copies them into the evidence dir from BrowserOS's tool-output store (`~/.browseros/tool-output/<session>/<outputId>/`, kept about 24 hours), with `read_output` as the fallback.
+- **Servers:** the Shell tool kills each command's process group when the command ends. Start a long-lived server in its own session (`perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' -- <cmd>` or `setsid`), record its real PID, and bind it to `127.0.0.1`.
+- **Agent-aware tooling:** some dev servers change behavior when they detect an agent (Astro 7 moves `astro preview` into a background process unless given `--ignore-lock`). Check that the PID you recorded is the one holding the port. Prefer a verification launch over the repo's script when the script exposes the server to the LAN or writes into shared build output.
+- **Evidence:** keep it outside the repo, such as `~/.cache/verify-<app>/runs/<stamp>/`, not in a tracked path like the example's `artifacts/`.
 
 Write `.grok/skills/verify-<app>/SKILL.md` with YAML frontmatter (`name: verify-<app>` and a `description` that names the app, the surface, and when to reach for it — without frontmatter the skill never registers) and these sections, each grounded in what the interview actually found (no placeholders left):
 
