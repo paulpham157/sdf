@@ -107,9 +107,12 @@ esac
 
 # stderr goes straight to the log: the verdict hash printed there is the
 # copy the pull request's checks could not rewrite afterwards.
+# Bash 3.2 with set -u treats an empty "${cache_args[@]}" as unbound
+# (macOS /bin/bash). ${name[@]+"${name[@]}"} is nothing when the array is
+# empty and the elements when it holds --go-mod-cache and the directory.
 "$SDF_BIN" verify "$SDF_SHA" --task "$task" --task-ref "$task_sha" --repo "$SDF_REPO" \
   --no-data-dir --out "$out/verdict.json" --artifacts "$out/artifacts" \
-  --work-dir "$RUNNER_TEMP/sdf-verify-work" "${cache_args[@]}" >/dev/null
+  --work-dir "$RUNNER_TEMP/sdf-verify-work" ${cache_args[@]+"${cache_args[@]}"} >/dev/null
 code=$?
 
 status="$(jq -r '.status // empty' "$out/verdict.json" 2>/dev/null)"
