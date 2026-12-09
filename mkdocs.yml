@@ -25,8 +25,10 @@ use_directory_urls: true
 
 # Theme partials live in docs/overrides/ (theme.custom_dir). Exclude that
 # tree so MkDocs does not copy the templates into the built site.
+# docs/agents/ is guidance for coding agents (see AGENTS.md), not a site page.
 exclude_docs: |
   /overrides/
+  /agents/
 
 theme:
   name: material
