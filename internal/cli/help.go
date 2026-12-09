@@ -126,8 +126,9 @@ func secondsLabel(d time.Duration) string {
 
 const summaryHelp = `Prints one block per stored session, then the unattributed records.
 
-  --db PATH              SQLite file sdf serve wrote (default sdf-telemetry.sqlite
-                         in the current directory)
+  --db PATH              SQLite file to read (default sdf-telemetry.sqlite
+                         in the current directory; sdf serve and sdf start
+                         write ~/.sdf/data/sdf-telemetry.sqlite)
   --session ID           only that session
   --json                 machine-readable output
   --all-spans            also print the internal spans the tree hides

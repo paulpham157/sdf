@@ -24,8 +24,13 @@ create before spawning so a concurrent second start fails, and reads
 raw `--otlp-token` value (use `--otlp-token-file` / `otlp_token_file` to
 persist a path). `sdf stop` signals only a live process whose cmdline looks
 like this binary's `__daemon` child; a reused foreign PID is refused.
-Process output goes to `~/.sdf/log/sdf.log`, with error and fatal lines also
-appended to `~/.sdf/log/sdf-error.log`. Both files rotate in-process at about
+Process output goes to `~/.sdf/log/sdf.log`, with lines that contain
+`error`, `fatal`, or `warning:` also appended to `~/.sdf/log/sdf-error.log`.
+Each HTTP request line (method, path, and status only; no prompt or body)
+goes to `sdf.log` through the same writer. A request line such as
+`"POST" "/v1/logs" 500` does not itself contain those words, so it stays in
+`sdf.log`. A line that does, including a store error, is copied to the error
+log as well. Both files rotate in-process at about
 50 MiB and keep 10 backups. `sdf stop`, `sdf status`, and `sdf restart` manage
 that daemon. On Windows those commands fail with a clear error; use `sdf serve`
 in the foreground. Optional OS logrotate and newsyslog samples are in

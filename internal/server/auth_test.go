@@ -124,6 +124,44 @@ func TestTokenAcceptsCorrectBearerAndRejectsMissingOrWrong(t *testing.T) {
 	}
 }
 
+func TestStoreErrorRequestLineOmitsBody(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "telemetry.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logBuf bytes.Buffer
+	srv := &server.Server{
+		Host:     "127.0.0.1",
+		HTTPPort: 0,
+		GRPCPort: 0,
+		Store:    db,
+		Log:      &logBuf,
+	}
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Shutdown)
+	// Close the store after listen so the next insert is a real 500.
+	// A startup failure never reaches logRequest.
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	base := "http://" + srv.HTTPAddress()
+	// An empty export inserts nothing, so a closed store would still be 200.
+	body := []byte(`{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"timeUnixNano":"1","body":{"stringValue":"secret prompt text"}}]}]}]}`)
+	resp := postBytes(t, base+"/v1/logs", "application/json", body)
+	if resp.status != 500 {
+		t.Fatalf("status=%d body=%q log=%q", resp.status, resp.body, logBuf.String())
+	}
+	logged := logBuf.String()
+	if !strings.Contains(logged, `"POST" "/v1/logs" 500`) {
+		t.Fatalf("missing 500 request line: %q", logged)
+	}
+	if strings.Contains(logged, "secret prompt text") || strings.Contains(logged, "prompt") {
+		t.Fatalf("request log held the body: %q", logged)
+	}
+}
+
 func TestTokenRejectsGRPCMetricsAndLogsWithoutBearer(t *testing.T) {
 	_, _, grpcAddr := startAuth(t, testOTLPToken, io.Discard)
 	conn, err := grpc.NewClient(grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))

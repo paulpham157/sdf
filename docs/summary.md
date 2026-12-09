@@ -20,8 +20,10 @@ Source: [15-summary-cost.tldr](diagrams/15-summary-cost.tldr) (open in [tldraw](
 `--db PATH`. It never creates the file: a missing file in an existing
 directory reads as an empty store (exit 0; see
 [docs/receiver.md](receiver.md)), and stderr names the absolute path it
-looked at. A missing directory exits 1. `sdf serve` prints the absolute path of the file it writes after
-`db=` on its first line; pass that to `--db`.
+looked at. A missing directory exits 1. `sdf serve` and `sdf start` write
+`~/.sdf/data/sdf-telemetry.sqlite` by default and print that absolute path
+after `db=`. This command does not follow that default; pass the printed
+path to `--db`.
 
 `--budget` reads one local ceiling and compares it with computed session cost.
 The report then has a `budget` with status `within`, `over`, or `unknown`.
