@@ -1483,7 +1483,7 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 		probed := setup.Probe(ep)
 		fmt.Fprint(stdout, probed.Text)
 		if agent != "" {
-			text, err := setup.Configured(setup.Request{Agent: agent, Endpoint: ep})
+			text, err := setup.Configured(setup.Request{Agent: agent, Endpoint: ep, Global: global})
 			if err != nil {
 				fmt.Fprintf(stderr, "sdf init: %v\n", err)
 				return 1
@@ -1512,6 +1512,18 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			fmt.Fprintf(stderr, "sdf init: %v\n", err)
 			code = 1
+		}
+		// --check printed whether the agent pointed at this receiver before
+		// the write. With --write, print that again from the files just
+		// written. The receiver probe above is unchanged.
+		if check && write && err == nil {
+			text, cerr := setup.Configured(setup.Request{Agent: agent, Endpoint: ep, Global: global})
+			if cerr != nil {
+				fmt.Fprintf(stderr, "sdf init: %v\n", cerr)
+				code = 1
+			} else {
+				fmt.Fprint(stdout, text)
+			}
 		}
 	}
 	if uninstallHooks {

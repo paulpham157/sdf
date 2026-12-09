@@ -716,7 +716,11 @@ sdf init --check
 
 `--check` GETs `http://127.0.0.1:4318/health` and opens a TCP connection to
 `127.0.0.1:4317`. The TCP connect does not speak gRPC. Either listener
-counts as reachable. `--host`, `--port`, and `--grpc-port` match `sdf serve`.
+counts as reachable. With an agent name it also prints whether that agent's
+config or environment already points at this receiver. `--check` together
+with `--write` prints that again after the write, from the files just
+written. The receiver probe still runs once, before the write. `--host`,
+`--port`, and `--grpc-port` match `sdf serve`.
 `--host` must be a host name (a fully qualified name may end in one dot,
 `example.com.`; `localhost.` is written as `localhost`), a dotted-decimal
 IPv4 address (short, hex, and octal forms such as `127.1`, `0x7f.0.0.1`, or
