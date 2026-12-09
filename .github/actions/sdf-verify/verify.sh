@@ -12,6 +12,7 @@ id_re='^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
 # emphasis. A reason detail or the base branch name comes from the pull
 # request, so the summary shows such text only this way.
 md_code() {
+  # shellcheck disable=SC2016 # the backticks are markdown, not expansions
   printf '`%s`' "$(printf '%s' "$1" | tr '|`\r\n' '    ')"
 }
 
