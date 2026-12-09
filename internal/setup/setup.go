@@ -88,7 +88,16 @@ func Run(req Request) (Result, error) {
 	if msg, ok := RemovedSupportError(req.Agent); ok {
 		return Result{}, errors.New(msg)
 	}
+	// One ledger for this --write. A later file that fails before the agent
+	// returns any text undoes the files this run created or overwrote. An
+	// error returned with text (pi --install after both files are written)
+	// is a finished write: those files stay. A run that does not write
+	// records nothing.
+	beginInitWrites()
 	res, err := runAgent(req)
+	if err != nil && res.Text == "" && len(initWrites) > 0 {
+		err = undoInitWrites(err)
+	}
 	if res.Text != "" {
 		if !strings.HasSuffix(res.Text, "\n") {
 			res.Text += "\n"
@@ -312,6 +321,8 @@ func codex(req Request) (Result, error) {
 	b.WriteString(status)
 	hookStatus, err := codexHookFile(hooks, hookURL)
 	if err != nil {
+		// config.toml was written; the hook was not. Undo the config this
+		// run wrote. replaceFile already cleaned up only the hook.
 		return Result{}, err
 	}
 	b.WriteString(hookStatus)
@@ -392,6 +403,8 @@ func pi(req Request) (Result, error) {
 	b.WriteString(status)
 	extStatus, err := writeBytes(extension, []byte(piExtension(req.Endpoint.base()+"/v1/sessions")), req.Write)
 	if err != nil {
+		// settings.json was written; the extension was not. Run undoes the
+		// settings file this run wrote.
 		return Result{}, err
 	}
 	b.WriteString(extStatus)
@@ -455,6 +468,9 @@ func grok(req Request) (Result, error) {
 	// wrote. The new file has one SessionStart, one SessionEnd, and one Stop.
 	hookStatus, err := writeBytes(hookPath, []byte(grokHooks(req.Endpoint.base()+"/v1/sessions")), true)
 	if err != nil {
+		// config.toml was written; the hook was not. Run undoes the config
+		// this run wrote (removed if created, restored from this run's
+		// .sdf-bak if overwritten). An older backup is left alone.
 		return Result{}, err
 	}
 	b.WriteString(hookStatus)

@@ -681,7 +681,15 @@ ending in `.sdf-bak` before it is changed (an older `.sdf-bak` is kept, and
 the new copy gets a timestamped name). A path that is not there yet is
 created with no `.sdf-bak`, because there is no previous file to copy. A
 failed write removes the backup it just made and leaves the original in
-place. The new bytes are written to a temp file and renamed into place,
+place. That cleanup covers only the file whose write failed. One
+`sdf init --write` can write more than one file (Grok writes `config.toml`
+then `hooks/sdf-session.json`; Codex writes `config.toml` then `hooks.json`;
+Pi writes `settings.json` then `extensions/sdf-session.js`). The files are
+checked first, and that check is not a transaction: a later file can still
+fail. When it does, a file this run created is removed, and a file this run
+overwrote is put back from the `.sdf-bak` this run made. An older backup is
+left where it is. Git hooks are separate: each hook restores itself.
+The new bytes are written to a temp file and renamed into place,
 keeping the file mode. A read-only file is refused and left alone. No
 backup is made when the write is refused, when the bytes would not change,
 or when `--write` is absent. A symlink is written through; a link to a file
@@ -807,7 +815,11 @@ it for Grok. `--write` appends that table to
 no `[telemetry]` table, and writes `hooks/sdf-session.json` in that
 directory. Both files are checked before either is written, as for the
 other agents, so a read-only `config.toml` or an unwritable `hooks/`
-directory leaves both unchanged, with no `.sdf-bak`. An existing
+directory leaves both unchanged, with no `.sdf-bak`. That check is not a
+transaction. If `config.toml` is written and `hooks/sdf-session.json` then
+fails, the `config.toml` this run created is removed, and one this run
+overwrote is restored from the `.sdf-bak` this run made. An older backup
+stays. An existing
 `[telemetry]` table is left unchanged; add the printed keys to it by hand.
 The file is parsed as TOML, so a `[ telemetry ]` header with spaces, an
 inline `telemetry = {...}`, dotted `telemetry.x = ...` keys, and a quoted
