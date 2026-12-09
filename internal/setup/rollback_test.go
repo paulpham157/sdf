@@ -47,6 +47,7 @@ func TestRollbackRefusesEveryFileWhenOneCannotBeIdentified(t *testing.T) {
 	grokHome := filepath.Join(home, "grok")
 	config := filepath.Join(grokHome, "config.toml")
 	hook := filepath.Join(grokHome, "hooks", "sdf-session.json")
+	writeFileMode(t, config, "model = \"keep\"\n", 0o600)
 	req := Request{Agent: "grok", Home: home, GrokHome: grokHome, Write: true, Endpoint: endpoint()}
 	if _, err := Run(req); err != nil {
 		t.Fatal(err)
