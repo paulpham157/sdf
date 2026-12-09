@@ -689,6 +689,18 @@ checked first, and that check is not a transaction: a later file can still
 fail. When it does, a file this run created is removed, and a file this run
 overwrote is put back from the `.sdf-bak` this run made. An older backup is
 left where it is. Git hooks are separate: each hook restores itself.
+`sdf init <agent> --rollback` undoes one agent's `--write` after the fact.
+It restores a file from the one plain `.sdf-bak` of that write, and deletes
+a file that init created, only while the file is still the bytes that init
+would write for the same `--host`, `--port`, and `--global`. A timestamped
+or numbered `.sdf-bak` beside that file means the pre-write copy cannot be
+identified. The command names every file it cannot restore or delete, then
+exits with an error and changes nothing. User hooks in a merged `hooks.json`
+come back with the whole pre-write file; they are not removed from the
+current file. `--rollback` does not combine with `--write` or `--check`,
+and it does not uninstall git hooks, delete the telemetry database, or stop
+the daemon.
+
 The new bytes are written to a temp file and renamed into place,
 keeping the file mode. A read-only file is refused and left alone. No
 backup is made when the write is refused, when the bytes would not change,
@@ -710,6 +722,7 @@ sdf init pi --write --global
 sdf init pi --install
 sdf init grok
 sdf init grok --write
+sdf init grok --rollback
 sdf init --git-template --set-template-dir
 sdf init --check
 ```

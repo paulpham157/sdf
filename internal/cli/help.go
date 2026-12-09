@@ -147,6 +147,11 @@ without --write. Agents: claude-code, codex, pi, qwen, grok.
 
   --write                write the settings to the agent's file (an existing file is
                          copied to a .sdf-bak sibling first); see docs/receiver.md
+  --rollback             undo that agent's --write: restore a file from its one plain
+                         .sdf-bak, or delete a file init created, only while the file
+                         is still what sdf wrote. A .sdf-bak.<stamp> sibling, or any
+                         file that cannot be identified, refuses the whole command
+                         and changes nothing. Does not uninstall git hooks
   --install              pi: run pi install npm:pi-otel
   --global               pi: write ~/.pi/agent/settings.json, not the project file
   --check                probe the receiver on --port and --grpc-port, and whether
