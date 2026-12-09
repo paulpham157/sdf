@@ -2,6 +2,7 @@ package setup
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,7 +19,7 @@ func grokReq(home string, write bool) Request {
 
 func clearGrokEnv(t *testing.T) {
 	t.Helper()
-	for _, key := range []string{"GROK_HOME", "GROK_SESSION_ID", "GROK_EXTERNAL_OTEL", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_LOG_USER_PROMPTS", "OTEL_LOG_ASSISTANT_RESPONSES", "OTEL_LOG_TOOL_DETAILS", "OTEL_LOG_TOOL_CONTENT"} {
+	for _, key := range []string{"GROK_HOME", "GROK_SESSION_ID", "GROK_EXTERNAL_OTEL", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_LOG_USER_PROMPTS", "OTEL_LOG_ASSISTANT_RESPONSES", "OTEL_LOG_TOOL_DETAILS", "OTEL_LOG_TOOL_CONTENT", "GROK_INTERNAL_OTLP_TRACES_ENDPOINT", "GROK_INTERNAL_OTLP_HEADERS", "SDF_OTLP_TOKEN"} {
 		t.Setenv(key, "")
 	}
 }
@@ -47,16 +48,195 @@ func TestGrokPrintDoesNotWrite(t *testing.T) {
 		"2.0.13",
 		"Cursor login",
 		"computes cost",
+		"Grok Build's external stream exports metrics and logs, not traces.",
+		"Internal spans are a separate pipeline.",
+		"Spans may still not arrive on a Cursor login.",
+		"Internal spans use these two variables, not the OTEL_EXPORTER_OTLP_* lines above.",
+		"export GROK_INTERNAL_OTLP_TRACES_ENDPOINT='http://127.0.0.1:4318/v1/traces'",
+		`export GROK_INTERNAL_OTLP_HEADERS="Authorization=Bearer ${SDF_OTLP_TOKEN:- }"`,
 	} {
 		if !strings.Contains(res.Text, want) {
 			t.Fatalf("missing %q in\n%s", want, res.Text)
 		}
+	}
+	if strings.Contains(res.Text, "x-userid") {
+		t.Fatalf("loopback init warned about identity headers:\n%s", res.Text)
 	}
 	if strings.Contains(res.Text, "%20") {
 		t.Fatal("the printed header should use the literal space, which every Grok version accepts")
 	}
 	if _, err := os.Stat(filepath.Join(home, ".grok")); !os.IsNotExist(err) {
 		t.Fatal("print created ~/.grok")
+	}
+}
+
+func TestGrokInternalSpanLines(t *testing.T) {
+	const headerExport = `export GROK_INTERNAL_OTLP_HEADERS="Authorization=Bearer ${SDF_OTLP_TOKEN:- }"`
+	beforeExport := []string{
+		"Grok Build's external stream exports metrics and logs, not traces.",
+		"Internal spans are a separate pipeline.",
+		"Set these in the shell that launches grok.",
+		"Spans may still not arrive on a Cursor login.",
+	}
+
+	t.Run("print leaves files alone", func(t *testing.T) {
+		clearGrokEnv(t)
+		home := t.TempDir()
+		grokHome := filepath.Join(home, "grok-home")
+		t.Setenv("GROK_HOME", grokHome)
+		res, err := Run(Request{Agent: "grok", Home: home, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}})
+		if err != nil || res.Wrote {
+			t.Fatal(err, res.Wrote, res.Text)
+		}
+		assertOrder(t, res.Text, append(beforeExport, "export GROK_EXTERNAL_OTEL=1", "export OTEL_EXPORTER_OTLP_ENDPOINT='http://127.0.0.1:4318'", "Internal spans use these two variables, not the OTEL_EXPORTER_OTLP_* lines above.", "export GROK_INTERNAL_OTLP_TRACES_ENDPOINT='http://127.0.0.1:4318/v1/traces'", headerExport)...)
+		if strings.Contains(res.Text, "x-userid") {
+			t.Fatalf("loopback warned:\n%s", res.Text)
+		}
+		if _, err := os.Stat(grokHome); !os.IsNotExist(err) {
+			t.Fatal("print created GROK_HOME", err)
+		}
+	})
+
+	t.Run("port and loopback hosts", func(t *testing.T) {
+		for _, host := range []string{"127.0.0.1", "localhost", "::1", "127.0.0.2"} {
+			clearGrokEnv(t)
+			res, err := Run(Request{Agent: "grok", Home: t.TempDir(), Endpoint: Endpoint{Host: host, HTTPPort: 5318}})
+			if err != nil {
+				t.Fatal(host, err)
+			}
+			wantURL := "http://" + host + ":5318/v1/traces"
+			if host == "::1" {
+				wantURL = "http://[::1]:5318/v1/traces"
+			}
+			if !strings.Contains(res.Text, "export GROK_INTERNAL_OTLP_TRACES_ENDPOINT='"+wantURL+"'") {
+				t.Fatalf("%s missing quoted %s in\n%s", host, wantURL, res.Text)
+			}
+			if strings.Contains(res.Text, "x-userid") {
+				t.Fatalf("%s is loopback and warned:\n%s", host, res.Text)
+			}
+		}
+	})
+
+	t.Run("non-loopback warns and still prints", func(t *testing.T) {
+		clearGrokEnv(t)
+		home := t.TempDir()
+		res, err := Run(Request{Agent: "grok", Home: home, Endpoint: Endpoint{Host: "example.com", HTTPPort: 4318}})
+		if err != nil || res.Wrote {
+			t.Fatal(err, res.Wrote)
+		}
+		assertOrder(t, res.Text,
+			"warning: internal spans also send x-userid, x-teamid, and x-grok-client-version.",
+			"export GROK_INTERNAL_OTLP_TRACES_ENDPOINT='http://example.com:4318/v1/traces'",
+			headerExport,
+		)
+		if _, err := os.Stat(filepath.Join(home, ".grok", "config.toml")); !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("write does not store the variables", func(t *testing.T) {
+		clearGrokEnv(t)
+		home := t.TempDir()
+		grokHome := filepath.Join(t.TempDir(), "gh")
+		t.Setenv("GROK_HOME", grokHome)
+		t.Setenv("SDF_OTLP_TOKEN", "token-must-not-be-written")
+		res, err := Run(Request{Agent: "grok", Home: home, Write: true, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 5318}})
+		if err != nil || !res.Wrote {
+			t.Fatal(err, res.Text)
+		}
+		if !strings.Contains(res.Text, "export GROK_INTERNAL_OTLP_TRACES_ENDPOINT='http://127.0.0.1:5318/v1/traces'") || !strings.Contains(res.Text, headerExport) {
+			t.Fatal(res.Text)
+		}
+		if strings.Contains(res.Text, "token-must-not-be-written") {
+			t.Fatal("init printed SDF_OTLP_TOKEN")
+		}
+		for _, p := range []string{filepath.Join(grokHome, "config.toml"), filepath.Join(grokHome, "hooks", "sdf-session.json")} {
+			body := mustReadString(t, p)
+			if strings.Contains(body, "GROK_INTERNAL_OTLP") || strings.Contains(body, "token-must-not-be-written") {
+				t.Fatalf("%s stored an internal-span setting:\n%s", p, body)
+			}
+		}
+	})
+
+	t.Run("existing telemetry table still prints the lines", func(t *testing.T) {
+		clearGrokEnv(t)
+		home := t.TempDir()
+		grokHome := filepath.Join(home, "gh")
+		t.Setenv("GROK_HOME", grokHome)
+		config := filepath.Join(grokHome, "config.toml")
+		if err := os.MkdirAll(grokHome, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		body := "[telemetry]\notel_enabled = false\n"
+		if err := os.WriteFile(config, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		res, err := Run(Request{Agent: "grok", Home: home, Write: true, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(res.Text, "already has a [telemetry] table") || !strings.Contains(res.Text, "export GROK_INTERNAL_OTLP_TRACES_ENDPOINT='http://127.0.0.1:4318/v1/traces'") {
+			t.Fatal(res.Text)
+		}
+		if got := mustReadString(t, config); got != body || strings.Contains(got, "GROK_INTERNAL_OTLP") {
+			t.Fatalf("config changed:\n%s", got)
+		}
+	})
+
+	t.Run("check report", func(t *testing.T) {
+		home := t.TempDir()
+		req := Request{Agent: "grok", Home: home, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}}
+		url := "http://127.0.0.1:4318/v1/traces"
+		line := func(endpoint, header bool) string {
+			return fmt.Sprintf("internal spans: GROK_INTERNAL_OTLP_TRACES_ENDPOINT=%s: %t; GROK_INTERNAL_OTLP_HEADERS set: %t\n", url, endpoint, header)
+		}
+		clearGrokEnv(t)
+		text, err := Configured(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(text, line(false, false)) {
+			t.Fatal(text)
+		}
+		clearGrokEnv(t)
+		t.Setenv("GROK_INTERNAL_OTLP_TRACES_ENDPOINT", url+"/")
+		text, err = Configured(req)
+		if err != nil || !strings.Contains(text, line(false, false)) {
+			t.Fatal(err, text)
+		}
+		clearGrokEnv(t)
+		t.Setenv("GROK_INTERNAL_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:4318")
+		text, err = Configured(req)
+		if err != nil || !strings.Contains(text, line(false, false)) {
+			t.Fatal(err, text)
+		}
+		clearGrokEnv(t)
+		t.Setenv("GROK_INTERNAL_OTLP_TRACES_ENDPOINT", url)
+		t.Setenv("GROK_INTERNAL_OTLP_HEADERS", "  \t")
+		text, err = Configured(req)
+		if err != nil || !strings.Contains(text, line(true, false)) {
+			t.Fatal(err, text)
+		}
+		clearGrokEnv(t)
+		const secret = "header-value-must-stay-hidden"
+		t.Setenv("GROK_INTERNAL_OTLP_TRACES_ENDPOINT", url)
+		t.Setenv("GROK_INTERNAL_OTLP_HEADERS", "Authorization=Bearer "+secret)
+		text, err = Configured(req)
+		if err != nil || !strings.Contains(text, line(true, true)) || strings.Contains(text, secret) || strings.Contains(text, "Authorization") {
+			t.Fatalf("err=%v text=\n%s", err, text)
+		}
+	})
+}
+
+func assertOrder(t *testing.T, text string, parts ...string) {
+	t.Helper()
+	prev := -1
+	for _, part := range parts {
+		i := strings.Index(text, part)
+		if i < 0 || i <= prev {
+			t.Fatalf("%q out of order in\n%s", part, text)
+		}
+		prev = i
 	}
 }
 

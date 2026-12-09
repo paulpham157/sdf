@@ -41,6 +41,9 @@ github
 github-actions-templates
 domain-modeling
 
+[skills.local]
+verify-sdf
+
 [agents]
 poteto-agent.md
 comment-sicko.md

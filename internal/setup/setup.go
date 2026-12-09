@@ -25,8 +25,9 @@
 // were set. Also checked with 2.0.13 (Cursor login, 2026-12-07): the
 // external stream was logs and metrics only, cost.usage and
 // cost_usd_micros were absent (sdf computes cost), and no internal
-// spans arrived. Checked against the xAI monitoring guide, grok 1.0.92
-// on 2026-11-23, and 2.0.13.
+// spans arrived. sdf init grok prints two exports for that separate
+// pipeline and does not write them. Checked against the xAI monitoring
+// guide, grok 1.0.92 on 2026-11-23, and 2.0.13.
 // https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/24-monitoring-usage.md
 package setup
 
@@ -413,8 +414,10 @@ func grok(req Request) (Result, error) {
 	hookPath := filepath.Join(req.GrokHome, "hooks", "sdf-session.json")
 	block := grokBlock(req.Endpoint)
 	var b strings.Builder
-	fmt.Fprintf(&b, "Grok Build exports metrics and logs, not traces.\n")
+	fmt.Fprintf(&b, "Grok Build's external stream exports metrics and logs, not traces.\n")
+	fmt.Fprintf(&b, "Internal spans are a separate pipeline.\n")
 	fmt.Fprintf(&b, "Set these in the shell that launches grok.\n")
+	fmt.Fprintf(&b, "Spans may still not arrive on a Cursor login.\n")
 	fmt.Fprintf(&b, "One run with a custom model and no xAI login exported 18 logs and 62 metrics, and no traces, once GROK_EXTERNAL_OTEL=1, OTEL_LOGS_EXPORTER=otlp, and OTEL_METRICS_EXPORTER=otlp were set.\n")
 	fmt.Fprintf(&b, "A project .grok/config.toml cannot set otel_*. Environment variables win over config.toml.\n")
 	fmt.Fprintf(&b, "Checked against grok 1.0.92 on 2026-11-23, and that custom-model run. Also checked with 2.0.13 (Cursor login): cost.usage and cost_usd_micros were absent, so sdf computes cost, and no internal spans arrived. The schema is grok_code.schema.version v1 (alpha).\n")
@@ -425,6 +428,12 @@ func grok(req Request) (Result, error) {
 	b.WriteString("\nIf sdf serve has a token, also export this. A literal space after Bearer always works:\n")
 	b.WriteString(`export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $SDF_OTLP_TOKEN"` + "\n")
 	b.WriteString("config.toml has no headers key; the token stays in the environment.\n\n")
+	b.WriteString("Internal spans use these two variables, not the OTEL_EXPORTER_OTLP_* lines above.\n")
+	if !loopbackURL(req.Endpoint.base()) {
+		b.WriteString("warning: internal spans also send x-userid, x-teamid, and x-grok-client-version.\n")
+	}
+	fmt.Fprintf(&b, "export %s\n", quoteEndpointLine("GROK_INTERNAL_OTLP_TRACES_ENDPOINT="+grokTracesURL(req.Endpoint)))
+	b.WriteString(grokInternalHeadersExport + "\n\n")
 	b.WriteString(block)
 	b.WriteString("\n")
 	for _, gate := range grokContentGates {
@@ -608,6 +617,14 @@ func tomlHasKey(body []byte, key string) (bool, error) {
 	return ok, nil
 }
 
+// The space after :- is the bearer when SDF_OTLP_TOKEN is unset or empty.
+// An empty header would leave the xAI bearer in place.
+const grokInternalHeadersExport = `export GROK_INTERNAL_OTLP_HEADERS="Authorization=Bearer ${SDF_OTLP_TOKEN:- }"`
+
+func grokTracesURL(ep Endpoint) string {
+	return ep.base() + "/v1/traces"
+}
+
 func grokConfigured(req Request) string {
 	path := filepath.Join(req.GrokHome, "config.toml")
 	want := req.Endpoint.base()
@@ -620,7 +637,15 @@ func grokConfigured(req Request) string {
 	if fileHit && !grokExporterEnv() {
 		line += "config.toml alone may not be enough: set GROK_EXTERNAL_OTEL=1, OTEL_LOGS_EXPORTER=otlp, and OTEL_METRICS_EXPORTER=otlp in the shell that launches grok.\n"
 	}
+	line += grokInternalSpanReport(req.Endpoint)
 	return line
+}
+
+func grokInternalSpanReport(ep Endpoint) string {
+	url := grokTracesURL(ep)
+	endpointSet := os.Getenv("GROK_INTERNAL_OTLP_TRACES_ENDPOINT") == url
+	headerSet := strings.TrimSpace(os.Getenv("GROK_INTERNAL_OTLP_HEADERS")) != ""
+	return fmt.Sprintf("internal spans: GROK_INTERNAL_OTLP_TRACES_ENDPOINT=%s: %t; GROK_INTERNAL_OTLP_HEADERS set: %t\n", url, endpointSet, headerSet)
 }
 
 func grokExporterEnv() bool {

@@ -16,6 +16,14 @@ _Avoid_: systemd service (as the required supervisor), `serve --daemon` as the p
 xAI's official terminal coding agent, invoked as `grok` (repository `xai-org/grok-build`). sdf's tool name is `grok`.
 _Avoid_: the community npm package `grok-dev` (repository superagent-ai/grok-cli)
 
+**External stream**:
+Grok Build's documented **Native OTLP** export of logs and metrics. It carries no traces.
+_Avoid_: internal spans, trace upload
+
+**Internal spans**:
+Grok Build's span export, separate from the **External stream** and from product trace upload.
+_Avoid_: trace upload, external stream
+
 **Hook export**:
 Agent lifecycle events turned into SDF signals by installed hooks (for example session open/close posts), used when the agent has no **native OTLP** path.
 _Avoid_: telemetry (alone), product telemetry
