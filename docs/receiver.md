@@ -510,6 +510,58 @@ sdf serve
 `sdf init --write` still does not add the exporter header to an agent's
 telemetry settings; set `OTEL_EXPORTER_OTLP_HEADERS` (or the agent's own
 setting) as described in [docs/agents.md](agents.md#optional-receiver-token).
+`--write` also does not set `SDF_OTLP_TOKEN` or `SDF_OTLP_TOKEN_FILE`, and
+it does not write either value into a file.
+
+Each reader finds that file in different ways. Foreground `sdf serve` opens
+it only when `SDF_OTLP_TOKEN_FILE` or `--otlp-token-file` names it, because
+it never reads `~/.sdf/config/serve.json`. `sdf start` (and `sdf restart`)
+also uses `otlp_token_file` in `serve.json`. The session hooks and the git
+hooks read only the environment, `SDF_OTLP_TOKEN` or `SDF_OTLP_TOKEN_FILE`,
+never the flag or `serve.json`. Grok Build's printed exporter lines do not
+open the file either. `sdf init grok` prints
+
+```bash
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $SDF_OTLP_TOKEN"
+export GROK_INTERNAL_OTLP_HEADERS="Authorization=Bearer ${SDF_OTLP_TOKEN:- }"
+```
+
+and does not write those lines, with or without `--write`. Both are shell
+text. They expand `SDF_OTLP_TOKEN` and do not open `SDF_OTLP_TOKEN_FILE`.
+With only the file set, the hook reads the file and can authenticate. The
+log and metric line is then `Authorization=Bearer ` with an empty token,
+and the span line's `${SDF_OTLP_TOKEN:- }` supplies one space. The receiver
+trims the header, so both are no bearer. A receiver that requires a token
+answers 401 and stores nothing.
+
+The profile export above stays for `sdf serve`, git, and the other agents.
+In the shell that launches `grok`, unset `SDF_OTLP_TOKEN_FILE` and export
+`SDF_OTLP_TOKEN` from the same file. With both set, the hook sends no
+token. Start the daemon from that file with the flag. `--otlp-token-file`
+is accepted even when that shell already has `SDF_OTLP_TOKEN`. Without the
+flag, a shell that has both variables makes `sdf serve` refuse to start.
+`sdf restart` stops a running daemon first and then makes the same
+refusal, so the collector is left down. Reuse the file from the block
+above.
+
+```bash
+sdf restart --otlp-token-file ~/.sdf/config/otlp-token --write-config
+```
+
+`--write-config` stores the path in `~/.sdf/config/serve.json` and does not
+store the token. The next `sdf start` keeps the path. In the shell that
+launches `grok`:
+
+```bash
+unset SDF_OTLP_TOKEN_FILE
+export SDF_OTLP_TOKEN="$(awk 'NF{sub(/^[[:space:]]+/,"");sub(/[[:space:]]+$/,"");print;exit}' ~/.sdf/config/otlp-token)"
+export GROK_INTERNAL_OTLP_TRACES_ENDPOINT='http://127.0.0.1:4318/v1/traces'
+export GROK_INTERNAL_OTLP_HEADERS="Authorization=Bearer ${SDF_OTLP_TOKEN:- }"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $SDF_OTLP_TOKEN"
+```
+
+A Grok process started outside that shell, including one a GUI launches,
+does not see these variables.
 
 A token only detects callers that do not have it. `--otlp-token-file`
 keeps the token out of the process listing, but a world-readable file, a
@@ -621,9 +673,13 @@ An empty database shows an empty state that points at `sdf init`.
 `sdf init` prints the exporter settings for one agent. It does not change a
 file unless you pass `--write`. An existing file is copied to a sibling
 ending in `.sdf-bak` before it is changed (an older `.sdf-bak` is kept, and
-the new copy gets a timestamped name). The new bytes are written to a temp
-file and renamed into place, keeping the file mode. A read-only file is
-refused and left alone. A symlink is written through; a link to a file
+the new copy gets a timestamped name). A path that is not there yet is
+created with no `.sdf-bak`, because there is no previous file to copy. A
+failed write removes the backup it just made and leaves the original in
+place. The new bytes are written to a temp file and renamed into place,
+keeping the file mode. A read-only file is refused and left alone. No
+backup is made when the write is refused, when the bytes would not change,
+or when `--write` is absent. A symlink is written through; a link to a file
 that does not exist yet creates it, but sdf creates missing directories for
 it only inside the agent's config directory or `$HOME` (a link to
 `/elsewhere/missing/config.toml` is refused). A symlink loop is refused
@@ -802,7 +858,8 @@ Other agents do not get that hook; run the command or use the skill. See
 
 For Grok Build, `--write` writes `$GROK_HOME/hooks/sdf-session.json` (default
 `~/.grok/hooks/`). sdf owns that file: a different one is replaced and the
-old one copied to `.sdf-bak`. Grok loads every `*.json` in that directory
+old one copied to `.sdf-bak`. The first write, when that file does not
+exist yet, has no `.sdf-bak`. Grok loads every `*.json` in that directory
 as a user hook file, which is trusted (a project `.grok/hooks/` file is not,
 until that folder is trusted), in the same
 `{"hooks": {"SessionStart": [...]}}` shape. The hook reads the session id

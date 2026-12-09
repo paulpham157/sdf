@@ -433,7 +433,12 @@ a receiver token set, its logs and metrics POSTs returned 200. Earlier these
 docs said `%20` gets a 401, from the source alone: `parse_header_list` in
 grok-build `xai-grok-telemetry/src/external/config.rs` (`2bdd1d6`) splits on
 `,` and `=` and trims without percent-decoding. Which build decodes it is
-not pinned down, so `sdf init grok` prints the literal space.
+not pinned down, so `sdf init grok` prints the literal space. The internal
+span header is the same kind of line (`Authorization=Bearer ${SDF_OTLP_TOKEN:- }`,
+space after `:-`). Neither line reads `SDF_OTLP_TOKEN_FILE`. The shell that
+launches `grok` has to export `SDF_OTLP_TOKEN` when the receiver requires a
+token; the steps are in
+[docs/receiver.md](receiver.md#hooks-and-the-token).
 
 Codex does not read `OTEL_*`. Put a `headers` table on each `otlp-http`
 exporter instead. Those values are literal; `${SDF_OTLP_TOKEN}` is not
@@ -942,7 +947,11 @@ export GROK_INTERNAL_OTLP_HEADERS="Authorization=Bearer ${SDF_OTLP_TOKEN:- }"
 ```
 
 `sdf init grok` prints those two lines for the shell that launches `grok`.
-It does not write them into `config.toml`, an env table, or the session hook.
+It does not write them into `config.toml`, an env table, or the session
+hook, and `--write` does not change that. The header line expands
+`SDF_OTLP_TOKEN` and does not read `SDF_OTLP_TOKEN_FILE`. How to turn the
+receiver token on, and which variable that shell must set, is in
+[docs/receiver.md](receiver.md#hooks-and-the-token).
 `sdf init grok --check` adds one line. The endpoint half is true only when
 `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` equals that traces URL with nothing
 added or removed. The header half is true only when
