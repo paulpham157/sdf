@@ -1,19 +1,13 @@
-# Deprecated. The sdf-verify action always ends ERROR. sdf verify no longer
-# runs the task exam. Copying this file to .github/workflows/sdf-verify.yml
-# does not restore that exam. The repository workflow is removed. See
-# docs/action.md. Locally, run `sdf verify --decision ID` (docs/verify.md).
+# Deprecated. The sdf-verify action always ends ERROR before it checks out
+# a repository or changes the runner. It does not stop Docker. sdf verify
+# no longer runs the task exam. Copying this file to
+# .github/workflows/sdf-verify.yml does not restore that exam. The
+# repository workflow is removed. See docs/action.md. Locally, run
+# `sdf verify --decision ID` (docs/verify.md).
 #
 # The job runs only when a pull request has a label sdf-task:<id>. Without
 # that label the job is skipped. When the job runs, the action is still
 # deprecated and the verify step is ERROR.
-#
-# On a GitHub-hosted runner the action (configure-runner: auto, the default)
-# allows unprivileged user namespaces with sudo sysctl and stops docker and
-# containerd, so later steps in this job cannot use docker: keep it in its
-# own job. configure-runner: false changes nothing.
-#
-# base-ref must be one of protected-branches. The action then stops with
-# ERROR. It does not run the task exam.
 name: sdf verify
 
 on:

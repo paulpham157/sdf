@@ -2,7 +2,7 @@
 
 ## Deprecated
 
-`.github/actions/sdf-verify` is deprecated. A job that runs it ends ERROR. After the task id, commit, base branch, and protected-branch checks, the verify step writes this sentence to the job summary and exits 3:
+`.github/actions/sdf-verify` is deprecated. A job that runs it ends ERROR. Its first step writes this sentence to the job summary and exits 3. It does not check out a repository, build `sdf`, or run `runner-setup.sh`, so it does not stop Docker or change sysctl:
 
 `sdf verify no longer runs the task exam; this action is deprecated (see docs/action.md)`
 
@@ -12,7 +12,7 @@
 
 The script does not call `sdf verify`. Inputs remain so an existing workflow still parses. `go-mod-cache` is unused.
 
-A workflow that still references the action parses, and its job fails at the verify step with the sentence above:
+A workflow that still references the action parses, and its job fails immediately with the sentence above:
 
 ```yaml
 jobs:
