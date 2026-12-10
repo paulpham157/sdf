@@ -76,7 +76,11 @@ func TestTaskDeclareAndShow(t *testing.T) {
 	if out.code != 0 || out.stderr != "" {
 		t.Fatalf("%d %q %q", out.code, out.stdout, out.stderr)
 	}
-	repoFile := filepath.Join(repo, ".sdf", "tasks", "add-widget.json")
+	repoShown, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repoFile := filepath.Join(repoShown, ".sdf", "tasks", "add-widget.json")
 	dataFile := filepath.Join(data, "sdf", "tasks", "add-widget.json")
 	b, err := os.ReadFile(repoFile)
 	if err != nil {
