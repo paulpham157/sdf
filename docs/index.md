@@ -53,7 +53,7 @@ The full install notes, feature list, and command reference live in the
 
 ## How it works
 
-[![Overall architecture: coding agents export OTLP to sdf serve, which redacts content by default and writes local SQLite; the UI and sdf summary / sdf decision read that store. Optional task declare, sdf verify, the ledger, and the GitHub Action sit beside collection. The Action invokes verify and does not open a ledger.](diagrams/01-architecture.png)](diagrams/01-architecture.png)
+[![Overall architecture: coding agents export OTLP to sdf serve, which redacts content by default and writes local SQLite; the UI and sdf summary / sdf decision read that store. Optional task declare, sdf verify, the ledger, and the GitHub Action sit beside collection. sdf verify checks the working tree and does not open a ledger. This repository does not run the Action.](diagrams/01-architecture.png)](diagrams/01-architecture.png)
 
 Source: [01-architecture.tldr](diagrams/01-architecture.tldr) (open in [tldraw](https://www.tldraw.com); the official file extension is `.tldr`).
 
@@ -62,7 +62,7 @@ summaries and outcomes, and (by default) drops prompt and tool text
 before the row is written. Decisions are recorded separately; the
 summary does not infer them from telemetry. Task declaration, verify,
 and the ledger are optional and sit beside collection, not in its path.
-The GitHub Action runs `sdf verify`; it does not open a ledger today.
+`sdf verify` checks the working tree. It does not open a ledger. The repository workflow that ran the task exam is removed.
 
 ## Documentation
 
@@ -73,12 +73,12 @@ The GitHub Action runs `sdf verify`; it does not open a ledger today.
 | [Summary](summary.md) | How a session is summarized, and how cost is computed |
 | [Outcomes](outcomes.md) | Linking a session to a commit or pull request, decision records, and the local budget |
 | [File permissions](security.md) | Permissions on the SQLite store and ledger files |
-| [Agent skills](skills/README.md) | The `sdf-decisions` skill (record choices with `sdf decision`, `scripts/brief` at session start, `scripts/check` before a push, merge, release, deploy, or architecture change) and the `sdf-task` skill (the task is `$SDF_TASK`, criteria run with `sdf verify`, do not edit `.sdf/tasks` or designated files; the prompt is unproven) |
+| [Agent skills](skills/README.md) | The `sdf-decisions` skill (record choices with `sdf decision`, `scripts/brief` at session start, `scripts/check` before a push, merge, release, deploy, or architecture change) and the `sdf-task` skill (the task is `$SDF_TASK`, do not edit `.sdf/tasks` or designated files; `sdf verify` checks the working tree; the prompt is unproven) |
 | [Check the summary](check.md) | `sdf check` and its cases |
 | [Ledger](ledger.md) | The hash-chained ledger, its encoding, `sdf audit verify` and `sdf audit head`, and what it does not protect against |
 | [Tasks](tasks.md) | `sdf task declare` and `sdf task show`: a task's acceptance criteria, hashed before an agent runs |
-| [Verify](verify.md) | `sdf verify`: run a declared task's checks against a commit, with evidence and a verdict |
-| [GitHub Action](action.md) | The `sdf verify` GitHub Action, and its threat model |
+| [Verify](verify.md) | `sdf verify`: warn on the working tree when a decision is missing or inactive, or a changed Go file's tests stay green |
+| [GitHub Action](action.md) | The old task-exam action. The repository workflow that called it is removed |
 | [Decision categories](design/decision-category.md) | Optional `category` (unset is SQL `NULL`, displayed as `implementation`) and `decided_by` as a team member's GitHub login. A login is a locked brief constraint, the same as legacy `user`, unless it was taken from the OS username. The exact word `agent` is not |
 | [Storage concurrency](design/storage-concurrency.md) | Measured options for many agents on one SQLite file: one writer, SQLite tuning, Postgres, and other embedded engines. The harness is `bench/concurrency`. The collector is unchanged |
 | [Architecture decisions](adr/README.md) | Records of choices about the project. The first one, still proposed, recommends keeping tldraw for the documentation diagrams |

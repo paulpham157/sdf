@@ -1,5 +1,6 @@
-# Example use of .github/actions/sdf-verify on this repository's own pull requests.
-# To enable it, copy this file to .github/workflows/sdf-verify.yml.
+# The CLI rejects `sdf verify SHA --task`. Copying this file to
+# .github/workflows/sdf-verify.yml does not restore that exam. The repository
+# workflow is removed. See docs/verify.md and docs/action.md.
 #
 # It runs only when a pull request has a label sdf-task:<id> naming a task
 # declared in .sdf/tasks on the base branch. Without that label the job is

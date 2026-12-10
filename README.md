@@ -55,8 +55,7 @@ no API key or network connection.
   every agent, unless you opt in with `--store-content`
 - Optional git hooks, commit and pull-request outcomes, and a local
   spend budget
-- Optional hash-chained ledger, `sdf task declare` / `sdf verify`, and a
-  fork-safe GitHub Action
+- Optional hash-chained ledger and `sdf task declare`. `sdf verify` checks the working tree.
 
 ## Quickstart
 
@@ -171,7 +170,7 @@ the rubric, and the A/B table are in
 | `--otlp-token` / `--otlp-token-file`, or `SDF_OTLP_TOKEN` / `SDF_OTLP_TOKEN_FILE` | Optional bearer token on OTLP writes. Unset leaves the receiver open |
 | `--prices bundled\|PATH` | Price table for computed cost (default: the refresh cache, then the bundled table) |
 | `--repo`, `--github`, `--budget` | Git checkout, GitHub outcome lookup, and a local budget file |
-| `--ledger` / `$SDF_LEDGER` | Opt-in hash-chained ledger for `sdf task` and `sdf verify`. `sdf audit` also reads `$SDF_LEDGER`, else a default under `$XDG_DATA_HOME/sdf` or `~/.local/share/sdf` |
+| `--ledger` / `$SDF_LEDGER` | Opt-in hash-chained ledger for `sdf task`. `sdf verify` does not open it. `sdf audit` also reads `$SDF_LEDGER`, else a default under `$XDG_DATA_HOME/sdf` or `~/.local/share/sdf` |
 | `SDF_PRICE_CACHE` / `sdf prices refresh --out` | `SDF_PRICE_CACHE` is the cache directory; `--out` is the output file |
 
 `sdf prices refresh` does not change the table bundled in the binary. It
@@ -191,7 +190,7 @@ A database written by an older sdf can still hold content until you run
 
 ## How it works
 
-[![Overall architecture: coding agents export OTLP to sdf serve, which redacts content by default and writes local SQLite; the UI and sdf summary / sdf decision read that store. Optional task declare, sdf verify, the ledger, and the GitHub Action sit beside collection. The Action invokes verify and does not open a ledger.](docs/diagrams/01-architecture.png)](docs/diagrams/01-architecture.png)
+[![Overall architecture: coding agents export OTLP to sdf serve, which redacts content by default and writes local SQLite; the UI and sdf summary / sdf decision read that store. Optional task declare, sdf verify, the ledger, and the GitHub Action sit beside collection. sdf verify checks the working tree and does not open a ledger. This repository does not run the Action.](docs/diagrams/01-architecture.png)](docs/diagrams/01-architecture.png)
 
 Source: [01-architecture.tldr](docs/diagrams/01-architecture.tldr) (open in [tldraw](https://www.tldraw.com); the official file extension is `.tldr`).
 
@@ -200,7 +199,7 @@ summaries and outcomes, and (by default) drops prompt and tool text
 before the row is written. Decisions are recorded separately; the
 summary does not infer them from telemetry. Task declaration, verify,
 and the ledger are optional and sit beside collection, not in its path.
-The GitHub Action runs `sdf verify`; it does not open a ledger today.
+`sdf verify` checks the working tree and does not open a ledger. The repository workflow that ran the task exam is removed.
 
 ## Documentation
 
@@ -213,12 +212,12 @@ The GitHub Action runs `sdf verify`; it does not open a ledger today.
 | [docs/design/decision-category.md](docs/design/decision-category.md) | Optional `category` (unset is SQL `NULL`, displayed as `implementation`) and `decided_by` as a team member's GitHub login. A login is a locked brief constraint, the same as legacy `user`, unless it was taken from the OS username. The exact word `agent` is not |
 | [docs/adr/README.md](docs/adr/README.md) | Architecture decision records for the project. [ADR 0001](docs/adr/0001-diagram-tool-excalidraw-vs-tldraw.md) proposes keeping tldraw for the documentation diagrams |
 | [docs/security.md](docs/security.md) | Permissions on the SQLite store and ledger files |
-| [skills/README.md](skills/README.md) | The `sdf-decisions` skill (record choices with `sdf decision`, `scripts/brief` or `sdf decision brief` at session start, `scripts/check` or `sdf decision check` before a push, merge, release, deploy, or architecture change) and the `sdf-task` skill (the task is `$SDF_TASK`, criteria run with `sdf verify`, do not edit `.sdf/tasks` or designated files; the prompt is unproven) |
+| [skills/README.md](skills/README.md) | The `sdf-decisions` skill (record choices with `sdf decision`, `scripts/brief` or `sdf decision brief` at session start, `scripts/check` or `sdf decision check` before a push, merge, release, deploy, or architecture change) and the `sdf-task` skill (the task is `$SDF_TASK`, do not edit `.sdf/tasks` or designated files; `sdf verify` checks the working tree; the prompt is unproven) |
 | [docs/check.md](docs/check.md) | `sdf check` and its cases |
 | [docs/ledger.md](docs/ledger.md) | The hash-chained ledger, its encoding, `sdf audit verify` and `sdf audit head`, and what it does not protect against |
 | [docs/tasks.md](docs/tasks.md) | `sdf task declare` and `sdf task show`: a task's acceptance criteria, hashed before an agent runs |
-| [docs/verify.md](docs/verify.md) | `sdf verify`: run a declared task's checks against a commit, with evidence and a verdict |
-| [docs/action.md](docs/action.md) | The `sdf verify` GitHub Action, and its threat model |
+| [docs/verify.md](docs/verify.md) | `sdf verify`: warn on the working tree when a decision is missing or inactive, or a changed Go file's tests stay green |
+| [docs/action.md](docs/action.md) | The old task-exam action. The repository workflow that called it is removed |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Agent guidance, building from source, the command list, and pull-request and post-merge checks |
 
 Design tokens, known gaps, session-boundary research, and diagram

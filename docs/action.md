@@ -1,7 +1,9 @@
 # The sdf verify GitHub Action
 
-`.github/actions/sdf-verify` runs [`sdf verify`](verify.md) on a pull
-request's head commit and fails the job unless the verdict is PASS.
+The `sdf verify` command no longer runs this exam, and `.github/workflows/sdf-verify.yml` is removed. A required status check still named `sdf verify` is a repository setting to drop, not the meaning of the command. The action script below still calls `sdf verify SHA --task`, which the CLI rejects, so a job that runs it ends ERROR.
+
+`.github/actions/sdf-verify` used to run the task exam on a pull
+request's head commit and fail the job unless the verdict was PASS.
 
 [![The sdf-verify GitHub Action: build the verifier from the action's source, prepare the runner, check out the pull request head, run sdf verify against the protected base task, upload the verdict, and fail the job unless PASS.](diagrams/07-github-action-verify.png)](diagrams/07-github-action-verify.png)
 
