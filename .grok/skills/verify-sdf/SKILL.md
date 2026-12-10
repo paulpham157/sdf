@@ -60,7 +60,7 @@ Working-tree trust uses a second helper. It builds nothing. It writes the same e
 
 `<feature>` is one of `trust-missing`, `trust-inactive`, `trust-red`, `trust-green`, `trust-unscored-text`, `trust-unscored-compile`, `trust-reject-old`. The script uses a temp git module and a temp `--db`. It does not open `~/.sdf` or the repository's database.
 
-The in-repo check `go run ./cmd/sdf verify --decision nosuch` runs only when `git status --short` is empty. That command scores the checkout it is run in.
+Do not point the drive at the sdf checkout. Use the temp module the script builds.
 
 Read `features/README.md` and the feature file before driving. Drive the feature the file names. Do not call a Go test and call that the proof.
 

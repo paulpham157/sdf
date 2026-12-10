@@ -643,3 +643,24 @@ func procChildren(pid int) []int {
 	}
 	return out
 }
+
+func TestVerifyDoesNotScoreItsOwnDatabaseSidecars(t *testing.T) {
+	repo, _ := trustModule(t, 0)
+	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("*.sqlite\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "ignore db")
+	db := filepath.Join(repo, "sdf-telemetry.sqlite")
+	if out := run(t, "decision", "add", "--db", db, "--id", "live", "--statement", "live", "--status", "decision", "--decided-by", "ada"); out.code != 0 {
+		t.Fatalf("add: %d %s", out.code, out.stderr)
+	}
+	if status := gitIn(t, repo, "status", "--short"); status != "" {
+		t.Fatalf("tree is not clean before verify: %q", status)
+	}
+	t.Chdir(repo)
+	got := run(t, "verify", "--decision", "live")
+	if got.code != 0 || got.stdout != "decision: active\n" {
+		t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+	}
+}

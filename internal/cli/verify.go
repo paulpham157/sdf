@@ -102,16 +102,8 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 		dbPath = "sdf-telemetry.sqlite"
 	}
 
-	line := "missing"
-	if sawDecision {
-		var err error
-		line, err = decisionLine(dbPath, id)
-		if err != nil {
-			fmt.Fprintf(stderr, "%s: %s\n", prefix, displayErr(err))
-			return 1
-		}
-	}
-
+	// List the changed paths before the decision store is opened: opening it
+	// can create -wal and -shm files that would otherwise be listed too.
 	root, err := gitRoot()
 	if err != nil {
 		fmt.Fprintf(stderr, "%s: %s\n", prefix, displayErr(err))
@@ -121,6 +113,16 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintf(stderr, "%s: %s\n", prefix, displayErr(err))
 		return 1
+	}
+
+	line := "missing"
+	if sawDecision {
+		var err error
+		line, err = decisionLine(dbPath, id)
+		if err != nil {
+			fmt.Fprintf(stderr, "%s: %s\n", prefix, displayErr(err))
+			return 1
+		}
 	}
 
 	tmp, err := os.MkdirTemp("", "sdf-verify-")
