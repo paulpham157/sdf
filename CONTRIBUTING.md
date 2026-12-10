@@ -260,6 +260,9 @@ check decisions. Record user-visible changes in `CHANGELOG.md` under
 | [GLOSSARY.md](GLOSSARY.md) | Shared domain terms (agents, hook export, session open, stop reminder) |
 | [dev-docs/research/session-boundary.md](dev-docs/research/session-boundary.md) | How each agent marks session open and close |
 | [dev-docs/research/user-prompt-extraction.md](dev-docs/research/user-prompt-extraction.md) | How to separate user-typed prompt text from harness text. Local transcript shapes were checked live on 2026-11-27 (Linux, non-interactive); some rows remain needs verification. The experimental filter is `internal/promptextract`. |
+| [dev-docs/research/expect-fail-415.md](dev-docs/research/expect-fail-415.md) | Ticket 415: `sdf task declare` accepts a task whose criterion already passes at the base. Observed on `e44b91c`, flag not implemented. |
+| [dev-docs/research/lite-client-275.md](dev-docs/research/lite-client-275.md) | Tickets 275 and 277: a lite client on the user machine, one shared server for many people. Four gaps before any code. |
+| [dev-docs/research/recall-trial-284.md](dev-docs/research/recall-trial-284.md) | Ticket 284: a local recall export without log bodies. The judge must abstain. |
 | [dev-docs/diagrams.md](dev-docs/diagrams.md) | How to open, edit, and render the documentation diagrams. Figures are moving to Excalidraw with `make diagrams`; remaining `.tldr` pairs stay until converted. PNGs stay in `docs/diagrams/` because the user guides embed them. |
 | [docs/adr/README.md](docs/adr/README.md) | Architecture decision records. [ADR 0002](docs/adr/0002-diagram-tool-excalidraw-ci.md) moves docs figures to Excalidraw with CI render (supersedes [ADR 0001](docs/adr/0001-diagram-tool-excalidraw-vs-tldraw.md)). |
 
