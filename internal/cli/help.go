@@ -29,7 +29,7 @@ var commands = []command{
 	{"decision", "Record, link, list, or retract decisions (" + strings.Join(decisionSubcommands(), ", ") + ")"},
 	{"audit", "Verify the hash-chained ledger, or print its head"},
 	{"task", "Declare a task's acceptance checks, or show a declared task"},
-	{"verify", "Run a declared task's checks against a commit and print the verdict"},
+	{"verify", "Warn when the working tree lacks an active decision or a test that fails without the change"},
 	{"redact", "Drop stored prompt, response, tool, and error text from a database"},
 	{"hook", "On agent stop, remind once per session to record an unrecorded decision"},
 	{"version", "Print the version, commit, build date, Go version, and platform"},

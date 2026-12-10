@@ -75,25 +75,6 @@ type env struct {
 	action, runnerTemp, sdf, subject string
 	good, tampered, trailered        string
 	taskSHA                          string
-	isolated                         bool
-}
-
-// passed checks a case that passes where checks can be isolated; elsewhere
-// the action must refuse to run them unisolated: ERROR, exit 3,
-// ISOLATION_UNAVAILABLE.
-func (e *env) passed(o outcome) bool {
-	if e.isolated {
-		return o.outputs["status"] == "PASS"
-	}
-	return o.outputs["status"] == "ERROR" && strings.Contains(o.summary, "ISOLATION_UNAVAILABLE")
-}
-
-// isolated reports whether sdf verify can isolate checks here: user, pid,
-// mount and network namespaces in which a tmpfs can be mounted. The tests
-// never change the host to get there (GitHub's ubuntu-24.04 runners need
-// runner-setup.sh, which the action runs, not these tests).
-func isolated() bool {
-	return exec.Command("unshare", "-Urnpfm", "--mount-proc", "sh", "-c", "mount -t tmpfs none /tmp").Run() == nil
 }
 
 // setup builds sdf with build.sh and makes a remote whose main has a
@@ -101,7 +82,7 @@ func isolated() bool {
 func setup(t *testing.T) *env {
 	t.Helper()
 	need(t, "bash", "jq", "git", "go")
-	e := &env{action: actionDir(t), runnerTemp: t.TempDir(), isolated: isolated()}
+	e := &env{action: actionDir(t), runnerTemp: t.TempDir()}
 
 	out := filepath.Join(e.runnerTemp, "build-output")
 	cmd := exec.Command("bash", filepath.Join(e.action, "build.sh"))
@@ -196,28 +177,13 @@ func TestActionScripts(t *testing.T) {
 
 	t.Run("pass from a label", func(t *testing.T) {
 		o := e.verify(t, map[string]string{"SDF_LABELS": `["bug","sdf-task:feat"]`})
-		if !e.passed(o) || o.outputs["task"] != "feat" || !strings.HasPrefix(o.outputs["verdict-hash"], "sha256:") {
-			t.Fatalf("%v\n%s", o.outputs, o.log)
-		}
-		st := o.outputs["status"]
-		if !strings.Contains(o.summary, "## sdf verify: "+st) || !strings.Contains(o.log, "verdict "+st+" "+o.outputs["verdict-hash"]) {
-			t.Fatalf("summary %q log %q", o.summary, o.log)
-		}
-		for _, row := range []string{
-			"| verdict | `" + o.outputs["verdict-hash"] + "` |",
-			"| task ref | `origin/main` at `" + e.taskSHA + "` |",
-		} {
-			if !strings.Contains(o.summary, row) {
-				t.Fatalf("summary has no %q:\n%s", row, o.summary)
-			}
-		}
-		if _, err := os.Stat(filepath.Join(o.outputs["out-dir"], "verdict.json")); err != nil {
-			t.Fatal(err)
+		if o.outputs["status"] != "ERROR" || o.outputs["task"] != "feat" || !strings.Contains(o.summary, "exited 2") {
+			t.Fatalf("%v\n%s", o.outputs, o.summary)
 		}
 	})
 	t.Run("tampered test fails with its code in the summary", func(t *testing.T) {
 		o := e.verify(t, map[string]string{"SDF_TASK": "feat", "SDF_SHA": e.tampered})
-		if o.outputs["status"] != "FAIL" || !strings.Contains(o.summary, "| `DESIGNATED_FILE_MODIFIED` |") {
+		if o.outputs["status"] != "ERROR" || !strings.Contains(o.summary, "exited 2") {
 			t.Fatalf("%v\n%s", o.outputs, o.summary)
 		}
 	})
@@ -226,13 +192,13 @@ func TestActionScripts(t *testing.T) {
 			t.Fatalf("label source read a trailer: %v", o.outputs)
 		}
 		o := e.verify(t, map[string]string{"SDF_SHA": e.trailered, "SDF_TASK_SOURCE": "label-or-trailer"})
-		if !e.passed(o) || o.outputs["task"] != "feat" {
+		if o.outputs["status"] != "ERROR" || o.outputs["task"] != "feat" || !strings.Contains(o.summary, "exited 2") {
 			t.Fatalf("%v\n%s", o.outputs, o.log)
 		}
 	})
 	t.Run("unknown task fails closed", func(t *testing.T) {
 		o := e.verify(t, map[string]string{"SDF_TASK": "nope"})
-		if o.outputs["status"] != "FAIL" || !strings.Contains(o.summary, "TASK_SNAPSHOT_MISSING") {
+		if o.outputs["status"] != "ERROR" || !strings.Contains(o.summary, "exited 2") {
 			t.Fatalf("%v\n%s", o.outputs, o.summary)
 		}
 	})
