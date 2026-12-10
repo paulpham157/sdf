@@ -1,6 +1,6 @@
 ---
 name: verify-sdf
-description: "Drive the sdf CLI the way a user does and keep the proof. Use for sdf init grok internal spans, other sdf init checks, or any time a change must be shown on the built binary rather than a unit test."
+description: "Drive the sdf CLI the way a user does and keep the proof. Use for sdf init grok internal spans, sdf verify on the working tree, or any time a change must be shown on the built binary rather than a unit test."
 ---
 
 # Verify sdf
@@ -36,6 +36,12 @@ test -x "$VERIFY_SDF_BIN"
 
 Both must succeed. `init --help` prints `grok` in the usage line. If the binary is missing, repeat Launch. Do not point `VERIFY_SDF_BIN` at a binary this run did not build.
 
+Before a working-tree trust drive, this also has to succeed:
+
+```bash
+"$VERIFY_SDF_BIN" verify --help | grep -F -- --decision
+```
+
 ## Drive
 
 The drive is `.grok/skills/verify-sdf/scripts/drive-init-grok.sh`. It is one shot per feature. Each shot uses its own temp directory for `HOME` and `GROK_HOME`, unsets `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` and `GROK_INTERNAL_OTLP_HEADERS`, and writes stdout, stderr, the sdf exit code, and `result.txt` under `$VERIFY_SDF_EVIDENCE/<feature>/`.
@@ -45,6 +51,14 @@ The drive is `.grok/skills/verify-sdf/scripts/drive-init-grok.sh`. It is one sho
 ```
 
 `<feature>` is one of `loopback-print`, `non-loopback-warning`, `check-unset`, `write-omits-variables`. The script exits 0 only when that feature's observable checks pass. `check-unset` does not fail because the receiver probe exited 1.
+
+Working-tree trust uses a second helper. It builds nothing. It writes the same evidence files under `$VERIFY_SDF_EVIDENCE/<feature>/`, plus `tree.txt` when it edits a fixture file.
+
+```bash
+.grok/skills/verify-sdf/scripts/drive-verify-trust.sh <feature>
+```
+
+`<feature>` is one of `trust-missing`, `trust-inactive`, `trust-red`, `trust-green`, `trust-unscored-text`, `trust-unscored-compile`, `trust-reject-old`. The script uses a temp git module and a temp `--db`. It does not open `~/.sdf` or the repository's database.
 
 Read `features/README.md` and the feature file before driving. Drive the feature the file names. Do not call a Go test and call that the proof.
 
@@ -75,4 +89,4 @@ Leave `stdout.txt`, `stderr.txt`, `exit-code.txt`, `command.txt`, and `result.tx
 
 ## Helpers
 
-`.grok/skills/verify-sdf/scripts/drive-init-grok.sh` is the only helper. Invoke it with `VERIFY_SDF_BIN` and `VERIFY_SDF_EVIDENCE` set, as in Drive.
+`.grok/skills/verify-sdf/scripts/drive-init-grok.sh` drives `sdf init grok`. `.grok/skills/verify-sdf/scripts/drive-verify-trust.sh` drives `sdf verify`. Invoke either with `VERIFY_SDF_BIN` and `VERIFY_SDF_EVIDENCE` set, as in Drive.

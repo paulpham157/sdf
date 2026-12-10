@@ -1,6 +1,6 @@
-# sdf init grok verification map
+# sdf CLI verification map
 
-This directory is the maintained source for verifying `sdf init grok` internal spans on the built binary. Read this index, then use the matching feature file.
+This directory is the maintained source for verifying `sdf init grok` internal spans and `sdf verify` on the working tree, on the built binary. Read this index, then use the matching feature file.
 
 ## Baseline preconditions
 
@@ -12,7 +12,7 @@ This directory is the maintained source for verifying `sdf init grok` internal s
 
 ## Driving conventions
 
-- Start from the baseline. One feature per `drive-init-grok.sh` invocation.
+- Start from the baseline. One feature per `drive-init-grok.sh` or `drive-verify-trust.sh` invocation. Working-tree trust does not use the init `HOME`.
 - Treat the lines in each feature file as literal.
 - Record `command.txt`, `stdout.txt`, `stderr.txt`, `exit-code.txt`, and `result.txt`.
 - Do not delete those files during cleanup.
@@ -33,3 +33,4 @@ Each feature file has an H1, one paragraph, then four H2 sections: `Sub-features
 - [Non-loopback warning](./non-loopback-warning.md) prints the identity warning and that host's traces URL.
 - [Check unset](./check-unset.md) reports both halves false and does not print a header value.
 - [Write omits variables](./write-omits-variables.md) prints the lines and leaves both written files free of the variable names.
+- [Working tree trust](./working-tree-trust.md) runs `sdf verify --decision` in a temp module and checks the decision line, the trust line, the exit code, and that the fixture file is unchanged.
