@@ -7,30 +7,30 @@ sdf verify --decision use-sqlite
 sdf verify --decision use-sqlite --db /path/to/sdf-telemetry.sqlite
 ```
 
-`--decision` is required for an active result. The store is the one `sdf decision` already uses: `sdf-telemetry.sqlite` in the current directory, or `--db PATH`. The read does not create that file and does not start the daemon.
+`--decision` is required for an active result. The store is the one `sdf decision` already uses: `sdf-telemetry.sqlite` in the current directory, or `--db PATH`. That path is relative to the directory you ran the command from. The read does not create the file and does not start the daemon.
 
 ## What it prints
 
-Stdout is one decision line, then one trust line per changed path. Paths are relative to the repository and sorted.
+Stdout is one decision line, then one trust line per changed path. Paths are relative to the repository root, use forward slashes, and are sorted. Running from a subdirectory reports the same paths. A path is printed with Go quoting when it contains a control character or the text `: `.
 
 | Line | Meaning |
 | --- | --- |
 | `decision: active` | The id is a stored decision whose status is `decision` and whose effective status is `active`. |
 | `decision: missing` | The flag was omitted, or the id is not stored. |
 | `decision: inactive` | The id is stored, and it is a hypothesis, retracted, or superseded. |
-| `trust: <path>: red` | Removing the changed lines in that production Go file made `go test` of its package exit non-zero. |
-| `trust: <path>: green` | Those tests still exited 0. |
-| `trust: <path>: unscored` | The path is not a production Go file, or the fault did not compile. |
+| `trust: <path>: red` | The package tests passed, and a test failed after the fault. |
+| `trust: <path>: green` | Those tests still exited 0 after the fault. |
+| `trust: <path>: unscored` | The path is not a production Go file, is a symlink, resolves outside the repository, or the run did not yield a test result. |
 
 A hypothesis is inactive even when its effective status is active. Approve and deny logs are not decisions. The command does not compare the diff to the decision sentence.
 
-Changed paths are the diff against `HEAD`, including staged and unstaged edits, plus untracked files. Each production `.go` file is faulted alone: the added lines are removed, the package tests run, and the file is restored before the next file and when the command fails. A package with no test files is green when that fault compiles and `go test` exits 0.
+Changed paths are the diff against `HEAD`, including staged and unstaged edits, plus untracked files. Working files are never modified; scoring uses a temporary overlay. A tracked production `.go` file is faulted by removing the added lines. A new file is faulted by removing the whole file, leaving its package clause. The package must already pass; if it does not, the path is unscored. A tracked edit that only deletes lines is unscored. Symlinks and paths that resolve outside the repository root are unscored and are not read. A package with no test files is green when the fault still lets `go test` exit 0.
 
 ## Exit code
 
 Exit 0 only when the decision line is `decision: active` and no trust line is `green`. Unscored paths do not fail the command. A tree with no scored file can still exit 0 when the decision is active.
 
-Exit 1 when the decision is missing or inactive, or any trust line is `green`.
+Exit 1 when the decision is missing or inactive, any trust line is `green`, or the command is interrupted (`sdf verify: interrupted` on stderr).
 
 Exit 2 is a usage error. `sdf verify SHA --task ID` is rejected. The message says the command checks the working tree and names `--decision`. The task runner is not called.
 

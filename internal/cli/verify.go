@@ -2,15 +2,22 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/paulpham157/sdf/internal/decision"
 	"github.com/paulpham157/sdf/internal/store"
@@ -20,24 +27,40 @@ const verifyUsage = `usage: sdf verify --decision ID [--db PATH]
 
 Checks the working tree. --decision is a decision id in the same store
 sdf decision reads. The default database is sdf-telemetry.sqlite in the
-current directory. Pass --db PATH for another file. The read does not
-create the file and does not start the daemon.
+current directory. Pass --db PATH for another file. That path is relative
+to the current directory. The read does not create the file and does not
+start the daemon.
 
 Prints decision: active, decision: missing, or decision: inactive, then
-one trust line per changed path. A production Go file is red when the
-package tests fail after the changed lines are removed, green when those
-tests exit 0, and unscored when that fault does not compile. Other
-changed paths are unscored.
+one trust line per changed path. Paths are relative to the repository
+root and are the same from any subdirectory. A path is Go-quoted when it
+contains a control character or ": ".
+
+A production Go file is scored through a temporary overlay. Working files
+are not modified. A tracked file is faulted by removing added lines. A
+new file is faulted by removing the whole file, leaving its package
+clause. The package must pass before that fault. Red means a test then
+failed. Green means the tests still exited 0. Unscored means the path is
+not a production Go file, is a symlink, resolves outside the repository,
+adds no lines, the package already failed, or the fault did not yield a
+test result.
 
 Exit 0 when the decision is active and no trust line is green. Exit 1
-otherwise. Exit 2 is a usage error. This command does not run git push
-and does not change git hooks.
+otherwise, including when the command is interrupted. Exit 2 is a usage
+error. This command does not run git push and does not change git hooks.
 
 sdf verify SHA --task ID is rejected. That form no longer runs a task.
 `
 
+// goTestWaitDelay bounds how long a go test process may hold its pipes
+// after the run context is canceled.
+const goTestWaitDelay = 2 * time.Second
+
 func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	const prefix = "sdf verify"
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
 	var id, dbPath string
 	dbSet := false
 	sawDecision := false
@@ -89,19 +112,49 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	paths, err := changedPaths()
+	root, err := gitRoot()
 	if err != nil {
 		fmt.Fprintf(stderr, "%s: %s\n", prefix, displayErr(err))
 		return 1
 	}
+	paths, err := changedPaths(root)
+	if err != nil {
+		fmt.Fprintf(stderr, "%s: %s\n", prefix, displayErr(err))
+		return 1
+	}
+
+	tmp, err := os.MkdirTemp("", "sdf-verify-")
+	if err != nil {
+		fmt.Fprintf(stderr, "%s: %s\n", prefix, displayErr(err))
+		return 1
+	}
+	defer os.RemoveAll(tmp)
+
 	fmt.Fprintf(stdout, "decision: %s\n", line)
+	if ctx.Err() != nil {
+		fmt.Fprintf(stderr, "%s: interrupted\n", prefix)
+		return 1
+	}
 	exit := 0
 	if line != "active" {
 		exit = 1
 	}
+	baseline := map[string]bool{}
 	for _, path := range paths {
-		trust := scorePath(path)
-		fmt.Fprintf(stdout, "trust: %s: %s\n", path, trust)
+		if ctx.Err() != nil {
+			fmt.Fprintf(stderr, "%s: interrupted\n", prefix)
+			return 1
+		}
+		trust, interrupted, err := scorePath(ctx, root, tmp, baseline, path)
+		if interrupted || ctx.Err() != nil {
+			fmt.Fprintf(stderr, "%s: interrupted\n", prefix)
+			return 1
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "%s: %s\n", prefix, displayErr(err))
+			return 1
+		}
+		fmt.Fprintf(stdout, "trust: %s: %s\n", formatTrustPath(path), trust)
 		if trust == "green" {
 			exit = 1
 		}
@@ -154,10 +207,23 @@ func decisionLine(dbPath, id string) (string, error) {
 	return "missing", nil
 }
 
-func changedPaths() ([]string, error) {
-	if _, err := worktreeGit("rev-parse", "--is-inside-work-tree"); err != nil {
-		return nil, errors.New("not a git work tree")
+func gitRoot() (string, error) {
+	out, err := gitCmd("", "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", errors.New("not a git work tree")
 	}
+	root := strings.TrimSpace(string(out))
+	if root == "" {
+		return "", errors.New("not a git work tree")
+	}
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Clean(resolved), nil
+}
+
+func changedPaths(root string) ([]string, error) {
 	seen := map[string]bool{}
 	var paths []string
 	add := func(list []string) {
@@ -170,14 +236,12 @@ func changedPaths() ([]string, error) {
 			paths = append(paths, p)
 		}
 	}
-	if _, err := worktreeGit("rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
-		out, err := worktreeGit("diff", "-z", "--name-only", "HEAD")
-		if err != nil {
-			return nil, err
-		}
-		add(splitNUL(out))
+	out, err := gitCmd(root, "diff", "-z", "--name-only", "--no-renames", "HEAD")
+	if err != nil {
+		return nil, err
 	}
-	out, err := worktreeGit("ls-files", "-z", "--others", "--exclude-standard")
+	add(splitNUL(out))
+	out, err = gitCmd(root, "ls-files", "-z", "--others", "--exclude-standard")
 	if err != nil {
 		return nil, err
 	}
@@ -186,8 +250,14 @@ func changedPaths() ([]string, error) {
 	return paths, nil
 }
 
-func worktreeGit(args ...string) ([]byte, error) {
-	cmd := exec.Command("git", args...)
+func gitCmd(root string, args ...string) ([]byte, error) {
+	argv := make([]string, 0, len(args)+2)
+	if root != "" {
+		argv = append(argv, "-C", root)
+	}
+	argv = append(argv, args...)
+	cmd := exec.Command("git", argv...)
+	cmd.Env = withLCAllC(os.Environ())
 	out, err := cmd.Output()
 	if err != nil {
 		var ee *exec.ExitError
@@ -197,6 +267,17 @@ func worktreeGit(args ...string) ([]byte, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+func withLCAllC(env []string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, e := range env {
+		if strings.HasPrefix(e, "LC_ALL=") {
+			continue
+		}
+		out = append(out, e)
+	}
+	return append(out, "LC_ALL=C")
 }
 
 func splitNUL(b []byte) []string {
@@ -213,113 +294,315 @@ func splitNUL(b []byte) []string {
 	return out
 }
 
-func scorePath(path string) string {
-	if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-		return "unscored"
+// formatTrustPath quotes a path when Go quoting would escape it, or when
+// the raw path contains ": " and could be read as another trust field.
+func formatTrustPath(path string) string {
+	quoted := strconv.Quote(path)
+	if quoted != "\""+path+"\"" || strings.Contains(path, ": ") {
+		return quoted
 	}
-	info, err := os.Stat(path)
+	return path
+}
+
+func scorePath(ctx context.Context, root, tmp string, baseline map[string]bool, rel string) (string, bool, error) {
+	if !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") {
+		return "unscored", false, nil
+	}
+	cleaned, ok := safeRel(rel)
+	if !ok {
+		return "unscored", false, nil
+	}
+	abs := filepath.Join(root, cleaned)
+	info, err := os.Lstat(abs)
 	if err != nil || !info.Mode().IsRegular() {
-		return "unscored"
+		return "unscored", false, nil
 	}
-	orig, err := os.ReadFile(path)
-	if err != nil {
-		return "unscored"
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil || !withinRoot(root, resolved) {
+		return "unscored", false, nil
 	}
-	drop, skip := linesToDrop(path)
-	if skip {
-		return "unscored"
+	parent, err := filepath.EvalSymlinks(filepath.Dir(abs))
+	if err != nil || !withinRoot(root, parent) || !withinRoot(root, filepath.Dir(resolved)) {
+		return "unscored", false, nil
 	}
-	if err := os.WriteFile(path, withoutLines(orig, drop), info.Mode().Perm()); err != nil {
-		return "unscored"
-	}
-	defer func() {
-		_ = os.WriteFile(path, orig, info.Mode().Perm())
-	}()
-	return goTestTrust(filepath.Dir(path))
-}
 
-func linesToDrop(path string) (drop map[int]bool, skip bool) {
-	if !inHEAD(path) {
-		b := mustRead(path)
-		n := bytes.Count(b, []byte("\n"))
-		if len(b) > 0 && !bytes.HasSuffix(b, []byte("\n")) {
-			n++
+	var fault []byte
+	if trackedInHEAD(root, rel) {
+		diff, err := gitCmd(root, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", "HEAD", "--", rel)
+		if err != nil || bytes.Contains(diff, []byte("Binary files")) {
+			return "unscored", false, nil
 		}
-		drop = map[int]bool{}
-		for i := 1; i <= n; i++ {
-			drop[i] = true
+		drop := addedLineNumbers(diff)
+		if len(drop) == 0 {
+			return "unscored", false, nil
 		}
-		return drop, false
+		orig, err := os.ReadFile(resolved)
+		if err != nil {
+			return "unscored", false, nil
+		}
+		fault = withoutLines(orig, drop)
+	} else {
+		fault, ok = packageStub(resolved)
+		if !ok {
+			return "unscored", false, nil
+		}
 	}
-	out, err := worktreeGit("diff", "-U0", "--no-color", "--no-ext-diff", "HEAD", "--", path)
+
+	dir := filepath.Dir(resolved)
+	passed, interrupted := baselinePassed(ctx, baseline, dir)
+	if interrupted {
+		return "", true, nil
+	}
+	if !passed {
+		return "unscored", false, nil
+	}
+	overlay, err := writeOverlay(tmp, resolved, fault)
 	if err != nil {
-		return nil, true
+		return "", false, err
 	}
-	if bytes.Contains(out, []byte("Binary files")) {
-		return nil, true
+	exitOK, out, interrupted := runGoTest(ctx, dir, overlay)
+	if interrupted {
+		return "", true, nil
 	}
-	return addedLineNumbers(out), false
+	if exitOK {
+		return "green", false, nil
+	}
+	if failedTest(out) {
+		return "red", false, nil
+	}
+	return "unscored", false, nil
 }
 
-func mustRead(path string) []byte {
-	b, err := os.ReadFile(path)
+func safeRel(rel string) (string, bool) {
+	if rel == "" || filepath.IsAbs(rel) {
+		return "", false
+	}
+	cleaned := filepath.Clean(filepath.FromSlash(rel))
+	if cleaned == "." || cleaned == "" || filepath.IsAbs(cleaned) {
+		return "", false
+	}
+	if cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return cleaned, true
+}
+
+func withinRoot(root, path string) bool {
+	root = filepath.Clean(root)
+	path = filepath.Clean(path)
+	rel, err := filepath.Rel(root, path)
+	if err != nil || filepath.IsAbs(rel) {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+func trackedInHEAD(root, rel string) bool {
+	_, err := gitCmd(root, "cat-file", "-e", "HEAD:"+filepath.ToSlash(rel))
+	return err == nil
+}
+
+func packageStub(path string) ([]byte, bool) {
+	f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.PackageClauseOnly)
+	if err != nil || f == nil || f.Name == nil || f.Name.Name == "" {
+		return nil, false
+	}
+	return []byte("package " + f.Name.Name + "\n"), true
+}
+
+func baselinePassed(ctx context.Context, cache map[string]bool, dir string) (bool, bool) {
+	if v, ok := cache[dir]; ok {
+		return v, false
+	}
+	if ctx.Err() != nil {
+		return false, true
+	}
+	ok, _, interrupted := runGoTest(ctx, dir, "")
+	if interrupted {
+		return false, true
+	}
+	cache[dir] = ok
+	return ok, false
+}
+
+type goOverlay struct {
+	Replace map[string]string `json:"Replace"`
+}
+
+func writeOverlay(tmp, abs string, content []byte) (string, error) {
+	fault, err := os.CreateTemp(tmp, "fault-")
 	if err != nil {
-		return nil
+		return "", err
 	}
-	return b
+	faultName := fault.Name()
+	_, werr := fault.Write(content)
+	cerr := fault.Close()
+	if err := errors.Join(werr, cerr); err != nil {
+		return "", err
+	}
+	if err := os.Chmod(faultName, 0o600); err != nil {
+		return "", err
+	}
+	body, err := json.Marshal(goOverlay{Replace: map[string]string{abs: faultName}})
+	if err != nil {
+		return "", err
+	}
+	ov, err := os.CreateTemp(tmp, "overlay-")
+	if err != nil {
+		return "", err
+	}
+	ovName := ov.Name()
+	_, werr = ov.Write(body)
+	cerr = ov.Close()
+	if err := errors.Join(werr, cerr); err != nil {
+		return "", err
+	}
+	if err := os.Chmod(ovName, 0o600); err != nil {
+		return "", err
+	}
+	return ovName, nil
 }
 
-func inHEAD(path string) bool {
-	cmd := exec.Command("git", "cat-file", "-e", "HEAD:"+filepath.ToSlash(path))
-	cmd.Stdout, cmd.Stderr = nil, nil
-	return cmd.Run() == nil
+func runGoTest(ctx context.Context, dir, overlay string) (bool, []byte, bool) {
+	args := []string{"test", "-json", "-count=1"}
+	if overlay != "" {
+		args = append(args, "-overlay="+overlay)
+	}
+	args = append(args, ".")
+	cmd := exec.CommandContext(ctx, "go", args...)
+	cmd.Dir = dir
+	prepareGoCmd(cmd)
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		return false, out, true
+	}
+	return err == nil, out, false
 }
 
+func failedTest(out []byte) bool {
+	for _, line := range bytes.Split(out, []byte("\n")) {
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 || line[0] != '{' {
+			continue
+		}
+		var ev struct {
+			Action string `json:"Action"`
+			Test   string `json:"Test"`
+		}
+		if json.Unmarshal(line, &ev) != nil {
+			continue
+		}
+		if ev.Action == "fail" && ev.Test != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// addedLineNumbers returns 1-based new-file line numbers introduced by a
+// unified diff. Header lines are recognized only outside a hunk, so a body
+// line that looks like "+++" or "---" still counts. A missing hunk count
+// means 1, and ",0" means 0.
 func addedLineNumbers(diff []byte) map[int]bool {
 	drop := map[int]bool{}
-	newLine := 0
-	for _, line := range bytes.Split(diff, []byte("\n")) {
-		switch {
-		case bytes.HasPrefix(line, []byte("@@")):
-			newLine = hunkNewStart(string(line))
-		case bytes.HasPrefix(line, []byte("+++")) || bytes.HasPrefix(line, []byte("---")) ||
-			bytes.HasPrefix(line, []byte("diff ")) || bytes.HasPrefix(line, []byte("index ")) ||
-			bytes.HasPrefix(line, []byte("\\")):
+	lines := bytes.Split(diff, []byte("\n"))
+	for i := 0; i < len(lines); {
+		line := lines[i]
+		if !bytes.HasPrefix(line, []byte("@@")) {
+			i++
 			continue
-		case bytes.HasPrefix(line, []byte("+")):
-			if newLine > 0 {
-				drop[newLine] = true
-				newLine++
-			}
-		case bytes.HasPrefix(line, []byte("-")):
+		}
+		newStart, oldN, newN, ok := parseHunk(line)
+		i++
+		if !ok {
 			continue
-		default:
-			if newLine > 0 {
-				newLine++
+		}
+		newLine := newStart
+	hunk:
+		for i < len(lines) && (oldN > 0 || newN > 0) {
+			l := lines[i]
+			if bytes.HasPrefix(l, []byte("\\")) {
+				i++
+				continue
 			}
+			if len(l) == 0 {
+				break
+			}
+			switch l[0] {
+			case '+':
+				if newN == 0 {
+					break hunk
+				}
+				if newLine > 0 {
+					drop[newLine] = true
+				}
+				newLine++
+				newN--
+			case '-':
+				if oldN == 0 {
+					break hunk
+				}
+				oldN--
+			case ' ':
+				if oldN == 0 || newN == 0 {
+					break hunk
+				}
+				oldN--
+				newN--
+				newLine++
+			default:
+				break hunk
+			}
+			i++
 		}
 	}
 	return drop
 }
 
-func hunkNewStart(header string) int {
-	plus := strings.IndexByte(header, '+')
-	if plus < 0 {
-		return 0
+func parseHunk(header []byte) (newStart, oldCount, newCount int, ok bool) {
+	s := string(header)
+	minus := strings.IndexByte(s, '-')
+	plus := strings.IndexByte(s, '+')
+	if minus < 0 || plus < 0 || plus < minus {
+		return 0, 0, 0, false
 	}
-	rest := header[plus+1:]
-	end := 0
-	for end < len(rest) && rest[end] >= '0' && rest[end] <= '9' {
-		end++
+	_, oldCount, ok1 := parseHunkSpan(s[minus+1 : plus])
+	newStart, newCount, ok2 := parseHunkSpan(s[plus+1:])
+	if !ok1 || !ok2 {
+		return 0, 0, 0, false
 	}
-	if end == 0 {
-		return 0
+	return newStart, oldCount, newCount, true
+}
+
+func parseHunkSpan(s string) (start, count int, ok bool) {
+	s = strings.TrimSpace(s)
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
 	}
-	n, err := strconv.Atoi(rest[:end])
+	if i == 0 {
+		return 0, 0, false
+	}
+	start, err := strconv.Atoi(s[:i])
 	if err != nil {
-		return 0
+		return 0, 0, false
 	}
-	return n
+	if i >= len(s) || s[i] != ',' {
+		return start, 1, true
+	}
+	j := i + 1
+	k := j
+	for k < len(s) && s[k] >= '0' && s[k] <= '9' {
+		k++
+	}
+	if k == j {
+		return 0, 0, false
+	}
+	count, err = strconv.Atoi(s[j:k])
+	if err != nil {
+		return 0, 0, false
+	}
+	return start, count, true
 }
 
 func withoutLines(orig []byte, drop map[int]bool) []byte {
@@ -347,24 +630,4 @@ func withoutLines(orig []byte, drop map[int]bool) []byte {
 		out = append(out, nl)
 	}
 	return out
-}
-
-func goTestTrust(dir string) string {
-	if dir == "" || dir == string(filepath.Separator) {
-		dir = "."
-	}
-	cmd := exec.Command("go", "test", "-count=1", ".")
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	if err == nil {
-		return "green"
-	}
-	if bytes.Contains(out, []byte("[build failed]")) {
-		return "unscored"
-	}
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
-		return "red"
-	}
-	return "unscored"
 }

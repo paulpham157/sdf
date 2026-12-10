@@ -1,12 +1,10 @@
-# sdf verify as a composite action. See docs/action.md for the threat model.
+# Deprecated composite action. It always ends ERROR: sdf verify no longer
+# runs the task exam. See docs/action.md.
 #
-# Use it from a workflow triggered by plain `pull_request`, with
-# `permissions: contents: read` and no secrets. Reference it pinned to a full
-# commit of paulpham157/sdf (or, in sdf's own repository, from a checkout of
-# the pull request's base). The verifier is built from this action's own
-# source, never from the pull request.
+# Inputs stay so existing workflows still parse. The verify step checks
+# them, then exits 3. It does not call sdf verify.
 name: sdf verify
-description: Run a declared sdf task's checks against the pull request head, and fail unless the verdict is PASS.
+description: Deprecated. Always ends ERROR because sdf verify no longer runs the task exam.
 
 inputs:
   task:
@@ -54,12 +52,8 @@ inputs:
     default: sdf-verdict
   go-mod-cache:
     description: >-
-      `base` (default) fills a module cache from the protected base commit's
-      go.mod and go.sum, before any pull request code runs, and passes it to
-      sdf verify as --go-mod-cache. Checks have no network, and that cache is
-      bound read-only, so a module the base did not require is not fetched
-      and a pull request cannot write the cache. A go.mod or go.sum that
-      differs from the base still FAILs. `off` leaves the cache empty.
+      Deprecated and unused. The action no longer runs the task exam, so this
+      input is kept for compatibility only. `base` (default) or `off`.
     required: false
     default: base
 
