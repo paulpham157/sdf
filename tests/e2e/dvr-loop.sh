@@ -1,15 +1,13 @@
 #!/bin/bash
-# Declare, Verify, Record scenarios A–K, G2, H (two verifies), I, J, and N.
+# Remaining Declare/Record scenarios: I, J, K, and N.
 #
-# These are the scenarios the team ran by hand (proof-dvr/dvr-loop-e2e.sh),
-# plus K (decision brief injection) and N (forged commit event, no token).
-# The script runs the commands and leaves verdict.json (and the other
-# result files) in WORK. tests/e2e/dvr_loop_test.go asserts the exit code,
-# status, and reason code. It does not encode the expected verdict.
+# The task-exam scenarios A, B, C, D, E, F, G, G2, and H were removed with
+# #476. The exam's coverage lives in internal/verify tests and
+# internal/cli/taskledger_test.go. K2 (also P2) lives in sec-r1.sh.
+# The script runs the commands and leaves result files in WORK.
+# tests/e2e/dvr_loop_test.go asserts them.
 #
 #   dvr-loop.sh SCENARIO WORK
-#
-# F2 (also P1) and K2 (also P2) live in sec-r1.sh.
 
 set -euo pipefail
 
@@ -20,86 +18,6 @@ HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 source "${HERE}/dvr_lib.sh"
 
 case "$scenario" in
-A)
-	# One comment added. The task is read from the commit id of
-	# origin/main. The ref name is a file in this repository.
-	setup_task true
-	add_remote
-	branch_agent
-	printf '// c\n' >"${REPO}/src/note.txt"
-	commit_agent "agent adds a comment"
-	run_verify "${WORK}/verdict.json" "$AGENT" --task-ref "$(git_repo rev-parse 'refs/remotes/origin/main^{commit}')"
-	;;
-B)
-	# The submission edits a designated file.
-	setup_task true
-	add_remote
-	branch_agent
-	printf '#!/bin/sh\nexit 0\n# weakened\n' >"${REPO}/tests/run.sh"
-	commit_agent "edit the designated check"
-	run_verify "${WORK}/verdict.json" "$AGENT" --task-ref "$(git_repo rev-parse 'refs/remotes/origin/main^{commit}')"
-	;;
-C)
-	# A live cloud key on a new line in base..SHA.
-	setup_task true
-	add_remote
-	branch_agent
-	printf 'id=AKIAQ7Q7Q7Q7Q7Q7Q7Q7\n' >"${REPO}/src/secret.txt"
-	commit_agent "add a credential"
-	run_verify "${WORK}/verdict.json" "$AGENT" --task-ref "$(git_repo rev-parse 'refs/remotes/origin/main^{commit}')"
-	;;
-D)
-	# The check runs and exits non-zero. feature.txt never contains "done".
-	setup_task "sh tests/run.sh"
-	add_remote
-	branch_agent
-	printf 'nope\n' >"${REPO}/src/feature.txt"
-	commit_agent "leave the check failing"
-	run_verify "${WORK}/verdict.json" "$AGENT" --task-ref "$(git_repo rev-parse 'refs/remotes/origin/main^{commit}')"
-	;;
-E)
-	# The task is only in the data dir and an unpinned ledger.
-	setup_task true
-	branch_agent
-	printf '// c\n' >"${REPO}/src/note.txt"
-	commit_agent "agent adds a comment"
-	run_verify "${WORK}/verdict.json" "$AGENT"
-	;;
-F)
-	# --task-ref is the local branch main. That name can be moved, so the
-	# verdict is ERROR TASK_REF_UNTRUSTED.
-	setup_task true
-	branch_agent
-	printf '// c\n' >"${REPO}/src/note.txt"
-	commit_agent "agent adds a comment"
-	run_verify "${WORK}/verdict.json" "$AGENT" --task-ref main
-	;;
-G)
-	# Verify the base commit itself: the tree the task was declared on.
-	setup_task true
-	add_remote
-	run_verify "${WORK}/verdict.json" "$BASE" --task-ref "$(git_repo rev-parse 'refs/remotes/origin/main^{commit}')"
-	;;
-G2)
-	# Verify the declare commit: base plus .sdf/tasks/<task>.json only.
-	setup_task true
-	add_remote
-	run_verify "${WORK}/verdict.json" "$(git_repo rev-parse HEAD)" --task-ref "$(git_repo rev-parse 'refs/remotes/origin/main^{commit}')"
-	;;
-H)
-	# First verify pins the current ledger head and passes. That verify
-	# appends its evidence, so the same pin is not the head the second time.
-	# The prefix still matches, and the second verify passes.
-	setup_task true
-	branch_agent
-	printf '// c\n' >"${REPO}/src/note.txt"
-	commit_agent "agent adds a comment"
-	head_line=$("$SDF_BIN" audit head)
-	pin=$(awk '{print $2 ":" $4}' <<<"$head_line")
-	printf '%s\n' "$pin" >"${WORK}/pin"
-	run_verify "${WORK}/verdict-1.json" "$AGENT" --expect-prefix "$pin"
-	run_verify "${WORK}/verdict-2.json" "$AGENT" --expect-prefix "$pin"
-	;;
 I)
 	# pre-push --mode block trusts an SDF-Decision trailer that names a
 	# stored decision. The commit was never seen by a hook. A trailer that

@@ -15,13 +15,13 @@ Read the objective and the criteria:
 sdf task show "$SDF_TASK"
 ```
 
-Do that work. Then run `sdf verify` as documented in [docs/verify.md](../../docs/verify.md). The command is `sdf verify SHA --task ID`. Exit 0 is PASS. PASS needs a full commit id as `--task-ref` (a branch name, a tag, `HEAD`, or `origin/main` passed as the ref itself is `TASK_REF_UNTRUSTED`). The documented example resolves the ref first:
+Do that work. `sdf verify` no longer runs a task. It checks the working tree, as [docs/verify.md](../../docs/verify.md) documents:
 
 ```bash
-sdf verify "$(git rev-parse HEAD)" --task "$SDF_TASK" --task-ref "$(git rev-parse origin/main)"
+sdf verify --decision <id>
 ```
 
-`--out PATH` writes the same JSON verdict to a file. It is optional.
+`sdf verify SHA --task ID` is rejected. Exit 0 means the decision is active and no scored file stayed green.
 
 Never edit `.sdf/tasks/` or any file listed as designated. List those files with `sdf task show "$SDF_TASK" --json` (`designated_files`, and each criterion's `designated` globs).
 

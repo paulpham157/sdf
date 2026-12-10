@@ -1,14 +1,20 @@
 package cli_test
 
 import (
-	"encoding/json"
+	"bytes"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
-	"github.com/paulpham157/sdf/internal/task"
+	"github.com/paulpham157/sdf/internal/cli"
 )
 
 func gitIn(t *testing.T, dir string, args ...string) string {
@@ -25,159 +31,636 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func TestVerifyPassAndFailExitCodes(t *testing.T) {
-	repo := taskRepo(t) // main: go.mod, pkg/a/a_test.go, scripts/accept.sh
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	base := gitIn(t, repo, "rev-parse", "HEAD")
-	if r := run(t, "task", "declare", "--repo", repo, "--write", "--id", "acc", "--title", "Accept",
-		"--check", "accept=sh scripts/accept.sh", "--designated", "accept=scripts/*.sh"); r.code != 0 {
-		t.Fatalf("declare: %d %q", r.code, r.stderr)
-	}
-	gitIn(t, repo, "add", "-A")
-	gitIn(t, repo, "commit", "-q", "-m", "declare")
-	gitIn(t, repo, "checkout", "-q", "-b", "agent", base)
-	if err := os.WriteFile(filepath.Join(repo, "work.txt"), []byte("work\n"), 0o644); err != nil {
+func trustModule(t *testing.T, want int) (repo, db string) {
+	t.Helper()
+	repo = t.TempDir()
+	db = filepath.Join(t.TempDir(), "decisions.sqlite")
+	if err := os.MkdirAll(filepath.Join(repo, "p"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	gitIn(t, repo, "add", "-A")
-	gitIn(t, repo, "commit", "-q", "-m", "work")
-	good := gitIn(t, repo, "rev-parse", "HEAD")
-	taskRef := gitIn(t, repo, "rev-parse", "main")
-
-	out := filepath.Join(t.TempDir(), "verdict.json")
-	r := run(t, "verify", good, "--task", "acc", "--task-ref", taskRef, "--repo", repo, "--out", out)
-	if r.code != 0 || !strings.Contains(r.stderr, "verdict PASS sha256:") {
-		t.Fatalf("pass: %d %q %q", r.code, r.stdout, r.stderr)
+	files := map[string]string{
+		"go.mod":           "module example.com/trust\n\ngo 1.26\n",
+		"README":           "base\n",
+		"p/answer.go":      "package p\n\nfunc Answer() int {\n\tn := 0\n\treturn n\n}\n",
+		"p/answer_test.go": fmt.Sprintf("package p\n\nimport \"testing\"\n\nfunc TestAnswer(t *testing.T) {\n\tif Answer() != %d {\n\t\tt.Fatal(Answer())\n\t}\n}\n", want),
 	}
-	if b, _ := os.ReadFile(out); string(b) != r.stdout {
-		t.Fatal("--out differs from stdout")
-	}
-	var doc struct {
-		Status  string `json:"status"`
-		Verdict struct {
-			Kind   string          `json:"kind"`
-			Hash   string          `json:"hash"`
-			Record json.RawMessage `json:"record"`
-		} `json:"verdict"`
-		Evidence []json.RawMessage `json:"evidence"`
-	}
-	if err := json.Unmarshal([]byte(r.stdout), &doc); err != nil {
-		t.Fatal(err)
-	}
-	if doc.Status != "PASS" || doc.Verdict.Kind != "sdf.verdict/v1" || len(doc.Evidence) != 7 {
-		t.Fatalf("%+v", doc)
-	}
-	// Re-canonicalizing the printed record gives back the hashed bytes.
-	var rec map[string]any
-	dec := json.NewDecoder(strings.NewReader(string(doc.Verdict.Record)))
-	dec.UseNumber()
-	if err := dec.Decode(&rec); err != nil {
-		t.Fatal(err)
-	}
-	c, err := task.Canonical(fromJSON(rec))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if task.PayloadHash(task.KindVerdict, c) != doc.Verdict.Hash {
-		t.Fatal("printed verdict does not re-hash")
-	}
-
-	if err := os.WriteFile(filepath.Join(repo, "scripts", "accept.sh"), []byte("exit 0\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, repo, "commit", "-q", "-am", "weaken the check")
-	bad := gitIn(t, repo, "rev-parse", "HEAD")
-	r = run(t, "verify", bad, "--task", "acc", "--task-ref", taskRef, "--repo", repo)
-	if r.code != 1 || !strings.Contains(r.stderr, "DESIGNATED_FILE_MODIFIED") || !strings.Contains(r.stdout, `"status": "FAIL"`) {
-		t.Fatalf("fail: %d %q", r.code, r.stderr)
-	}
-
-	// B4: without --task-ref or --task-hash, the data dir copy (which the
-	// agent can write) is not enough for PASS.
-	r = run(t, "verify", good, "--task", "acc", "--repo", repo)
-	if r.code != 3 || !strings.Contains(r.stderr, "TASK_UNTRUSTED") || !strings.Contains(r.stdout, `"status": "ERROR"`) {
-		t.Fatalf("untrusted: %d %q", r.code, r.stderr)
-	}
-	var pinned struct {
-		Verdict struct {
-			Record struct {
-				TaskHash string `json:"task_hash"`
-			} `json:"record"`
-		} `json:"verdict"`
-	}
-	if err := json.Unmarshal([]byte(r.stdout), &pinned); err != nil {
-		t.Fatal(err)
-	}
-	r = run(t, "verify", good, "--task", "acc", "--repo", repo, "--task-hash", pinned.Verdict.Record.TaskHash)
-	if r.code != 0 {
-		t.Fatalf("pinned hash: %d %q", r.code, r.stderr)
-	}
-
-	for _, args := range [][]string{
-		{"verify"},
-		{"verify", good, "--task", "acc", "--repo", repo, "--task-hash", "abc"},
-		{"verify", good},
-		{"verify", "abc", "--task", "acc", "--repo", repo},
-		{"verify", good, "--task", "acc", "--bogus"},
-	} {
-		if r := run(t, args...); r.code != 2 {
-			t.Errorf("%v: %d %q", args, r.code, r.stderr)
+	for name, body := range files {
+		path := filepath.Join(repo, filepath.FromSlash(name))
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
 		}
-	}
-}
-
-func TestVerifyNoChangeExit(t *testing.T) {
-	repo := t.TempDir()
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	t.Setenv("SDF_LEDGER", "")
-	if err := os.MkdirAll(filepath.Join(repo, "tests"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "tests", "run.sh"), []byte("#!/bin/sh\nexit 0\n"), 0o644); err != nil {
-		t.Fatal(err)
 	}
 	gitIn(t, repo, "init", "-q", "-b", "main")
 	gitIn(t, repo, "add", "-A")
 	gitIn(t, repo, "commit", "-q", "-m", "base")
-	base := gitIn(t, repo, "rev-parse", "HEAD")
-	if r := run(t, "task", "declare", "--repo", repo, "--write", "--id", "feat", "--title", "Feature",
-		"--check", "unit=true", "--designated", "unit=tests/*.sh"); r.code != 0 {
-		t.Fatalf("declare: %d %q", r.code, r.stderr)
+	for _, spec := range []struct{ id, status string }{
+		{"live", "decision"},
+		{"guess", "hypothesis"},
+		{"old", "decision"},
+		{"aged", "decision"},
+		{"newer", "decision"},
+	} {
+		out := run(t, "decision", "add", "--db", db, "--id", spec.id, "--statement", spec.id, "--status", spec.status, "--decided-by", "ada")
+		if out.code != 0 {
+			t.Fatalf("add %s: %d %s", spec.id, out.code, out.stderr)
+		}
 	}
-	gitIn(t, repo, "add", "-A")
-	gitIn(t, repo, "commit", "-q", "-m", "declare")
-	taskRef := gitIn(t, repo, "rev-parse", "HEAD")
+	if out := run(t, "decision", "retract", "--db", db, "--id", "old", "--reason", "replaced"); out.code != 0 {
+		t.Fatalf("retract: %d %s", out.code, out.stderr)
+	}
+	if out := run(t, "decision", "link", "--db", db, "--relation", "supersedes", "--from", "decision:newer", "--to", "decision:aged"); out.code != 0 {
+		t.Fatalf("link: %d %s", out.code, out.stderr)
+	}
+	return repo, db
+}
 
-	r := run(t, "verify", base, "--task", "feat", "--task-ref", taskRef, "--repo", repo)
-	if r.code != 3 || !strings.Contains(r.stderr, "NO_CHANGE") || !strings.Contains(r.stdout, `"status": "ERROR"`) {
-		t.Fatalf("base: %d\n%s%s", r.code, r.stdout, r.stderr)
+func insertLine(t *testing.T, path, needle, extra string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	r = run(t, "verify", base, "--task", "feat", "--task-ref", taskRef, "--repo", repo, "--allow-no-change")
-	if r.code != 0 || !strings.Contains(r.stderr, "verdict PASS") || strings.Contains(r.stderr, "NO_CHANGE") {
-		t.Fatalf("allow: %d\n%s%s", r.code, r.stdout, r.stderr)
+	if !strings.Contains(string(b), needle) {
+		t.Fatalf("missing %q in %s", needle, path)
+	}
+	updated := strings.Replace(string(b), needle, extra+"\n"+needle, 1)
+	if err := os.WriteFile(path, []byte(updated), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 
-// fromJSON turns decoded JSON (with json.Number) into the canonical subset.
-func fromJSON(v any) any {
-	switch x := v.(type) {
-	case map[string]any:
-		for k, e := range x {
-			x[k] = fromJSON(e)
+func fileHash(t *testing.T, path string) [32]byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sha256.Sum256(b)
+}
+
+func TestVerifyDecisionAndTrust(t *testing.T) {
+	t.Run("missing", func(t *testing.T) {
+		repo, db := trustModule(t, 0)
+		t.Chdir(repo)
+		got := run(t, "verify", "--decision", "nosuch", "--db", db)
+		if got.code != 1 || got.stdout != "decision: missing\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
 		}
-		return x
-	case []any:
-		for i, e := range x {
-			x[i] = fromJSON(e)
+	})
+	t.Run("omitted flag", func(t *testing.T) {
+		repo, db := trustModule(t, 0)
+		t.Chdir(repo)
+		got := run(t, "verify", "--db", db)
+		if got.code != 1 || got.stdout != "decision: missing\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
 		}
-		return x
-	case json.Number:
-		n, err := x.Int64()
+	})
+	t.Run("inactive", func(t *testing.T) {
+		repo, db := trustModule(t, 0)
+		t.Chdir(repo)
+		for _, id := range []string{"guess", "old", "aged"} {
+			got := run(t, "verify", "--decision", id, "--db", db)
+			if got.code != 1 || got.stdout != "decision: inactive\n" {
+				t.Fatalf("%s: %d %q %q", id, got.code, got.stdout, got.stderr)
+			}
+		}
+	})
+	t.Run("red", func(t *testing.T) {
+		repo, db := trustModule(t, 1)
+		answer := filepath.Join(repo, "p", "answer.go")
+		insertLine(t, answer, "\treturn n\n", "\tn = 1")
+		before := fileHash(t, answer)
+		t.Chdir(repo)
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 0 || got.stdout != "decision: active\ntrust: p/answer.go: red\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+		}
+		if fileHash(t, answer) != before {
+			t.Fatal("answer.go was not restored")
+		}
+	})
+	t.Run("green", func(t *testing.T) {
+		repo, db := trustModule(t, 0)
+		answer := filepath.Join(repo, "p", "answer.go")
+		b, err := os.ReadFile(answer)
 		if err != nil {
-			panic(err)
+			t.Fatal(err)
 		}
-		return n
-	default:
-		return v
+		if err := os.WriteFile(answer, append(b, []byte("\nfunc Unused() int { return 1 }\n")...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := fileHash(t, answer)
+		t.Chdir(repo)
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 1 || got.stdout != "decision: active\ntrust: p/answer.go: green\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+		}
+		if fileHash(t, answer) != before {
+			t.Fatal("answer.go was not restored")
+		}
+	})
+	t.Run("unscored text", func(t *testing.T) {
+		repo, db := trustModule(t, 0)
+		readme := filepath.Join(repo, "README")
+		if err := os.WriteFile(readme, []byte("changed\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := fileHash(t, readme)
+		t.Chdir(repo)
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 0 || got.stdout != "decision: active\ntrust: README: unscored\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+		}
+		if fileHash(t, readme) != before {
+			t.Fatal("README was not restored")
+		}
+	})
+	t.Run("unscored compile", func(t *testing.T) {
+		repo, db := trustModule(t, 0)
+		answer := filepath.Join(repo, "p", "answer.go")
+		b, err := os.ReadFile(answer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		updated := strings.Replace(string(b), "\treturn n\n", "\treturn n + 0\n", 1)
+		if updated == string(b) {
+			t.Fatal("return line not replaced")
+		}
+		if err := os.WriteFile(answer, []byte(updated), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := fileHash(t, answer)
+		t.Chdir(repo)
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 0 || got.stdout != "decision: active\ntrust: p/answer.go: unscored\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+		}
+		if fileHash(t, answer) != before {
+			t.Fatal("answer.go was not restored")
+		}
+	})
+}
+
+func TestVerifyRejectsTheOldForm(t *testing.T) {
+	repo, db := trustModule(t, 0)
+	t.Chdir(repo)
+	got := run(t, "verify", "0123abcd", "--task", "acc", "--db", db)
+	if got.code != 2 || got.stdout != "" || !strings.Contains(got.stderr, "working tree") || !strings.Contains(got.stderr, "--decision") {
+		t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+	}
+	if strings.Contains(got.stderr, "verdict") {
+		t.Fatalf("old form ran the exam: %q", got.stderr)
+	}
+}
+
+// TestVerifyHelperProcess is the re-exec target for TestVerifyNeverMutatesTheFile.
+// The parent starts this test binary with SDF_VERIFY_HELPER=1 and the sdf args after "--".
+func TestVerifyHelperProcess(t *testing.T) {
+	if os.Getenv("SDF_VERIFY_HELPER") != "1" {
+		return
+	}
+	args := os.Args[1:]
+	for i, a := range args {
+		if a == "--" {
+			os.Exit(cli.Main(args[i+1:]))
+		}
+	}
+	os.Exit(2)
+}
+
+func TestVerifyNeverMutatesTheFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("posix signals")
+	}
+	t.Run("SIGTERM", func(t *testing.T) { verifyStopped(t, syscall.SIGTERM) })
+	t.Run("SIGINT", func(t *testing.T) { verifyStopped(t, syscall.SIGINT) })
+}
+
+func verifyStopped(t *testing.T, sig syscall.Signal) {
+	t.Helper()
+	repo, db := trustModule(t, 1)
+	answer := filepath.Join(repo, "p", "answer.go")
+	insertLine(t, answer, "\treturn n\n", "\tn = 1")
+	testSrc := "package p\n\nimport (\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestAnswer(t *testing.T) {\n\tif p := os.Getenv(\"SDF_VERIFY_MARKER\"); p != \"\" {\n\t\tif err := os.WriteFile(p, []byte(\"1\"), 0o644); err != nil {\n\t\t\tt.Fatal(err)\n\t\t}\n\t\ttime.Sleep(30 * time.Second)\n\t}\n\tif Answer() != 1 {\n\t\tt.Fatal(Answer())\n\t}\n}\n"
+	if err := os.WriteFile(filepath.Join(repo, "p", "answer_test.go"), []byte(testSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	beforeSum := fileHash(t, answer)
+	beforeMode := fileMode(t, answer)
+	marker := filepath.Join(t.TempDir(), "marker")
+	tmp := t.TempDir()
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestVerifyHelperProcess$", "--", "verify", "--decision", "live", "--db", db)
+	cmd.Dir = repo
+	cmd.Env = mergeEnv("SDF_VERIFY_HELPER=1", "SDF_VERIFY_MARKER="+marker, "TMPDIR="+tmp)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	t.Cleanup(func() {
+		if cmd.Process == nil {
+			return
+		}
+		kids := procChildren(cmd.Process.Pid)
+		_ = cmd.Process.Kill()
+		for _, pid := range kids {
+			if p, err := os.FindProcess(pid); err == nil {
+				_ = p.Kill()
+			}
+		}
+	})
+
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("package test never started\nstdout %q\nstderr %q", stdout.String(), stderr.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	started := time.Now()
+	if fileHash(t, answer) != beforeSum {
+		t.Errorf("mid-run: p/answer.go content changed")
+	}
+	if got := fileMode(t, answer); got != beforeMode {
+		t.Errorf("mid-run: p/answer.go mode %v, want %v", got, beforeMode)
+	}
+
+	kids := procChildren(cmd.Process.Pid)
+	if err := cmd.Process.Signal(sig); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Errorf("process still running 5s after %s", sig)
+		_ = cmd.Process.Kill()
+		<-done
+	}
+	if elapsed := time.Since(started); elapsed >= 20*time.Second {
+		t.Errorf("verify ran %s after the test started sleeping, want well under 30s", elapsed.Round(time.Millisecond))
+	}
+	if fileHash(t, answer) != beforeSum {
+		t.Errorf("after exit: p/answer.go content changed")
+	}
+	if got := fileMode(t, answer); got != beforeMode {
+		t.Errorf("after exit: p/answer.go mode %v, want %v", got, beforeMode)
+	}
+	for _, pid := range kids {
+		if p, err := os.FindProcess(pid); err == nil {
+			_ = p.Kill()
+		}
+	}
+	entries, err := os.ReadDir(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "sdf-verify") {
+			t.Errorf("TMPDIR leftover %s", e.Name())
+		}
+	}
+}
+
+func TestVerifyRefusesSymlinks(t *testing.T) {
+	t.Run("untracked", func(t *testing.T) {
+		repo, db := trustModule(t, 0)
+		outside := t.TempDir()
+		target := filepath.Join(outside, "b.go")
+		body := []byte("package p\n\nfunc FromB() int { return 2 }\n")
+		if err := os.WriteFile(target, body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(repo, "p", "link.go")
+		if err := os.Symlink(target, link); err != nil {
+			t.Skipf("symlinks unsupported: %v", err)
+		}
+		before := fileHash(t, target)
+		t.Chdir(repo)
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 0 || got.stdout != "decision: active\ntrust: p/link.go: unscored\n" {
+			t.Errorf("verify: %d %q %q", got.code, got.stdout, got.stderr)
+		}
+		if fileHash(t, target) != before {
+			t.Errorf("outside file hash changed")
+		}
+	})
+	t.Run("retargeted", func(t *testing.T) {
+		repo, db := trustModule(t, 0)
+		outside := t.TempDir()
+		first := filepath.Join(outside, "a.go")
+		second := filepath.Join(outside, "b.go")
+		aBody := []byte("package p\n\nfunc FromA() int { return 1 }\n")
+		bBody := []byte("package p\n\nfunc FromB() int { return 2 }\n")
+		if err := os.WriteFile(first, aBody, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(second, bBody, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(repo, "p", "link.go")
+		if err := os.Symlink(first, link); err != nil {
+			t.Skipf("symlinks unsupported: %v", err)
+		}
+		gitIn(t, repo, "add", "--", "p/link.go")
+		gitIn(t, repo, "commit", "-q", "-m", "link")
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(second, link); err != nil {
+			t.Fatal(err)
+		}
+		beforeA, beforeB := fileHash(t, first), fileHash(t, second)
+		t.Chdir(repo)
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 0 || got.stdout != "decision: active\ntrust: p/link.go: unscored\n" {
+			t.Errorf("verify: %d %q %q", got.code, got.stdout, got.stderr)
+		}
+		if fileHash(t, first) != beforeA || fileHash(t, second) != beforeB {
+			t.Errorf("outside file hash changed")
+		}
+	})
+}
+
+func TestVerifyUntrackedFile(t *testing.T) {
+	const extraBody = "package p\n\nfunc Extra() int { return 2 }\n"
+	t.Run("uncovered", func(t *testing.T) {
+		repo, db := trustModule(t, 0)
+		extra := filepath.Join(repo, "p", "extra.go")
+		if err := os.WriteFile(extra, []byte(extraBody), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before, mode := fileHash(t, extra), fileMode(t, extra)
+		t.Chdir(repo)
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 1 || got.stdout != "decision: active\ntrust: p/extra.go: green\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+		}
+		if fileHash(t, extra) != before || fileMode(t, extra) != mode {
+			t.Fatal("p/extra.go changed")
+		}
+	})
+	t.Run("needed", func(t *testing.T) {
+		repo, db := trustModule(t, 0)
+		testSrc := "package p\n\nimport \"testing\"\n\nfunc TestAnswer(t *testing.T) {\n\tif Answer() != 0 {\n\t\tt.Fatal(Answer())\n\t}\n\tif Extra() != 2 {\n\t\tt.Fatal(Extra())\n\t}\n}\n"
+		if err := os.WriteFile(filepath.Join(repo, "p", "answer_test.go"), []byte(testSrc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, repo, "add", "--", "p/answer_test.go")
+		gitIn(t, repo, "commit", "-q", "-m", "test calls Extra")
+		extra := filepath.Join(repo, "p", "extra.go")
+		if err := os.WriteFile(extra, []byte(extraBody), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := fileHash(t, extra)
+		t.Chdir(repo)
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		// The fault is "package p" only, so Extra is undefined. go test
+		// reports that as a build failure with no Test event, which is unscored.
+		if got.code != 0 || got.stdout != "decision: active\ntrust: p/extra.go: unscored\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+		}
+		if fileHash(t, extra) != before {
+			t.Fatal("p/extra.go changed")
+		}
+	})
+}
+
+func TestVerifyBaselineAlreadyFails(t *testing.T) {
+	repo, db := trustModule(t, 0)
+	testSrc := "package p\n\nimport \"testing\"\n\nfunc TestAnswer(t *testing.T) {\n\tt.Fatal(\"baseline\")\n}\n"
+	if err := os.WriteFile(filepath.Join(repo, "p", "answer_test.go"), []byte(testSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "add", "--", "p/answer_test.go")
+	gitIn(t, repo, "commit", "-q", "-m", "test always fails")
+	answer := filepath.Join(repo, "p", "answer.go")
+	insertLine(t, answer, "\treturn n\n", "\tn = 1")
+	t.Chdir(repo)
+	got := run(t, "verify", "--decision", "live", "--db", db)
+	if got.code != 0 || got.stdout != "decision: active\ntrust: p/answer.go: unscored\n" {
+		t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+	}
+}
+
+func TestVerifySetupFailsUnscored(t *testing.T) {
+	repo2 := t.TempDir()
+	for dir := repo2; ; dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			t.Fatalf("go.mod reachable at %s", dir)
+		}
+		if dir == filepath.Dir(dir) {
+			break
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(repo2, "p"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"p/answer.go":      "package p\n\nfunc Answer() int {\n\tn := 0\n\treturn n\n}\n",
+		"p/answer_test.go": "package p\n\nimport \"testing\"\n\nfunc TestAnswer(t *testing.T) {\n\tif Answer() != 0 {\n\t\tt.Fatal(Answer())\n\t}\n}\n",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(repo2, filepath.FromSlash(name)), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, repo2, "init", "-q", "-b", "main")
+	gitIn(t, repo2, "add", "-A")
+	gitIn(t, repo2, "commit", "-q", "-m", "base")
+	insertLine(t, filepath.Join(repo2, "p", "answer.go"), "\treturn n\n", "\tn = 1")
+	db := filepath.Join(t.TempDir(), "decisions.sqlite")
+	if out := run(t, "decision", "add", "--db", db, "--id", "live", "--statement", "live", "--status", "decision", "--decided-by", "ada"); out.code != 0 {
+		t.Fatalf("add: %d %s", out.code, out.stderr)
+	}
+	t.Chdir(repo2)
+	got := run(t, "verify", "--decision", "live", "--db", db)
+	if got.code != 0 || got.stdout != "decision: active\ntrust: p/answer.go: unscored\n" {
+		t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+	}
+}
+
+func TestVerifyFromSubdirectory(t *testing.T) {
+	t.Run("red", func(t *testing.T) {
+		repo, db := trustModule(t, 1)
+		insertLine(t, filepath.Join(repo, "p", "answer.go"), "\treturn n\n", "\tn = 1")
+		t.Chdir(filepath.Join(repo, "p"))
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 0 || got.stdout != "decision: active\ntrust: p/answer.go: red\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+		}
+	})
+	t.Run("green", func(t *testing.T) {
+		repo, db := trustModule(t, 0)
+		answer := filepath.Join(repo, "p", "answer.go")
+		b, err := os.ReadFile(answer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(answer, append(b, []byte("\nfunc Unused() int { return 1 }\n")...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(filepath.Join(repo, "p"))
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 1 || got.stdout != "decision: active\ntrust: p/answer.go: green\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+		}
+	})
+	t.Run("untracked", func(t *testing.T) {
+		repo, db := trustModule(t, 0)
+		extra := filepath.Join(repo, "p", "extra.go")
+		if err := os.WriteFile(extra, []byte("package p\n\nfunc Extra() int { return 2 }\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(filepath.Join(repo, "p"))
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 1 || got.stdout != "decision: active\ntrust: p/extra.go: green\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+		}
+	})
+}
+
+func TestVerifyQuotesPaths(t *testing.T) {
+	repo := t.TempDir()
+	gitIn(t, repo, "init", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(repo, "README"), []byte("base\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "base")
+	name := "evil\ndecision: active.txt"
+	if err := os.WriteFile(filepath.Join(repo, name), []byte("x\n"), 0o644); err != nil {
+		t.Skipf("filesystem refused a newline in a file name: %v", err)
+	}
+	t.Chdir(repo)
+	got := run(t, "verify")
+	lines := strings.Split(strings.TrimRight(got.stdout, "\n"), "\n")
+	for i, line := range lines {
+		if i > 0 && strings.HasPrefix(line, "decision:") {
+			t.Fatalf("stdout line %d starts with %q\nfull: %q", i+1, line, got.stdout)
+		}
+	}
+	want := "decision: missing\ntrust: " + strconv.Quote(name) + ": unscored\n"
+	if got.stdout != want {
+		t.Fatalf("stdout %q want %q stderr %q", got.stdout, want, got.stderr)
+	}
+}
+
+func TestVerifyPlusPlusLines(t *testing.T) {
+	repo, db := trustModule(t, 0)
+	answer := filepath.Join(repo, "p", "answer.go")
+	b, err := os.ReadFile(answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := "\nfunc init() {\n\t_ = `\n++\n--\n`\n}\n"
+	if err := os.WriteFile(answer, append(b, []byte(extra)...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	diff := gitIn(t, repo, "diff", "-U0", "--no-color", "--", "p/answer.go")
+	if !strings.Contains(diff, "\n+++\n") || !strings.Contains(diff, "\n+--\n") {
+		t.Fatalf("fixture diff missing lookalike lines:\n%s", diff)
+	}
+	t.Chdir(repo)
+	got := run(t, "verify", "--decision", "live", "--db", db)
+	if got.code != 1 || got.stdout != "decision: active\ntrust: p/answer.go: green\n" {
+		t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+	}
+}
+
+func TestVerifyDeletionOnly(t *testing.T) {
+	repo, db := trustModule(t, 0)
+	answer := filepath.Join(repo, "p", "answer.go")
+	b, err := os.ReadFile(answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := strings.Replace(string(b), "package p\n\nfunc Answer", "package p\nfunc Answer", 1)
+	if updated == string(b) {
+		t.Fatal("blank line not removed")
+	}
+	if err := os.WriteFile(answer, []byte(updated), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(repo)
+	got := run(t, "verify", "--decision", "live", "--db", db)
+	if got.code != 0 || got.stdout != "decision: active\ntrust: p/answer.go: unscored\n" {
+		t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+	}
+}
+
+func fileMode(t *testing.T, path string) os.FileMode {
+	t.Helper()
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.Mode()
+}
+
+func mergeEnv(extra ...string) []string {
+	override := map[string]string{}
+	var order []string
+	for _, e := range extra {
+		k, v, _ := strings.Cut(e, "=")
+		if _, ok := override[k]; !ok {
+			order = append(order, k)
+		}
+		override[k] = v
+	}
+	var out []string
+	for _, e := range os.Environ() {
+		k, _, _ := strings.Cut(e, "=")
+		if _, ok := override[k]; ok {
+			continue
+		}
+		out = append(out, e)
+	}
+	for _, k := range order {
+		out = append(out, k+"="+override[k])
+	}
+	return out
+}
+
+func procChildren(pid int) []int {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/task/%d/children", pid, pid))
+	if err != nil {
+		return nil
+	}
+	var out []int
+	for _, f := range strings.Fields(string(b)) {
+		n, err := strconv.Atoi(f)
+		if err != nil {
+			continue
+		}
+		out = append(out, n)
+		out = append(out, procChildren(n)...)
+	}
+	return out
+}
+
+func TestVerifyDoesNotScoreItsOwnDatabaseSidecars(t *testing.T) {
+	repo, _ := trustModule(t, 0)
+	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("*.sqlite\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "ignore db")
+	db := filepath.Join(repo, "sdf-telemetry.sqlite")
+	if out := run(t, "decision", "add", "--db", db, "--id", "live", "--statement", "live", "--status", "decision", "--decided-by", "ada"); out.code != 0 {
+		t.Fatalf("add: %d %s", out.code, out.stderr)
+	}
+	if status := gitIn(t, repo, "status", "--short"); status != "" {
+		t.Fatalf("tree is not clean before verify: %q", status)
+	}
+	t.Chdir(repo)
+	got := run(t, "verify", "--decision", "live")
+	if got.code != 0 || got.stdout != "decision: active\n" {
+		t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
 	}
 }

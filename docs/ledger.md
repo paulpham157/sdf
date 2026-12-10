@@ -4,27 +4,30 @@ The ledger is an append-only, hash-chained record of canonical payloads:
 tasks, attempts, evidence, verdicts. A verifier writes to it through
 `internal/ledger`. `sdf audit verify` and `sdf audit head` read it.
 
-[![Optional hash-chained ledger: genesis, task, evidence, and verdict entries. sdf audit and sdf verify both pin a prefix with VerifyPrefix, so later appends stay allowed.](diagrams/08-ledger-chain.png)](diagrams/08-ledger-chain.png)
+[![Optional hash-chained ledger: genesis, task, evidence, and verdict entries. sdf audit pins a prefix with VerifyPrefix, so later appends stay allowed. sdf verify does not open a ledger.](diagrams/08-ledger-chain.png)](diagrams/08-ledger-chain.png)
 
 Source: [08-ledger-chain.tldr](diagrams/08-ledger-chain.tldr) (open in [tldraw](https://www.tldraw.com); the official file extension is `.tldr`).
 
 ## Who writes it
 
-Writing is opt-in. `sdf task declare` and `sdf verify` write to a ledger
-only when you pass `--ledger PATH` or set `$SDF_LEDGER`:
+Writing is opt-in. `sdf task declare` writes to a ledger only when you
+pass `--ledger PATH` or set `$SDF_LEDGER`. `sdf verify` does not open a
+ledger.
 
 - `sdf task declare` appends the task (`sdf.task/v1`).
-- `sdf verify` appends every evidence record (`sdf.evidence/v1`) and then
-  the verdict (`sdf.verdict/v1`), all in one transaction: either all of
-  them are chained or none is.
+- The task runner in `internal/verify` still appends every evidence record
+  (`sdf.evidence/v1`) and then the verdict (`sdf.verdict/v1`) when a program
+  calls it with a ledger, in one transaction: either all of them are chained
+  or none is. The `sdf verify` command does not call that runner.
 - `sdf task show` reads the ledger too when one is given, and never creates
   the file.
 
-With neither set, these commands do not open, create, or read a ledger, and
-their output is what it was before the ledger existed. They do not fall back
-to the `$XDG_DATA_HOME` or `~/.local/share` paths below; those defaults are
-for `sdf audit` only. Because `$SDF_LEDGER` is shared, setting it points
-`sdf task declare`, `sdf verify`, and `sdf audit` at the same file.
+With neither set, `sdf task declare` and `sdf task show` do not open,
+create, or read a ledger. They do not fall back to the `$XDG_DATA_HOME` or
+`~/.local/share` paths below; those defaults are for `sdf audit` only.
+Because `$SDF_LEDGER` is shared, setting it points `sdf task declare` and
+`sdf audit` at the same file. The task runner uses the ledger a caller
+passes it.
 
 Before it writes anything else, a command given a ledger prepares it: it
 creates the file and table if they are missing and takes the write lock
@@ -32,10 +35,10 @@ once (`BEGIN IMMEDIATE`, no entry). A ledger that cannot be written (a
 read-only directory, a path that is a directory, a file that is not a
 ledger, a lock held past the busy timeout) stops the command with a
 `ledger PATH: ...` message: `sdf task declare` exits 1 with no task copy
-written, and `sdf verify` exits 3 before any check runs. If an append fails
-later anyway, the transaction rolls back and the chain is as it was;
-`sdf verify` still prints the verdict JSON, says `ledger: nothing appended`,
-and exits 3. A prepared ledger with no entries reads as empty.
+written. The task runner returns before any check runs when its ledger
+cannot be prepared. If an append fails later anyway, the transaction rolls
+back and the chain is as it was. A prepared ledger with no entries reads
+as empty. `sdf verify` does not take this path.
 
 The collector does not write to the ledger. Telemetry stays in
 `sdf-telemetry.sqlite`. A payload may name a session id or a commit SHA, but
@@ -53,8 +56,9 @@ One SQLite file, separate from the telemetry store. The path is the first of:
 The first append creates the directory (mode 0700), the file (mode 0600), the
 table, and the genesis entry. An existing ledger that group or others can
 read is tightened to owner-only when it is opened (see
-[security.md](security.md#file-permissions)). (`sdf task declare` and `sdf verify` use only
-the first two; see [Who writes it](#who-writes-it).) Preparing a ledger for a
+[security.md](security.md#file-permissions)). (`sdf task declare` uses only
+the first two. The task runner uses the ledger a caller passes. `sdf verify`
+does not open a ledger. See [Who writes it](#who-writes-it).) Preparing a ledger for a
 write creates the directory, file, and table but no entry; genesis still comes
 with the first append. `sdf audit` on a path that does not exist
 reports an empty ledger and creates nothing.
@@ -335,8 +339,7 @@ to stderr and nothing goes to stdout, `--json` included.
 
 The [`sdf verify` GitHub Action](action.md) lives in this repository
 (`.github/actions/sdf-verify`). It does not write or audit a ledger today.
-This is how a CI job can pin a checkpoint after `sdf verify --ledger`
-appends:
+This is how a CI job can pin a checkpoint after a program appends to a ledger:
 
 Keep a checkpoint somewhere the agent cannot write. After the CI job appends,
 it runs `sdf audit head --json` and stores the output as a CI artifact or on

@@ -2,7 +2,6 @@ package cli_test
 
 import (
 	"context"
-	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/paulpham157/sdf/internal/ledger"
 	"github.com/paulpham157/sdf/internal/task"
+	"github.com/paulpham157/sdf/internal/verify"
 )
 
 // ledgerRepo is taskRepo with the task "acc" declared on main by --write
@@ -79,11 +79,15 @@ func TestTaskLedgerIsOffWithoutFlagOrEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSuffix(r.stdout, "\n"), "\n")
+	repoShown, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := []string{
 		"task off " + hash,
 		"base " + gitIn(t, repo, "rev-parse", "HEAD"),
 		"designated files 1",
-		"written " + filepath.Join(repo, ".sdf", "tasks", "off.json"),
+		"written " + filepath.Join(repoShown, ".sdf", "tasks", "off.json"),
 		"written " + filepath.Join(dirs[1], "sdf", "tasks", "off.json"),
 	}
 	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
@@ -93,11 +97,12 @@ func TestTaskLedgerIsOffWithoutFlagOrEnv(t *testing.T) {
 		t.Fatalf("show: %d %q %q", show.code, show.stdout, show.stderr)
 	}
 
-	repo2, sha, _ := ledgerRepo(t)
-	taskRef := gitIn(t, repo2, "rev-parse", "main")
-	v := run(t, "verify", sha, "--task", "acc", "--task-ref", taskRef, "--repo", repo2, "--no-data-dir")
-	if v.code != 0 || strings.Contains(v.stderr, "ledger") {
-		t.Fatalf("verify: %d %q", v.code, v.stderr)
+	repo2, _, _ := ledgerRepo(t)
+	db := filepath.Join(t.TempDir(), "decisions.sqlite")
+	t.Chdir(repo2)
+	v := run(t, "verify", "--decision", "nosuch", "--db", db)
+	if v.code != 1 || v.stdout != "decision: missing\n" || strings.Contains(v.stderr, "ledger") {
+		t.Fatalf("verify: %d %q %q", v.code, v.stdout, v.stderr)
 	}
 	if found := findLedgerFiles(t, append(dirs, repo, repo2)...); len(found) != 0 {
 		t.Fatalf("ledger files created without --ledger or $SDF_LEDGER: %v", found)
@@ -119,39 +124,31 @@ func TestTaskDeclareAndVerifyAppendToTheLedger(t *testing.T) {
 		t.Fatalf("show: %d %q %q", show.code, show.stdout, show.stderr)
 	}
 
-	// verify with $SDF_LEDGER: the task is read from the ledger and the
-	// branch, and the evidence and verdict are appended.
-	t.Setenv("SDF_LEDGER", path)
 	taskRef := gitIn(t, repo, "rev-parse", "main")
-	v := run(t, "verify", sha, "--task", "acc", "--task-ref", taskRef, "--repo", repo, "--no-data-dir")
-	if v.code != 0 {
-		t.Fatalf("verify: %d %q", v.code, v.stderr)
-	}
-	var doc struct {
-		Verdict struct {
-			Hash string `json:"hash"`
-		} `json:"verdict"`
-		Evidence []struct {
-			Hash string `json:"hash"`
-		} `json:"evidence"`
-	}
-	if err := json.Unmarshal([]byte(v.stdout), &doc); err != nil {
-		t.Fatal(err)
-	}
-	if n := ledgerEntries(t, path); n != 2+len(doc.Evidence)+1 {
-		t.Fatalf("entries after verify %d, evidence %d", n, len(doc.Evidence))
-	}
-	s, err := ledger.Open(path)
+	lg, err := ledger.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
-	head, err := s.Head(context.Background())
-	if err != nil || head.Kind != task.KindVerdict || head.Hash != doc.Verdict.Hash {
-		t.Fatalf("head %+v (%v), verdict %s", head, err, doc.Verdict.Hash)
+	defer lg.Close()
+	if err := lg.Prepare(context.Background()); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(v.stdout, `"where": "ledger"`) {
-		t.Fatalf("verdict does not list the ledger copy as a task source: %s", v.stdout)
+	ok, _ := verify.IsolationAvailable()
+	res, err := verify.Run(context.Background(), verify.Options{
+		RepoDir: repo, SHA: sha, TaskID: "acc", TaskRef: taskRef, Ledger: lg, AllowUnisolated: !ok,
+	})
+	if err != nil || res.Status != verify.StatusPass {
+		t.Fatalf("verify: %v %s %v", err, res.Status, res.Reasons)
+	}
+	if n := ledgerEntries(t, path); n != 2+len(res.Evidence)+1 {
+		t.Fatalf("entries after verify %d, evidence %d", n, len(res.Evidence))
+	}
+	head, err := lg.Head(context.Background())
+	if err != nil || head.Kind != task.KindVerdict || head.Hash != res.Verdict.Hash {
+		t.Fatalf("head %+v (%v), verdict %s", head, err, res.Verdict.Hash)
+	}
+	if !strings.Contains(string(res.Verdict.Canonical), `"ledger"`) {
+		t.Fatalf("verdict does not list the ledger copy as a task source: %s", res.Verdict.Canonical)
 	}
 
 	if a := run(t, "audit", "verify", "--ledger", path, "--require-nonempty"); a.code != 0 {
@@ -190,9 +187,9 @@ func TestTaskLedgerFailuresStopBeforeWriting(t *testing.T) {
 			t.Errorf("%s: data dir copy written although the ledger failed (%v)", name, err)
 		}
 		t.Setenv("SDF_LEDGER", path)
-		v := run(t, "verify", sha, "--task", "acc", "--task-ref", "main", "--repo", repo, "--no-data-dir")
+		v := run(t, "verify", sha, "--task", "acc", "--repo", repo, "--no-data-dir")
 		t.Setenv("SDF_LEDGER", "")
-		if v.code != 3 || v.stdout != "" || !strings.Contains(v.stderr, "sdf verify: ledger ") {
+		if v.code != 2 || v.stdout != "" || !strings.Contains(v.stderr, "--decision") || strings.Contains(v.stderr, "verdict") {
 			t.Errorf("%s: verify %d %q %q", name, v.code, v.stdout, v.stderr)
 		}
 	}

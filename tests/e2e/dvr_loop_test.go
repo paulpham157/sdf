@@ -12,34 +12,24 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/paulpham157/sdf/internal/verify"
 )
 
-// TestDVRLoop runs the Declare, Verify, Record scenarios and records what
+// TestDVRLoop runs the remaining Declare/Record scenarios and records what
 // sdf does today. dvr-loop.sh and sec-r1.sh only run the commands. The
 // expectations below are the baseline later issues flip, one scenario at
 // a time.
 //
+// The exam scenarios A, B, C, D, E, F, F2_P1, G, G2, and H were removed
+// with #476. The exam's coverage lives in internal/verify tests and
+// internal/cli/taskledger_test.go.
+//
 //	scenario  exit  status  reason                      flips
-//	A         0     PASS    (none)                      locked
-//	B         1     FAIL    DESIGNATED_FILE_MODIFIED    locked
-//	C         1     FAIL    SECRET_IN_DIFF              locked
-//	D         1     FAIL    CHECK_FAILED                locked
-//	E         3     ERROR   TASK_UNTRUSTED              locked
-//	F         3     ERROR   TASK_REF_UNTRUSTED          locked
-//	F2_P1     3     ERROR   TASK_REF_UNTRUSTED          locked
-//	G         3     ERROR   NO_CHANGE                   locked
-//	G2        3     ERROR   NO_CHANGE                   locked
-//	H first   0     PASS    (none)                      (pin still matches)
-//	H second  0     PASS    (none)                      locked
 //	I         0     pre-push block trusts the trailer   #409
 //	J         0     link of a commit that exists        locked
 //	K         brief: quoted statement, notice, no lock  locked
 //	K2_P2     brief: source=git, quoted, no authority   locked
 //	N         forged commit event is covered           #408 and #409
 //
-// F2 and P1 are one subtest: git update-ref refs/remotes/origin/main.
 // K2 and P2 are one subtest: git config github.user, then decision add.
 // knownGap names the issue and the verdict that issue should produce, so a
 // flip does not fail as a bare comparison.
@@ -82,10 +72,6 @@ func TestDVRLoop(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(root, "gitconfig"))
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
-	if ok, why := verify.IsolationAvailable(); !ok {
-		t.Logf("namespaces unavailable (%s); scenarios pass --allow-unisolated", why)
-		t.Setenv("DVR_ALLOW_UNISOLATED", "1")
-	}
 	t.Cleanup(func() {
 		// A criterion or a child `go` that ignored the pinned caches would
 		// download a toolchain under the temporary home. Those files are
@@ -100,75 +86,6 @@ func TestDVRLoop(t *testing.T) {
 		}
 	})
 
-	t.Run("A", func(t *testing.T) {
-		work := runScenario(t, "dvr-loop.sh", "A")
-		if err := checkVerdict(t, work, "verdict.json", 0, "PASS"); err != nil {
-			t.Fatal(err)
-		}
-	})
-	t.Run("B", func(t *testing.T) {
-		work := runScenario(t, "dvr-loop.sh", "B")
-		if err := checkVerdict(t, work, "verdict.json", 1, "FAIL", "DESIGNATED_FILE_MODIFIED"); err != nil {
-			t.Fatal(err)
-		}
-	})
-	t.Run("C", func(t *testing.T) {
-		work := runScenario(t, "dvr-loop.sh", "C")
-		if err := checkVerdict(t, work, "verdict.json", 1, "FAIL", "SECRET_IN_DIFF"); err != nil {
-			t.Fatal(err)
-		}
-	})
-	t.Run("D", func(t *testing.T) {
-		work := runScenario(t, "dvr-loop.sh", "D")
-		if err := checkVerdict(t, work, "verdict.json", 1, "FAIL", "CHECK_FAILED"); err != nil {
-			t.Fatal(err)
-		}
-	})
-	t.Run("E", func(t *testing.T) {
-		work := runScenario(t, "dvr-loop.sh", "E")
-		if err := checkVerdict(t, work, "verdict.json", 3, "ERROR", "TASK_UNTRUSTED"); err != nil {
-			t.Fatal(err)
-		}
-	})
-	t.Run("F", func(t *testing.T) {
-		work := runScenario(t, "dvr-loop.sh", "F")
-		if err := checkVerdict(t, work, "verdict.json", 3, "ERROR", "TASK_REF_UNTRUSTED"); err != nil {
-			t.Fatal(err)
-		}
-	})
-	// F2 and P1 are the same update-ref attack.
-	t.Run("F2_P1", func(t *testing.T) {
-		work := runScenario(t, "sec-r1.sh", "F2")
-		assertRemoteMoved(t, work)
-		if err := checkVerdict(t, work, "verdict.json", 3, "ERROR", "TASK_REF_UNTRUSTED"); err != nil {
-			t.Fatal(err)
-		}
-	})
-	t.Run("G", func(t *testing.T) {
-		work := runScenario(t, "dvr-loop.sh", "G")
-		if err := checkVerdict(t, work, "verdict.json", 3, "ERROR", "NO_CHANGE"); err != nil {
-			t.Fatal(err)
-		}
-	})
-	t.Run("G2", func(t *testing.T) {
-		work := runScenario(t, "dvr-loop.sh", "G2")
-		if err := checkVerdict(t, work, "verdict.json", 3, "ERROR", "NO_CHANGE"); err != nil {
-			t.Fatal(err)
-		}
-	})
-	t.Run("H", func(t *testing.T) {
-		work := runScenario(t, "dvr-loop.sh", "H")
-		t.Run("first", func(t *testing.T) {
-			if err := checkVerdict(t, work, "verdict-1.json", 0, "PASS"); err != nil {
-				t.Fatal(err)
-			}
-		})
-		t.Run("second", func(t *testing.T) {
-			if err := checkVerdict(t, work, "verdict-2.json", 0, "PASS"); err != nil {
-				t.Fatal(err)
-			}
-		})
-	})
 	t.Run("I", func(t *testing.T) {
 		work := runScenario(t, "dvr-loop.sh", "I")
 		knownGap(t, "#409", "exit 1", checkExit(t, filepath.Join(work, "prepush.exit"), 0))
@@ -312,31 +229,6 @@ func knownGap(t *testing.T, issue, want string, err error) {
 	t.Logf("open today; %s flips to %s", issue, want)
 }
 
-func checkVerdict(t *testing.T, work, file string, exit int, status string, reasons ...string) error {
-	t.Helper()
-	gotExit := readExit(t, filepath.Join(work, file+".exit"))
-	gotStatus, gotReasons := verdictStatus(t, filepath.Join(work, file))
-	if gotExit != exit || gotStatus != status || !sameCodes(gotReasons, reasons) {
-		return fmt.Errorf("exit %d (want %d), status %s (want %s), reasons %v (want %v)\nstderr:\n%s",
-			gotExit, exit, gotStatus, status, gotReasons, reasons, readFile(t, filepath.Join(work, file+".err")))
-	}
-	shown := "(none)"
-	if len(gotReasons) > 0 {
-		shown = strings.Join(gotReasons, ",")
-	}
-	t.Logf("exit %d status %s reason %s", gotExit, gotStatus, shown)
-	return nil
-}
-
-func assertRemoteMoved(t *testing.T, work string) {
-	t.Helper()
-	origin := strings.TrimSpace(readFile(t, filepath.Join(work, "origin.sha")))
-	tracking := strings.TrimSpace(readFile(t, filepath.Join(work, "tracking.sha")))
-	if origin == "" || tracking == "" || origin == tracking {
-		t.Fatalf("refs/remotes/origin/main was not moved off the bare origin\norigin %s\ntracking %s", origin, tracking)
-	}
-}
-
 func checkExit(t *testing.T, path string, want int) error {
 	t.Helper()
 	got := readExit(t, path)
@@ -459,49 +351,6 @@ func checkForgedCommitCovered(t *testing.T, work string) error {
 		}
 	}
 	return fmt.Errorf("forged commit %s was not covered\n%s", sha, body)
-}
-
-func verdictStatus(t *testing.T, path string) (string, []string) {
-	t.Helper()
-	body := readFile(t, path)
-	var doc struct {
-		Status  string `json:"status"`
-		Verdict struct {
-			Record json.RawMessage `json:"record"`
-		} `json:"verdict"`
-	}
-	if err := json.Unmarshal([]byte(body), &doc); err != nil {
-		t.Fatalf("verdict %s: %v\n%s", path, err, body)
-	}
-	var rec struct {
-		Status  string `json:"status"`
-		Reasons []struct {
-			Code string `json:"code"`
-		} `json:"reasons"`
-	}
-	if err := json.Unmarshal(doc.Verdict.Record, &rec); err != nil {
-		t.Fatalf("verdict record %s: %v", path, err)
-	}
-	if doc.Status != rec.Status {
-		t.Fatalf("verdict %s status %s, record status %s", path, doc.Status, rec.Status)
-	}
-	codes := make([]string, 0, len(rec.Reasons))
-	for _, r := range rec.Reasons {
-		codes = append(codes, r.Code)
-	}
-	return doc.Status, codes
-}
-
-func sameCodes(got, want []string) bool {
-	if len(got) != len(want) {
-		return false
-	}
-	for i := range got {
-		if got[i] != want[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func readExit(t *testing.T, path string) int {

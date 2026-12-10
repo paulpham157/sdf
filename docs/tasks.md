@@ -1,10 +1,10 @@
 # Tasks
 
 `sdf task declare` records what a piece of agent work has to pass, before
-the agent starts. It runs nothing. [`sdf verify`](verify.md) reads the
-declared task and runs its checks against a submitted revision.
+the agent starts. It runs nothing. [`sdf verify`](verify.md) does not run
+these checks. It checks the working tree against one decision id.
 
-[![sdf task declare writes a canonical sdf.task/v1 hash to .sdf/tasks, the data dir, and an optional ledger; sdf verify reads the task from a protected --task-ref.](diagrams/11-task-declare.png)](diagrams/11-task-declare.png)
+[![sdf task declare writes a canonical sdf.task/v1 hash to .sdf/tasks, the data dir, and an optional ledger. sdf verify does not read that task.](diagrams/11-task-declare.png)](diagrams/11-task-declare.png)
 
 Source: [11-task-declare.tldr](diagrams/11-task-declare.tldr) (open in [tldraw](https://www.tldraw.com); the official file extension is `.tldr`).
 
@@ -33,9 +33,9 @@ Or from a JSON file (`--file PATH`, `-` for stdin):
 
 Flags override the file's `id`, `title`, `objective`, and `base`.
 `--no-secret-scan` stores `secret_scan: false` (the field is true by
-default, including when a file omits `secret_scan`). [`sdf verify`](verify.md)
-then skips its scan of added lines for secrets, and a secret in the diff
-no longer fails verification (`SECRET_IN_DIFF`). Each `--check` adds a
+default, including when a file omits `secret_scan`). The task runner
+skips its scan of added lines for secrets when that field is false, and a secret in the diff
+no longer fails that runner (`SECRET_IN_DIFF`). `sdf verify` does not run it. Each `--check` adds a
 criterion. A `--check` command is split on spaces with no quoting and runs
 without a shell. `--timeout SECONDS` sets the timeout for each criterion
 added with `--check`; it must be a positive number of seconds, and if the
@@ -115,10 +115,10 @@ it, so protect the copy you trust (review on the protected branch).
 ## Where it is stored
 
 - `--write` puts it at `.sdf/tasks/<id>.json` in the repository. Commit
-  that file on a protected branch. [`sdf verify`](verify.md) reads the task
-  from `--task-ref` (that branch, as `REF:.sdf/tasks/<id>.json`), not from
-  the working tree or the submitted revision. The [`sdf verify` GitHub
-  Action](action.md) passes `--task-ref` for the pull request's base branch.
+  that file on a protected branch. The task runner reads the task
+  from a full commit id (`REF:.sdf/tasks/<id>.json`), not from
+  the working tree or the submitted revision. [`sdf verify`](verify.md) does not. The [`sdf verify` GitHub
+  Action](action.md) is not run by this repository's workflow.
   When the pull request that does the task has merged, delete
   `.sdf/tasks/<id>.json` from the branch tip. The verdict is already in the
   ledger and on the issue. The copy that was verified stays in git at the
@@ -202,8 +202,7 @@ task is not exported and nothing is printed in that case. An empty
 `SDF_TASK` is treated as unset.
 
 The skill at `skills/sdf-task/SKILL.md` tells the agent that the task is
-`$SDF_TASK`, to read it with `sdf task show`, to run the criteria with
-`sdf verify` as [docs/verify.md](verify.md) documents, and not to edit
+`$SDF_TASK`, to read it with `sdf task show`, and not to edit
 `.sdf/tasks/` or a file listed as designated (`sdf task show --json`).
 If `SDF_TASK` is unset, ambiguous, or the task is missing, the skill says
 to stop and not declare or edit a task. That prompt is unproven. It has

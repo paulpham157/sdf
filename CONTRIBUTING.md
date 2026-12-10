@@ -53,7 +53,7 @@ Every command prints its flags with `--help` (or `sdf help <command>`).
 | `sdf decision` | Record, link, list, graph, brief, check, retract, audit, scope, check path touches, or pre-push decisions (`add`, `link`, `list`, `graph`, `brief`, `check`, `retract`, `audit`, `scope`, `touches`, `pre-push`) |
 | `sdf audit` | Verify or print the head of the optional hash-chained ledger (`verify`, `head`) |
 | `sdf task` | Declare or show a task's acceptance criteria (`declare`, `show`) |
-| `sdf verify` | Run a declared task's checks against a commit |
+| `sdf verify` | Warn on the working tree when a decision is missing or inactive, or a changed Go file's tests stay green |
 | `sdf redact` | Drop stored prompt, response, tool, and error text from a database |
 | `sdf check` | Run the embedded local cases against the summary |
 | `sdf prices refresh` | Fetch the OpenRouter catalog into the local price cache (the only command that uses the network for prices) |

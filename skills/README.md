@@ -77,7 +77,7 @@ You can also paste the same instructions into `QWEN.md` or `AGENTS.md` if you wa
 
 ## sdf-task
 
-Tells an agent that the task is `$SDF_TASK`, to read the objective and criteria with `sdf task show`, to run them with `sdf verify` as [docs/verify.md](../docs/verify.md) documents, and not to edit `.sdf/tasks/` or a file listed as designated (`sdf task show --json`). If `SDF_TASK` is unset, the skill lists `.sdf/tasks` and stops. It does not declare a task and it does not guess another id. See [SDF_TASK and the agent skill](../docs/tasks.md).
+Tells an agent that the task is `$SDF_TASK`, to read the objective and criteria with `sdf task show`, and not to edit `.sdf/tasks/` or a file listed as designated (`sdf task show --json`). `sdf verify` checks the working tree with `--decision` and rejects `SHA --task`. If `SDF_TASK` is unset, the skill lists `.sdf/tasks` and stops. It does not declare a task and it does not guess another id. See [SDF_TASK and the agent skill](../docs/tasks.md).
 
 The prompt is unproven. It has not been measured. The decisions skill's recall on the labeled set is 0 ([#284](https://github.com/paulpham157/sdf/issues/284)). Do not treat this file as evidence that an agent will follow it.
 
