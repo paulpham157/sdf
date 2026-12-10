@@ -84,7 +84,9 @@ jobs:
 
   diagrams:
     name: diagrams render
-    runs-on: ubuntu-latest
+    # playwright install --with-deps still asks for font packages Ubuntu
+    # 26.04 does not ship, including fonts-unifont.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -117,7 +119,9 @@ jobs:
 
   contrast:
     name: docs contrast
-    runs-on: ubuntu-latest
+    # playwright install --with-deps still asks for font packages Ubuntu
+    # 26.04 does not ship, including fonts-unifont.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
