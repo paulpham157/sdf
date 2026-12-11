@@ -15,7 +15,7 @@ func TestRecordedCommandMasksSecretFlagValues(t *testing.T) {
 		{"segment match", []string{"start", "--api-key", "k", "--password=p", "--client-secret", "s"}, "start --api-key [redacted] --password=[redacted] --client-secret [redacted]"},
 		{"not a secret", []string{"prices", "refresh", "--out", "tokens.json"}, "prices refresh --out tokens.json"},
 		{"flag last", []string{"start", "--token"}, "start --token"},
-		{"url user and query", []string{"prices", "refresh", "--url", "http://alice:s3cr3t@127.0.0.1:8080/models.json?api_key=sk-live-1#top"}, "prices refresh --url http://[redacted]@127.0.0.1:8080/models.json?[redacted]"},
+		{"url user and query", []string{"prices", "refresh", "--url", "http://alice:s3cr3t@127.0.0.1:8080/models.json?api_key=k1#top"}, "prices refresh --url http://[redacted]@127.0.0.1:8080/models.json?[redacted]"},
 		{"url in equals form", []string{"prices", "refresh", "--url=https://example.com/m.json?key=k"}, "prices refresh --url=https://example.com/m.json?[redacted]"},
 		{"url without secrets", []string{"prices", "refresh", "--url", "https://example.com/m.json"}, "prices refresh --url https://example.com/m.json"},
 		{"url that does not parse", []string{"prices", "refresh", "--url", "http://alice:s3cr3t@[::1/m.json"}, "prices refresh --url [redacted]"},
