@@ -26,6 +26,7 @@ var commands = []command{
 	{"check", "Run the case set embedded in the binary against the summary"},
 	{"init", "Print or write an agent's telemetry settings; --check probes the receiver"},
 	{"prices", "Refresh the cached OpenRouter price table (the only network call for prices)"},
+	{"rollback", "List the backup sets sdf keeps of the files it changed, roll one back, or prune them"},
 	{"decision", "Record, link, list, or retract decisions (" + strings.Join(decisionSubcommands(), ", ") + ")"},
 	{"audit", "Verify the hash-chained ledger, or print its head"},
 	{"verify", "Warn when the working tree lacks an active decision or a test that fails without the change"},
@@ -176,6 +177,33 @@ the only command that calls the network for prices.
 
   --url URL              catalog URL (default OpenRouter)
   --out PATH             where to write it (default the sdf cache directory)`
+
+const rollbackHelp = `Before a command overwrites, removes, or creates a file, sdf copies the file
+into a backup set under ~/.sdf/backups. With no flags, sdf rollback lists the
+sets, newest first, with each file and what the command did to it. It never
+prints file contents and changes nothing.
+
+  --json                 print the list as JSON
+  --last                 roll back the newest set that is not rolled back and
+                         is not itself a rollback
+  <id>                   roll back that set; name a rollback's id to undo it
+  --force                also roll back files that changed after sdf wrote
+                         them; their current bytes are kept in the
+                         rollback's own set first
+  --prune <id>...        delete those sets from ~/.sdf/backups
+  --prune --before TIME  delete the sets older than TIME: an RFC3339 time, a
+                         duration such as 12h, or days such as 30d
+
+A rollback puts back every file of the set, or none. A file the command
+created is removed. A file it overwrote or removed gets its old bytes and
+mode back. When a file changed after sdf wrote it, sdf names the file and its
+backup copy, changes nothing, and exits 1. A rollback is a backup set too, so
+it can be undone. A set is open when its command stopped before it finished;
+it can still be rolled back. Rolling back ~/.sdf/config/serve.json does not
+restart the daemon; run sdf restart. sdf never prunes on its own, and prune
+never touches your files.
+
+Exit codes: 0 done, 1 refused or failed, 2 usage error.`
 
 const decisionHelp = `Records decisions and the links between decisions, sessions, commits, and
 pull requests in the same SQLite file as sdf serve.

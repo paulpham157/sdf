@@ -61,6 +61,8 @@ func mainWith(args []string, stdout, stderr io.Writer) int {
 		return cmdSummary(args[1:], stdout, stderr)
 	case "prices":
 		return cmdPrices(args[1:], stdout, stderr)
+	case "rollback":
+		return cmdRollback(args[1:], stdout, stderr)
 	case "init":
 		return cmdInit(args[1:], stdout, stderr)
 	case "check":
@@ -88,7 +90,7 @@ func mainWith(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-const usageLine = "usage: sdf <serve|install|start|stop|status|restart|summary|check|init|prices|decision|audit|verify|redact|hook|version> [flags]"
+const usageLine = "usage: sdf <serve|install|start|stop|status|restart|summary|check|init|prices|rollback|decision|audit|verify|redact|hook|version> [flags]"
 
 func cmdVersion(args []string, stdout, stderr io.Writer) int {
 	for _, arg := range args {
