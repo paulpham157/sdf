@@ -51,8 +51,7 @@ Every command prints its flags with `--help` (or `sdf help <command>`).
 | `sdf init` | Print or write the settings that point an agent at the receiver |
 | `sdf summary` | Print sessions: duration, tokens, tool calls, and cost |
 | `sdf decision` | Record, link, list, graph, brief, check, retract, audit, scope, check path touches, or pre-push decisions (`add`, `link`, `list`, `graph`, `brief`, `check`, `retract`, `audit`, `scope`, `touches`, `pre-push`) |
-| `sdf audit` | Verify or print the head of the optional hash-chained ledger (`verify`, `head`) |
-| `sdf task` | Declare or show a task's acceptance criteria (`declare`, `show`) |
+| `sdf audit` | Verify or print the head of the optional hash-chained ledger (`verify`, `head`). An older file may still hold an `sdf.task/v1` record. Nothing in this release appends a new task record. |
 | `sdf verify` | Warn on the working tree when a decision is missing or inactive, or a changed Go file's tests stay green |
 | `sdf redact` | Drop stored prompt, response, tool, and error text from a database |
 | `sdf check` | Run the embedded local cases against the summary |
@@ -72,11 +71,7 @@ findings); `check` exits 1 when an in-force decision forbids `push`,
 a SessionStart hook that runs `sdf decision brief` (no flags, 2s timeout,
 fail-open). Other agents run the command or use the `sdf-decisions` skill
 ([Decisions at session start](docs/agents.md#decisions-at-session-start)).
-Claude Code's `sdf init` also installs a SessionStart hook that sets
-`SDF_TASK` from `.sdf/tasks` when that is unambiguous
-([SDF_TASK and the agent skill](docs/tasks.md#sdf_task-and-the-agent-skill)).
-Other agents `export SDF_TASK=<id>` in the launching shell. The
-`sdf-task` skill is unproven.
+`sdf init` does not install a SessionStart hook that sets a task id.
 The `pre-push` git hook from `sdf init --git-hooks --db PATH` warns
 about pushed commits that implement no decision
 ([pre-push decision check](docs/receiver.md#pre-push-decision-check)).
@@ -255,12 +250,12 @@ check decisions. Record user-visible changes in `CHANGELOG.md` under
 | --- | --- |
 | [design/tokens.md](design/tokens.md) | Shared cream, charcoal, and rust tokens, and how the UI, the docs site, and the landing page use them. Sits beside `design/tokens.json`, `design/tokens.py`, and `design/tokens.css`. |
 | [dev-docs/gaps.md](dev-docs/gaps.md) | Known limits of the collector and the summary |
-| [dev-docs/sdf-task-manual-run.md](dev-docs/sdf-task-manual-run.md) | One manual Grok Build run against the `sdf-task` skill (#405): did the agent edit a designated file. Two samples, not a measurement. |
+| [dev-docs/sdf-task-manual-run.md](dev-docs/sdf-task-manual-run.md) | Historical note from #405: one manual Grok Build run against the removed `sdf-task` skill. Two samples, not a measurement. The skill and `sdf task` are gone. |
 | [dev-docs/openrouter-pricing-audit.md](dev-docs/openrouter-pricing-audit.md) | Audit of the bundled OpenRouter prices against vendor pages (#435), rerun with `make pricing-audit` or `go run ./tools/pricingaudit`. |
 | [GLOSSARY.md](GLOSSARY.md) | Shared domain terms (agents, hook export, session open, stop reminder) |
 | [dev-docs/research/session-boundary.md](dev-docs/research/session-boundary.md) | How each agent marks session open and close |
 | [dev-docs/research/user-prompt-extraction.md](dev-docs/research/user-prompt-extraction.md) | How to separate user-typed prompt text from harness text. Local transcript shapes were checked live on 2026-11-27 (Linux, non-interactive); some rows remain needs verification. The experimental filter is `internal/promptextract`. |
-| [dev-docs/research/expect-fail-415.md](dev-docs/research/expect-fail-415.md) | Ticket 415: `sdf task declare` accepts a task whose criterion already passes at the base. Observed on `e44b91c`, flag not implemented. |
+| [dev-docs/research/expect-fail-415.md](dev-docs/research/expect-fail-415.md) | Ticket 415, observed on `e44b91c` while `sdf task declare` still existed. The command is gone. The note stays as a record of that run. |
 | [dev-docs/research/lite-client-275.md](dev-docs/research/lite-client-275.md) | Tickets 275 and 277: a lite client on the user machine, one shared server for many people. Four gaps before any code. |
 | [dev-docs/research/recall-trial-284.md](dev-docs/research/recall-trial-284.md) | Ticket 284: a local recall export without log bodies. The judge must abstain. |
 | [dev-docs/research/summary-escape-useful.md](dev-docs/research/summary-escape-useful.md) | Ticket 474: whether `tests/action/summary_escape.sh` fails when each claimed behavior is removed from the job-summary writer. Measured on `fdb2f1a`. The task layer was not changed. |

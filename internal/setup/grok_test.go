@@ -92,6 +92,9 @@ func TestGrokInternalSpanLines(t *testing.T) {
 		if strings.Contains(res.Text, "x-userid") {
 			t.Fatalf("loopback warned:\n%s", res.Text)
 		}
+		if strings.Contains(res.Text, "SDF_TASK") || strings.Contains(res.Text, "sdf-task") {
+			t.Fatalf("init grok printed a task hook:\n%s", res.Text)
+		}
 		if _, err := os.Stat(grokHome); !os.IsNotExist(err) {
 			t.Fatal("print created GROK_HOME", err)
 		}

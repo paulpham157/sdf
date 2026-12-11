@@ -60,8 +60,8 @@ Source: [01-architecture.tldr](diagrams/01-architecture.tldr) (open in [tldraw](
 Agents export OTLP to the local receiver. sdf stores what it needs for
 summaries and outcomes, and (by default) drops prompt and tool text
 before the row is written. Decisions are recorded separately; the
-summary does not infer them from telemetry. Task declaration, verify,
-and the ledger are optional and sit beside collection, not in its path.
+summary does not infer them from telemetry. `sdf verify` and the
+ledger sit beside collection, not in its path.
 `sdf verify` checks the working tree. It does not open a ledger. The repository workflow that ran the task exam is removed.
 
 ## Documentation
@@ -73,10 +73,9 @@ and the ledger are optional and sit beside collection, not in its path.
 | [Summary](summary.md) | How a session is summarized, and how cost is computed |
 | [Outcomes](outcomes.md) | Linking a session to a commit or pull request, decision records, and the local budget |
 | [File permissions](security.md) | Permissions on the SQLite store and ledger files |
-| [Agent skills](skills/README.md) | The `sdf-decisions` skill (record choices with `sdf decision`, `scripts/brief` at session start, `scripts/check` before a push, merge, release, deploy, or architecture change) and the `sdf-task` skill (the task is `$SDF_TASK`, do not edit `.sdf/tasks` or designated files; `sdf verify` checks the working tree; the prompt is unproven) |
+| [Agent skills](skills/README.md) | The `sdf-decisions` skill (record choices with `sdf decision`, `scripts/brief` at session start, `scripts/check` before a push, merge, release, deploy, or architecture change) |
 | [Check the summary](check.md) | `sdf check` and its cases |
-| [Ledger](ledger.md) | The hash-chained ledger, its encoding, `sdf audit verify` and `sdf audit head`, and what it does not protect against |
-| [Tasks](tasks.md) | `sdf task declare` and `sdf task show`: a task's acceptance criteria, hashed before an agent runs |
+| [Ledger](ledger.md) | The hash-chained ledger, its encoding, `sdf audit verify` and `sdf audit head`, and what it does not protect against. An older file may still hold an `sdf.task/v1` record. Nothing in this release appends a new task record. |
 | [Verify](verify.md) | `sdf verify`: warn on the working tree when a decision is missing or inactive, or a changed Go file's tests stay green |
 | [GitHub Action](action.md) | The old task-exam action. The repository workflow that called it is removed |
 | [Decision categories](design/decision-category.md) | Optional `category` (unset is SQL `NULL`, displayed as `implementation`) and `decided_by` as a team member's GitHub login. A login is a locked brief constraint, the same as legacy `user`, unless it was taken from the OS username. The exact word `agent` is not |

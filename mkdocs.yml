@@ -133,7 +133,6 @@ nav:
     - Decision and link recall: recall.md
     - File permissions: security.md
   - Verify:
-    - Tasks: tasks.md
     - Verify: verify.md
     - GitHub Action: action.md
     - Ledger: ledger.md
@@ -146,5 +145,4 @@ nav:
       - Diagram tool (Excalidraw CI): adr/0002-diagram-tool-excalidraw-ci.md
     - Agent skills: skills/README.md
     - sdf-decisions skill: skills/sdf-decisions/SKILL.md
-    - sdf-task skill: skills/sdf-task/SKILL.md
     - sdf-decisions scripts: skills/sdf-decisions/scripts/index.md

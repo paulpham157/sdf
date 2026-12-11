@@ -201,6 +201,82 @@ func TestVerifyDecisionAndTrust(t *testing.T) {
 	})
 }
 
+func TestVerifyTestOnlyFlip(t *testing.T) {
+	t.Run("flipped failing test is green", func(t *testing.T) {
+		repo, db := trustModule(t, 1)
+		testPath := filepath.Join(repo, "p", "answer_test.go")
+		b, err := os.ReadFile(testPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		updated := strings.Replace(string(b), "!= 1 {", "!= 0 {", 1)
+		if updated == string(b) {
+			t.Fatal("assertion not replaced")
+		}
+		if err := os.WriteFile(testPath, []byte(updated), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := fileHash(t, testPath)
+		t.Chdir(repo)
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 1 || got.stdout != "decision: active\ntrust: p/answer_test.go: green\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+		}
+		if fileHash(t, testPath) != before {
+			t.Fatal("answer_test.go was rewritten")
+		}
+	})
+	t.Run("already passing test edit is unscored", func(t *testing.T) {
+		repo, db := trustModule(t, 0)
+		testPath := filepath.Join(repo, "p", "answer_test.go")
+		b, err := os.ReadFile(testPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(testPath, append(b, []byte("\n// still expects 0\n")...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := fileHash(t, testPath)
+		t.Chdir(repo)
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 0 || got.stdout != "decision: active\ntrust: p/answer_test.go: unscored\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+		}
+		if fileHash(t, testPath) != before {
+			t.Fatal("answer_test.go was rewritten")
+		}
+	})
+	t.Run("production green stays when the test also changes", func(t *testing.T) {
+		repo, db := trustModule(t, 0)
+		answer := filepath.Join(repo, "p", "answer.go")
+		b, err := os.ReadFile(answer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(answer, append(b, []byte("\nfunc Unused() int { return 1 }\n")...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		testPath := filepath.Join(repo, "p", "answer_test.go")
+		tb, err := os.ReadFile(testPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(testPath, append(tb, []byte("\n// comment\n")...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		beforeGo := fileHash(t, answer)
+		beforeTest := fileHash(t, testPath)
+		t.Chdir(repo)
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 1 || got.stdout != "decision: active\ntrust: p/answer.go: green\ntrust: p/answer_test.go: unscored\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+		}
+		if fileHash(t, answer) != beforeGo || fileHash(t, testPath) != beforeTest {
+			t.Fatal("working files were rewritten")
+		}
+	})
+}
+
 func TestVerifyRejectsTheOldForm(t *testing.T) {
 	repo, db := trustModule(t, 0)
 	t.Chdir(repo)

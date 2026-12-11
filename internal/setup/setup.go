@@ -99,11 +99,8 @@ func Run(req Request) (Result, error) {
 	if undone {
 		err = undoInitWrites(err)
 	}
-	if res.Text != "" {
-		if !strings.HasSuffix(res.Text, "\n") {
-			res.Text += "\n"
-		}
-		res.Text += taskSkillNote()
+	if res.Text != "" && !strings.HasSuffix(res.Text, "\n") {
+		res.Text += "\n"
 	}
 	if !undone {
 		noteCreatedLedger(req.Home, &res)

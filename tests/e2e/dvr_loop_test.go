@@ -20,8 +20,8 @@ import (
 // a time.
 //
 // The exam scenarios A, B, C, D, E, F, F2_P1, G, G2, and H were removed
-// with #476. The exam's coverage lives in internal/verify tests and
-// internal/cli/taskledger_test.go.
+// with #476. Task grading left with #485. Working-tree trust lives in
+// internal/cli/verify_test.go.
 //
 //	scenario  exit  status  reason                      flips
 //	I         0     pre-push block trusts the trailer   #409

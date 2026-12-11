@@ -54,6 +54,43 @@ func TestDemoCommandIsGone(t *testing.T) {
 	}
 }
 
+// sdf task is gone (#485). Stderr says so and does not suggest declaring one.
+// The command creates no file.
+func TestTaskCommandIsGone(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	for _, args := range [][]string{
+		{"task"},
+		{"task", "declare"},
+		{"task", "show", "add-widget"},
+		{"task", "--help"},
+	} {
+		out := run(t, args...)
+		if out.code != 2 || out.stdout != "" {
+			t.Fatalf("%v: code %d stdout %q\n%s", args, out.code, out.stdout, out.stderr)
+		}
+		if !strings.Contains(out.stderr, "sdf task: this command is gone") {
+			t.Fatalf("%v: %q", args, out.stderr)
+		}
+		for _, banned := range []string{"declare a task", "sdf task declare", "sdf task show", ".sdf/tasks"} {
+			if strings.Contains(strings.ToLower(out.stderr), banned) {
+				t.Fatalf("%v suggests a new task: %q", args, out.stderr)
+			}
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("created %d entries", len(entries))
+	}
+	help := run(t, "--help")
+	if help.code != 0 || strings.Contains(help.stdout, " task ") {
+		t.Fatalf("help still lists task\n%s", help.stdout)
+	}
+}
+
 // TestTrimpathReleaseBinary builds sdf the way `make build` and GoReleaser
 // do (-trimpath, stripped, version ldflags) and runs sdf version and sdf
 // check from a directory that has no source tree.

@@ -68,9 +68,8 @@ also opens `.tldr` files. Keep the source and `.png` names in lockstep.
 
 Agents export OTLP to `sdf serve`, which redacts content by default and
 writes local SQLite. The UI and `sdf summary` / `sdf decision` read
-that store. `sdf task declare`, `sdf verify`, the ledger, and the
-GitHub Action sit beside collection. The Action invokes verify and does
-not open a ledger.
+that store. `sdf verify`, the ledger, and the GitHub Action sit beside
+collection. The Action does not open a ledger. `sdf task` is gone.
 
 - Source: `README.md` and `docs/index.md` (How it works); `internal/cli/cli.go`; `internal/server`; `.github/actions/sdf-verify`
 - Files: [01-architecture.tldr](../docs/diagrams/01-architecture.tldr), [01-architecture.png](../docs/diagrams/01-architecture.png)
@@ -115,10 +114,10 @@ derived edges.
 
 ### 06 Verify pipeline
 
-`loadTask`, `prepareCheckout`, `checkRevision`, `checkIntegrity`,
-`scanSecrets`, `prepareChecks`, `runCriterion`, then `finish`.
+`sdf verify --decision` lists changed paths, then scores each one on a
+temporary Go overlay. Working files stay as they are.
 
-- Source: `docs/verify.md` (What runs, in order); `internal/verify/verify.go` (`run.steps`, `loadTask`, `ledgerPinned`, `finish`)
+- Source: `docs/verify.md`; `internal/cli/verify.go` (`cmdVerify`, `scorePath`, `scoreTestFlip`)
 - Files: [06-verify-pipeline.tldr](../docs/diagrams/06-verify-pipeline.tldr), [06-verify-pipeline.png](../docs/diagrams/06-verify-pipeline.png)
 - Embedded in: [verify.md](../docs/verify.md)
 
@@ -135,12 +134,11 @@ ledger.
 
 ### 08 Ledger chain
 
-The optional hash-chained ledger. `sdf audit verify --expect-prefix` and
-`sdf verify --expect-prefix` both use `Store.VerifyPrefix`. Later appends
-are allowed. A missing pinned seq is `TASK_UNTRUSTED` from `sdf verify`.
-A rewritten entry or a broken chain is `TASK_HASH_MISMATCH`.
+The optional hash-chained ledger. `sdf audit` walks the chain. An older
+file may still hold an `sdf.task/v1` record. Nothing in this release
+appends a new task record. `sdf verify` does not open a ledger.
 
-- Source: `docs/ledger.md`; `internal/ledger/ledger.go`, `pin.go`; `internal/verify/verify.go` (`ledgerPinned`); `internal/task/ledger.go`
+- Source: `docs/ledger.md`; `internal/ledger/ledger.go`, `pin.go`
 - Files: [08-ledger-chain.tldr](../docs/diagrams/08-ledger-chain.tldr), [08-ledger-chain.png](../docs/diagrams/08-ledger-chain.png)
 - Embedded in: [ledger.md](../docs/ledger.md)
 
@@ -165,13 +163,9 @@ from `sdf init --git-hooks`.
 
 ### 11 Task declare
 
-`sdf task declare` writes a canonical `sdf.task/v1` hash to
-`.sdf/tasks`, the data dir, and an optional ledger. `sdf verify` reads
-the task from a protected `--task-ref`.
-
-- Source: `docs/tasks.md`; `internal/task/declare.go`, `jcs.go`; `internal/cli/task.go`
-- Files: [11-task-declare.tldr](../docs/diagrams/11-task-declare.tldr), [11-task-declare.png](../docs/diagrams/11-task-declare.png)
-- Embedded in: [tasks.md](../docs/tasks.md)
+Removed with `sdf task`. The figure files are gone. An older ledger may
+still hold an `sdf.task/v1` record. `sdf audit` checks that hash and
+does not rewrite the file.
 
 ### 12 Claude Code spans
 

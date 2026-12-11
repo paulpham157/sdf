@@ -167,10 +167,9 @@ func classify(err error) error {
 	return err
 }
 
-// IDPattern is the id rule, the same pattern as task.ValidID in the
-// verifier (internal/task): 1 to MaxIDLen ASCII letters, digits, ".", "_",
+// IDPattern is the id rule: 1 to MaxIDLen ASCII letters, digits, ".", "_",
 // or "-", starting with a letter or digit. Case is preserved and
-// significant.
+// significant. An older sdf.task/v1 record uses the same rule.
 const IDPattern = `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`
 
 // MaxIDLen is the longest id, in bytes.

@@ -46,6 +46,14 @@ Go file, is a symlink, resolves outside the repository, adds no lines,
 the package failed both before and after the fault, or the fault did not
 yield a test result.
 
+A package whose only changed Go files are _test.go files is scored on
+the tests. When the working tree passes and restoring those files to
+HEAD makes go test fail, each restored file is green. A new untracked
+test file is omitted from that copy. When the restored copy still
+passes, each of those files is unscored. A package that also changes a
+production Go file keeps the production score, and its test files stay
+unscored.
+
 Exit 0 when the decision is active and no trust line is green. Exit 1
 otherwise, including when the command is interrupted. Exit 2 is a usage
 error. This command does not run git push and does not change git hooks.
@@ -56,6 +64,23 @@ sdf verify SHA --task ID is rejected. That form no longer runs a task.
 // goTestWaitDelay bounds how long a go test process may hold its pipes
 // after the run context is canceled.
 const goTestWaitDelay = 2 * time.Second
+
+// flagValue handles "--name VALUE" and "--name=VALUE". It reports whether
+// arg was this flag, and fails when the value is missing.
+func flagValue(name string, i *int, args []string) (string, bool, error) {
+	arg := args[*i]
+	if arg == name {
+		v, ok := take(i, args)
+		if !ok {
+			return "", true, fmt.Errorf("%s requires a value", name)
+		}
+		return v, true, nil
+	}
+	if strings.HasPrefix(arg, name+"=") {
+		return strings.TrimPrefix(arg, name+"="), true, nil
+	}
+	return "", false, nil
+}
 
 func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	const prefix = "sdf verify"
@@ -143,12 +168,40 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 		exit = 1
 	}
 	baseline := map[string]bool{}
+	flipped := map[string]string{}
+	for relDir, tests := range testFlipPackages(paths) {
+		if ctx.Err() != nil {
+			fmt.Fprintf(stderr, "%s: interrupted\n", prefix)
+			return 1
+		}
+		dir, ok := packageDir(root, relDir)
+		if !ok {
+			continue
+		}
+		scores, interrupted, err := scoreTestFlip(ctx, root, tmp, dir, tests)
+		if interrupted || ctx.Err() != nil {
+			fmt.Fprintf(stderr, "%s: interrupted\n", prefix)
+			return 1
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "%s: %s\n", prefix, displayErr(err))
+			return 1
+		}
+		for path, trust := range scores {
+			flipped[path] = trust
+		}
+	}
 	for _, path := range paths {
 		if ctx.Err() != nil {
 			fmt.Fprintf(stderr, "%s: interrupted\n", prefix)
 			return 1
 		}
-		trust, interrupted, err := scorePath(ctx, root, tmp, baseline, path)
+		trust, ok := flipped[path]
+		var interrupted bool
+		var err error
+		if !ok {
+			trust, interrupted, err = scorePath(ctx, root, tmp, baseline, path)
+		}
 		if interrupted || ctx.Err() != nil {
 			fmt.Fprintf(stderr, "%s: interrupted\n", prefix)
 			return 1
@@ -163,6 +216,144 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	return exit
+}
+
+// testFlipPackages groups changed _test.go paths by their slash-relative
+// directory when that directory has no changed production .go file.
+// Any changed non-test .go path blocks the group, including a deletion.
+func testFlipPackages(paths []string) map[string][]string {
+	type group struct {
+		tests      []string
+		production bool
+	}
+	byDir := map[string]*group{}
+	var order []string
+	for _, path := range paths {
+		if !strings.HasSuffix(path, ".go") {
+			continue
+		}
+		cleaned, ok := safeRel(path)
+		if !ok {
+			continue
+		}
+		dir := filepath.ToSlash(filepath.Dir(cleaned))
+		if dir == "." {
+			dir = ""
+		}
+		g := byDir[dir]
+		if g == nil {
+			g = &group{}
+			byDir[dir] = g
+			order = append(order, dir)
+		}
+		if strings.HasSuffix(path, "_test.go") {
+			g.tests = append(g.tests, path)
+			continue
+		}
+		g.production = true
+	}
+	out := map[string][]string{}
+	for _, dir := range order {
+		g := byDir[dir]
+		if !g.production && len(g.tests) > 0 {
+			out[dir] = g.tests
+		}
+	}
+	return out
+}
+
+func packageDir(root, relDir string) (string, bool) {
+	abs := root
+	if relDir != "" {
+		abs = filepath.Join(root, filepath.FromSlash(relDir))
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil || !withinRoot(root, resolved) {
+		return "", false
+	}
+	info, err := os.Stat(resolved)
+	if err != nil || !info.IsDir() {
+		return "", false
+	}
+	return resolved, true
+}
+
+// scoreTestFlip restores every changed test in one package on a temporary
+// overlay. Working files stay as they are. A new test is omitted. Green
+// means the working tree passed and the restored copy failed. Unscored
+// means the working tree already failed, or the restored copy still passed.
+func scoreTestFlip(ctx context.Context, root, tmp, dir string, tests []string) (map[string]string, bool, error) {
+	scores := map[string]string{}
+	for _, path := range tests {
+		scores[path] = "unscored"
+	}
+	if ctx.Err() != nil {
+		return nil, true, nil
+	}
+	passed, _, interrupted := runGoTest(ctx, dir, "")
+	if interrupted {
+		return nil, true, nil
+	}
+	if !passed {
+		return scores, false, nil
+	}
+	replace := map[string]string{}
+	for _, path := range tests {
+		cleaned, ok := safeRel(path)
+		if !ok {
+			continue
+		}
+		abs := filepath.Join(root, cleaned)
+		resolved, err := filepath.EvalSymlinks(abs)
+		if err != nil || !withinRoot(root, resolved) {
+			continue
+		}
+		info, err := os.Lstat(abs)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if trackedInHEAD(root, path) {
+			head, err := gitCmd(root, "show", "HEAD:"+filepath.ToSlash(path))
+			if err != nil {
+				continue
+			}
+			name, err := writeTempFile(tmp, head)
+			if err != nil {
+				return nil, false, err
+			}
+			replace[resolved] = name
+			continue
+		}
+		replace[resolved] = ""
+	}
+	if len(replace) == 0 {
+		return scores, false, nil
+	}
+	overlay, err := writeOverlayMap(tmp, replace)
+	if err != nil {
+		return nil, false, err
+	}
+	exitOK, _, interrupted := runGoTest(ctx, dir, overlay)
+	if interrupted {
+		return nil, true, nil
+	}
+	if exitOK {
+		return scores, false, nil
+	}
+	for path := range scores {
+		cleaned, ok := safeRel(path)
+		if !ok {
+			continue
+		}
+		resolved, err := filepath.EvalSymlinks(filepath.Join(root, cleaned))
+		if err != nil {
+			continue
+		}
+		if _, ok := replace[resolved]; ok {
+			scores[path] = "green"
+		}
+	}
+	return scores, false, nil
 }
 
 func dashedName(arg string) (string, bool) {
@@ -472,38 +663,37 @@ type goOverlay struct {
 	Replace map[string]string `json:"Replace"`
 }
 
+func writeTempFile(tmp string, content []byte) (string, error) {
+	f, err := os.CreateTemp(tmp, "fault-")
+	if err != nil {
+		return "", err
+	}
+	name := f.Name()
+	_, werr := f.Write(content)
+	cerr := f.Close()
+	if err := errors.Join(werr, cerr); err != nil {
+		return "", err
+	}
+	if err := os.Chmod(name, 0o600); err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
 func writeOverlay(tmp, abs string, content []byte) (string, error) {
-	fault, err := os.CreateTemp(tmp, "fault-")
+	name, err := writeTempFile(tmp, content)
 	if err != nil {
 		return "", err
 	}
-	faultName := fault.Name()
-	_, werr := fault.Write(content)
-	cerr := fault.Close()
-	if err := errors.Join(werr, cerr); err != nil {
-		return "", err
-	}
-	if err := os.Chmod(faultName, 0o600); err != nil {
-		return "", err
-	}
-	body, err := json.Marshal(goOverlay{Replace: map[string]string{abs: faultName}})
+	return writeOverlayMap(tmp, map[string]string{abs: name})
+}
+
+func writeOverlayMap(tmp string, replace map[string]string) (string, error) {
+	body, err := json.Marshal(goOverlay{Replace: replace})
 	if err != nil {
 		return "", err
 	}
-	ov, err := os.CreateTemp(tmp, "overlay-")
-	if err != nil {
-		return "", err
-	}
-	ovName := ov.Name()
-	_, werr = ov.Write(body)
-	cerr = ov.Close()
-	if err := errors.Join(werr, cerr); err != nil {
-		return "", err
-	}
-	if err := os.Chmod(ovName, 0o600); err != nil {
-		return "", err
-	}
-	return ovName, nil
+	return writeTempFile(tmp, body)
 }
 
 func runGoTest(ctx context.Context, dir, overlay string) (bool, []byte, bool) {
