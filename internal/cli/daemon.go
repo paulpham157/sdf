@@ -16,6 +16,12 @@ import (
 var errDaemonRunning = errors.New("daemon already running")
 
 func cmdStart(args []string, stdout, stderr io.Writer) int {
+	return startAs("start", args, stdout, stderr)
+}
+
+// startAs is sdf start. name is the command a --write-config backup set
+// records: start, or restart when sdf restart starts the daemon.
+func startAs(name string, args []string, stdout, stderr io.Writer) int {
 	if code := requireDaemonOS(stderr, "start"); code != 0 {
 		return code
 	}
@@ -41,11 +47,19 @@ func cmdStart(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "sdf start: %s\n", err)
 			return 1
 		}
-		if err := writeServeConfig(cfgPath, opts); err != nil {
+		run, err := beginBackup(append([]string{name}, args...))
+		if err != nil {
 			fmt.Fprintf(stderr, "sdf start: write config: %s\n", displayErr(err))
 			return 1
 		}
+		if err := writeServeConfig(run, cfgPath, opts); err != nil {
+			fmt.Fprintf(stderr, "sdf start: write config: %s\n", displayErr(err))
+			return closeBackup(run, "start", 1, stdout, stderr)
+		}
 		fmt.Fprintf(stdout, "wrote %s\n", cfgPath)
+		if code := closeBackup(run, "start", 0, stdout, stderr); code != 0 {
+			return code
+		}
 	}
 	st, err := readDaemonState(home)
 	if err != nil {
@@ -226,7 +240,7 @@ func cmdRestart(args []string, stdout, stderr io.Writer) int {
 	} else if st.stale {
 		_ = removePIDFile(home)
 	}
-	return cmdStart(args, stdout, stderr)
+	return startAs("restart", args, stdout, stderr)
 }
 
 // daemonState is the interpreted contents of ~/.sdf/sdf.pid.

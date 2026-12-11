@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/paulpham157/sdf/internal/backup"
 	"github.com/paulpham157/sdf/internal/sdfhome"
 	"github.com/paulpham157/sdf/internal/ui"
 )
@@ -203,17 +203,15 @@ func (o serveOpts) persistable() serveOpts {
 	return out
 }
 
-func writeServeConfig(path string, o serveOpts) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
+func writeServeConfig(run *backup.Run, path string, o serveOpts) error {
 	body, err := json.MarshalIndent(o.persistable(), "", "  ")
 	if err != nil {
 		return err
 	}
 	body = append(body, '\n')
 	// 0o600: serve.json may retain otlp_token_file and other local paths.
-	return os.WriteFile(path, body, 0o600)
+	_, err = run.Write(backup.Write{Path: path, Body: body, Mode: 0o600, DirMode: 0o755})
+	return err
 }
 
 // parseServeArgs fills opts from argv. cmd is the command name for errors

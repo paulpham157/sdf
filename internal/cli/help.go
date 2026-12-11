@@ -144,18 +144,21 @@ line per case. not_checked is reported and is not a failure. No network.
 const initHelp = `Prints the settings that point an agent at sdf serve. Nothing is written
 without --write. Agents: claude-code, codex, pi, qwen, grok.
 
-  --write                write the settings to the agent's file (an existing file is
-                         copied to a .sdf-bak sibling first); see docs/receiver.md
-  --rollback             undo that agent's --write: restore a file from its one plain
-                         .sdf-bak, or delete a file init created only while it is still
-                         the bytes init wrote and ~/.sdf/init-created.json records that
-                         init created it. A matching file with no .sdf-bak and no record
-                         is refused. A symlink stays; the file it points at is removed
-                         or restored, and the backup sits beside the path you passed
-                         (beside the file a Qwen link points at). A restored file keeps
-                         its original mode. A .sdf-bak.<stamp> sibling, or any file that
-                         cannot be identified, refuses the whole command and changes
-                         nothing. Does not uninstall git hooks
+  --write                write the settings to the agent's file; every file it changes
+                         is first backed up to a backup set in ~/.sdf/backups, which
+                         sdf rollback undoes; see docs/receiver.md
+  --rollback             undo that agent's newest --write that is not rolled back: roll
+                         back its whole backup set, git hooks the same command installed
+                         included. A file changed since then refuses the command and
+                         changes nothing. With no backup set for that agent, use the
+                         .sdf-bak files an older sdf left: restore a file from its one
+                         plain .sdf-bak, or delete a file init created only while it is
+                         still the bytes init wrote and ~/.sdf/init-created.json records
+                         that init created it. A matching file with no .sdf-bak and no
+                         record, a .sdf-bak.<stamp> sibling, or any file that cannot be
+                         identified refuses the whole command and changes nothing. A
+                         symlink stays; the file it points at is removed or restored with
+                         its original mode
   --install              pi: run pi install npm:pi-otel
   --global               pi: write ~/.pi/agent/settings.json, not the project file
   --check                probe the receiver on --port and --grpc-port, and whether

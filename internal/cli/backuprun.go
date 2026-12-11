@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"fmt"
+	"io"
 	"strings"
 
 	"github.com/paulpham157/sdf/internal/backup"
@@ -19,6 +21,29 @@ func backupJournal() (backup.Journal, error) {
 		return backup.Journal{}, err
 	}
 	return backup.Open(dir), nil
+}
+
+// beginBackup begins the one backup set sdf <args> records.
+func beginBackup(args []string) (*backup.Run, error) {
+	journal, err := backupJournal()
+	if err != nil {
+		return nil, fmt.Errorf("backup journal: %w", err)
+	}
+	return journal.Begin(recordedCommand(args)), nil
+}
+
+// closeBackup closes run and names the set it kept. code is the command's
+// exit code so far; a close error makes it 1.
+func closeBackup(run *backup.Run, cmd string, code int, stdout, stderr io.Writer) int {
+	id, err := run.Close()
+	if err != nil {
+		fmt.Fprintf(stderr, "sdf %s: backup: %s\n", cmd, displayErr(err))
+		return 1
+	}
+	if id != "" {
+		fmt.Fprintf(stdout, "backup set %s; undo with: sdf rollback %s\n", id, id)
+	}
+	return code
 }
 
 // recordedCommand is the command line a backup set stores. The value of a
