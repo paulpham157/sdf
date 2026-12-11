@@ -60,6 +60,14 @@ func (r *Run) SetLabel(label string) {
 	r.m.Label = label
 }
 
+func (r *Run) Journal() Journal {
+	return r.journal
+}
+
+func (r *Run) Command() string {
+	return r.m.Command
+}
+
 func (r *Run) Mark() Mark {
 	return Mark{seq: r.seq, dirs: len(r.m.Dirs)}
 }
@@ -73,7 +81,7 @@ func (r *Run) Write(w Write) (Change, error) {
 	if err != nil {
 		return Change{}, err
 	}
-	target, err := resolveTarget(path)
+	target, err := ResolveTarget(path)
 	if err != nil {
 		return Change{}, err
 	}
@@ -150,7 +158,7 @@ func (r *Run) External(paths []string, fn func() error) error {
 		if err != nil {
 			return err
 		}
-		target, err := resolveTarget(path)
+		target, err := ResolveTarget(path)
 		if err != nil {
 			return err
 		}

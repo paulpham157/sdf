@@ -44,13 +44,10 @@ func TestClaudeWriteMergesAndBacksUp(t *testing.T) {
 	if err != nil || !res.Wrote {
 		t.Fatal(err, res.Text)
 	}
-	if !strings.Contains(res.Text, "backup ") {
+	if !strings.Contains(res.Text, "wrote "+path) {
 		t.Fatal(res.Text)
 	}
-	backup, err := os.ReadFile(path + ".sdf-bak")
-	if err != nil || string(backup) != string(original) {
-		t.Fatalf("backup %s %v", backup, err)
-	}
+	assertBackedUp(t, home, path, string(original))
 	body, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -63,8 +60,8 @@ func TestClaudeWriteMergesAndBacksUp(t *testing.T) {
 	if err != nil || again.Wrote || !strings.Contains(again.Text, "already has these values") {
 		t.Fatal(err, again.Text)
 	}
-	if _, err := os.Stat(path + ".sdf-bak." + "extra"); err == nil {
-		t.Fatal("second backup")
+	if sets := journalSets(t, home); len(sets) != 1 {
+		t.Fatalf("second backup: %+v", sets)
 	}
 }
 
@@ -89,6 +86,7 @@ func TestInvalidJSONIsLeftAlone(t *testing.T) {
 	if _, statErr := os.Stat(path + ".sdf-bak"); !os.IsNotExist(statErr) {
 		t.Fatal("backup of refused file")
 	}
+	assertNoSets(t, home)
 }
 
 func TestCodexWriteRefusesAnExistingTable(t *testing.T) {
@@ -168,9 +166,7 @@ func TestPiWriteMergesProjectSettingsAndInstallIsOptIn(t *testing.T) {
 	if err != nil || !strings.Contains(string(body), `"theme": "dark"`) || !strings.Contains(string(body), `"protocol": "http/json"`) || !strings.Contains(string(body), `"spanNaming": "genai"`) {
 		t.Fatal(string(body))
 	}
-	if _, err := os.Stat(path + ".sdf-bak"); err != nil {
-		t.Fatal(err)
-	}
+	assertBackedUp(t, home, path, "{\"theme\":\"dark\"}\n")
 	res, err = Run(Request{
 		Agent: "pi", Home: home, ProjectDir: project, Write: true, Install: true,
 		RunInstall: func(context.Context) (string, error) {
@@ -207,17 +203,14 @@ func TestPiGlobalWritesTheHomeFileAndLeavesTheProjectAlone(t *testing.T) {
 		t.Fatal(err, printed.Wrote, printed.Text)
 	}
 	res, err := Run(Request{Agent: "pi", Home: home, ProjectDir: project, Global: true, Write: true, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}})
-	if err != nil || !res.Wrote || !strings.Contains(res.Text, "backup ") {
+	if err != nil || !res.Wrote || !strings.Contains(res.Text, "wrote "+global) {
 		t.Fatal(err, res.Text)
 	}
 	body, err := os.ReadFile(global)
 	if err != nil || !strings.Contains(string(body), `"theme": "dark"`) || !strings.Contains(string(body), `"protocol": "http/json"`) || !strings.Contains(string(body), `"other": 1`) {
 		t.Fatal(string(body), err)
 	}
-	backup, err := os.ReadFile(global + ".sdf-bak")
-	if err != nil || string(backup) != string(original) {
-		t.Fatalf("backup %s %v", backup, err)
-	}
+	assertBackedUp(t, home, global, string(original))
 	left, err := os.ReadFile(projectPath)
 	if err != nil || string(left) != string(projectBody) {
 		t.Fatalf("project file changed: %s", left)
@@ -322,17 +315,14 @@ func TestGrokWriteAppendsTelemetryAndLeavesAnExistingTable(t *testing.T) {
 	if err != nil || !res.Wrote {
 		t.Fatal(err, res.Text)
 	}
-	if !strings.Contains(res.Text, "GROK_EXTERNAL_OTEL=1") || !strings.Contains(res.Text, "http://127.0.0.1:4318") || !strings.Contains(res.Text, "backup ") {
+	if !strings.Contains(res.Text, "GROK_EXTERNAL_OTEL=1") || !strings.Contains(res.Text, "http://127.0.0.1:4318") || !strings.Contains(res.Text, "wrote "+path) {
 		t.Fatal(res.Text)
 	}
 	body, err := os.ReadFile(path)
 	if err != nil || !strings.Contains(string(body), "model = \"keep\"") || !strings.Contains(string(body), "otel_enabled = true") || !strings.Contains(string(body), "otel_endpoint = \"http://127.0.0.1:4318\"") {
 		t.Fatal(string(body), err)
 	}
-	backup, err := os.ReadFile(path + ".sdf-bak")
-	if err != nil || string(backup) != string(original) {
-		t.Fatalf("backup %s %v", backup, err)
-	}
+	assertBackedUp(t, home, path, string(original))
 	hook, err := os.ReadFile(filepath.Join(grokHome, "hooks", "sdf-session.json"))
 	if err != nil || !strings.Contains(string(hook), "SessionStart") || !strings.Contains(string(hook), "SessionEnd") || !strings.Contains(string(hook), "GROK_SESSION_ID") || !strings.Contains(string(hook), `tool\":\"grok\"`) || strings.Contains(string(hook), "grok-cli") || !strings.Contains(string(hook), "/v1/sessions") {
 		t.Fatal(string(hook), err)

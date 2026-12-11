@@ -119,7 +119,7 @@ func forced(s step) stepKind {
 }
 
 func look(path string) (observed, error) {
-	target, err := resolveTarget(path)
+	target, err := ResolveTarget(path)
 	if err != nil {
 		return observed{}, err
 	}

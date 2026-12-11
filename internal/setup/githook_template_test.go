@@ -110,7 +110,7 @@ func TestGitTemplateChainsAnExistingTemplateAndDoesNotReplaceIt(t *testing.T) {
 	if err := os.WriteFile(hook, []byte(original), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := setGlobalGitConfig("init.templateDir", user); err != nil {
+	if err := SetGlobalGitConfig(nil, "init.templateDir", user); err != nil {
 		t.Fatal(err)
 	}
 	res, err := InstallGitTemplate(TemplateOptions{Home: home, SetConfig: true}, Endpoint{Host: "127.0.0.1", HTTPPort: 4318})

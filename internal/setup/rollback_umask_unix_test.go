@@ -44,44 +44,49 @@ func assertPerm(t *testing.T, path string, mode os.FileMode) {
 
 func TestRollbackKeepsFileModeUnderUmask(t *testing.T) {
 	useUmask(t, 0o077)
+	writes := map[string]func(*testing.T, Request){
+		"backup set": func(t *testing.T, req Request) {
+			if _, err := Run(req); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"legacy sdf-bak": func(t *testing.T, req Request) { legacyWrite(t, req) },
+	}
+	for name, write := range writes {
+		t.Run(name, func(t *testing.T) {
+			t.Run("grok config", func(t *testing.T) {
+				clearGrokEnv(t)
+				home := t.TempDir()
+				config := filepath.Join(home, ".grok", "config.toml")
+				original := "model = \"keep\"\n"
+				writePerm(t, config, original, 0o644)
+				write(t, homeReq("grok", home, true))
+				if _, err := Rollback(homeReq("grok", home, false)); err != nil {
+					t.Fatal(err)
+				}
+				if got := mustReadString(t, config); got != original {
+					t.Fatalf("config = %q", got)
+				}
+				assertPerm(t, config, 0o644)
+			})
 
-	t.Run("grok config", func(t *testing.T) {
-		clearGrokEnv(t)
-		home := t.TempDir()
-		config := filepath.Join(home, ".grok", "config.toml")
-		original := "model = \"keep\"\n"
-		writePerm(t, config, original, 0o644)
-		if _, err := Run(homeReq("grok", home, true)); err != nil {
-			t.Fatal(err)
-		}
-		assertPerm(t, config+".sdf-bak", 0o644)
-		if _, err := Rollback(homeReq("grok", home, false)); err != nil {
-			t.Fatal(err)
-		}
-		if got := mustReadString(t, config); got != original {
-			t.Fatalf("config = %q", got)
-		}
-		assertPerm(t, config, 0o644)
-	})
-
-	t.Run("qwen settings", func(t *testing.T) {
-		clearQwenEnv(t)
-		home := t.TempDir()
-		path := filepath.Join(home, ".qwen", "settings.json")
-		original := "{\"theme\":\"keep\"}\n"
-		writePerm(t, path, original, 0o644)
-		if _, err := Run(qwenRequest(home, true)); err != nil {
-			t.Fatal(err)
-		}
-		assertPerm(t, path+".sdf-bak", 0o644)
-		if _, err := Rollback(qwenRequest(home, false)); err != nil {
-			t.Fatal(err)
-		}
-		if got := mustReadString(t, path); got != original {
-			t.Fatalf("settings = %q", got)
-		}
-		assertPerm(t, path, 0o644)
-	})
+			t.Run("qwen settings", func(t *testing.T) {
+				clearQwenEnv(t)
+				home := t.TempDir()
+				path := filepath.Join(home, ".qwen", "settings.json")
+				original := "{\"theme\":\"keep\"}\n"
+				writePerm(t, path, original, 0o644)
+				write(t, qwenRequest(home, true))
+				if _, err := Rollback(qwenRequest(home, false)); err != nil {
+					t.Fatal(err)
+				}
+				if got := mustReadString(t, path); got != original {
+					t.Fatalf("settings = %q", got)
+				}
+				assertPerm(t, path, 0o644)
+			})
+		})
+	}
 }
 
 func TestFailedWriteUndoKeepsFileModeUnderUmask(t *testing.T) {

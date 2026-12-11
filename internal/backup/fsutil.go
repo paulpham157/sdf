@@ -21,10 +21,10 @@ func digest(body []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// resolveTarget follows path's symlinks by hand, so a link to a file that
+// ResolveTarget follows path's symlinks by hand, so a link to a file that
 // does not exist yet (a stow-style dotfile) resolves to the file to create.
 // A relative link is read relative to the link's directory.
-func resolveTarget(path string) (string, error) {
+func ResolveTarget(path string) (string, error) {
 	current := path
 	for range 40 {
 		info, err := os.Lstat(current)

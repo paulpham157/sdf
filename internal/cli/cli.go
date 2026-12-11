@@ -1557,7 +1557,7 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if uninstallHooks {
-		res, err := setup.UninstallGitHooks("")
+		res, err := setup.UninstallGitHooks("", nil)
 		if res.Text != "" {
 			fmt.Fprint(stdout, res.Text)
 		}

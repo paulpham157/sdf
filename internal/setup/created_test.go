@@ -2,24 +2,40 @@ package setup
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/paulpham157/sdf/internal/backup"
 )
 
 func TestCreatedLedgerRecordsAndRollbackForgets(t *testing.T) {
-	t.Run("write records and rollback forgets", func(t *testing.T) {
+	t.Run("write records the created files in its backup set", func(t *testing.T) {
 		clearGrokEnv(t)
 		home := t.TempDir()
 		if _, err := Run(homeReq("grok", home, true)); err != nil {
 			t.Fatal(err)
 		}
-		ledgerPath := createdLedgerPath(home)
-		info, err := os.Stat(ledgerPath)
+		if _, err := os.Stat(createdLedgerPath(home)); !os.IsNotExist(err) {
+			t.Fatal("init wrote the creation ledger", err)
+		}
+		for _, path := range filesInitCreates("grok", home) {
+			if _, f := setFile(t, home, path); f.Action != backup.ActionCreated {
+				t.Fatalf("%s recorded as %s", path, f.Action)
+			}
+		}
+	})
+
+	t.Run("rollback forgets what an earlier sdf recorded", func(t *testing.T) {
+		clearGrokEnv(t)
+		home := t.TempDir()
+		legacyWrite(t, homeReq("grok", home, true))
+		if _, err := Rollback(homeReq("grok", home, false)); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(createdLedgerPath(home))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -32,23 +48,6 @@ func TestCreatedLedgerRecordsAndRollbackForgets(t *testing.T) {
 		}
 		if led.Version != 1 {
 			t.Fatalf("version %d", led.Version)
-		}
-		for _, path := range filesInitCreates("grok", home) {
-			body, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			sum := sha256.Sum256(body)
-			if led.Created[path] != hex.EncodeToString(sum[:]) {
-				t.Fatalf("%s hash %q, ledger %q", path, hex.EncodeToString(sum[:]), led.Created[path])
-			}
-		}
-		if _, err := Rollback(homeReq("grok", home, false)); err != nil {
-			t.Fatal(err)
-		}
-		led, err = loadCreatedLedger(home)
-		if err != nil {
-			t.Fatal(err)
 		}
 		for _, path := range filesInitCreates("grok", home) {
 			if _, ok := led.Created[path]; ok {

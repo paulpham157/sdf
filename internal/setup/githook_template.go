@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/paulpham157/sdf/internal/backup"
 )
 
 // ErrTemplateDirUnset means Git has no user template directory. Nothing was
@@ -28,7 +30,8 @@ type TemplateOptions struct {
 // Hooks already in that directory follow the same chain and refusal rules as
 // sdf init --git-hooks. Global git config changes only when SetConfig is set
 // and init.templateDir is unset, and the change is included in the result text.
-func InstallGitTemplate(opts TemplateOptions, ep Endpoint) (Result, error) {
+// Every change goes through opts.Hook.Backup, including git config.
+func InstallGitTemplate(opts TemplateOptions, ep Endpoint) (res Result, err error) {
 	url, err := hookLogsURL(ep)
 	if err != nil {
 		return Result{}, err
@@ -41,6 +44,11 @@ func InstallGitTemplate(opts TemplateOptions, ep Endpoint) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	run, done, err := beginRun(opts.Hook.Backup, home, "init --git-template")
+	if err != nil {
+		return Result{}, err
+	}
+	defer func() { err = done(err) }()
 	managed, err := managedTemplateDir(home)
 	if err != nil {
 		return Result{}, err
@@ -80,13 +88,13 @@ func InstallGitTemplate(opts TemplateOptions, ep Endpoint) (Result, error) {
 	}
 	dir = abs
 	if create || samePath(dir, managed) {
-		note, err := seedManagedTemplate(dir)
+		note, err := seedManagedTemplate(run, dir)
 		if err != nil {
 			return Result{Text: b.String()}, err
 		}
 		b.WriteString(note)
 	}
-	changed, err := installHookFiles(filepath.Join(dir, "hooks"), cfg)
+	changed, err := installHookFiles(run, filepath.Join(dir, "hooks"), cfg)
 	if err != nil {
 		return Result{Text: b.String()}, err
 	}
@@ -96,7 +104,7 @@ func InstallGitTemplate(opts TemplateOptions, ep Endpoint) (Result, error) {
 		fmt.Fprintf(&b, "sdf git hooks already installed in %s\n", filepath.Join(dir, "hooks"))
 	}
 	if create {
-		if err := setGlobalGitConfig("init.templateDir", dir); err != nil {
+		if err := SetGlobalGitConfig(run, "init.templateDir", dir); err != nil {
 			return Result{Text: b.String()}, err
 		}
 		fmt.Fprintf(&b, "set git config --global init.templateDir %s\nprevious value: unset\n", dir)
@@ -109,12 +117,18 @@ func InstallGitTemplate(opts TemplateOptions, ep Endpoint) (Result, error) {
 // UninstallGitTemplate removes sdf hooks from the active git template directory.
 // UnsetConfig unsets init.templateDir only when it is the directory sdf created
 // (~/.sdf/git-template, or the legacy ~/.config/sdf/git-template). Another
-// template directory is left configured.
-func UninstallGitTemplate(opts TemplateOptions) (Result, error) {
+// template directory is left configured. Every change goes through
+// opts.Hook.Backup, including git config.
+func UninstallGitTemplate(opts TemplateOptions) (res Result, err error) {
 	home, err := templateHome(opts.Home)
 	if err != nil {
 		return Result{}, err
 	}
+	run, done, err := beginRun(opts.Hook.Backup, home, "init --uninstall-git-template")
+	if err != nil {
+		return Result{}, err
+	}
+	defer func() { err = done(err) }()
 	managed, err := managedTemplateDir(home)
 	if err != nil {
 		return Result{}, err
@@ -146,7 +160,7 @@ func UninstallGitTemplate(opts TemplateOptions) (Result, error) {
 			return Result{Text: b.String()}, err
 		}
 		for _, name := range hookNames {
-			line, err := uninstallOne(filepath.Join(abs, "hooks", name))
+			line, err := uninstallOne(run, filepath.Join(abs, "hooks", name))
 			if err != nil {
 				return Result{Text: b.String()}, err
 			}
@@ -158,7 +172,7 @@ func UninstallGitTemplate(opts TemplateOptions) (Result, error) {
 		switch {
 		case env != "":
 		case hasGlobal && (samePath(global, managed) || samePath(global, legacy)):
-			if err := unsetGlobalGitConfig("init.templateDir"); err != nil {
+			if err := UnsetGlobalGitConfig(run, "init.templateDir"); err != nil {
 				return Result{Text: b.String()}, err
 			}
 			fmt.Fprintf(&b, "unset git config --global init.templateDir\nprevious value: %s\n", global)
@@ -196,7 +210,7 @@ func legacyManagedTemplateDir(home string) string {
 	return filepath.Join(home, ".config", "sdf", "git-template")
 }
 
-func seedManagedTemplate(dir string) (string, error) {
+func seedManagedTemplate(run *backup.Run, dir string) (string, error) {
 	empty, err := dirEmpty(dir)
 	if err != nil {
 		return "", err
@@ -204,14 +218,11 @@ func seedManagedTemplate(dir string) (string, error) {
 	if !empty {
 		return "", nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
 	src, err := defaultGitTemplate()
 	if err != nil {
 		return "Git's default template directory was not found, so the new template has the sdf hooks only. New repositories will not get the stock sample hooks or info/exclude.\n", nil
 	}
-	if err := copyTemplate(src, dir); err != nil {
+	if err := copyTemplate(run, src, dir); err != nil {
 		return "", err
 	}
 	return "copied Git's default template from " + src + "\n", nil
@@ -248,25 +259,22 @@ func defaultGitTemplate() (string, error) {
 	return "", errors.New("default git template directory was not found")
 }
 
-func copyTemplate(src, dest string) error {
+// copyTemplate copies the regular files of src into dest, keeping a file
+// dest already has. A directory is created only for a file in it, so an
+// empty one (branches/) is not copied.
+func copyTemplate(run *backup.Run, src, dest string) error {
 	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
+		}
+		if !info.Mode().IsRegular() {
+			return nil
 		}
 		rel, err := filepath.Rel(src, path)
 		if err != nil {
 			return err
 		}
-		target := dest
-		if rel != "." {
-			target = filepath.Join(dest, rel)
-		}
-		if info.IsDir() {
-			return os.MkdirAll(target, 0o755)
-		}
-		if !info.Mode().IsRegular() {
-			return nil
-		}
+		target := filepath.Join(dest, rel)
 		if _, err := os.Lstat(target); err == nil {
 			return nil
 		} else if !os.IsNotExist(err) {
@@ -280,7 +288,8 @@ func copyTemplate(src, dest string) error {
 		if mode == 0 {
 			mode = 0o644
 		}
-		return os.WriteFile(target, body, mode)
+		_, err = run.Write(backup.Write{Path: target, Body: body, Mode: mode, DirMode: 0o755})
+		return err
 	})
 }
 
@@ -317,29 +326,62 @@ func globalGitConfig(key string) (string, bool) {
 	return value, true
 }
 
-func setGlobalGitConfig(key, value string) error {
+// SetGlobalGitConfig runs git config --global key value through run, which
+// backs up the global config file first. Nil begins a run on the backup
+// journal under the user's home.
+func SetGlobalGitConfig(run *backup.Run, key, value string) error {
 	if strings.HasPrefix(key, "-") || strings.HasPrefix(value, "-") || strings.ContainsAny(value, "\n\r") {
 		return fmt.Errorf("refusing git config %s", key)
 	}
-	cmd := exec.Command("git", "config", "--global", key, value)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		return fmt.Errorf("git config --global %s: %s", key, msg)
-	}
-	return nil
+	return globalGitConfigRun(run, "git config --global "+key, func() error {
+		cmd := exec.Command("git", "config", "--global", key, value)
+		return runGitConfig(cmd, "git config --global "+key)
+	})
 }
 
-func unsetGlobalGitConfig(key string) error {
+// UnsetGlobalGitConfig is SetGlobalGitConfig for git config --global --unset key.
+func UnsetGlobalGitConfig(run *backup.Run, key string) error {
 	if strings.HasPrefix(key, "-") {
 		return fmt.Errorf("refusing git config %s", key)
 	}
-	cmd := exec.Command("git", "config", "--global", "--unset", key)
+	return globalGitConfigRun(run, "git config --global --unset "+key, func() error {
+		cmd := exec.Command("git", "config", "--global", "--unset", key)
+		return runGitConfig(cmd, "git config --global --unset "+key)
+	})
+}
+
+func globalGitConfigRun(run *backup.Run, command string, fn func() error) (err error) {
+	run, done, err := beginUserRun(run, command)
+	if err != nil {
+		return err
+	}
+	defer func() { err = done(err) }()
+	files, err := globalGitConfigFiles()
+	if err != nil {
+		return err
+	}
+	return run.External(files, fn)
+}
+
+// globalGitConfigFiles are the files git config --global may write:
+// $GIT_CONFIG_GLOBAL when it is set, otherwise ~/.gitconfig and
+// $XDG_CONFIG_HOME/git/config (~/.config/git/config).
+func globalGitConfigFiles() ([]string, error) {
+	if file := os.Getenv("GIT_CONFIG_GLOBAL"); file != "" {
+		return []string{file}, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	xdg := os.Getenv("XDG_CONFIG_HOME")
+	if xdg == "" {
+		xdg = filepath.Join(home, ".config")
+	}
+	return []string{filepath.Join(home, ".gitconfig"), filepath.Join(xdg, "git", "config")}, nil
+}
+
+func runGitConfig(cmd *exec.Cmd, what string) error {
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -348,7 +390,7 @@ func unsetGlobalGitConfig(key string) error {
 		if msg == "" {
 			msg = err.Error()
 		}
-		return fmt.Errorf("git config --global --unset %s: %s", key, msg)
+		return fmt.Errorf("%s: %s", what, msg)
 	}
 	return nil
 }

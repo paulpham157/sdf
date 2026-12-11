@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/paulpham157/sdf/internal/backup"
 )
 
 // The read-only tests use mode 0400. A non-root user cannot open that file
@@ -72,6 +74,7 @@ func TestReadOnlySettingsAreRefused(t *testing.T) {
 				t.Fatalf("want a read-only error, got %v", err)
 			}
 			assertUntouched(t, path, body)
+			assertNoSets(t, home)
 			if info, _ := os.Stat(path); info.Mode().Perm() != 0o400 {
 				t.Fatalf("mode changed to %v", info.Mode())
 			}
@@ -92,6 +95,7 @@ func TestReadOnlySecondFileLeavesTheFirstAlone(t *testing.T) {
 		}
 		assertUntouched(t, settings, "{}\n")
 		assertUntouched(t, ext, "// old\n")
+		assertNoSets(t, home)
 	})
 	t.Run("codex hooks.json", func(t *testing.T) {
 		home := t.TempDir()
@@ -105,6 +109,7 @@ func TestReadOnlySecondFileLeavesTheFirstAlone(t *testing.T) {
 		}
 		assertUntouched(t, config, "model = \"o3\"\n")
 		assertUntouched(t, hooks, "{}\n")
+		assertNoSets(t, home)
 	})
 }
 
@@ -122,6 +127,7 @@ func TestUnwritableForThisUserIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertUntouched(t, path, "{}\n")
+	assertNoSets(t, home)
 }
 
 func TestDanglingSymlinkCreatesItsTarget(t *testing.T) {
@@ -158,18 +164,16 @@ func TestDanglingSymlinkCreatesItsTarget(t *testing.T) {
 	}
 }
 
-// failRenameOn makes the rename onto base fail and lets every other rename
-// through, including a temp file, the backup copy, and the undo of an
-// earlier file.
+// failRenameOn makes the rename onto base fail and lets every other write
+// through, including the backup set and the undo of an earlier file.
 func failRenameOn(t *testing.T, base string) {
 	t.Helper()
-	renameFile = func(old, new string) error {
+	failRenames(t, func(old, new string) error {
 		if filepath.Base(new) == base {
 			return errors.New("disk full")
 		}
 		return os.Rename(old, new)
-	}
-	t.Cleanup(func() { renameFile = os.Rename })
+	})
 }
 
 func TestInitWriteUndoesEarlierFileWhenLaterFileFails(t *testing.T) {
@@ -193,6 +197,7 @@ func TestInitWriteUndoesEarlierFileWhenLaterFileFails(t *testing.T) {
 		if backups, _ := filepath.Glob(config + ".sdf-bak*"); len(backups) != 0 {
 			t.Fatal(backups)
 		}
+		assertNoSets(t, home)
 	})
 
 	t.Run("grok overwritten config restores this run's backup", func(t *testing.T) {
@@ -226,6 +231,10 @@ func TestInitWriteUndoesEarlierFileWhenLaterFileFails(t *testing.T) {
 		if _, statErr := os.Stat(filepath.Join(grokHome, "hooks", "sdf-session.json")); !os.IsNotExist(statErr) {
 			t.Fatal("hook left behind", statErr)
 		}
+		if _, statErr := os.Stat(filepath.Join(grokHome, "hooks")); !os.IsNotExist(statErr) {
+			t.Fatal("hooks directory left behind", statErr)
+		}
+		assertNoSets(t, home)
 	})
 
 	t.Run("grok existing telemetry writes only the hook", func(t *testing.T) {
@@ -258,6 +267,10 @@ func TestInitWriteUndoesEarlierFileWhenLaterFileFails(t *testing.T) {
 		if _, statErr := os.Stat(config); !os.IsNotExist(statErr) {
 			t.Fatalf("created config.toml left behind: %v", statErr)
 		}
+		if _, statErr := os.Stat(codexHome); !os.IsNotExist(statErr) {
+			t.Fatalf("created %s left behind: %v", codexHome, statErr)
+		}
+		assertNoSets(t, home)
 	})
 
 	t.Run("codex overwritten config restores this run's backup", func(t *testing.T) {
@@ -284,6 +297,7 @@ func TestInitWriteUndoesEarlierFileWhenLaterFileFails(t *testing.T) {
 		if backups, _ := filepath.Glob(config + ".sdf-bak.*"); len(backups) != 0 {
 			t.Fatal(backups)
 		}
+		assertNoSets(t, home)
 	})
 
 	t.Run("pi created settings are removed", func(t *testing.T) {
@@ -330,6 +344,7 @@ func TestInitWriteUndoesEarlierFileWhenLaterFileFails(t *testing.T) {
 		if backups, _ := filepath.Glob(settings + ".sdf-bak.*"); len(backups) != 0 {
 			t.Fatal(backups)
 		}
+		assertNoSets(t, home)
 	})
 }
 
@@ -339,8 +354,7 @@ func TestCodexConfigWriteIsAtomicAndCleansUp(t *testing.T) {
 	config := filepath.Join(codexHome, "config.toml")
 	original := "model = \"o3\"\n"
 	writeFileMode(t, config, original, 0o640)
-	renameFile = func(string, string) error { return errors.New("disk full") }
-	t.Cleanup(func() { renameFile = os.Rename })
+	failRenames(t, func(string, string) error { return errors.New("disk full") })
 	req := Request{Agent: "codex", Home: home, CodexHome: codexHome, Write: true, Endpoint: endpoint()}
 	if _, err := Run(req); err == nil || !strings.Contains(err.Error(), "disk full") {
 		t.Fatal(err)
@@ -350,11 +364,13 @@ func TestCodexConfigWriteIsAtomicAndCleansUp(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("leftovers: %v", entries)
 	}
-	renameFile = os.Rename
+	assertNoSets(t, home)
+	backup.RenameFile = os.Rename
 	res, err := Run(req)
-	if err != nil || !strings.Contains(res.Text, "backup ") {
+	if err != nil || !strings.Contains(res.Text, "wrote "+config) {
 		t.Fatal(err, res.Text)
 	}
+	assertBackedUp(t, home, config, original)
 	if text := mustReadString(t, config); !strings.HasPrefix(text, original) || !strings.Contains(text, "[otel]") {
 		t.Fatal(text)
 	}

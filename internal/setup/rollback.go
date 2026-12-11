@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/paulpham157/sdf/internal/backup"
 )
 
 // rollbackKind says how init wrote one file, which decides what --rollback
@@ -50,16 +53,23 @@ type rollbackStep struct {
 	backupBody []byte // plain .sdf-bak bytes, for a restore step
 }
 
-// Rollback undoes one agent's sdf init --write. Every file is planned
-// before any of them changes. A file init created is deleted only while it
-// is still the bytes init wrote and ~/.sdf/init-created.json records that
-// init created it. A matching file with no .sdf-bak and no such record is
-// refused. A file init overwrote is restored only from the one plain
-// path.sdf-bak, and only when no path.sdf-bak.<stamp> sibling exists and
-// those backup bytes still produce the current file. If any file cannot be
-// identified, the command names each one and changes nothing. Git hooks,
-// the telemetry database, and the sdf start daemon are left alone.
-func Rollback(req Request) (Result, error) {
+// Rollback undoes one agent's sdf init --write. The newest backup set an
+// sdf init <agent> --write recorded that is not rolled back yet is rolled
+// back whole with the backup journal, git hooks that command installed
+// included; a file changed since then stops it and nothing changes.
+//
+// With no such set, the .sdf-bak files and ~/.sdf/init-created.json an
+// earlier sdf left are used. Every file is planned before any of them
+// changes. A file init created is deleted only while it is still the bytes
+// init wrote and ~/.sdf/init-created.json records that init created it. A
+// matching file with no .sdf-bak and no such record is refused. A file init
+// overwrote is restored only from the one plain path.sdf-bak, and only when
+// no path.sdf-bak.<stamp> sibling exists and those backup bytes still
+// produce the current file. If any file cannot be identified, the command
+// names each one and changes nothing. Those changes go through
+// Request.Backup. This path leaves git hooks, the telemetry database, and
+// the sdf start daemon alone.
+func Rollback(req Request) (res Result, err error) {
 	if err := normalize(&req); err != nil {
 		return Result{}, err
 	}
@@ -69,6 +79,14 @@ func Rollback(req Request) (Result, error) {
 	files, err := rollbackFiles(req)
 	if err != nil {
 		return Result{}, err
+	}
+	run, done, err := beginRun(req.Backup, req.Home, "init "+req.Agent+" --rollback")
+	if err != nil {
+		return Result{}, err
+	}
+	defer func() { err = done(err) }()
+	if out, ok, err := rollbackJournalSet(req.Agent, run); ok {
+		return out, err
 	}
 	ledger, err := loadCreatedLedger(req.Home)
 	if err != nil {
@@ -90,7 +108,7 @@ func Rollback(req Request) (Result, error) {
 	var b strings.Builder
 	forgot := false
 	for _, step := range steps {
-		if err := applyRollback(step); err != nil {
+		if err := applyRollback(run, step); err != nil {
 			return Result{Text: b.String()}, fmt.Errorf("%s: %w", step.file.path, err)
 		}
 		if step.backup == "" {
@@ -102,7 +120,7 @@ func Rollback(req Request) (Result, error) {
 		fmt.Fprintf(&b, "restored %s from %s\n", step.file.path, step.backup)
 	}
 	if forgot {
-		_ = ledger.save(req.Home)
+		_ = ledger.save(run, req.Home)
 	}
 	if len(steps) == 0 {
 		b.WriteString("nothing to roll back\n")
@@ -238,7 +256,7 @@ func planRollback(files []rollbackFile, ep Endpoint, ledger *createdLedger) ([]r
 // restored or deleted. block is set when this file stops the whole command.
 // An error is a problem reading the directory, not a file the user edited.
 func planOneRollback(file rollbackFile, ep Endpoint, ledger *createdLedger) (rollbackStep, bool, string, error) {
-	target, err := resolveTarget(file.path)
+	target, err := backup.ResolveTarget(file.path)
 	if err != nil {
 		return rollbackStep{}, false, "", err
 	}
@@ -321,9 +339,10 @@ func rollbackBackupSet(path string) (*rollbackBackup, []string, error) {
 	return plain, siblings, nil
 }
 
-// rollbackBackup is the one plain .sdf-bak beside the file. Init uses that
-// name for the first free backup. A later write, which never overwrites an
-// older backup, uses path.sdf-bak.<stamp> or, for Qwen, path.sdf-bak.N.
+// rollbackBackup is the one plain .sdf-bak beside the file. An sdf from
+// before the backup journal used that name for the first free backup. A
+// later write, which never overwrote an older backup, used
+// path.sdf-bak.<stamp> or, for Qwen, path.sdf-bak.N.
 type rollbackBackup struct {
 	path string
 	body []byte
@@ -580,13 +599,54 @@ func recheckRollback(steps []rollbackStep) error {
 	return nil
 }
 
-func applyRollback(step rollbackStep) error {
+// applyRollback deletes a file init created, or writes the .sdf-bak bytes
+// back with the .sdf-bak's mode (the mode the file had before init) and
+// then removes that .sdf-bak. A symlinked path is written through and stays.
+func applyRollback(run *backup.Run, step rollbackStep) error {
 	if step.backup == "" {
-		// Remove the resolved file. A symlink the caller passed stays.
-		if err := os.Remove(step.file.target); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		return nil
+		return run.Remove(step.file.target)
 	}
-	return restoreFromBackup(step.file.path, step.backup)
+	if _, err := run.Write(backup.Write{Path: step.file.path, Body: step.backupBody, Mode: fileMode(step.backup, 0o600), Exact: true}); err != nil {
+		return err
+	}
+	return run.Remove(step.backup)
+}
+
+// rollbackJournalSet rolls back the newest backup set of sdf init <agent>
+// --write that is not rolled back yet. ok is false when the journal has no
+// such set.
+func rollbackJournalSet(agent string, run *backup.Run) (Result, bool, error) {
+	journal := run.Journal()
+	sets, err := journal.Sets()
+	if err != nil {
+		return Result{}, true, err
+	}
+	i := slices.IndexFunc(sets, func(s backup.Set) bool {
+		return s.Label == initLabel(agent) && s.State != backup.StateRolledBack
+	})
+	if i < 0 {
+		return Result{}, false, nil
+	}
+	set := sets[i]
+	out, err := journal.Rollback(set.ID, backup.RollbackOptions{Command: run.Command()})
+	var drift *backup.DriftError
+	if errors.As(err, &drift) {
+		return Result{}, true, fmt.Errorf("%w\nTo roll it back anyway and keep the current files in a new backup set, run: sdf rollback %s --force", err, set.ID)
+	}
+	if err != nil {
+		return Result{}, true, err
+	}
+	var b strings.Builder
+	for _, f := range out.Restored {
+		fmt.Fprintf(&b, "restored %s\n", f.Path)
+	}
+	for _, f := range out.Removed {
+		fmt.Fprintf(&b, "removed %s\n", f.Path)
+	}
+	if out.Rollback == "" {
+		fmt.Fprintf(&b, "rolled back %s; every file was already as it was before\n", set.ID)
+	} else {
+		fmt.Fprintf(&b, "rolled back %s; undo with: sdf rollback %s\n", set.ID, out.Rollback)
+	}
+	return Result{Text: b.String(), Wrote: out.Rollback != ""}, true, nil
 }
