@@ -39,11 +39,12 @@ contains a control character or ": ".
 A production Go file is scored through a temporary overlay. Working files
 are not modified. A tracked file is faulted by removing added lines. A
 new file is faulted by removing the whole file, leaving its package
-clause. The package must pass before that fault. Red means a test then
-failed. Green means the tests still exited 0. Unscored means the path is
-not a production Go file, is a symlink, resolves outside the repository,
-adds no lines, the package already failed, or the fault did not yield a
-test result.
+clause. Red means the package passed, and a test failed after the fault.
+Green means the tests exited 0 after the fault, including when the
+working tree already failed. Unscored means the path is not a production
+Go file, is a symlink, resolves outside the repository, adds no lines,
+the package failed both before and after the fault, or the fault did not
+yield a test result.
 
 Exit 0 when the decision is active and no trust line is green. Exit 1
 otherwise, including when the command is interrupted. Exit 2 is a usage
@@ -253,13 +254,19 @@ func changedPaths(root string) ([]string, error) {
 }
 
 func gitCmd(root string, args ...string) ([]byte, error) {
-	argv := make([]string, 0, len(args)+2)
+	return runGit(root, disabledFilters(root), withDiffSafety(args)...)
+}
+
+func runGit(root string, config []string, args ...string) ([]byte, error) {
+	argv := make([]string, 0, len(config)+len(args)+5)
+	argv = append(argv, "-c", "core.fsmonitor=false", "-c", "core.hooksPath="+os.DevNull)
+	argv = append(argv, config...)
 	if root != "" {
 		argv = append(argv, "-C", root)
 	}
 	argv = append(argv, args...)
 	cmd := exec.Command("git", argv...)
-	cmd.Env = withLCAllC(os.Environ())
+	cmd.Env = gitEnv()
 	out, err := cmd.Output()
 	if err != nil {
 		var ee *exec.ExitError
@@ -271,15 +278,52 @@ func gitCmd(root string, args ...string) ([]byte, error) {
 	return out, nil
 }
 
-func withLCAllC(env []string) []string {
-	out := make([]string, 0, len(env)+1)
-	for _, e := range env {
-		if strings.HasPrefix(e, "LC_ALL=") {
+func gitEnv() []string {
+	env := os.Environ()
+	out := make([]string, 0, len(env)+4)
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "GIT_") || strings.HasPrefix(kv, "LC_ALL=") {
 			continue
 		}
-		out = append(out, e)
+		out = append(out, kv)
 	}
-	return append(out, "LC_ALL=C")
+	return append(out,
+		"LC_ALL=C",
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL="+os.DevNull,
+		"GIT_TERMINAL_PROMPT=0",
+	)
+}
+
+func withDiffSafety(args []string) []string {
+	if len(args) == 0 || args[0] != "diff" {
+		return args
+	}
+	out := make([]string, 0, len(args)+2)
+	out = append(out, "diff", "--no-ext-diff", "--no-textconv")
+	return append(out, args[1:]...)
+}
+
+func disabledFilters(root string) []string {
+	out, err := runGit(root, nil, "config", "--get-regexp", "^filter\\.")
+	if err != nil || len(bytes.TrimSpace(out)) == 0 {
+		return nil
+	}
+	var args []string
+	seen := map[string]bool{}
+	for _, line := range strings.Split(string(out), "\n") {
+		key, _, _ := strings.Cut(line, " ")
+		key = strings.TrimSpace(key)
+		if key == "" || seen[key] {
+			continue
+		}
+		if !strings.HasSuffix(key, ".clean") && !strings.HasSuffix(key, ".smudge") && !strings.HasSuffix(key, ".process") {
+			continue
+		}
+		seen[key] = true
+		args = append(args, "-c", key+"=")
+	}
+	return args
 }
 
 func splitNUL(b []byte) []string {
@@ -330,7 +374,7 @@ func scorePath(ctx context.Context, root, tmp string, baseline map[string]bool, 
 
 	var fault []byte
 	if trackedInHEAD(root, rel) {
-		diff, err := gitCmd(root, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", "HEAD", "--", rel)
+		diff, err := gitCmd(root, "diff", "-U0", "--no-color", "--no-renames", "HEAD", "--", rel)
 		if err != nil || bytes.Contains(diff, []byte("Binary files")) {
 			return "unscored", false, nil
 		}
@@ -355,9 +399,6 @@ func scorePath(ctx context.Context, root, tmp string, baseline map[string]bool, 
 	if interrupted {
 		return "", true, nil
 	}
-	if !passed {
-		return "unscored", false, nil
-	}
 	overlay, err := writeOverlay(tmp, resolved, fault)
 	if err != nil {
 		return "", false, err
@@ -369,7 +410,7 @@ func scorePath(ctx context.Context, root, tmp string, baseline map[string]bool, 
 	if exitOK {
 		return "green", false, nil
 	}
-	if failedTest(out) {
+	if passed && failedTest(out) {
 		return "red", false, nil
 	}
 	return "unscored", false, nil

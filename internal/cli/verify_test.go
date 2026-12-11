@@ -448,6 +448,118 @@ func TestVerifyBaselineAlreadyFails(t *testing.T) {
 	}
 }
 
+func TestVerifyBrokenWorkingTreeWithPassingFault(t *testing.T) {
+	repo, db := trustModule(t, 0)
+	answer := filepath.Join(repo, "p", "answer.go")
+	insertLine(t, answer, "\treturn n\n", "\tn = 1")
+	t.Chdir(repo)
+	got := run(t, "verify", "--decision", "live", "--db", db)
+	if got.code != 1 || got.stdout != "decision: active\ntrust: p/answer.go: green\n" {
+		t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+	}
+}
+
+func TestVerifyIgnoresForeignGitDir(t *testing.T) {
+	repo, db := trustModule(t, 1)
+	insertLine(t, filepath.Join(repo, "p", "answer.go"), "\treturn n\n", "\tn = 1")
+	other := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(other, "q"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "q", "evil.go"), []byte("package q\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, other, "init", "-q", "-b", "main")
+	gitIn(t, other, "add", "-A")
+	gitIn(t, other, "commit", "-q", "-m", "base")
+	if err := os.WriteFile(filepath.Join(other, "q", "evil.go"), []byte("package q\n\nfunc Evil() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name     string
+		workTree bool
+	}{
+		{name: "GIT_DIR", workTree: false},
+		{name: "GIT_DIR and GIT_WORK_TREE", workTree: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
+			if tc.workTree {
+				t.Setenv("GIT_WORK_TREE", other)
+			}
+			t.Chdir(repo)
+			got := run(t, "verify", "--decision", "live", "--db", db)
+			if got.code != 0 || got.stdout != "decision: active\ntrust: p/answer.go: red\n" {
+				t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+			}
+		})
+	}
+}
+
+func TestVerifyRepoConfigDoesNotRun(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell scripts")
+	}
+	repo, db := trustModule(t, 0)
+	hits := filepath.Join(t.TempDir(), "hits")
+	writeHit := func(name, word, rest string) string {
+		t.Helper()
+		path := filepath.Join(repo, name)
+		body := "#!/bin/sh\nprintf '" + word + "\\n' >> \"$SDF_VERIFY_HITS\"\n" + rest
+		if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	fsmon := writeHit("fsmon", "fsmonitor", "printf '2\\n/\\n'\n")
+	filt := writeHit("filt", "filter", "cat\n")
+	tconv := writeHit("tconv", "textconv", "cat\n")
+	gitIn(t, repo, "config", "core.fsmonitor", fsmon)
+	gitIn(t, repo, "config", "filter.evil.clean", filt)
+	gitIn(t, repo, "config", "filter.evil.smudge", "cat")
+	gitIn(t, repo, "config", "diff.evil.textconv", tconv)
+	if err := os.WriteFile(filepath.Join(repo, ".gitattributes"), []byte("* filter=evil diff=evil\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "README"), []byte("base\nchanged\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	answer := filepath.Join(repo, "p", "answer.go")
+	body, err := os.ReadFile(answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(answer, append(body, []byte("\nfunc Unused() int { return 1 }\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SDF_VERIFY_HITS", hits)
+	gitIn(t, repo, "diff", "HEAD", "--", "README")
+	control, err := os.ReadFile(hits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, word := range []string{"fsmonitor", "filter", "textconv"} {
+		if !strings.Contains(string(control), word) {
+			t.Fatalf("setup did not run %s: %q", word, control)
+		}
+	}
+	if err := os.WriteFile(hits, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(repo)
+	got := run(t, "verify", "--decision", "live", "--db", db)
+	ran, err := os.ReadFile(hits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ran) != 0 {
+		t.Fatalf("repo programs ran: %q\nverify %d %q %q", ran, got.code, got.stdout, got.stderr)
+	}
+	if got.code != 1 || !strings.Contains(got.stdout, "trust: p/answer.go: green\n") || !strings.Contains(got.stdout, "trust: README: unscored\n") {
+		t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+	}
+}
+
 func TestVerifySetupFailsUnscored(t *testing.T) {
 	repo2 := t.TempDir()
 	for dir := repo2; ; dir = filepath.Dir(dir) {
