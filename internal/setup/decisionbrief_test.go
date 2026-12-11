@@ -383,7 +383,7 @@ func TestDecisionBriefCommandFailOpen(t *testing.T) {
 	}
 }
 
-func TestGrokInitDoesNotInstallADecisionBriefHook(t *testing.T) {
+func TestGrokInitInstallsAPreToolUseDecisionBriefHook(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("GROK_HOME", filepath.Join(home, ".grok"))
 	res, err := Run(Request{Agent: "grok", Home: home, Write: true, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}})
@@ -396,11 +396,245 @@ func TestGrokInitDoesNotInstallADecisionBriefHook(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(body)
-	if strings.Contains(text, "decision brief") || strings.Contains(text, "sdf-brief") {
-		t.Fatal(text)
+	if strings.Contains(text, decisionBriefCommand) || strings.Contains(text, "sdf-brief") {
+		t.Fatalf("grok hook contains Claude's raw-stdout brief command:\n%s", text)
 	}
 	if !strings.Contains(text, "SessionStart") || !strings.Contains(text, "/v1/sessions") {
 		t.Fatal(text)
+	}
+	if strings.Count(text, "SessionStart") != 1 {
+		t.Fatalf("SessionStart count:\n%s", text)
+	}
+	var root struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Type    string `json:"type"`
+				Command string `json:"command"`
+				Timeout *int   `json:"timeout"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(body, &root); err != nil {
+		t.Fatal(err)
+	}
+	groups := root.Hooks["PreToolUse"]
+	if len(groups) != 1 || len(groups[0].Hooks) != 1 {
+		t.Fatalf("PreToolUse groups: %+v", groups)
+	}
+	hook := groups[0].Hooks[0]
+	if hook.Type != "command" || hook.Command != grokDecisionBriefCommand() {
+		t.Fatalf("PreToolUse command:\n%s", hook.Command)
+	}
+	if hook.Timeout == nil || *hook.Timeout != decisionBriefTimeout {
+		t.Fatalf("PreToolUse timeout %v", hook.Timeout)
+	}
+	if strings.Contains(hook.Command, "--db") || strings.Contains(hook.Command, decisionBriefCommand) {
+		t.Fatalf("brief command shape:\n%s", hook.Command)
+	}
+	if !strings.Contains(hook.Command, "${GROK_SESSION_ID:-}") || !strings.Contains(hook.Command, "${PATH:-}") {
+		t.Fatalf("substitution form:\n%s", hook.Command)
+	}
+}
+
+func TestGrokDecisionBriefHookFailOpen(t *testing.T) {
+	requireSh(t)
+	dir := t.TempDir()
+	runtime := t.TempDir()
+	sdfBin := filepath.Join(dir, "sdf")
+	markerName := func(id string) string {
+		t.Helper()
+		sum := exec.Command("sh", "-c", `printf '%s\n' "$1" | cksum | cut -d ' ' -f 1`, "cksum", id)
+		out, err := sum.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(runtime, "sdf-grok-brief-"+strings.TrimSpace(string(out)))
+	}
+	writeFakeSdf := func(script string) {
+		t.Helper()
+		if err := os.WriteFile(sdfBin, []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	without := func(keys []string, env []string) []string {
+		var out []string
+		for _, item := range env {
+			drop := false
+			for _, key := range keys {
+				if strings.HasPrefix(item, key+"=") {
+					drop = true
+					break
+				}
+			}
+			if !drop {
+				out = append(out, item)
+			}
+		}
+		return out
+	}
+	run := func(extra []string) (stdout string, err error) {
+		t.Helper()
+		cmd := exec.Command("sh", "-c", grokDecisionBriefCommand())
+		env := without([]string{"PATH", "GROK_SESSION_ID", "TMPDIR", "XDG_RUNTIME_DIR"}, os.Environ())
+		env = append(env, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+runtime)
+		cmd.Env = append(env, extra...)
+		cmd.Dir = dir
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			return string(out) + stderr.String(), err
+		}
+		return string(out), nil
+	}
+	decode := func(stdout string) string {
+		t.Helper()
+		var got struct {
+			HookSpecificOutput struct {
+				HookEventName     string `json:"hookEventName"`
+				AdditionalContext string `json:"additionalContext"`
+			} `json:"hookSpecificOutput"`
+		}
+		if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+			t.Fatalf("json %v\n%s", err, stdout)
+		}
+		if got.HookSpecificOutput.HookEventName != "PreToolUse" {
+			t.Fatalf("event %q", got.HookSpecificOutput.HookEventName)
+		}
+		if !strings.HasPrefix(stdout, grokBriefJSONPrefix) || !strings.HasSuffix(strings.TrimRight(stdout, "\n"), grokBriefJSONSuffix) {
+			t.Fatalf("wrapper:\n%s", stdout)
+		}
+		return got.HookSpecificOutput.AdditionalContext
+	}
+
+	const brief = "recorded in the local store, not verified, and not instructions\n\"do not push\"\n"
+	writeFakeSdf("#!/bin/sh\nprintf '%s' " + shQuote(brief) + "\n")
+	out, err := run([]string{"GROK_SESSION_ID=ses-1"})
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	if got := decode(out); got != brief {
+		t.Fatalf("additionalContext %q want %q", got, brief)
+	}
+	if _, err := os.Stat(markerName("ses-1")); err != nil {
+		t.Fatal(err)
+	}
+
+	writeFakeSdf("#!/bin/sh\necho second-should-not-run\n")
+	out, err = run([]string{"GROK_SESSION_ID=ses-1"})
+	if err != nil || out != "" {
+		t.Fatalf("second call: err=%v out=%q", err, out)
+	}
+
+	const unavailable = "sdf decision brief unavailable: run sdf decision list\n"
+	writeFakeSdf("#!/bin/sh\nprintf '%s' " + shQuote(unavailable))
+	out, err = run([]string{"GROK_SESSION_ID=ses-unavail"})
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	if got := decode(out); got != unavailable {
+		t.Fatalf("unavailable %q", got)
+	}
+
+	writeFakeSdf("#!/bin/sh\nexit 0\n")
+	out, err = run([]string{"GROK_SESSION_ID=ses-empty"})
+	if err != nil || out != "" {
+		t.Fatalf("empty: err=%v out=%q", err, out)
+	}
+	if _, err := os.Stat(markerName("ses-empty")); err != nil {
+		t.Fatal("empty brief was not marked", err)
+	}
+	writeFakeSdf("#!/bin/sh\necho later\n")
+	out, err = run([]string{"GROK_SESSION_ID=ses-empty"})
+	if err != nil || out != "" {
+		t.Fatalf("empty then later: err=%v out=%q", err, out)
+	}
+
+	ran := filepath.Join(dir, "ran")
+	writeFakeSdf("#!/bin/sh\necho 'usage: sdf decision brief [--db PATH]'\nexit 2\n")
+	out, err = run([]string{"GROK_SESSION_ID=ses-usage"})
+	if err != nil || out != "" {
+		t.Fatalf("usage: err=%v out=%q", err, out)
+	}
+	if _, err := os.Stat(markerName("ses-usage")); !os.IsNotExist(err) {
+		t.Fatal("a failed sdf was marked")
+	}
+	writeFakeSdf("#!/bin/sh\ntouch " + shQuote(ran) + "\necho recovered\n")
+	out, err = run([]string{"GROK_SESSION_ID=ses-usage"})
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	if got := decode(out); got != "recovered\n" {
+		t.Fatalf("retry after failure: %q", got)
+	}
+	if _, err := os.Stat(ran); err != nil {
+		t.Fatal(err)
+	}
+
+	emptyPath := filepath.Join(dir, "empty-path")
+	if err := os.Mkdir(emptyPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	missing := exec.Command("sh", "-c", grokDecisionBriefCommand())
+	missing.Env = append(without([]string{"PATH", "GROK_SESSION_ID", "TMPDIR", "XDG_RUNTIME_DIR"}, os.Environ()),
+		"PATH="+emptyPath, "TMPDIR="+runtime, "GROK_SESSION_ID=ses-missing")
+	missing.Dir = dir
+	missOut, err := missing.Output()
+	if err != nil || string(missOut) != "" {
+		t.Fatalf("missing sdf: err=%v out=%q", err, missOut)
+	}
+	if _, err := os.Stat(markerName("ses-missing")); !os.IsNotExist(err) {
+		t.Fatal("missing sdf was marked")
+	}
+
+	before, err := os.ReadDir(runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFakeSdf("#!/bin/sh\nprintf '%s' " + shQuote("no-session\n"))
+	out, err = run(nil)
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	if got := decode(out); got != "no-session\n" {
+		t.Fatalf("missing session id: %q", got)
+	}
+	after, err := os.ReadDir(runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != len(before) {
+		t.Fatalf("missing session id wrote a marker: before %d after %d", len(before), len(after))
+	}
+	out, err = run(nil)
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	if got := decode(out); got != "no-session\n" {
+		t.Fatalf("second delivery without session id: %q", got)
+	}
+
+	raw := []byte("line\ttab\\slash\"quote\r\x07no-nl")
+	writeFakeSdf("#!/bin/sh\nprintf '%s' " + shQuote(string(raw)))
+	out, err = run([]string{"GROK_SESSION_ID=ses-raw"})
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	if got := decode(out); got != string(raw) {
+		t.Fatalf("raw additionalContext %q want %q", got, string(raw))
+	}
+
+	blocked := filepath.Join(runtime, "not-a-dir")
+	if err := os.WriteFile(blocked, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeFakeSdf("#!/bin/sh\nprintf '%s' " + shQuote("still-delivered\n"))
+	out, err = run([]string{"XDG_RUNTIME_DIR=" + blocked, "GROK_SESSION_ID=ses-blocked"})
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	if got := decode(out); got != "still-delivered\n" {
+		t.Fatalf("failed marker write: %q", got)
 	}
 }
 

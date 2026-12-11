@@ -252,6 +252,12 @@ func insertGuard(command, guard string) string {
 // Claude's command-hook shape. The process receives GROK_SESSION_ID, and the
 // event JSON uses sessionId rather than session_id. User hooks are trusted;
 // a project .grok/hooks file is not, until the folder is trusted.
+//
+// The decision brief is a PreToolUse hook, not a SessionStart hook. A host
+// trial of unified grok 2.0.20 on 2026-12-11 showed that SessionStart
+// systemMessage and plain stdout never reach the model, and that PreToolUse
+// hookSpecificOutput.additionalContext does, beside the tool result, on the
+// first tool call. A session that never calls a tool does not see the brief.
 func grokHooks(url string) string {
 	return fmt.Sprintf(`{
   "hooks": {
@@ -261,12 +267,66 @@ func grokHooks(url string) string {
     "SessionEnd": [
       {"hooks": [{"type": "command", "command": %q}]}
     ],
+    "PreToolUse": [
+      {"hooks": [{"type": "command", "command": %q, "timeout": %d}]}
+    ],
     "Stop": [
       {"hooks": [{"type": "command", "command": %q, "timeout": %d}]}
     ]
   }
 }
-`, grokSessionHookCommand("open", url), grokSessionHookCommand("close", url), stopHookCommand("grok"), stopHookTimeout)
+`, grokSessionHookCommand("open", url), grokSessionHookCommand("close", url), grokDecisionBriefCommand(), decisionBriefTimeout, stopHookCommand("grok"), stopHookTimeout)
+}
+
+// grokBriefJSONPrefix and grokBriefJSONSuffix wrap the escaped stdout of
+// `sdf decision brief`. The harness adds its own reminder; the hook passes
+// the brief text through unchanged as additionalContext.
+const grokBriefJSONPrefix = `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"`
+const grokBriefJSONSuffix = `"}}`
+
+// grokDecisionBriefCommand prints the stdout of `sdf decision brief` (no
+// flags, no database path) as PreToolUse additionalContext. It is fail-open:
+// a missing sdf, a missing store, an empty brief, or a command error exits 0
+// and prints nothing. The unavailable line is non-empty stdout, so it is
+// injected, the same way Claude Code injects it.
+//
+// Delivery is once per GROK_SESSION_ID. The marker is a file under the temp
+// directory (XDG_RUNTIME_DIR when it is an absolute path, otherwise TMPDIR,
+// otherwise /tmp), named from cksum of the id, so the marker is neither in
+// the user's project nor in the sqlite store. Brief stdout is captured to a
+// temp file, not a command substitution, so a trailing newline is kept.
+// The marker is written after a completed attempt, including an empty brief
+// and the unavailable line. If sdf cannot be started, the marker is not
+// written, so a later tool call can try. A missing session id still delivers.
+// A failed marker write does not fail the tool call.
+//
+// Grok substitutes a plain $VAR when it loads the hook file and refuses a
+// command whose $VAR stays unresolved. Names Grok would substitute use
+// ${NAME:-}. Local names are sdf_-prefixed and assigned in the command.
+// The command is not decisionBriefCommand: that form prints the brief as
+// raw stdout, which a Grok SessionStart hook does not deliver, and which
+// this PreToolUse hook must wrap.
+func grokDecisionBriefCommand() string {
+	return `export PATH="${PATH:-}:/usr/bin:/bin"; ` +
+		`sdf_sid=; sdf_base=; sdf_sum=; sdf_mark=; sdf_file=; ` +
+		`command -v sdf >/dev/null 2>&1 || exit 0; ` +
+		`sdf_sid=${GROK_SESSION_ID:-}; ` +
+		`if [ -n "$sdf_sid" ]; then ` +
+		`sdf_base=${XDG_RUNTIME_DIR:-}; ` +
+		`case "$sdf_base" in /*) ;; *) sdf_base=${TMPDIR:-/tmp} ;; esac; ` +
+		`sdf_sum=$(printf '%s\n' "$sdf_sid" | cksum | cut -d ' ' -f 1); ` +
+		`sdf_mark="$sdf_base/sdf-grok-brief-$sdf_sum"; ` +
+		`[ ! -f "$sdf_mark" ] || exit 0; ` +
+		`fi; ` +
+		`sdf_file=$(mktemp 2>/dev/null) || exit 0; ` +
+		`if ! sdf decision brief </dev/null >"$sdf_file" 2>/dev/null; then rm -f "$sdf_file" || true; exit 0; fi; ` +
+		`if [ -n "$sdf_mark" ]; then mkdir -p "$(dirname "$sdf_mark")" 2>/dev/null || true; ( : >> "$sdf_mark" ) 2>/dev/null || true; fi; ` +
+		`if [ ! -s "$sdf_file" ]; then rm -f "$sdf_file" || true; exit 0; fi; ` +
+		`printf '%s' ` + shQuote(grokBriefJSONPrefix) + `; ` +
+		`LC_ALL=C awk 'BEGIN { ORS=""; for (i = 1; i < 256; i++) sdf_ord[sprintf("%c", i)] = i; RS = sprintf("%c", 28); if ((getline sdf_line) < 1) exit 0; n = length(sdf_line); for (i = 1; i <= n; i++) { c = substr(sdf_line, i, 1); o = sdf_ord[c]; if (c == "\\") printf "\\\\"; else if (c == "\"") printf "\\\""; else if (c == "\n") printf "\\n"; else if (c == "\r") printf "\\r"; else if (c == "\t") printf "\\t"; else if (o < 32) printf "\\u%04x", o; else printf "%s", c } }' "$sdf_file"; ` +
+		`printf '%s\n' ` + shQuote(grokBriefJSONSuffix) + `; ` +
+		`rm -f "$sdf_file" || true; ` +
+		`exit 0`
 }
 
 // grokSessionHookCommand posts one edge. GROK_SESSION_ID is the id Grok puts

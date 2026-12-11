@@ -474,7 +474,8 @@ func grok(req Request) (Result, error) {
 	}
 	b.WriteString(configStatus)
 	// writeBytes replaces sdf-session.json, including a file an older sdf
-	// wrote. The new file has one SessionStart, one SessionEnd, and one Stop.
+	// wrote. The new file has one SessionStart, one SessionEnd, one
+	// PreToolUse decision brief, and one Stop.
 	hookStatus, err := writeBytes(hookPath, []byte(grokHooks(req.Endpoint.base()+"/v1/sessions")), true)
 	if err != nil {
 		// config.toml was written; the hook was not. Run undoes the config
