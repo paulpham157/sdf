@@ -290,15 +290,18 @@ const grokBriefJSONSuffix = `"}}`
 // and prints nothing. The unavailable line is non-empty stdout, so it is
 // injected, the same way Claude Code injects it.
 //
-// Delivery is once per GROK_SESSION_ID. The marker is a file under the temp
-// directory (XDG_RUNTIME_DIR when it is an absolute path, otherwise TMPDIR,
-// otherwise /tmp), named from cksum of the id, so the marker is neither in
-// the user's project nor in the sqlite store. Brief stdout is captured to a
-// temp file, not a command substitution, so a trailing newline is kept.
-// The marker is written after a completed attempt, including an empty brief
-// and the unavailable line. If sdf cannot be started, the marker is not
-// written, so a later tool call can try. A missing session id still delivers.
-// A failed marker write does not fail the tool call.
+// Delivery is once per session id. The id is GROK_SESSION_ID, then sessionId
+// on the hook event, then session_id, the same fallback as the open and close
+// hooks. The marker is a file under the temp directory (XDG_RUNTIME_DIR when
+// it is an absolute path, otherwise TMPDIR, otherwise /tmp), named from cksum
+// of the id, so the marker is neither in the user's project nor in the sqlite
+// store. Brief stdout is captured to a temp file, not a command substitution,
+// so a trailing newline is kept. The marker is written after a completed
+// attempt, including an empty brief and the unavailable line. If sdf cannot
+// be started, the marker is not written, so a later tool call can try. When
+// the env var and the event both omit the id, the brief is delivered on every
+// tool call and no marker is written, because two sessions cannot be told
+// apart. A failed marker write does not fail the tool call.
 //
 // Grok substitutes a plain $VAR when it loads the hook file and refuses a
 // command whose $VAR stays unresolved. Names Grok would substitute use
@@ -308,9 +311,12 @@ const grokBriefJSONSuffix = `"}}`
 // this PreToolUse hook must wrap.
 func grokDecisionBriefCommand() string {
 	return `export PATH="${PATH:-}:/usr/bin:/bin"; ` +
-		`sdf_sid=; sdf_base=; sdf_sum=; sdf_mark=; sdf_file=; ` +
+		`sdf_sid=; sdf_base=; sdf_sum=; sdf_mark=; sdf_file=; sdf_json=; ` +
 		`command -v sdf >/dev/null 2>&1 || exit 0; ` +
+		`sdf_json=$(cat); ` +
 		`sdf_sid=${GROK_SESSION_ID:-}; ` +
+		`[ -n "$sdf_sid" ] || sdf_sid=$(printf '%s' "$sdf_json" | ` + fieldExpr("sessionId") + `); ` +
+		`[ -n "$sdf_sid" ] || sdf_sid=$(printf '%s' "$sdf_json" | ` + fieldExpr("session_id") + `); ` +
 		`if [ -n "$sdf_sid" ]; then ` +
 		`sdf_base=${XDG_RUNTIME_DIR:-}; ` +
 		`case "$sdf_base" in /*) ;; *) sdf_base=${TMPDIR:-/tmp} ;; esac; ` +

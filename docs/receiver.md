@@ -894,7 +894,7 @@ from the directory that holds the store, or the hook injects nothing.
 Grok Build does not get that SessionStart stdout hook. `sdf init grok
 --write` adds a PreToolUse hook that injects the same brief on the first
 tool call as `hookSpecificOutput.additionalContext` (2 second timeout,
-fail-open, once per `GROK_SESSION_ID`). A session that never calls a tool
+fail-open, once per session id). A session that never calls a tool
 does not see the brief. Pi, Qwen Code, and Cursor do not get a brief hook;
 run the command or use the skill. See
 [Decisions at session start](agents.md#decisions-at-session-start).
@@ -930,7 +930,8 @@ cannot resolve unless the command assigns it; the sdf command uses
 `${SDF_OTLP_TOKEN:-}`, and `${SDF_OTLP_TOKEN_FILE:-}` for that reason. The
 same file has one PreToolUse hook (2 second timeout) that runs
 `sdf decision brief` with no flags and, on the first tool call of a
-`GROK_SESSION_ID`, prints that stdout unchanged as
+session id (`GROK_SESSION_ID`, else `sessionId` or `session_id` on the
+event), prints that stdout unchanged as
 `hookSpecificOutput.additionalContext`. The once-per-session marker is a
 file under the temp directory, not in the project and not in the sqlite
 store. A missing `sdf` does not write the marker. A session with no tool

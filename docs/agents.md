@@ -54,7 +54,8 @@ exact stdout of `sdf decision brief` (no `--db`) as
 2.0.20 on 2026-12-11 showed that channel reaches the model beside the tool
 result, and that a SessionStart `systemMessage` or plain stdout does not.
 A session that never calls a tool does not see the brief. The hook runs
-once per `GROK_SESSION_ID` and keeps the marker outside the project and
+once per session id (`GROK_SESSION_ID`, or `sessionId` / `session_id` on the
+hook event) and keeps the marker outside the project and
 outside the sqlite store. A missing `sdf`, a missing store, an empty brief,
 or a command error exits 0 and injects nothing. When the store exists but
 cannot be read, the unavailable line still reaches the model. If `sdf`
@@ -81,7 +82,7 @@ and [Checking an action](outcomes.md#checking-an-action).
 | --- | --- | --- | --- |
 | Claude Code | `SessionStart` and `SessionEnd` in `~/.claude/settings.json` post open and close | Yes, after `sdf init claude-code --write`: a second SessionStart hook runs `sdf decision brief` (2s timeout, fail-open) | If the hook is not installed, or `sdf` is not on `PATH`, run `sdf decision brief` or use the `sdf-decisions` skill |
 | Codex CLI | `SessionStart` and `SessionEnd` in `$CODEX_HOME/hooks.json` post open and close | Yes, after `sdf init codex --write`: a second SessionStart hook runs `sdf decision brief` (2s timeout, fail-open) | If the hook is not installed, or `sdf` is not on `PATH`, run `sdf decision brief` or use the `sdf-decisions` skill |
-| Grok Build | `$GROK_HOME/hooks/sdf-session.json` posts open and close (and `cwd`). Grok may also run Claude's `SessionStart` hooks, but sdf's Claude brief hook exits because `GROK_HOOK_EVENT` is set | Yes, after `sdf init grok --write`: the first tool call injects `sdf decision brief` through PreToolUse `additionalContext` (2s timeout, fail-open, once per `GROK_SESSION_ID`). A session that never calls a tool does not see the brief | If the hook is not installed, the session never calls a tool, or `sdf` is not on `PATH`, run `sdf decision brief` or use the `sdf-decisions` skill |
+| Grok Build | `$GROK_HOME/hooks/sdf-session.json` posts open and close (and `cwd`). Grok may also run Claude's `SessionStart` hooks, but sdf's Claude brief hook exits because `GROK_HOOK_EVENT` is set | Yes, after `sdf init grok --write`: the first tool call injects `sdf decision brief` through PreToolUse `additionalContext` (2s timeout, fail-open, once per session id). A session that never calls a tool does not see the brief | If the hook is not installed, the session never calls a tool, or `sdf` is not on `PATH`, run `sdf decision brief` or use the `sdf-decisions` skill |
 | Pi | `.pi/extensions/sdf-session.js` (or `~/.pi/agent/extensions` with `--global`) posts open and close | Not injected | The `sdf-decisions` skill, or run `sdf decision brief` |
 | Qwen Code | None. The session window is inferred from the records | Not injected | The `sdf-decisions` skill (install path in [skills/README.md](../skills/README.md)), or run `sdf decision brief` |
 | Cursor | No `sdf init` target and no session hook to install | Not injected | Run `sdf decision brief` in the session, or install the skill if the agent will load it |

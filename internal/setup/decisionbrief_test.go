@@ -472,13 +472,14 @@ func TestGrokDecisionBriefHookFailOpen(t *testing.T) {
 		}
 		return out
 	}
-	run := func(extra []string) (stdout string, err error) {
+	runIn := func(extra []string, stdin string) (stdout string, err error) {
 		t.Helper()
 		cmd := exec.Command("sh", "-c", grokDecisionBriefCommand())
 		env := without([]string{"PATH", "GROK_SESSION_ID", "TMPDIR", "XDG_RUNTIME_DIR"}, os.Environ())
 		env = append(env, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+runtime)
 		cmd.Env = append(env, extra...)
 		cmd.Dir = dir
+		cmd.Stdin = strings.NewReader(stdin)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		out, err := cmd.Output()
@@ -486,6 +487,10 @@ func TestGrokDecisionBriefHookFailOpen(t *testing.T) {
 			return string(out) + stderr.String(), err
 		}
 		return string(out), nil
+	}
+	run := func(extra []string) (stdout string, err error) {
+		t.Helper()
+		return runIn(extra, "")
 	}
 	decode := func(stdout string) string {
 		t.Helper()
@@ -635,6 +640,50 @@ func TestGrokDecisionBriefHookFailOpen(t *testing.T) {
 	}
 	if got := decode(out); got != "still-delivered\n" {
 		t.Fatalf("failed marker write: %q", got)
+	}
+
+	writeFakeSdf("#!/bin/sh\nprintf '%s' " + shQuote("from-event\n"))
+	out, err = runIn(nil, `{"sessionId":"ses-json","tool_name":"bash"}`)
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	if got := decode(out); got != "from-event\n" {
+		t.Fatalf("event sessionId: %q", got)
+	}
+	if _, err := os.Stat(markerName("ses-json")); err != nil {
+		t.Fatal(err)
+	}
+	out, err = runIn(nil, `{"sessionId":"ses-json"}`)
+	if err != nil || out != "" {
+		t.Fatalf("second event sessionId: err=%v out=%q", err, out)
+	}
+
+	writeFakeSdf("#!/bin/sh\nprintf '%s' " + shQuote("from-alias\n"))
+	out, err = runIn(nil, `{"session_id":"ses-alias"}`)
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	if got := decode(out); got != "from-alias\n" {
+		t.Fatalf("event session_id: %q", got)
+	}
+	out, err = runIn(nil, `{"session_id":"ses-alias"}`)
+	if err != nil || out != "" {
+		t.Fatalf("second event session_id: err=%v out=%q", err, out)
+	}
+
+	writeFakeSdf("#!/bin/sh\nprintf '%s' " + shQuote("env-wins\n"))
+	out, err = runIn([]string{"GROK_SESSION_ID=ses-env"}, `{"sessionId":"ses-json-other"}`)
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	if got := decode(out); got != "env-wins\n" {
+		t.Fatalf("env over event: %q", got)
+	}
+	if _, err := os.Stat(markerName("ses-env")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(markerName("ses-json-other")); !os.IsNotExist(err) {
+		t.Fatal("event id was marked while GROK_SESSION_ID was set", err)
 	}
 }
 
