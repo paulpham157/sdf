@@ -176,7 +176,8 @@ const pricesHelp = `Fetches the OpenRouter model catalog and caches it for compu
 the only command that calls the network for prices.
 
   --url URL              catalog URL (default OpenRouter)
-  --out PATH             where to write it (default the sdf cache directory)`
+  --out PATH             where to write it (default the sdf cache directory); a file
+                         it replaces is backed up first, and sdf rollback puts it back`
 
 const rollbackHelp = `Before a command overwrites, removes, or creates a file, sdf copies the file
 into a backup set under ~/.sdf/backups. With no flags, sdf rollback lists the

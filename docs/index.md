@@ -69,7 +69,7 @@ ledger sit beside collection, not in its path.
 | Document | What it covers |
 | --- | --- |
 | [Agents](agents.md) | What each tool exports, the settings that point it at the receiver, and how an agent gets the decision brief |
-| [Receiver](receiver.md) | The receiver, content storage, the UI, `sdf init`, and the git hooks |
+| [Receiver](receiver.md) | The receiver, content storage, the UI, `sdf init`, backups and `sdf rollback`, and the git hooks |
 | [Summary](summary.md) | How a session is summarized, and how cost is computed |
 | [Outcomes](outcomes.md) | Linking a session to a commit or pull request, decision records, and the local budget |
 | [File permissions](security.md) | Permissions on the SQLite store and ledger files |
