@@ -4,8 +4,8 @@ The Markdown under docs/ is left unchanged. At build time this hook:
 
 - copies design/tokens.css to docs/stylesheets/tokens.css and checks the
   copy is byte-identical (that path is gitignored; do not edit it)
-- adds skills/README.md, skills/sdf-decisions/SKILL.md,
-  skills/sdf-task/SKILL.md, and the skill scripts to the MkDocs file set
+- adds skills/README.md, skills/sdf-decisions/SKILL.md, and the skill
+  scripts to the MkDocs file set
 - writes a small index page for the scripts directory
 - rewrites the few links whose repo-relative targets would miss the
   site layout (docs pages pointing at ../skills/..., and skill pages
@@ -33,7 +33,6 @@ TOKENS_DEST = REPO / "docs" / "stylesheets" / "tokens.css"
 SKILL_PAGES = (
     "skills/README.md",
     "skills/sdf-decisions/SKILL.md",
-    "skills/sdf-task/SKILL.md",
 )
 
 SKILL_ASSETS = (
@@ -48,13 +47,8 @@ PAGE_LINK_REWRITES = {
     "skills/README.md": (
         (re.compile(r"\]\(\.\./docs/outcomes\.md\)"), "](../outcomes.md)"),
         (re.compile(r"\]\(\.\./docs/design/decision-category\.md\)"), "](../design/decision-category.md)"),
-        (re.compile(r"\]\(\.\./docs/tasks\.md\)"), "](../tasks.md)"),
         (re.compile(r"\]\(\.\./docs/verify\.md\)"), "](../verify.md)"),
         (re.compile(r"\]\(sdf-decisions/scripts/\)"), "](sdf-decisions/scripts/index.md)"),
-    ),
-    "skills/sdf-task/SKILL.md": (
-        (re.compile(r"\]\(\.\./\.\./docs/verify\.md\)"), "](../../verify.md)"),
-        (re.compile(r"\]\(\.\./\.\./docs/tasks\.md\)"), "](../../tasks.md)"),
     ),
     "skills/sdf-decisions/SKILL.md": (
         (re.compile(r"\]\(\.\./\.\./docs/outcomes\.md\)"), "](../../outcomes.md)"),
@@ -68,10 +62,6 @@ DOCS_SKILL_REWRITES = (
     (
         re.compile(r"\]\(\.\./skills/sdf-decisions/SKILL\.md\)"),
         "](skills/sdf-decisions/SKILL.md)",
-    ),
-    (
-        re.compile(r"\]\(\.\./skills/sdf-task/SKILL\.md\)"),
-        "](skills/sdf-task/SKILL.md)",
     ),
     (
         re.compile(r"\]\(\.\./skills/sdf-decisions/scripts/\)"),
