@@ -1,10 +1,13 @@
 package setup
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/paulpham157/sdf/skills"
 )
 
 func TestInitWriteCopiesDecisionSkill(t *testing.T) {
@@ -34,6 +37,11 @@ func TestInitWriteCopiesDecisionSkill(t *testing.T) {
 			dest:  func(home string) string { return filepath.Join(home, ".qwen", "skills", decisionSkill) },
 		},
 		{
+			name:  "qwen-code",
+			agent: "qwen-code",
+			dest:  func(home string) string { return filepath.Join(home, ".qwen", "skills", decisionSkill) },
+		},
+		{
 			name:  "pi",
 			agent: "pi",
 			dest:  func(home string) string { return filepath.Join(home, ".pi", "agent", "skills", decisionSkill) },
@@ -54,11 +62,9 @@ func TestInitWriteCopiesDecisionSkill(t *testing.T) {
 			},
 		},
 		{
-			name:  "qwen-home",
+			name:  "qwen-ignores-qwen-home",
 			agent: "qwen",
-			dest: func(home string) string {
-				return filepath.Join(home, "custom-qwen", "skills", decisionSkill)
-			},
+			dest:  func(home string) string { return filepath.Join(home, ".qwen", "skills", decisionSkill) },
 			prep: func(t *testing.T, home string) {
 				t.Setenv("QWEN_HOME", filepath.Join(home, "custom-qwen"))
 			},
@@ -88,6 +94,11 @@ func TestInitWriteCopiesDecisionSkill(t *testing.T) {
 				t.Fatalf("missing wrote line for %s in\n%s", dest, res.Text)
 			}
 			assertSkillCopy(t, dest)
+			if tc.name == "qwen-ignores-qwen-home" {
+				if _, err := os.Stat(filepath.Join(home, "custom-qwen", "skills")); !os.IsNotExist(err) {
+					t.Fatal("skill copied under QWEN_HOME", err)
+				}
+			}
 		})
 	}
 }
@@ -220,19 +231,31 @@ func assertSkillCopy(t *testing.T, dest string) {
 			t.Fatalf("%s is not executable: %v", path, info.Mode())
 		}
 	}
-	got, err := os.ReadFile(filepath.Join(dest, "SKILL.md"))
+	sub, err := fs.Sub(skills.Decisions, decisionSkill)
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, err := decisionSkillSource()
+	err = fs.WalkDir(sub, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		got, err := os.ReadFile(filepath.Join(dest, filepath.FromSlash(path)))
+		if err != nil {
+			return err
+		}
+		want, err := fs.ReadFile(sub, path)
+		if err != nil {
+			return err
+		}
+		if string(got) != string(want) {
+			t.Fatalf("%s differs from the embedded file", path)
+		}
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	want, err := os.ReadFile(filepath.Join(src, "SKILL.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != string(want) {
-		t.Fatal("copied SKILL.md differs from the source")
 	}
 }

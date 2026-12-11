@@ -37,16 +37,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
+
+	"github.com/paulpham157/sdf/skills"
 
 	"github.com/BurntSushi/toml"
 )
@@ -129,14 +129,14 @@ func runWasUndone(err error, res Result) bool {
 	return err != nil && res.Text == "" && len(initWrites) > 0
 }
 
-// decisionSkill is the directory name copied from this module's skills/.
+// decisionSkill is the directory name copied from the embedded skill.
 const decisionSkill = "sdf-decisions"
 
 // skillDir returns the personal skill directory for agent, or "" when this
 // repo records none. Pi's directory is ~/.pi/agent/skills, the same personal
-// path the recall live adapter writes. Qwen uses ~/.qwen/skills, the same
-// home qwenUserSettingsPath uses (including QWEN_HOME). Codex uses
-// ~/.agents/skills, not ~/.codex/skills.
+// path the recall live adapter writes. Qwen uses ~/.qwen/skills under
+// Request.Home. QWEN_HOME is the settings directory and is not a skill path.
+// Codex uses ~/.agents/skills, not ~/.codex/skills.
 func skillDir(req Request) string {
 	switch req.Agent {
 	case "claude-code":
@@ -144,7 +144,7 @@ func skillDir(req Request) string {
 	case "codex":
 		return filepath.Join(req.Home, ".agents", "skills")
 	case "qwen", "qwen-code":
-		return filepath.Join(filepath.Dir(qwenUserSettingsPath(req)), "skills")
+		return filepath.Join(req.Home, ".qwen", "skills")
 	case "pi":
 		return filepath.Join(req.Home, ".pi", "agent", "skills")
 	case "grok":
@@ -174,96 +174,63 @@ func installDecisionSkill(req Request) (string, error) {
 	if !os.IsNotExist(err) {
 		return "", err
 	}
-	src, err := decisionSkillSource()
-	if err != nil {
-		return decisionSkill + " was not copied to " + dest + ": " + err.Error() + "\n", nil
-	}
-	if err := copySkillDir(src, dest); err != nil {
+	if err := copyEmbeddedSkill(dest); err != nil {
 		_ = os.RemoveAll(dest)
 		return "", err
 	}
 	return "wrote " + dest + "\n", nil
 }
 
-// decisionSkillSource is this module's skills/sdf-decisions, found by walking
-// up from this file. A binary that cannot see the checkout reports an error
-// and init does not invent files.
-func decisionSkillSource() (string, error) {
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		return "", errors.New("skills/" + decisionSkill + " is not in this build")
+// copyEmbeddedSkill writes the embedded sdf-decisions tree onto dest, which
+// must not exist. Every file is a regular file. scripts/brief and
+// scripts/check are executable. go:embed does not keep that bit.
+func copyEmbeddedSkill(dest string) error {
+	sub, err := fs.Sub(skills.Decisions, decisionSkill)
+	if err != nil {
+		return err
 	}
-	dir := filepath.Dir(file)
-	for range 6 {
-		candidate := filepath.Join(dir, "skills", decisionSkill)
-		info, err := os.Stat(filepath.Join(candidate, "SKILL.md"))
-		if err == nil && !info.IsDir() {
-			return candidate, nil
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir = parent
-	}
-	return "", errors.New("skills/" + decisionSkill + " is not in this build")
-}
-
-// copySkillDir copies src onto dest, which must not exist. Files are copied.
-// A symlink is copied as a symlink. Directories are created at 0700.
-func copySkillDir(src, dest string) error {
-	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+	return fs.WalkDir(sub, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(src, path)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(dest, rel)
-		if d.Type()&os.ModeSymlink != 0 {
-			link, err := os.Readlink(path)
-			if err != nil {
-				return err
-			}
-			return os.Symlink(link, target)
+		target := dest
+		if path != "." {
+			target = filepath.Join(dest, filepath.FromSlash(path))
 		}
 		if d.IsDir() {
 			return os.MkdirAll(target, 0o700)
 		}
-		info, err := d.Info()
+		mode := os.FileMode(0o600)
+		if decisionSkillExecutable(path) {
+			mode = 0o700
+		}
+		data, err := fs.ReadFile(sub, path)
 		if err != nil {
 			return err
 		}
-		mode := info.Mode().Perm()
-		if mode&0o111 != 0 {
-			mode = 0o700
-		} else {
-			mode = 0o600
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			return err
 		}
-		return copySkillFile(path, target, mode)
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+		if err != nil {
+			return err
+		}
+		_, writeErr := out.Write(data)
+		closeErr := out.Close()
+		if writeErr != nil {
+			return writeErr
+		}
+		return closeErr
 	})
 }
 
-func copySkillFile(src, dest string, mode os.FileMode) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
+func decisionSkillExecutable(path string) bool {
+	switch path {
+	case "scripts/brief", "scripts/check":
+		return true
+	default:
+		return false
 	}
-	defer in.Close()
-	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
-		return err
-	}
-	out, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
-	if err != nil {
-		return err
-	}
-	_, copyErr := io.Copy(out, in)
-	closeErr := out.Close()
-	if copyErr != nil {
-		return copyErr
-	}
-	return closeErr
 }
 
 func runAgent(req Request) (Result, error) {
