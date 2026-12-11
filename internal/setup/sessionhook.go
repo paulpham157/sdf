@@ -263,16 +263,23 @@ func insertGuard(command, guard string) string {
 // event JSON uses sessionId rather than session_id. User hooks are trusted;
 // a project .grok/hooks file is not, until the folder is trusted.
 //
-// The decision brief is a PreToolUse hook, not a SessionStart hook. A host
-// trial of unified grok 2.0.20 on 2026-12-11 showed that SessionStart
-// systemMessage and plain stdout never reach the model, and that PreToolUse
+// The decision brief is a PreToolUse hook. A host trial of unified grok
+// 2.0.20 on 2026-12-11 showed that SessionStart systemMessage and plain
+// stdout never reach the model, and that PreToolUse
 // hookSpecificOutput.additionalContext does, beside the tool result, on the
 // first tool call. A session that never calls a tool does not see the brief.
+// PostToolUse writes the done marker after that tool finishes. A second
+// SessionStart command clears the marker when source is load (resume).
+// PostCompact clears it after compact. The SessionStart key stays one entry
+// so the open post and the resume clear share it.
 func grokHooks(url string) string {
 	return fmt.Sprintf(`{
   "hooks": {
     "SessionStart": [
-      {"hooks": [{"type": "command", "command": %q}]}
+      {"hooks": [
+        {"type": "command", "command": %q},
+        {"type": "command", "command": %q}
+      ]}
     ],
     "SessionEnd": [
       {"hooks": [{"type": "command", "command": %q}]}
@@ -280,12 +287,18 @@ func grokHooks(url string) string {
     "PreToolUse": [
       {"hooks": [{"type": "command", "command": %q, "timeout": %d}]}
     ],
+    "PostToolUse": [
+      {"hooks": [{"type": "command", "command": %q}]}
+    ],
+    "PostCompact": [
+      {"hooks": [{"type": "command", "command": %q}]}
+    ],
     "Stop": [
       {"hooks": [{"type": "command", "command": %q, "timeout": %d}]}
     ]
   }
 }
-`, grokSessionHookCommand("open", url), grokSessionHookCommand("close", url), grokDecisionBriefCommand(), decisionBriefTimeout, stopHookCommand("grok"), stopHookTimeout)
+`, grokSessionHookCommand("open", url), grokBriefForgetCommand(true), grokSessionHookCommand("close", url), grokDecisionBriefCommand(), decisionBriefTimeout, grokBriefSettleCommand(), grokBriefForgetCommand(false), stopHookCommand("grok"), stopHookTimeout)
 }
 
 // grokBriefJSONPrefix and grokBriefJSONSuffix wrap the escaped stdout of
@@ -294,9 +307,37 @@ func grokHooks(url string) string {
 const grokBriefJSONPrefix = `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"`
 const grokBriefJSONSuffix = `"}}`
 
-// grokBriefMark creates the once-per-session file. A failed write is ignored
-// so the tool call still proceeds.
+// grokBriefMark creates the done file. A failed write is ignored so the tool
+// call still proceeds.
 const grokBriefMark = `if [ -n "$sdf_mark" ]; then mkdir -p "$(dirname "$sdf_mark")" 2>/dev/null || true; ( : >> "$sdf_mark" ) 2>/dev/null || true; fi; `
+
+// grokBriefWait creates the pending file. PostToolUse promotes it to the done
+// file. A failed write is ignored.
+const grokBriefWait = `if [ -n "$sdf_wait" ]; then mkdir -p "$(dirname "$sdf_wait")" 2>/dev/null || true; ( : >> "$sdf_wait" ) 2>/dev/null || true; fi; `
+
+// grokBriefReadID stores stdin in sdf_json and the session id in sdf_sid.
+// GROK_SESSION_ID wins. Otherwise the first unescaped sessionId, then the
+// first unescaped session_id. A later copy inside toolInput is not the id.
+func grokBriefReadID() string {
+	return `sdf_json=$(cat); ` +
+		`sdf_sid=${GROK_SESSION_ID:-}; ` +
+		`[ -n "$sdf_sid" ] || sdf_sid=$(printf '%s' "$sdf_json" | ` + firstFieldExpr("sessionId") + `); ` +
+		`[ -n "$sdf_sid" ] || sdf_sid=$(printf '%s' "$sdf_json" | ` + firstFieldExpr("session_id") + `); `
+}
+
+// grokBriefPaths sets sdf_mark and sdf_wait from the session id. An empty id
+// leaves both empty, so the caller writes nothing. The directory is
+// XDG_RUNTIME_DIR when that value is absolute, otherwise TMPDIR, otherwise
+// /tmp.
+func grokBriefPaths() string {
+	return `if [ -n "$sdf_sid" ]; then ` +
+		`sdf_base=${XDG_RUNTIME_DIR:-}; ` +
+		`case "$sdf_base" in /*) ;; *) sdf_base=${TMPDIR:-/tmp} ;; esac; ` +
+		`sdf_sum=$(printf '%s\n' "$sdf_sid" | cksum | cut -d ' ' -f 1); ` +
+		`sdf_mark="$sdf_base/sdf-grok-brief-$sdf_sum"; ` +
+		`sdf_wait="$sdf_base/sdf-grok-brief-wait-$sdf_sum"; ` +
+		`fi; `
+}
 
 // grokDecisionBriefCommand prints the stdout of `sdf decision brief` (no
 // flags, no database path) as PreToolUse additionalContext. It is fail-open:
@@ -304,23 +345,33 @@ const grokBriefMark = `if [ -n "$sdf_mark" ]; then mkdir -p "$(dirname "$sdf_mar
 // and prints nothing. The unavailable line is non-empty stdout, so it is
 // injected, the same way Claude Code injects it.
 //
-// Delivery is once per session id. The id is GROK_SESSION_ID, then the first
-// unescaped sessionId on the hook event, then the first unescaped session_id.
-// A later copy inside toolInput is not the id. The open and close hooks still
-// use the last match, because those events are flat. The marker is a file under the temp directory (XDG_RUNTIME_DIR when
-// it is an absolute path, otherwise TMPDIR, otherwise /tmp), named from cksum
-// of the id, so the marker is neither in the user's project nor in the sqlite
-// store. Brief stdout is captured to a temp file, not a command substitution,
-// so a trailing newline is kept. An empty brief is a completed attempt and
-// is marked before exit. A non-empty brief is escaped to a second temp file
-// before any JSON is printed. A failed escape prints nothing and leaves no
-// marker, so a later tool call can try. A successful escape is marked only
-// after its JSON has been printed. The unavailable line is non-empty, so it
-// follows that print path.
-// If sdf cannot be started, the marker is not written. When
-// the env var and the event both omit the id, the brief is delivered on every
-// tool call and no marker is written, because two sessions cannot be told
-// apart. A failed marker write does not fail the tool call.
+// The id is GROK_SESSION_ID, then the first unescaped sessionId on the hook
+// event, then the first unescaped session_id. A later copy inside toolInput
+// is not the id. The open and close hooks still use the last match, because
+// those events are flat.
+//
+// Grok starts the hook process at the git toplevel. Before the brief runs,
+// the hook changes to the first cwd on the event, the directory the session
+// was started in, and reads the store there. A failed cd exits 0 and writes
+// no marker, so a later call can try. An empty cwd keeps the process
+// directory.
+//
+// The marker files live under the temp directory, named from cksum of the
+// id, so they are neither in the user's project nor in the sqlite store.
+// Brief stdout is captured to a temp file, not a command substitution, so a
+// trailing newline is kept. An empty brief is a completed attempt and writes
+// the done marker before exit. A non-empty brief is escaped to a second temp
+// file before any JSON is printed. A failed escape prints nothing and leaves
+// no file, so a later tool call can try. A successful escape writes only the
+// pending file. PostToolUse writes the done marker when that pending file
+// exists, then removes it. A denied or rejected tool has no PostToolUse, so
+// the next tool call prints the brief again. The unavailable line is
+// non-empty, so it follows that pending path. Resume (SessionStart source
+// load) and PostCompact remove both files. If sdf cannot be started, neither
+// file is written. When the env var and the event both omit the id, the
+// brief is delivered on every tool call and no file is written, because two
+// sessions cannot be told apart. A failed marker write does not fail the
+// tool call.
 //
 // Grok substitutes a plain $VAR when it loads the hook file and refuses a
 // command whose $VAR stays unresolved. Names Grok would substitute use
@@ -330,19 +381,13 @@ const grokBriefMark = `if [ -n "$sdf_mark" ]; then mkdir -p "$(dirname "$sdf_mar
 // this PreToolUse hook must wrap.
 func grokDecisionBriefCommand() string {
 	return `export PATH="${PATH:-}:/usr/bin:/bin"; ` +
-		`sdf_sid=; sdf_base=; sdf_sum=; sdf_mark=; sdf_file=; sdf_esc=; sdf_json=; sdf_awk=0; ` +
+		`sdf_sid=; sdf_base=; sdf_sum=; sdf_mark=; sdf_wait=; sdf_cwd=; sdf_file=; sdf_esc=; sdf_json=; sdf_awk=0; ` +
 		`command -v sdf >/dev/null 2>&1 || exit 0; ` +
-		`sdf_json=$(cat); ` +
-		`sdf_sid=${GROK_SESSION_ID:-}; ` +
-		`[ -n "$sdf_sid" ] || sdf_sid=$(printf '%s' "$sdf_json" | ` + firstFieldExpr("sessionId") + `); ` +
-		`[ -n "$sdf_sid" ] || sdf_sid=$(printf '%s' "$sdf_json" | ` + firstFieldExpr("session_id") + `); ` +
-		`if [ -n "$sdf_sid" ]; then ` +
-		`sdf_base=${XDG_RUNTIME_DIR:-}; ` +
-		`case "$sdf_base" in /*) ;; *) sdf_base=${TMPDIR:-/tmp} ;; esac; ` +
-		`sdf_sum=$(printf '%s\n' "$sdf_sid" | cksum | cut -d ' ' -f 1); ` +
-		`sdf_mark="$sdf_base/sdf-grok-brief-$sdf_sum"; ` +
-		`[ ! -f "$sdf_mark" ] || exit 0; ` +
-		`fi; ` +
+		grokBriefReadID() +
+		grokBriefPaths() +
+		`if [ -n "$sdf_mark" ] && [ -f "$sdf_mark" ]; then exit 0; fi; ` +
+		`sdf_cwd=$(printf '%s' "$sdf_json" | ` + firstFieldExpr("cwd") + `); ` +
+		`if [ -n "$sdf_cwd" ]; then cd -- "$sdf_cwd" 2>/dev/null || exit 0; fi; ` +
 		`sdf_file=$(mktemp 2>/dev/null) || exit 0; ` +
 		`if ! sdf decision brief </dev/null >"$sdf_file" 2>/dev/null; then rm -f "$sdf_file" || true; exit 0; fi; ` +
 		`if [ ! -s "$sdf_file" ]; then ` + grokBriefMark + `rm -f "$sdf_file" || true; exit 0; fi; ` +
@@ -354,8 +399,45 @@ func grokDecisionBriefCommand() string {
 		`printf '%s\n' ` + shQuote(grokBriefJSONSuffix) + `; ` +
 		`rm -f "$sdf_esc" || true; ` +
 		`[ "$sdf_awk" -eq 0 ] || exit 0; ` +
-		grokBriefMark +
+		grokBriefWait +
 		`exit 0`
+}
+
+// grokBriefSettleCommand promotes a pending brief to the done marker after
+// the tool has finished. A missing pending file writes nothing, so a tool
+// that ran without a printed brief is not marked. A denied or rejected tool
+// has no PostToolUse, and the pending file stays for the next PreToolUse.
+// The done marker is written first; the pending file is removed only after
+// that write is visible. It does not need sdf on PATH.
+func grokBriefSettleCommand() string {
+	return `export PATH="${PATH:-}:/usr/bin:/bin"; ` +
+		`sdf_sid=; sdf_base=; sdf_sum=; sdf_mark=; sdf_wait=; sdf_json=; ` +
+		grokBriefReadID() +
+		grokBriefPaths() +
+		`if [ -n "$sdf_wait" ] && [ -f "$sdf_wait" ]; then ` +
+		grokBriefMark +
+		`if [ -f "$sdf_mark" ]; then rm -f "$sdf_wait" || true; fi; ` +
+		`fi; ` +
+		`exit 0`
+}
+
+// grokBriefForgetCommand removes the done marker and the pending file so the
+// next tool call can deliver the brief again. onlyLoad limits that to a
+// SessionStart whose source is load (resume). PostCompact passes false and
+// always clears. Source new, including /new and /clear, leaves the files for
+// the id this event names. An empty id removes nothing. It does not need sdf
+// on PATH. rm is skipped when the path is empty, because rm -f "" is unsafe.
+func grokBriefForgetCommand(onlyLoad bool) string {
+	cmd := `export PATH="${PATH:-}:/usr/bin:/bin"; ` +
+		`sdf_sid=; sdf_base=; sdf_sum=; sdf_mark=; sdf_wait=; sdf_json=; sdf_source=; ` +
+		grokBriefReadID() +
+		grokBriefPaths()
+	if onlyLoad {
+		cmd += `sdf_source=$(printf '%s' "$sdf_json" | ` + firstFieldExpr("source") + `); ` +
+			`[ "$sdf_source" = "load" ] || exit 0; `
+	}
+	cmd += `if [ -n "$sdf_mark" ]; then rm -f "$sdf_mark" "$sdf_wait" || true; fi; exit 0`
+	return cmd
 }
 
 // grokSessionHookCommand posts one edge. GROK_SESSION_ID is the id Grok puts

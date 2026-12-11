@@ -69,9 +69,11 @@ findings); `check` exits 1 when an in-force decision forbids `push`,
 `merge`, `release`, `deploy`, or an architecture change. `sdf init
 --write` for Claude Code and Codex also installs
 a SessionStart hook that runs `sdf decision brief` (no flags, 2s timeout,
-fail-open). `sdf init grok --write` injects that brief on the first tool
-call through PreToolUse `additionalContext`; a Grok session that never
-calls a tool does not see it. Pi, Qwen Code, and Cursor run the command or
+fail-open). `sdf init grok --write` injects that brief through PreToolUse
+`additionalContext` after the first tool call finishes, again after a
+denied or rejected call, and again after resume or compact. The brief
+reads the session directory. A Grok session that never calls a tool does
+not see it. Pi, Qwen Code, and Cursor run the command or
 use the `sdf-decisions` skill
 ([Decisions at session start](docs/agents.md#decisions-at-session-start)).
 `sdf init` does not install a SessionStart hook that sets a task id.
