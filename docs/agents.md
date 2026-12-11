@@ -119,10 +119,15 @@ reminder on Cursor's `followup_message`, which Grok does not read:
 }
 ```
 
-The skill is not loaded from this repository automatically. Copy or symlink
-the whole `skills/sdf-decisions` folder (including `scripts/`) into the
-location your agent reads. Install paths are documented for
-Claude Code, Codex, and Qwen Code in [skills/README.md](../skills/README.md).
+The skill is not loaded from this repository. `sdf init <agent> --write`
+copies the whole `skills/sdf-decisions` folder (including `scripts/`) into
+that agent's personal skill directory. An existing destination is kept.
+Without `--write`, init prints the path and creates nothing. The paths are
+`~/.claude/skills` (Claude Code), `~/.agents/skills` (Codex),
+`~/.qwen/skills` or `$QWEN_HOME/skills` (Qwen Code),
+`~/.grok/skills` or `$GROK_HOME/skills` (Grok Build), and
+`~/.pi/agent/skills` (Pi). Details are in
+[skills/README.md](../skills/README.md).
 
 ## Claude Code
 
