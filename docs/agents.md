@@ -54,8 +54,8 @@ exact stdout of `sdf decision brief` (no `--db`) as
 2.0.20 on 2026-12-11 showed that channel reaches the model beside the tool
 result, and that a SessionStart `systemMessage` or plain stdout does not.
 A session that never calls a tool does not see the brief. The hook runs
-once per session id (`GROK_SESSION_ID`, or `sessionId` / `session_id` on the
-hook event) and keeps the marker outside the project and
+once per session id (`GROK_SESSION_ID`, or the first `sessionId` /
+`session_id` on the hook event) and keeps the marker outside the project and
 outside the sqlite store. A missing `sdf`, a missing store, an empty brief,
 or a command error exits 0 and injects nothing. When the store exists but
 cannot be read, the unavailable line still reaches the model. If `sdf`

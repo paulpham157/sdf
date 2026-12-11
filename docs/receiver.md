@@ -930,8 +930,8 @@ cannot resolve unless the command assigns it; the sdf command uses
 `${SDF_OTLP_TOKEN:-}`, and `${SDF_OTLP_TOKEN_FILE:-}` for that reason. The
 same file has one PreToolUse hook (2 second timeout) that runs
 `sdf decision brief` with no flags and, on the first tool call of a
-session id (`GROK_SESSION_ID`, else `sessionId` or `session_id` on the
-event), prints that stdout unchanged as
+session id (`GROK_SESSION_ID`, else the first `sessionId` or `session_id`
+on the event), prints that stdout unchanged as
 `hookSpecificOutput.additionalContext`. The once-per-session marker is a
 file under the temp directory, not in the project and not in the sqlite
 store. A missing `sdf` does not write the marker. A session with no tool

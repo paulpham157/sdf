@@ -685,6 +685,77 @@ func TestGrokDecisionBriefHookFailOpen(t *testing.T) {
 	if _, err := os.Stat(markerName("ses-json-other")); !os.IsNotExist(err) {
 		t.Fatal("event id was marked while GROK_SESSION_ID was set", err)
 	}
+
+	writeFakeSdf("#!/bin/sh\nprintf '%s' " + shQuote("from-first\n"))
+	out, err = runIn(nil, `{"sessionId":"real","toolInput":{"sessionId":"nested"}}`)
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	if got := decode(out); got != "from-first\n" {
+		t.Fatalf("first sessionId: %q", got)
+	}
+	if _, err := os.Stat(markerName("real")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(markerName("nested")); !os.IsNotExist(err) {
+		t.Fatal("toolInput sessionId was marked", err)
+	}
+	out, err = runIn(nil, `{"sessionId":"real","toolInput":{"sessionId":"nested"}}`)
+	if err != nil || out != "" {
+		t.Fatalf("second first-sessionId: err=%v out=%q", err, out)
+	}
+
+	writeFakeSdf("#!/bin/sh\nprintf '%s' " + shQuote("after-mention\n"))
+	out, err = runIn(nil, `{"note":"say \"sessionId\": \"fake\"","sessionId":"after-mention"}`)
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	if got := decode(out); got != "after-mention\n" {
+		t.Fatalf("escaped mention: %q", got)
+	}
+	if _, err := os.Stat(markerName("after-mention")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(markerName("fake")); !os.IsNotExist(err) {
+		t.Fatal("an escaped sessionId mention was marked", err)
+	}
+
+	writeFakeSdf("#!/bin/sh\nprintf '%s' " + shQuote("alias-first\n"))
+	out, err = runIn(nil, `{"session_id":"real-alias","tool_input":{"session_id":"nested-alias"}}`)
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	if got := decode(out); got != "alias-first\n" {
+		t.Fatalf("first session_id: %q", got)
+	}
+	if _, err := os.Stat(markerName("nested-alias")); !os.IsNotExist(err) {
+		t.Fatal("tool_input session_id was marked", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "awk"), []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFakeSdf("#!/bin/sh\nprintf '%s' " + shQuote("after-awk\n"))
+	out, err = run([]string{"GROK_SESSION_ID=ses-awk"})
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	if _, err := os.Stat(markerName("ses-awk")); !os.IsNotExist(err) {
+		t.Fatal("a failed JSON print was marked", err)
+	}
+	if err := os.Remove(filepath.Join(dir, "awk")); err != nil {
+		t.Fatal(err)
+	}
+	out, err = run([]string{"GROK_SESSION_ID=ses-awk"})
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	if got := decode(out); got != "after-awk\n" {
+		t.Fatalf("retry after awk failure: %q", got)
+	}
+	if _, err := os.Stat(markerName("ses-awk")); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestPiPluginIsUnchangedByTheBriefHook(t *testing.T) {
