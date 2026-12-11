@@ -208,6 +208,10 @@ describes the backup journal and `sdf rollback`.
   rollbacks. After a change to `internal/backup`, follow
   `.grok/skills/verify-backup-journal/SKILL.md`. It runs the deeper bound
   and the mutants.
+- Non-test code in `internal/backup` does not use `defer`. The invariants
+  test kills sdf with a panic at a rename, and a deferred call would run
+  where a dead process runs nothing. `TestJournalCodeNeverDefers` fails on
+  one.
 
 ## Documentation site
 
