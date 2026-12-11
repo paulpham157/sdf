@@ -301,7 +301,10 @@ func (r *Run) change(path, target string, before fileState, body []byte, after f
 		r.discardIfEmpty()
 		return backupErr(path, err)
 	}
-	r.m.Files[i].After = after
+	r.m.Files[i].After, r.m.Files[i].Was = after, nil
+	if before != r.m.Files[i].Before {
+		r.m.Files[i].Was = &before
+	}
 	r.m.Dirs = append(r.m.Dirs, dirs...)
 	if err := r.persist(); err != nil {
 		r.takeBack(prevFiles, prevDirs, copied)
@@ -312,6 +315,7 @@ func (r *Run) change(path, target string, before fileState, body []byte, after f
 		r.takeBack(prevFiles, prevDirs, copied)
 		return fmt.Errorf("%s: %w; it was not changed", path, err)
 	}
+	r.m.Files[i].Was = nil
 	return nil
 }
 

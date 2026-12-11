@@ -88,13 +88,13 @@ func planRollback(m manifest, look func(path string) (observed, error)) ([]step,
 			s.kind, s.reason = stepDrift, "now resolves to "+obs.Target
 		case cur == e.Before:
 			s.kind = stepSkip
-		case e.Pending:
-			s.kind, s.reason = stepDrift, "was being changed by a command that did not finish"
-		case cur.Exists == e.After.Exists && cur.SHA256 == e.After.SHA256:
+		case sameContent(cur, e.After), e.Was != nil && sameContent(cur, *e.Was):
 			s.kind = stepDelete
 			if e.Before.Exists {
 				s.kind = stepRestore
 			}
+		case e.Pending:
+			s.kind, s.reason = stepDrift, "was being changed by a command that did not finish"
 		case !cur.Exists:
 			s.kind, s.reason = stepDrift, "was deleted after sdf changed it"
 		case !e.After.Exists:
@@ -105,6 +105,10 @@ func planRollback(m manifest, look func(path string) (observed, error)) ([]step,
 		steps = append(steps, s)
 	}
 	return steps, nil
+}
+
+func sameContent(a, b fileState) bool {
+	return a.Exists == b.Exists && a.SHA256 == b.SHA256
 }
 
 func forced(s step) stepKind {

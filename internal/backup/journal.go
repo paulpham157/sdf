@@ -126,7 +126,11 @@ type fileEntry struct {
 	// Pending is set while another program may be changing the file, so
 	// After is not known yet.
 	Pending bool `json:"pending,omitempty"`
-	seq     int
+	// Was is the state sdf itself had left the file in when a later change
+	// of the same run began. A run that dies before that change lands
+	// leaves the file as Was, which is still sdf's doing and not drift.
+	Was *fileState `json:"was,omitempty"`
+	seq int
 }
 
 func (e fileEntry) action() Action {

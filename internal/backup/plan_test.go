@@ -33,6 +33,11 @@ func TestRollbackPlan(t *testing.T) {
 		{"removed file created again", fileEntry{Before: old, After: gone}, mine, "", stepDrift, "was created again after sdf removed it"},
 		{"mode-only change still in place", fileEntry{Before: oldLocked, After: old}, old, "", stepRestore, ""},
 		{"link now points elsewhere", fileEntry{Before: old, After: sdf}, sdf, "/elsewhere", stepDrift, "now resolves to /elsewhere"},
+		{"second write died before it landed", fileEntry{Before: old, After: mine, Was: &sdf}, sdf, "", stepRestore, ""},
+		{"rewrite of a removed file died before it landed", fileEntry{Before: old, After: sdf, Was: &gone}, gone, "", stepRestore, ""},
+		{"second write landed", fileEntry{Before: old, After: mine, Was: &sdf}, mine, "", stepRestore, ""},
+		{"second write died and the user edited", fileEntry{Before: old, After: sdf, Was: &sdfLocked}, mine, "", stepDrift, "was changed after sdf wrote it"},
+		{"unfinished command, file still as sdf left it", fileEntry{Before: old, After: sdf, Pending: true}, sdf, "", stepRestore, ""},
 		{"unfinished command, file as before", fileEntry{Before: old, After: old, Pending: true}, old, "", stepSkip, ""},
 		{"unfinished command, file changed", fileEntry{Before: old, After: old, Pending: true}, sdf, "", stepDrift, "was being changed by a command that did not finish"},
 	}
