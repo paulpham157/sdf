@@ -312,9 +312,11 @@ const grokBriefMark = `if [ -n "$sdf_mark" ]; then mkdir -p "$(dirname "$sdf_mar
 // of the id, so the marker is neither in the user's project nor in the sqlite
 // store. Brief stdout is captured to a temp file, not a command substitution,
 // so a trailing newline is kept. An empty brief is a completed attempt and
-// is marked before exit. A non-empty brief is marked only after its JSON has
-// been printed, so a printer failure leaves no marker and a later tool call
-// can try. The unavailable line is non-empty, so it follows that print path.
+// is marked before exit. A non-empty brief is escaped to a second temp file
+// before any JSON is printed. A failed escape prints nothing and leaves no
+// marker, so a later tool call can try. A successful escape is marked only
+// after its JSON has been printed. The unavailable line is non-empty, so it
+// follows that print path.
 // If sdf cannot be started, the marker is not written. When
 // the env var and the event both omit the id, the brief is delivered on every
 // tool call and no marker is written, because two sessions cannot be told
@@ -328,7 +330,7 @@ const grokBriefMark = `if [ -n "$sdf_mark" ]; then mkdir -p "$(dirname "$sdf_mar
 // this PreToolUse hook must wrap.
 func grokDecisionBriefCommand() string {
 	return `export PATH="${PATH:-}:/usr/bin:/bin"; ` +
-		`sdf_sid=; sdf_base=; sdf_sum=; sdf_mark=; sdf_file=; sdf_json=; sdf_awk=0; ` +
+		`sdf_sid=; sdf_base=; sdf_sum=; sdf_mark=; sdf_file=; sdf_esc=; sdf_json=; sdf_awk=0; ` +
 		`command -v sdf >/dev/null 2>&1 || exit 0; ` +
 		`sdf_json=$(cat); ` +
 		`sdf_sid=${GROK_SESSION_ID:-}; ` +
@@ -344,10 +346,13 @@ func grokDecisionBriefCommand() string {
 		`sdf_file=$(mktemp 2>/dev/null) || exit 0; ` +
 		`if ! sdf decision brief </dev/null >"$sdf_file" 2>/dev/null; then rm -f "$sdf_file" || true; exit 0; fi; ` +
 		`if [ ! -s "$sdf_file" ]; then ` + grokBriefMark + `rm -f "$sdf_file" || true; exit 0; fi; ` +
-		`printf '%s' ` + shQuote(grokBriefJSONPrefix) + `; ` +
-		`LC_ALL=C awk 'BEGIN { ORS=""; for (i = 1; i < 256; i++) sdf_ord[sprintf("%c", i)] = i; RS = sprintf("%c", 28); if ((getline sdf_line) < 1) exit 0; n = length(sdf_line); for (i = 1; i <= n; i++) { c = substr(sdf_line, i, 1); o = sdf_ord[c]; if (c == "\\") printf "\\\\"; else if (c == "\"") printf "\\\""; else if (c == "\n") printf "\\n"; else if (c == "\r") printf "\\r"; else if (c == "\t") printf "\\t"; else if (o < 32) printf "\\u%04x", o; else printf "%s", c } }' "$sdf_file" || sdf_awk=1; ` +
-		`printf '%s\n' ` + shQuote(grokBriefJSONSuffix) + `; ` +
+		`sdf_esc=$(mktemp 2>/dev/null) || { rm -f "$sdf_file" || true; exit 0; }; ` +
+		`if ! LC_ALL=C awk 'BEGIN { ORS=""; for (i = 1; i < 256; i++) sdf_ord[sprintf("%c", i)] = i; RS = sprintf("%c", 28); if ((getline sdf_line) < 1) exit 1; n = length(sdf_line); for (i = 1; i <= n; i++) { c = substr(sdf_line, i, 1); o = sdf_ord[c]; if (c == "\\") printf "\\\\"; else if (c == "\"") printf "\\\""; else if (c == "\n") printf "\\n"; else if (c == "\r") printf "\\r"; else if (c == "\t") printf "\\t"; else if (o < 32) printf "\\u%04x", o; else printf "%s", c } }' "$sdf_file" >"$sdf_esc"; then rm -f "$sdf_file" "$sdf_esc" || true; exit 0; fi; ` +
 		`rm -f "$sdf_file" || true; ` +
+		`printf '%s' ` + shQuote(grokBriefJSONPrefix) + `; ` +
+		`cat "$sdf_esc" || sdf_awk=1; ` +
+		`printf '%s\n' ` + shQuote(grokBriefJSONSuffix) + `; ` +
+		`rm -f "$sdf_esc" || true; ` +
 		`[ "$sdf_awk" -eq 0 ] || exit 0; ` +
 		grokBriefMark +
 		`exit 0`

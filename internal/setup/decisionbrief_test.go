@@ -740,6 +740,9 @@ func TestGrokDecisionBriefHookFailOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err, out)
 	}
+	if out != "" {
+		t.Fatalf("failed JSON print wrote %q", out)
+	}
 	if _, err := os.Stat(markerName("ses-awk")); !os.IsNotExist(err) {
 		t.Fatal("a failed JSON print was marked", err)
 	}
