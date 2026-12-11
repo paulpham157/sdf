@@ -111,6 +111,8 @@ Support for four legacy agents is dropped.
 
 ### Fixes
 
+- `sdf start` publishes `~/.sdf/sdf.pid` only when the pid is already written, and each publisher uses its own temp file. Two concurrent starts cannot both claim an empty file. The parent and the daemon child no longer rename one shared `sdf.pid.tmp`. A child that has exited and is still a zombie is not treated as running, so start does not report success when nothing is listening.
+
 - Daemon HTTP request lines record only the method, path, and status, and they go to `~/.sdf/log/sdf.log` through the same rotate tee as the other daemon lines. A line containing `error`, `fatal`, or `warning:` is still copied to `sdf-error.log`. A bare request line such as `"POST" "/v1/logs" 500` stays in `sdf.log`. Rotation stays about 50 MiB times 10. The line does not include the request body ([#466](https://github.com/paulpham157/sdf/issues/466)).
 
 - `sdf summary`, when the database is missing, and `summary --help`, now say that `sdf serve` and `sdf start` write `~/.sdf/data/sdf-telemetry.sqlite` by default. `sdf summary` still reads `sdf-telemetry.sqlite` in the current directory unless `--db` is set ([#465](https://github.com/paulpham157/sdf/issues/465)).
