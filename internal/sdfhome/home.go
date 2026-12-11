@@ -15,6 +15,7 @@ const (
 	ConfigName     = "config"
 	LogName        = "log"
 	DataName       = "data"
+	BackupsName    = "backups"
 	PIDFileName    = "sdf.pid"
 	ServeJSONName  = "serve.json"
 	FullLogName    = "sdf.log"
@@ -73,6 +74,16 @@ func DataDir(home string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(root, DataName), nil
+}
+
+// BackupsDir is the backup journal. EnsureLayout does not create it; the
+// first backup set does, with mode 0700.
+func BackupsDir(home string) (string, error) {
+	root, err := Dir(home)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, BackupsName), nil
 }
 
 func PIDPath(home string) (string, error) {

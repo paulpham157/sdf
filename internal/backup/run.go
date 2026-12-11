@@ -1,0 +1,413 @@
+package backup
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/paulpham157/sdf/internal/version"
+)
+
+// Write is one file a run puts on disk.
+type Write struct {
+	Path string
+	Body []byte
+	// Mode is the permission bits of a new file; 0 means 0600.
+	Mode fs.FileMode
+	// Exact also sets Mode on an existing file.
+	Exact bool
+	// DirMode is used for the parent directories this write creates; 0 means
+	// 0700.
+	DirMode fs.FileMode
+}
+
+type Change struct {
+	Target string
+	// Changed is false when the file already had these bytes (and mode, when
+	// Exact). Nothing was recorded then.
+	Changed bool
+	Created bool
+}
+
+// Run records the changes of one sdf command in one backup set. The set is
+// opened by the first change, so a run that changes nothing leaves nothing
+// in the journal. A Run is used from one goroutine.
+type Run struct {
+	journal Journal
+	m       manifest
+	dir     string
+	seq     int
+	copies  int
+}
+
+type Mark struct {
+	seq  int
+	dirs int
+}
+
+func (j Journal) Begin(command string) *Run {
+	return &Run{journal: j, m: manifest{Command: command}}
+}
+
+func (r *Run) SetLabel(label string) {
+	r.m.Label = label
+}
+
+func (r *Run) Mark() Mark {
+	return Mark{seq: r.seq, dirs: len(r.m.Dirs)}
+}
+
+// Write backs up the file at w.Path, records the change, then replaces the
+// file atomically. A symlinked path is written through and stays a link. The
+// mode of an existing file is kept unless w.Exact. When the backup cannot be
+// made, or the write fails, the file is left as it was.
+func (r *Run) Write(w Write) (Change, error) {
+	path, err := filepath.Abs(w.Path)
+	if err != nil {
+		return Change{}, err
+	}
+	target, err := resolveTarget(path)
+	if err != nil {
+		return Change{}, err
+	}
+	before, body, err := stateOf(target)
+	if err != nil {
+		return Change{}, fmt.Errorf("%w; it was not changed", err)
+	}
+	mode := w.Mode.Perm()
+	if mode == 0 {
+		mode = 0o600
+	}
+	if before.Exists && !w.Exact {
+		mode = fs.FileMode(before.Mode)
+	}
+	change := Change{Target: target}
+	if before.Exists && bytes.Equal(body, w.Body) && fs.FileMode(before.Mode) == mode {
+		return change, nil
+	}
+	dirs, err := missingDirs(filepath.Dir(target))
+	if err != nil {
+		return change, fmt.Errorf("%w; %s was not changed", err, path)
+	}
+	after := fileState{Exists: true, SHA256: digest(w.Body), Mode: uint32(mode)}
+	err = r.change(path, target, before, body, after, dirs, func() error {
+		if err := makeDirs(dirs, w.DirMode); err != nil {
+			return err
+		}
+		return writeAtomic(target, w.Body, mode, RenameFile)
+	})
+	if err != nil {
+		return change, err
+	}
+	change.Changed, change.Created = true, !before.Exists
+	return change, nil
+}
+
+// Remove backs up and records the regular file at path, then removes it. A
+// symlink is not followed and is refused. A missing file is not an error.
+func (r *Run) Remove(path string) error {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file; it was not removed", path)
+	}
+	before, body, err := stateOf(path)
+	if err != nil {
+		return err
+	}
+	return r.change(path, path, before, body, fileState{}, nil, func() error {
+		return os.Remove(path)
+	})
+}
+
+// External runs fn, another program that may write any of paths. Every
+// existing candidate is backed up before fn runs; afterwards a candidate fn
+// did not change is dropped from the set.
+func (r *Run) External(paths []string, fn func() error) error {
+	if len(paths) == 0 {
+		return fn()
+	}
+	type candidate struct{ path, target string }
+	cands := make([]candidate, 0, len(paths))
+	for _, p := range paths {
+		path, err := filepath.Abs(p)
+		if err != nil {
+			return err
+		}
+		target, err := resolveTarget(path)
+		if err != nil {
+			return err
+		}
+		cands = append(cands, candidate{path, target})
+	}
+	if err := r.open(); err != nil {
+		return backupErr(strings.Join(paths, ", "), err)
+	}
+	prevFiles, prevDirs := slices.Clone(r.m.Files), len(r.m.Dirs)
+	var copies []string
+	for _, c := range cands {
+		before, body, err := stateOf(c.target)
+		i, copied := -1, ""
+		if err == nil {
+			i, copied, err = r.entry(c.path, c.target, before, body)
+		}
+		if err != nil {
+			r.takeBack(prevFiles, prevDirs, copies...)
+			return backupErr(c.path, err)
+		}
+		if copied != "" {
+			copies = append(copies, copied)
+		}
+		r.m.Files[i].After, r.m.Files[i].Pending = before, true
+	}
+	if err := r.persist(); err != nil {
+		r.takeBack(prevFiles, prevDirs, copies...)
+		return backupErr(strings.Join(paths, ", "), err)
+	}
+	runErr := fn()
+	var readErr error
+	for _, c := range cands {
+		i := r.find(c.target)
+		after, _, err := stateOf(c.target)
+		if err != nil {
+			readErr = firstErr(readErr, fmt.Errorf("cannot record what changed in %s: %w", c.path, err))
+			continue
+		}
+		r.m.Files[i].After, r.m.Files[i].Pending = after, false
+	}
+	r.dropNoOps()
+	persistErr := r.persist()
+	r.discardIfEmpty()
+	return firstErr(runErr, firstErr(readErr, persistErr))
+}
+
+func firstErr(first, next error) error {
+	if first != nil {
+		return first
+	}
+	return next
+}
+
+// UndoSince puts back every file first changed after m, newest first: a
+// copy is written back with its old mode, a created file is removed. The
+// directories created after m are removed when empty. A file that cannot be
+// put back stays in the set, and the first such error is returned.
+func (r *Run) UndoSince(m Mark) error {
+	if r.dir == "" {
+		return nil
+	}
+	var first error
+	keep := make([]bool, len(r.m.Files))
+	for i := len(r.m.Files) - 1; i >= 0; i-- {
+		e := r.m.Files[i]
+		if e.seq < m.seq {
+			keep[i] = true
+			continue
+		}
+		if err := r.undo(e); err != nil {
+			keep[i] = true
+			first = firstErr(first, err)
+			continue
+		}
+		if e.Copy != "" {
+			_ = os.Remove(r.copyPath(e.Copy))
+		}
+	}
+	var files []fileEntry
+	for i, e := range r.m.Files {
+		if keep[i] {
+			files = append(files, e)
+		}
+	}
+	r.m.Files = files
+	from := min(m.dirs, len(r.m.Dirs))
+	first = firstErr(first, removeEmptyDirs(r.m.Dirs[from:]))
+	r.m.Dirs = r.m.Dirs[:from]
+	first = firstErr(first, r.persist())
+	r.discardIfEmpty()
+	return first
+}
+
+func (r *Run) undo(e fileEntry) error {
+	if !e.Before.Exists {
+		if err := os.Remove(e.Target); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	body, err := os.ReadFile(r.copyPath(e.Copy))
+	if err != nil {
+		return err
+	}
+	return writeAtomic(e.Target, body, fs.FileMode(e.Before.Mode), os.Rename)
+}
+
+// Close marks the set complete and returns its id, or "" when the run
+// changed no file (its set, if one was opened, is removed).
+func (r *Run) Close() (SetID, error) {
+	if r.dir == "" {
+		return "", nil
+	}
+	r.dropNoOps()
+	if len(r.m.Files) == 0 {
+		r.discard()
+		return "", nil
+	}
+	r.m.Closed = true
+	if err := r.persist(); err != nil {
+		r.m.Closed = false
+		return "", err
+	}
+	id := SetID(r.m.ID)
+	r.reset()
+	return id, nil
+}
+
+// change is the order every write follows: copy the current file into the
+// set, record the change in set.json, then apply it. A failure in either of
+// the first two leaves the file untouched; a failed apply takes the record
+// back.
+func (r *Run) change(path, target string, before fileState, body []byte, after fileState, dirs []string, apply func() error) error {
+	if err := r.open(); err != nil {
+		return backupErr(path, err)
+	}
+	prevFiles, prevDirs := slices.Clone(r.m.Files), len(r.m.Dirs)
+	i, copied, err := r.entry(path, target, before, body)
+	if err != nil {
+		r.discardIfEmpty()
+		return backupErr(path, err)
+	}
+	r.m.Files[i].After = after
+	r.m.Dirs = append(r.m.Dirs, dirs...)
+	if err := r.persist(); err != nil {
+		r.takeBack(prevFiles, prevDirs, copied)
+		return backupErr(path, err)
+	}
+	if err := apply(); err != nil {
+		_ = removeEmptyDirs(dirs)
+		r.takeBack(prevFiles, prevDirs, copied)
+		return fmt.Errorf("%s: %w; it was not changed", path, err)
+	}
+	return nil
+}
+
+// A run keeps one entry per target: a later change to the same target keeps
+// the first Before and its copy.
+func (r *Run) entry(path, target string, before fileState, body []byte) (int, string, error) {
+	if i := r.find(target); i >= 0 {
+		return i, "", nil
+	}
+	e := fileEntry{Path: path, Target: target, Before: before, After: before, seq: r.seq}
+	if before.Exists {
+		r.copies++
+		e.Copy = fmt.Sprintf("%s/%04d-%s", filesDir, r.copies, filepath.Base(target))
+		if err := writePrivate(r.copyPath(e.Copy), body); err != nil {
+			return -1, "", err
+		}
+	}
+	r.seq++
+	r.m.Files = append(r.m.Files, e)
+	return len(r.m.Files) - 1, e.Copy, nil
+}
+
+func (r *Run) find(target string) int {
+	return slices.IndexFunc(r.m.Files, func(e fileEntry) bool { return e.Target == target })
+}
+
+func (r *Run) takeBack(files []fileEntry, dirs int, copies ...string) {
+	r.m.Files, r.m.Dirs = files, r.m.Dirs[:dirs]
+	for _, c := range copies {
+		if c != "" {
+			_ = os.Remove(r.copyPath(c))
+		}
+	}
+	_ = r.persist()
+	r.discardIfEmpty()
+}
+
+func (r *Run) dropNoOps() {
+	var files []fileEntry
+	for _, e := range r.m.Files {
+		if !e.Pending && e.Before == e.After {
+			if e.Copy != "" {
+				_ = os.Remove(r.copyPath(e.Copy))
+			}
+			continue
+		}
+		files = append(files, e)
+	}
+	r.m.Files = files
+}
+
+func (r *Run) open() error {
+	if r.dir != "" {
+		return nil
+	}
+	if err := ensureJournal(r.journal.dir); err != nil {
+		return err
+	}
+	at := now().UTC().Truncate(time.Second)
+	id, dir, err := r.journal.claim(at)
+	if err != nil {
+		return err
+	}
+	r.dir = dir
+	r.m.ID, r.m.Time, r.m.Version = string(id), at.Format(time.RFC3339), version.Get().Version
+	if err := mkdirPrivate(filepath.Join(dir, filesDir)); err != nil {
+		r.discard()
+		return err
+	}
+	if err := r.persist(); err != nil {
+		r.discard()
+		return err
+	}
+	return nil
+}
+
+func (r *Run) persist() error {
+	body, err := json.MarshalIndent(r.m, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeAtomic(filepath.Join(r.dir, manifestName), append(body, '\n'), 0o600, os.Rename)
+}
+
+func (r *Run) discardIfEmpty() {
+	if r.dir != "" && len(r.m.Files) == 0 {
+		r.discard()
+	}
+}
+
+func (r *Run) discard() {
+	_ = os.RemoveAll(r.dir)
+	r.reset()
+}
+
+func (r *Run) reset() {
+	r.dir, r.copies = "", 0
+	r.m = manifest{Command: r.m.Command, Label: r.m.Label, RollbackOf: r.m.RollbackOf}
+}
+
+func (r *Run) copyPath(rel string) string {
+	return filepath.Join(r.dir, filepath.FromSlash(rel))
+}
+
+func backupErr(path string, err error) error {
+	return fmt.Errorf("cannot back up %s: %w; it was not changed", path, err)
+}
