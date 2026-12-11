@@ -14,7 +14,7 @@ Run it when a diff touches any covered file, or changes how a caller sequences `
 Covered code:
 
 - `internal/backup/run.go`: `Run.Write`, `Run.Remove`, `Run.change`, `Run.entry`, `Run.takeBack`, `Run.Close`, `Run.open`.
-- `internal/backup/rollback.go`: `planRollback`, `forced`, `Journal.Rollback`, `Journal.abandon`, `Journal.unmark`.
+- `internal/backup/rollback.go`: `planRollback`, `forced`, `Journal.Rollback`, `Journal.abandon`, `Journal.unmark`, `Journal.markChain`.
 - `internal/backup/journal.go`: `Journal.claim`, `Journal.marker`, `Journal.view`, the `manifest` and `fileEntry` shapes.
 - `internal/backup/fsutil.go`: `writeAtomic`, `writePrivate`, `resolveTarget`, `stateOf`.
 
@@ -65,7 +65,7 @@ Scope of `TestJournalInvariantsTwoCommands`: two runs, two writes each, all six 
 - A death is modelled as a panic at `backup.RenameFile`, the step that replaces a user file. Deaths between taking the copy and writing `set.json`, or inside the write of `set.json`, are not played. `TestBackupSetInterrupted` kills a real process at two of those points.
 - `fsync` is switched off in the check (`backup.SkipSync`). The check is about order, not about what survives power loss.
 - The two-commands check interleaves whole writes in one process. `TestBackupSetConcurrent` races real processes for the set id.
-- Symlinks, `Run.External`, `Run.UndoSince`, prune, and more than two files are outside this check. They have ordinary tests in `backup_test.go`.
+- Symlinks, `Run.External`, `Run.UndoSince`, `Run.RemoveDir`, prune, a rollback of a rollback of a rollback, and more than two files are outside this check. They have ordinary tests in `backup_test.go` and `edge_test.go`.
 - A directory two commands both wrote into is removed only when the command that created it is rolled back last. In the other order it stays, empty. The check accepts that.
 - A file that sdf was rewriting when it died, and that the user then put into the state it had just before that rewrite, is rolled back without `--force`. No user bytes are involved, so the check accepts that.
 

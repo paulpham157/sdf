@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -140,7 +141,7 @@ func parseCutoff(s string, now time.Time) (time.Time, error) {
 	var age time.Duration
 	if days, ok := strings.CutSuffix(s, "d"); ok {
 		n, err := strconv.Atoi(days)
-		if err != nil || n < 0 {
+		if err != nil || n < 0 || n > int(math.MaxInt64/(24*time.Hour)) {
 			return time.Time{}, fmt.Errorf("--before wants an RFC3339 time, a duration such as 12h, or days such as 30d; got %q", s)
 		}
 		age = time.Duration(n) * 24 * time.Hour
@@ -239,7 +240,9 @@ func rollBack(j backup.Journal, req rollbackRequest, command string, stdout, std
 			}
 			fmt.Fprintf(stderr, "  %s %s; %s\n", displayPath(d.Path), d.Reason, copyNote)
 		}
-		fmt.Fprintf(stderr, "to roll back anyway, run sdf rollback %s --force; the current files are kept in the rollback's own backup set\n", drift.Set)
+		if !req.force {
+			fmt.Fprintf(stderr, "to roll back anyway, run sdf rollback %s --force; the current files are kept in the rollback's own backup set\n", drift.Set)
+		}
 		return 1
 	case err != nil:
 		fmt.Fprintf(stderr, "sdf rollback: %s\n", displayErr(err))

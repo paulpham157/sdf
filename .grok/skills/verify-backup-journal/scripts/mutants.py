@@ -59,7 +59,7 @@ MUTANTS = [
         "name": "a drifted file is rolled back without --force",
         "file": "rollback.go",
         "catches": "REFUSE-ON-DRIFT",
-        "edits": [("\t\t\tif !opt.Force {\n", "\t\t\tif false {\n")],
+        "edits": [("\t\t\t} else if opt.Force {\n", "\t\t\t} else if true {\n")],
     },
     {
         "name": "a file that is already as before counts as drift",

@@ -767,7 +767,9 @@ file changed after sdf wrote it, the command names the file and its backup
 copy, changes nothing, and exits 1. Copy the backup by hand, or pass
 `--force`. With `--force`, the current bytes of each file go into the
 rollback's own backup set before the file is put back, so the edit is not
-lost.
+lost. `--force` does not write through a symlink that took the place of a
+file after sdf wrote it. The command names the link and changes nothing.
+Move the link away, or copy the backup by hand.
 
 A rollback is a backup set too. Its id is on the last line of the output,
 and `sdf rollback <that id>` undoes the rollback. Rolling back a set that
@@ -780,7 +782,9 @@ sdf never deletes a backup set on its own. `sdf rollback --prune <id>...`
 deletes the named sets. `sdf rollback --prune --before TIME` deletes every
 set older than `TIME`, which is an RFC3339 time, a duration such as `12h`,
 or a number of days such as `30d`. Prune changes only `~/.sdf/backups`. A
-pruned set cannot be rolled back.
+pruned set cannot be rolled back. When you prune the rollback of a set, that
+set can be rolled back again; files that are already as they were before
+are skipped.
 
 Exit codes are 0 for done, 1 for refused or failed, and 2 for a usage
 error.

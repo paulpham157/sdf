@@ -510,6 +510,11 @@ func TestRollbackCutoffForms(t *testing.T) {
 			t.Fatalf("parseCutoff(%q) = %v, %v, want %v", in, got, err, want)
 		}
 	}
+	for _, in := range []string{"106752d", "9999999999d", "-1d", "-2h", "d", "soon"} {
+		if got, err := parseCutoff(in, now); err == nil {
+			t.Fatalf("parseCutoff(%q) = %v, want an error", in, got)
+		}
+	}
 }
 
 func TestRollbackHelp(t *testing.T) {

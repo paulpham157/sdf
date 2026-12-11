@@ -130,6 +130,7 @@ type fileEntry struct {
 	Pending   bool       `json:"pending,omitempty"`
 	PrevAfter *fileState `json:"prev_after,omitempty"`
 	seq       int
+	lastOp    int
 }
 
 func (e fileEntry) action() Action {
@@ -280,6 +281,13 @@ func (j Journal) ids() ([]SetID, error) {
 // Prune removes the named sets from the journal. Every id is checked before
 // any set is removed. A user file is never touched.
 func (j Journal) Prune(ids []SetID) error {
+	var once []SetID
+	for _, id := range ids {
+		if !slices.Contains(once, id) {
+			once = append(once, id)
+		}
+	}
+	ids = once
 	for _, id := range ids {
 		if _, err := ParseSetID(string(id)); err != nil {
 			return err

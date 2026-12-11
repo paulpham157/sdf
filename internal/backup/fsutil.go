@@ -175,6 +175,16 @@ func removeEmptyDir(dir string) error {
 	return err
 }
 
+func existing(dirs []string) []string {
+	var kept []string
+	for _, dir := range dirs {
+		if _, err := os.Lstat(dir); err == nil {
+			kept = append(kept, dir)
+		}
+	}
+	return kept
+}
+
 func removeEmptyDirs(dirs []string) error {
 	var first error
 	for i := len(dirs) - 1; i >= 0; i-- {

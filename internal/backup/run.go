@@ -46,12 +46,14 @@ type Run struct {
 	m       manifest
 	dir     string
 	seq     int
+	ops     int
 	copies  int
 	umask   *fs.FileMode
 }
 
 type Mark struct {
 	seq  int
+	ops  int
 	dirs int
 }
 
@@ -72,7 +74,7 @@ func (r *Run) Command() string {
 }
 
 func (r *Run) Mark() Mark {
-	return Mark{seq: r.seq, dirs: len(r.m.Dirs)}
+	return Mark{seq: r.seq, ops: r.ops, dirs: len(r.m.Dirs)}
 }
 
 // Write backs up the file at w.Path, records the change, then replaces the
@@ -190,6 +192,10 @@ func (r *Run) External(paths []string, fn func() error) error {
 		if err == nil {
 			i, copied, err = r.entry(c.path, c.target, before, body)
 		}
+		var dirs []string
+		if err == nil {
+			dirs, err = missingDirs(filepath.Dir(c.target))
+		}
 		if err != nil {
 			r.takeBack(prevFiles, prevDirs, copies...)
 			return backupErr(c.path, err)
@@ -198,6 +204,11 @@ func (r *Run) External(paths []string, fn func() error) error {
 			copies = append(copies, copied)
 		}
 		r.m.Files[i].After, r.m.Files[i].Pending = before, true
+		for _, dir := range dirs {
+			if !slices.Contains(r.m.Dirs, dir) {
+				r.m.Dirs = append(r.m.Dirs, dir)
+			}
+		}
 	}
 	if err := r.persist(); err != nil {
 		r.takeBack(prevFiles, prevDirs, copies...)
@@ -205,8 +216,13 @@ func (r *Run) External(paths []string, fn func() error) error {
 	}
 	runErr := fn()
 	var readErr error
+	r.m.Dirs = append(r.m.Dirs[:prevDirs], existing(r.m.Dirs[prevDirs:])...)
 	for _, c := range cands {
 		i := r.find(c.target)
+		if now, err := ResolveTarget(c.path); err != nil || now != c.target {
+			readErr = firstErr(readErr, fmt.Errorf("%s no longer leads to %s; the copy of that file is kept in the backup set", c.path, c.target))
+			continue
+		}
 		after, _, err := stateOf(c.target)
 		if err != nil {
 			readErr = firstErr(readErr, fmt.Errorf("cannot record what changed in %s: %w", c.path, err))
@@ -319,7 +335,9 @@ func firstErr(first, next error) error {
 // UndoSince puts back every file first changed after m, newest first: a
 // copy is written back with its old mode, a created file is removed. The
 // directories created after m are removed when empty. A file that cannot be
-// put back stays in the set, and the first such error is returned.
+// put back stays in the set, and the first such error is returned. A file
+// changed both before and after m has no copy of its bytes at m: it is left
+// as it is and named in the error.
 func (r *Run) UndoSince(m Mark) error {
 	if r.dir == "" {
 		return nil
@@ -330,6 +348,9 @@ func (r *Run) UndoSince(m Mark) error {
 		e := r.m.Files[i]
 		if e.seq < m.seq {
 			keep[i] = true
+			if e.lastOp >= m.ops {
+				first = firstErr(first, fmt.Errorf("%s was changed twice by this command and is left as it is now; the backup set holds it as it was before the command", e.Path))
+			}
 			continue
 		}
 		if err := r.undo(e); err != nil {
@@ -350,7 +371,7 @@ func (r *Run) UndoSince(m Mark) error {
 	r.m.Files = files
 	from := min(m.dirs, len(r.m.Dirs))
 	first = firstErr(first, removeEmptyDirs(r.m.Dirs[from:]))
-	r.m.Dirs = r.m.Dirs[:from]
+	r.m.Dirs = append(r.m.Dirs[:from], existing(r.m.Dirs[from:])...)
 	first = firstErr(first, r.persist())
 	r.discardIfEmpty()
 	return first
@@ -421,9 +442,12 @@ func (r *Run) change(path, target string, before fileState, body []byte, after f
 
 func (r *Run) entry(path, target string, before fileState, body []byte) (int, string, error) {
 	if i := r.find(target); i >= 0 {
+		r.m.Files[i].lastOp = r.ops
+		r.ops++
 		return i, "", nil
 	}
-	e := fileEntry{Path: path, Target: target, Before: before, After: before, seq: r.seq}
+	e := fileEntry{Path: path, Target: target, Before: before, After: before, seq: r.seq, lastOp: r.ops}
+	r.ops++
 	if before.Exists {
 		r.copies++
 		e.Copy = fmt.Sprintf("%s/%04d-%s", filesDir, r.copies, filepath.Base(target))

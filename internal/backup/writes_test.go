@@ -17,9 +17,13 @@ import (
 )
 
 var writeFuncs = map[string][]string{
-	"os":        {"WriteFile", "Create", "CreateTemp", "OpenFile", "Rename", "Remove", "RemoveAll", "Link", "Symlink", "Truncate", "Chmod", "Chown", "Mkdir", "MkdirAll", "MkdirTemp"},
-	"io/ioutil": {"WriteFile", "TempFile", "TempDir"},
+	"os":                    {"WriteFile", "Create", "CreateTemp", "OpenFile", "Rename", "Remove", "RemoveAll", "Link", "Symlink", "Truncate", "Chmod", "Chown", "Mkdir", "MkdirAll", "MkdirTemp", "CopyFS", "OpenRoot"},
+	"io/ioutil":             {"WriteFile", "TempFile", "TempDir"},
+	"syscall":               rawWriteFuncs,
+	"golang.org/x/sys/unix": rawWriteFuncs,
 }
+
+var rawWriteFuncs = []string{"Open", "Openat", "Creat", "Rename", "Renameat", "Unlink", "Unlinkat", "Rmdir", "Mkdir", "Mkdirat", "Truncate", "Ftruncate", "Chmod", "Fchmod", "Fchmodat", "Chown", "Link", "Symlink"}
 
 var gitConfigReads = []string{"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--get-color", "--get-colorbool", "--list", "-l"}
 
@@ -139,7 +143,7 @@ func moduleWrites(t *testing.T) []writeSite {
 		rel := filepath.ToSlash(strings.TrimPrefix(path, root+string(filepath.Separator)))
 		if d.IsDir() {
 			name := d.Name()
-			if path != root && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "vendor" || rel == "internal/backup") {
+			if path != root && (strings.HasPrefix(name, ".") || name == "testdata" || name == "vendor" || rel == "internal/backup") {
 				return filepath.SkipDir
 			}
 			if _, err := os.Stat(filepath.Join(path, "go.mod")); path != root && err == nil {
@@ -530,6 +534,43 @@ func notBackedUp() error {
 		if !strings.Contains(msg, "outside the backup journal") || !strings.Contains(msg, "internal/backup") {
 			t.Fatalf("failure does not point at internal/backup: %s", msg)
 		}
+	}
+}
+
+func TestWriteScannerFlagsRawSyscallsAndWholeTreeWrites(t *testing.T) {
+	sites := scanSources(t, map[string]string{
+		"p/raw.go": `package p
+
+import (
+	"os"
+	"syscall"
+
+	"golang.org/x/sys/unix"
+)
+
+func unlink() error { return syscall.Unlink("f") }
+
+func open() (int, error) { return unix.Open("f", unix.O_WRONLY, 0o600) }
+
+func tree() error { return os.CopyFS("d", os.DirFS("s")) }
+
+func root() (*os.Root, error) { return os.OpenRoot("d") }
+
+func pid() int { return syscall.Getpid() }
+`,
+	})
+	var got []string
+	for _, s := range sites {
+		got = append(got, s.site+" "+s.what)
+	}
+	want := []string{
+		"p/raw.go:unlink syscall.Unlink",
+		"p/raw.go:open golang.org/x/sys/unix.Open",
+		"p/raw.go:tree os.CopyFS",
+		"p/raw.go:root os.OpenRoot",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("scan found\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

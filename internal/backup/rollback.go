@@ -144,7 +144,12 @@ func (j Journal) Rollback(id SetID, opt RollbackOptions) (RollbackResult, error)
 		return res, err
 	}
 	if by, done := j.marker(id); done {
-		return res, j.alreadyErr(id, by)
+		if !j.wasPruned(by) {
+			return res, j.alreadyErr(id, by)
+		}
+		if err := os.Remove(filepath.Join(j.setDir(id), markerName)); err != nil {
+			return res, err
+		}
 	}
 	steps, err := planRollback(m, look)
 	if err != nil {
@@ -155,11 +160,22 @@ func (j Journal) Rollback(id SetID, opt RollbackOptions) (RollbackResult, error)
 	for i := range steps {
 		s := &steps[i]
 		if s.kind == stepDrift {
-			if !opt.Force {
-				drifts = append(drifts, Drift{Path: s.entry.Path, Backup: j.fileView(id, s.entry).Backup, Reason: s.reason})
-				continue
+			if isSymlink(s.entry.Target) {
+				s.reason = "was replaced by a symlink, which --force does not write through; move the link away, or copy the backup by hand"
+			} else if opt.Force {
+				if s.now.Target != s.entry.Target {
+					written, _, err := stateOf(s.entry.Target)
+					if err != nil && !errors.Is(err, errNotRegular) {
+						return res, fmt.Errorf("backup set %s was not rolled back: %w", id, err)
+					}
+					s.now.State = written
+				}
+				s.kind = forced(*s)
 			}
-			s.kind = forced(*s)
+		}
+		if s.kind == stepDrift {
+			drifts = append(drifts, Drift{Path: s.entry.Path, Backup: j.fileView(id, s.entry).Backup, Reason: s.reason})
+			continue
 		}
 		if s.kind != stepSkip {
 			changes++
@@ -233,10 +249,48 @@ func (j Journal) Rollback(id SetID, opt RollbackOptions) (RollbackResult, error)
 		res.Rollback = rid
 		_ = writeAtomic(filepath.Join(j.setDir(id), markerName), []byte(rid), 0o600, os.Rename)
 	}
-	if m.RollbackOf != "" {
-		j.unmark(SetID(m.RollbackOf), id)
-	}
+	j.markChain(m, id, res.Rollback)
 	return res, nil
+}
+
+// markChain follows the sets a rolled-back rollback stood on. Rolling back
+// set undone, itself a rollback, puts the set it undid in effect again; if
+// that one is a rollback too, the set under it is rolled back once more, by
+// this rollback, and so on in turn.
+func (j Journal) markChain(m manifest, undone, by SetID) {
+	inEffect := true
+	for range 64 {
+		of := SetID(m.RollbackOf)
+		if of == "" {
+			return
+		}
+		if inEffect {
+			j.unmark(of, undone)
+		} else {
+			_ = writePrivate(filepath.Join(j.setDir(of), markerName), []byte(by))
+		}
+		next, err := j.read(of)
+		if err != nil {
+			return
+		}
+		m, inEffect = next, !inEffect
+	}
+}
+
+// wasPruned reports whether the rollback set a marker names is gone from the
+// journal. That rollback may have been pruned before it finished, so the
+// marked set can be rolled back again.
+func (j Journal) wasPruned(by SetID) bool {
+	if _, err := ParseSetID(string(by)); err != nil {
+		return false
+	}
+	_, err := os.Lstat(j.setDir(by))
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+func isSymlink(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode()&fs.ModeSymlink != 0
 }
 
 func (j Journal) abandon(id SetID, run *Run, cause error) error {
