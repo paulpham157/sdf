@@ -5,10 +5,13 @@ package cli
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/paulpham157/sdf/internal/sdfhome"
 )
@@ -123,4 +126,110 @@ func TestReadDaemonStateForeignPID(t *testing.T) {
 	if st.running || !st.foreign || !st.occupied {
 		t.Fatalf("state=%+v want foreign occupied non-running", st)
 	}
+}
+
+func TestWritePIDFileConcurrentRenames(t *testing.T) {
+	home := t.TempDir()
+	if err := sdfhome.EnsureLayout(home); err != nil {
+		t.Fatal(err)
+	}
+	const n = 16
+	var wg sync.WaitGroup
+	errCh := make(chan error, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(pid int) {
+			defer wg.Done()
+			for try := 0; try < 40; try++ {
+				if err := writePIDFile(home, pid); err != nil {
+					errCh <- err
+					return
+				}
+			}
+		}(1000 + i)
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatalf("concurrent writePIDFile: %v", err)
+	}
+	path, err := sdfhome.PIDPath(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := strconv.Atoi(strings.TrimSpace(string(body))); err != nil {
+		t.Fatalf("pid file=%q", body)
+	}
+}
+
+func TestClaimPIDFileOneWinnerUnderRace(t *testing.T) {
+	for round := 0; round < 40; round++ {
+		home := t.TempDir()
+		if err := sdfhome.EnsureLayout(home); err != nil {
+			t.Fatal(err)
+		}
+		const n = 8
+		var wg sync.WaitGroup
+		wins := make(chan error, n)
+		for i := 0; i < n; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				wins <- claimPIDFile(home)
+			}()
+		}
+		wg.Wait()
+		close(wins)
+		var ok, other int
+		for err := range wins {
+			if err == nil {
+				ok++
+				continue
+			}
+			if !errors.Is(err, errDaemonRunning) {
+				t.Fatalf("round %d: %v", round, err)
+			}
+			other++
+		}
+		if ok != 1 || other != n-1 {
+			t.Fatalf("round %d: winners=%d already-running=%d", round, ok, other)
+		}
+	}
+}
+
+func TestProcessAliveIsFalseForZombie(t *testing.T) {
+	cmd := exec.Command("/bin/sh", "-c", "exit 0")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+	defer func() { _ = cmd.Wait() }()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		state := observedProcessState(pid)
+		if strings.HasPrefix(state, "Z") {
+			if processAlive(pid) {
+				t.Fatalf("zombie pid %d counted alive", pid)
+			}
+			return
+		}
+		if state == "" {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("pid %d never showed zombie state", pid)
+}
+
+func observedProcessState(pid int) string {
+	out, err := exec.Command("ps", "-o", "state=", "-p", strconv.Itoa(pid)).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }

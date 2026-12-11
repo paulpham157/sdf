@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -21,13 +22,39 @@ func requireDaemonOS(stderr io.Writer, cmd string) int {
 	return 0
 }
 
+// processAlive reports whether pid is running. A zombie still accepts
+// signal 0, but it has exited, so it does not hold the daemon slot.
 func processAlive(pid int) bool {
+	if pid <= 0 || processIsZombie(pid) {
+		return false
+	}
 	p, err := os.FindProcess(pid)
 	if err != nil {
 		return false
 	}
 	err = p.Signal(syscall.Signal(0))
 	return err == nil
+}
+
+func processIsZombie(pid int) bool {
+	if b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); err == nil {
+		if state, ok := procStatState(b); ok {
+			return state == 'Z'
+		}
+	}
+	out, err := exec.Command("ps", "-o", "state=", "-p", strconv.Itoa(pid)).Output()
+	if err != nil {
+		return false
+	}
+	return strings.HasPrefix(strings.TrimSpace(string(out)), "Z")
+}
+
+func procStatState(b []byte) (byte, bool) {
+	n := bytes.LastIndexByte(b, ')')
+	if n < 0 || n+2 >= len(b) {
+		return 0, false
+	}
+	return b[n+2], true
 }
 
 // processArgs returns the command line for pid (best effort).
@@ -101,31 +128,27 @@ func processHoldsDaemonSlot(pid int) bool {
 	return pid > 0 && processAlive(pid)
 }
 
-// claimPIDFile creates ~/.sdf/sdf.pid with O_EXCL and writes this process's
-// PID. A second concurrent claim fails while the first claimer (or daemon)
-// is still alive. Call before spawning the daemon child.
+// claimPIDFile publishes ~/.sdf/sdf.pid with this process's PID already
+// inside. Link makes the name appear atomically, so a concurrent start
+// never sees an empty file and deletes a live claim. A second claim fails
+// while the recorded PID is still alive. Call before spawning the daemon child.
 func claimPIDFile(home string) error {
 	path, err := sdfhome.PIDPath(home)
 	if err != nil {
 		return err
 	}
 	for attempt := 0; attempt < 8; attempt++ {
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-		if err == nil {
-			_, writeErr := fmt.Fprintf(f, "%d\n", os.Getpid())
-			closeErr := f.Close()
-			if writeErr != nil {
-				_ = os.Remove(path)
-				return writeErr
-			}
-			if closeErr != nil {
-				_ = os.Remove(path)
-				return closeErr
-			}
+		tmp, err := stagePIDFile(filepath.Dir(path), os.Getpid())
+		if err != nil {
+			return err
+		}
+		linkErr := os.Link(tmp, path)
+		_ = os.Remove(tmp)
+		if linkErr == nil {
 			return nil
 		}
-		if !os.IsExist(err) {
-			return err
+		if !os.IsExist(linkErr) {
+			return linkErr
 		}
 		body, readErr := os.ReadFile(path)
 		if readErr != nil {

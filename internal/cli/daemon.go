@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -62,8 +63,9 @@ func cmdStart(args []string, stdout, stderr io.Writer) int {
 	if st.stale {
 		_ = removePIDFile(home)
 	}
-	// Claim the pid file with O_EXCL before spawning so concurrent starts
-	// cannot both pass the alive check and both launch a child.
+	// Claim the pid file before spawning so concurrent starts cannot both
+	// pass the alive check and both launch a child. The name appears only
+	// once the pid is already written.
 	if err := claimPIDFile(home); err != nil {
 		if errors.Is(err, errDaemonRunning) {
 			fmt.Fprintf(stderr, "sdf start: %s\n", err)
@@ -278,9 +280,38 @@ func writePIDFile(home string, pid int) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(strconv.Itoa(pid)+"\n"), 0o644); err != nil {
+	tmp, err := stagePIDFile(filepath.Dir(path), pid)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// stagePIDFile writes pid into a new temp file in dir. Callers link or
+// rename it into place. The temp name is unique, so two publishers do not
+// rename one shared sdf.pid.tmp out from under each other.
+func stagePIDFile(dir string, pid int) (string, error) {
+	f, err := os.CreateTemp(dir, "sdf.pid.*.tmp")
+	if err != nil {
+		return "", err
+	}
+	tmp := f.Name()
+	_, writeErr := fmt.Fprintf(f, "%d\n", pid)
+	closeErr := f.Close()
+	if writeErr != nil || closeErr != nil {
+		_ = os.Remove(tmp)
+		if writeErr != nil {
+			return "", writeErr
+		}
+		return "", closeErr
+	}
+	if err := os.Chmod(tmp, 0o644); err != nil {
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	return tmp, nil
 }
