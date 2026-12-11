@@ -37,6 +37,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -44,6 +45,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/paulpham157/sdf/skills"
 
 	"github.com/BurntSushi/toml"
 )
@@ -102,6 +105,19 @@ func Run(req Request) (Result, error) {
 	if res.Text != "" && !strings.HasSuffix(res.Text, "\n") {
 		res.Text += "\n"
 	}
+	// The skill copy runs only after the agent's own write returned text.
+	// A failure there already undid those files, and print mode must not
+	// create the skill directory.
+	if err == nil && !undone {
+		skill, skillErr := installDecisionSkill(req)
+		res.Text += skill
+		if skillErr != nil {
+			err = skillErr
+		}
+	}
+	// Record created files even when a later step failed with text, such as
+	// pi install or the skill copy. Rollback uses this ledger. A run that
+	// undid its own files has nothing to record.
 	if !undone {
 		noteCreatedLedger(req.Home, &res)
 	}
@@ -114,6 +130,111 @@ func Run(req Request) (Result, error) {
 // the whole rule; pi --install is the case that returns both text and an error.
 func runWasUndone(err error, res Result) bool {
 	return err != nil && res.Text == "" && len(initWrites) > 0
+}
+
+// decisionSkill is the directory name copied from the embedded skill.
+const decisionSkill = "sdf-decisions"
+
+// skillDir returns the personal skill directory for agent, or "" when this
+// repo records none. Pi's directory is ~/.pi/agent/skills, the same personal
+// path the recall live adapter writes. Qwen reads user skills from
+// Storage.getGlobalQwenDir()/skills (qwen-code v0.28.4, e8424c88), which is
+// $QWEN_HOME/skills when QWEN_HOME is set and ~/.qwen/skills otherwise.
+// Codex uses ~/.agents/skills, not ~/.codex/skills.
+func skillDir(req Request) string {
+	switch req.Agent {
+	case "claude-code":
+		return filepath.Join(req.Home, ".claude", "skills")
+	case "codex":
+		return filepath.Join(req.Home, ".agents", "skills")
+	case "qwen", "qwen-code":
+		return filepath.Join(filepath.Dir(qwenUserSettingsPath(req)), "skills")
+	case "pi":
+		return filepath.Join(req.Home, ".pi", "agent", "skills")
+	case "grok":
+		return filepath.Join(req.GrokHome, "skills")
+	default:
+		return ""
+	}
+}
+
+// installDecisionSkill copies skills/sdf-decisions into the agent's personal
+// skill directory when --write is set. An existing destination is left as it
+// is. Print mode names the path and creates nothing. Result.Wrote stays the
+// agent's own config write.
+func installDecisionSkill(req Request) (string, error) {
+	dir := skillDir(req)
+	if dir == "" {
+		return "", nil
+	}
+	dest := filepath.Join(dir, decisionSkill)
+	if !req.Write {
+		return "not written (pass --write to copy " + decisionSkill + " to " + dest + ")\n", nil
+	}
+	_, err := os.Lstat(dest)
+	if err == nil {
+		return "kept " + dest + "\n", nil
+	}
+	if !os.IsNotExist(err) {
+		return "", err
+	}
+	if err := copyEmbeddedSkill(dest); err != nil {
+		_ = os.RemoveAll(dest)
+		return "", err
+	}
+	return "wrote " + dest + "\n", nil
+}
+
+// copyEmbeddedSkill writes the embedded sdf-decisions tree onto dest, which
+// must not exist. Every file is a regular file. scripts/brief and
+// scripts/check are executable. go:embed does not keep that bit.
+func copyEmbeddedSkill(dest string) error {
+	sub, err := fs.Sub(skills.Decisions, decisionSkill)
+	if err != nil {
+		return err
+	}
+	return fs.WalkDir(sub, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		target := dest
+		if path != "." {
+			target = filepath.Join(dest, filepath.FromSlash(path))
+		}
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o700)
+		}
+		mode := os.FileMode(0o600)
+		if decisionSkillExecutable(path) {
+			mode = 0o700
+		}
+		data, err := fs.ReadFile(sub, path)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			return err
+		}
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+		if err != nil {
+			return err
+		}
+		_, writeErr := out.Write(data)
+		closeErr := out.Close()
+		if writeErr != nil {
+			return writeErr
+		}
+		return closeErr
+	})
+}
+
+func decisionSkillExecutable(path string) bool {
+	switch path {
+	case "scripts/brief", "scripts/check":
+		return true
+	default:
+		return false
+	}
 }
 
 func runAgent(req Request) (Result, error) {
@@ -466,6 +587,7 @@ func grok(req Request) (Result, error) {
 	if !req.Write {
 		fmt.Fprintf(&b, "not written (pass --write to append this block to %s; an existing [telemetry] table is left unchanged)\n", path)
 		fmt.Fprintf(&b, "not written (pass --write to install %s)\n", hookPath)
+		b.WriteString(decisionBriefStoreNote())
 		return Result{Text: b.String()}, nil
 	}
 	configStatus, configWrote, err := writeGrokConfig(path, hookPath, block)
@@ -474,7 +596,8 @@ func grok(req Request) (Result, error) {
 	}
 	b.WriteString(configStatus)
 	// writeBytes replaces sdf-session.json, including a file an older sdf
-	// wrote. The new file has one SessionStart, one SessionEnd, and one Stop.
+	// wrote. The new file has one SessionStart, one SessionEnd, one Stop,
+	// and one PreToolUse that injects the decision brief once per session.
 	hookStatus, err := writeBytes(hookPath, []byte(grokHooks(req.Endpoint.base()+"/v1/sessions")), true)
 	if err != nil {
 		// config.toml was written; the hook was not. Run undoes the config
@@ -484,6 +607,7 @@ func grok(req Request) (Result, error) {
 	}
 	b.WriteString(hookStatus)
 	b.WriteString(hookTokenNoteFor(req.Endpoint))
+	b.WriteString(decisionBriefStoreNote())
 	return Result{Text: b.String(), Wrote: configWrote || strings.HasPrefix(hookStatus, "wrote ")}, nil
 }
 

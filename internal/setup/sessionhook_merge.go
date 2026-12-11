@@ -603,7 +603,7 @@ func codexHookPreview(path, url string) string {
 // hook hash, so an upgrade that changes the command needs a fresh trust.
 const codexHooksTrustNote = "Review and trust the new or changed sdf hooks in Codex's /hooks after this init, and again after any later upgrade that changes a hook. Codex skips new or changed hooks until they are trusted; trust is tied to the hook hash.\n"
 
-// decisionBriefStoreNote is appended to Claude and Codex init output. There
+// decisionBriefStoreNote is appended to Claude, Codex, and Grok init output. There
 // is no canonical store path for the hook to pin: sdf serve, sdf summary, and
 // every sdf decision command default to sdf-telemetry.sqlite in the process
 // working directory, with no environment variable, and sdf init does not
