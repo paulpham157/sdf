@@ -52,10 +52,10 @@ Confirmed from the [Qwen Code Agent Skills docs](https://qwenlm.github.io/qwen-c
 
 | Scope | Path |
 | --- | --- |
-| Personal | `~/.qwen/skills/sdf-decisions/SKILL.md`, or `$QWEN_HOME/skills/sdf-decisions/SKILL.md` when `QWEN_HOME` is set (also `~/.agents/skills/`) |
+| Personal | `~/.qwen/skills/sdf-decisions/SKILL.md` (also `~/.agents/skills/`) |
 | Project | `.qwen/skills/sdf-decisions/SKILL.md` (also `.agents/skills/`) |
 
-`sdf init qwen --write` copies the skill to `$QWEN_HOME/skills/sdf-decisions` when `QWEN_HOME` is set, and to `~/.qwen/skills/sdf-decisions` otherwise. That is the user directory Qwen Code loads (`Storage.getGlobalQwenDir()/skills` in v0.28.4). If that directory already exists, init prints `kept` and leaves it unchanged.
+`sdf init qwen --write` copies the skill to `~/.qwen/skills/sdf-decisions`. It does not use `$QWEN_HOME/skills`. If that directory already exists, init prints `kept` and leaves it unchanged.
 
 ```bash
 # Project (run from the repository root). init does not write this path.

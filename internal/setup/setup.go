@@ -137,9 +137,8 @@ const decisionSkill = "sdf-decisions"
 
 // skillDir returns the personal skill directory for agent, or "" when this
 // repo records none. Pi's directory is ~/.pi/agent/skills, the same personal
-// path the recall live adapter writes. Qwen reads user skills from
-// Storage.getGlobalQwenDir()/skills (qwen-code v0.28.4, e8424c88), which is
-// $QWEN_HOME/skills when QWEN_HOME is set and ~/.qwen/skills otherwise.
+// path the recall live adapter writes. Qwen uses ~/.qwen/skills under
+// Request.Home. QWEN_HOME is the settings directory and is not a skill path.
 // Codex uses ~/.agents/skills, not ~/.codex/skills.
 func skillDir(req Request) string {
 	switch req.Agent {
@@ -148,7 +147,7 @@ func skillDir(req Request) string {
 	case "codex":
 		return filepath.Join(req.Home, ".agents", "skills")
 	case "qwen", "qwen-code":
-		return filepath.Join(filepath.Dir(qwenUserSettingsPath(req)), "skills")
+		return filepath.Join(req.Home, ".qwen", "skills")
 	case "pi":
 		return filepath.Join(req.Home, ".pi", "agent", "skills")
 	case "grok":
