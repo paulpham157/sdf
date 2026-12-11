@@ -2,8 +2,8 @@
 # Remaining Declare/Record scenarios: I, J, K, and N.
 #
 # The task-exam scenarios A, B, C, D, E, F, G, G2, and H were removed with
-# #476. The exam's coverage lives in internal/verify tests and
-# internal/cli/taskledger_test.go. K2 (also P2) lives in sec-r1.sh.
+# #476. Task grading left with #485. Working-tree trust lives in
+# internal/cli/verify_test.go. K2 (also P2) lives in sec-r1.sh.
 # The script runs the commands and leaves result files in WORK.
 # tests/e2e/dvr_loop_test.go asserts them.
 #

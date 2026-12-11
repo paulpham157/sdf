@@ -94,10 +94,10 @@ func mergeEventHooks(groups []any, tool, command string) ([]any, bool) {
 }
 
 // mergeInitHooks is the Claude and Codex init merge: session-edge hooks, then
-// the SessionStart decision-brief hook, then Claude Code's SDF_TASK hook.
-// Each command is recognized on its own, so a brief command is never treated
-// as an edge hook or as the task hook, and vice versa. Codex does not get
-// the task hook; its brief command stays decisionBriefCommand.
+// the SessionStart decision-brief hook, then the Stop hook. Each command is
+// recognized on its own, so a brief command is never treated as an edge hook.
+// An earlier Claude Code SDF_TASK SessionStart hook is removed. Codex never
+// installed that hook.
 func mergeInitHooks(root map[string]any, tool string, commands map[string]string) (bool, error) {
 	edge, err := mergeSessionHooks(root, tool, commands)
 	if err != nil {
@@ -107,9 +107,9 @@ func mergeInitHooks(root map[string]any, tool string, commands map[string]string
 	if err != nil {
 		return false, err
 	}
-	var task bool
+	var dropped bool
 	if tool == "claude-code" {
-		task, err = mergeTaskHooks(root, taskHookCommand)
+		dropped, err = dropTaskHooks(root)
 		if err != nil {
 			return false, err
 		}
@@ -118,7 +118,7 @@ func mergeInitHooks(root map[string]any, tool string, commands map[string]string
 	if err != nil {
 		return false, err
 	}
-	return edge || brief || task || stop, nil
+	return edge || brief || dropped || stop, nil
 }
 
 // mergeStopHook adds sdf's decision-reminder command to one hook event
@@ -230,12 +230,67 @@ func mergeDecisionBriefHooks(root map[string]any, command string) (bool, error) 
 	return mergeMatchedSessionStart(root, command, isSdfDecisionBriefHook)
 }
 
-// mergeTaskHooks adds Claude Code's SDF_TASK SessionStart command. It is a
-// separate hook from the decision brief so a slow brief cannot skip it, and
-// so Codex keeps its brief command. An earlier text in
-// sdfTaskCommands is updated in place.
-func mergeTaskHooks(root map[string]any, command string) (bool, error) {
-	return mergeMatchedSessionStart(root, command, isSdfTaskHook)
+// dropTaskHooks removes Claude Code's SDF_TASK SessionStart command. A user's
+// hook that mentions SDF_TASK, or wraps the old command, is left in place.
+// A group left empty by the removal is dropped. A second run changes nothing.
+func dropTaskHooks(root map[string]any) (bool, error) {
+	raw, present := root["hooks"]
+	hooks, ok := raw.(map[string]any)
+	if present && !ok {
+		return false, fmt.Errorf("hooks is not an object (%s); it was not changed", jsonKind(raw))
+	}
+	if hooks == nil {
+		return false, nil
+	}
+	raw, present = hooks["SessionStart"]
+	groups, ok := raw.([]any)
+	if present && !ok {
+		return false, fmt.Errorf("hooks.SessionStart is not an array (%s); it was not changed", jsonKind(raw))
+	}
+	if !present {
+		return false, nil
+	}
+	merged, changed := dropMatchedEventHooks(groups, isSdfTaskHook)
+	if !changed {
+		return false, nil
+	}
+	if len(merged) == 0 {
+		delete(hooks, "SessionStart")
+	} else {
+		hooks["SessionStart"] = merged
+	}
+	return true, nil
+}
+
+func dropMatchedEventHooks(groups []any, match func(map[string]any) bool) ([]any, bool) {
+	changed := false
+	out := make([]any, 0, len(groups))
+	for _, g := range groups {
+		group, ok := g.(map[string]any)
+		list, listOK := group["hooks"].([]any)
+		if !ok || !listOK {
+			out = append(out, g)
+			continue
+		}
+		kept := make([]any, 0, len(list))
+		for _, h := range list {
+			hook, ok := h.(map[string]any)
+			if ok && match(hook) {
+				changed = true
+				continue
+			}
+			kept = append(kept, h)
+		}
+		if len(kept) == 0 && len(list) > 0 {
+			changed = true
+			continue
+		}
+		if len(kept) != len(list) {
+			group["hooks"] = kept
+		}
+		out = append(out, group)
+	}
+	return out, changed
 }
 
 func mergeMatchedSessionStart(root map[string]any, command string, match func(map[string]any) bool) (bool, error) {
@@ -407,8 +462,9 @@ func isSdfTaskHook(hook map[string]any) bool {
 }
 
 // sdfTaskCommands is every SDF_TASK hook body sdf has written, without the
-// Claude Grok guard. Newest first. Add a replaced body here so re-init
-// upgrades it in place; do not drop a body this branch has installed.
+// Claude Grok guard. Newest first. Init removes a matching hook. It does
+// not install a new one. Keep a replaced body here so an older install
+// is still recognized and removed.
 var sdfTaskCommands = []string{
 	taskEnvCommand,
 	taskEnvCommandV1, // unreleased; basename stripped a trailing newline
@@ -556,11 +612,4 @@ const codexHooksTrustNote = "Review and trust the new or changed sdf hooks in Co
 // run in.
 func decisionBriefStoreNote() string {
 	return "The decision brief hook reads sdf-telemetry.sqlite in the session working directory, the same default as sdf serve and the other sdf decision commands (override only with --db; there is no env var). Start the session from the directory that holds the store, or the hook injects nothing.\n"
-}
-
-// taskSkillNote is appended to every agent's sdf init output. Claude Code's
-// SessionStart hook sets SDF_TASK. Other agents do not get that hook.
-// The skill text is unproven; this note does not claim an agent will follow it.
-func taskSkillNote() string {
-	return "SDF_TASK names the task in .sdf/tasks/<id>.json. Claude Code's SessionStart hook sets it. Other agents must export SDF_TASK=<id> in the launching shell, or the skill falls back to listing .sdf/tasks. See skills/sdf-task/SKILL.md. Copy it the same way as sdf-decisions: mkdir -p ~/.claude/skills && cp -R skills/sdf-task ~/.claude/skills/\n"
 }

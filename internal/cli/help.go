@@ -28,7 +28,6 @@ var commands = []command{
 	{"prices", "Refresh the cached OpenRouter price table (the only network call for prices)"},
 	{"decision", "Record, link, list, or retract decisions (" + strings.Join(decisionSubcommands(), ", ") + ")"},
 	{"audit", "Verify the hash-chained ledger, or print its head"},
-	{"task", "Declare a task's acceptance checks, or show a declared task"},
 	{"verify", "Warn when the working tree lacks an active decision or a test that fails without the change"},
 	{"redact", "Drop stored prompt, response, tool, and error text from a database"},
 	{"hook", "On agent stop, remind once per session to record an unrecorded decision"},
@@ -192,14 +191,8 @@ pull requests in the same SQLite file as sdf serve.
   pre-push run by the git pre-push hook: warns about pushed commits with no decision, and about changed file names that match an active decision's paths
 Run sdf decision <add|link|list|graph|brief|check|retract|audit|recall|scope|touches|pre-push> --help for the flags.`
 
-const auditHelp = `Checks the hash-chained ledger that sdf task declare --ledger and sdf verify
---ledger append to.
+const auditHelp = `Checks the hash-chained ledger. An older file may still hold an sdf.task/v1
+record. Nothing in this release appends a new task record.
 
   verify Walk the chain and check every entry's hash
   head   Print the hash of the last entry`
-
-const taskHelp = `Declares a task's acceptance checks before an agent runs, or shows one.
-
-  declare  sdf task declare --id ID --check NAME=COMMAND ...
-  show     sdf task show ID
-Run sdf task declare --help or sdf task show --help for the flags.`

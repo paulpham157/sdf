@@ -62,34 +62,10 @@ and [Checking an action](outcomes.md#checking-an-action).
 | --- | --- | --- | --- |
 | Claude Code | `SessionStart` and `SessionEnd` in `~/.claude/settings.json` post open and close | Yes, after `sdf init claude-code --write`: a second SessionStart hook runs `sdf decision brief` (2s timeout, fail-open) | If the hook is not installed, or `sdf` is not on `PATH`, run `sdf decision brief` or use the `sdf-decisions` skill |
 | Codex CLI | `SessionStart` and `SessionEnd` in `$CODEX_HOME/hooks.json` post open and close | Yes, after `sdf init codex --write`: a second SessionStart hook runs `sdf decision brief` (2s timeout, fail-open) | If the hook is not installed, or `sdf` is not on `PATH`, run `sdf decision brief` or use the `sdf-decisions` skill |
-| Grok Build | `$GROK_HOME/hooks/sdf-session.json` posts open and close (and `cwd`). Grok may also run Claude's `SessionStart` hooks, but sdf's brief hook and `SDF_TASK` hook exit because `GROK_HOOK_EVENT` is set | Not injected | The `sdf-decisions` skill, or run `sdf decision brief` |
+| Grok Build | `$GROK_HOME/hooks/sdf-session.json` posts open and close (and `cwd`). Grok may also run Claude's `SessionStart` hooks, but sdf's brief hook exits because `GROK_HOOK_EVENT` is set | Not injected | The `sdf-decisions` skill, or run `sdf decision brief` |
 | Pi | `.pi/extensions/sdf-session.js` (or `~/.pi/agent/extensions` with `--global`) posts open and close | Not injected | The `sdf-decisions` skill, or run `sdf decision brief` |
 | Qwen Code | None. The session window is inferred from the records | Not injected | The `sdf-decisions` skill (install path in [skills/README.md](../skills/README.md)), or run `sdf decision brief` |
 | Cursor | No `sdf init` target and no session hook to install | Not injected | Run `sdf decision brief` in the session, or install the skill if the agent will load it |
-
-## Task at session start
-
-`sdf init` for every agent prints a note that names `SDF_TASK`. Claude
-Code's SessionStart hook sets it (a third hook, beside the session edge
-and the decision brief, 2s timeout, fail-open, same `GROK_HOOK_EVENT`
-guard). Other agents do not get that hook: `export SDF_TASK=<id>` in the
-shell that launches the agent, or the skill falls back to listing
-`.sdf/tasks`. The note points at
-[skills/sdf-task/SKILL.md](../skills/sdf-task/SKILL.md) and the copy
-command, the same shape as sdf-decisions:
-
-```bash
-mkdir -p ~/.claude/skills
-cp -R skills/sdf-task ~/.claude/skills/
-```
-
-The hook's rules (one task, none, several, a preset id, a deleted task,
-a name that is not a task id, and what happens when `CLAUDE_ENV_FILE` is
-unset) are in [SDF_TASK and the agent skill](tasks.md#sdf_task-and-the-agent-skill).
-Codex decision-brief commands are unchanged. The skill text is
-unproven, the same way the decisions skill's measured recall is 0
-([#284](https://github.com/paulpham157/sdf/issues/284)). It does not show
-that an agent will follow it.
 
 ## Decision reminder when a session stops
 

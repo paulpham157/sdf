@@ -1,38 +1,9 @@
 package setup
 
-// taskEnvCommand resolves SDF_TASK for the Claude Code SessionStart hook.
-// It is a separate hook from the decision brief (taskHookCommand prefixes
-// the Grok guard). Other agents do not install it.
-//
-// Project dir is ${CLAUDE_PROJECT_DIR:-.}; task files are .sdf/tasks/<id>.json
-// there. An id is 1 to 128 ASCII letters, digits, ".", "_", or "-", starting
-// with a letter or digit (docs/tasks.md). Anything else is ignored, so a
-// file name cannot be written into the env file or executed. The stem is
-// ${sdf_f##*/} then ${sdf_base%.json}, not basename, so a trailing newline
-// stays in the id and fails sdf_ok. sdf_ok runs its case patterns in a new
-// sh with LC_ALL=C (this hook's sh does not apply a locale assignment to
-// case in the current process), so the ranges stay ASCII.
-//
-// SDF_TASK set and that file exists: keep it, write nothing.
-// SDF_TASK set, valid, and the file is gone: append "unset SDF_TASK" when
-// CLAUDE_ENV_FILE is set and is a regular file, and print one stdout line.
-// Do not pick another id.
-// SDF_TASK set but not a task id: same, with a fixed line that does not
-// echo the value, and do not open a path with it.
-// SDF_TASK unset, one valid file: if .sdf/tasks/<id>.json is a regular
-// file, append "export SDF_TASK='<id>'" when CLAUDE_ENV_FILE is set and
-// is a regular file. No stdout. A missing regular file is not a task.
-// SDF_TASK unset, no valid file: do nothing.
-// SDF_TASK unset, several valid files: set nothing, print one stdout line
-// of the ids in C-locale byte order, and tell the agent to ask which one.
-//
-// Writes happen only when CLAUDE_ENV_FILE is set and names a regular file.
-// The hook does not create a missing path and does not open a directory or
-// a FIFO. The deleted and several lines are still printed. Exit is always
-// 0. External names use ${NAME:-} and locals are sdf_-prefixed and assigned
-// in the command, so Grok's load-time substitution does not refuse the
-// text. The guard in taskHookCommand exits before this runs when
-// GROK_HOOK_EVENT is set.
+// taskEnvCommand is the last SDF_TASK SessionStart body sdf wrote for Claude
+// Code, without the Grok guard. sdf init no longer installs it. The text
+// stays so a later init can recognize that exact command and remove it.
+// A user's hook that mentions SDF_TASK, or wraps this command, does not match.
 const taskEnvCommand = `export PATH="${PATH:-}:/usr/bin:/bin"
 sdf_id=
 sdf_len=
@@ -93,15 +64,10 @@ fi
 exit 0
 `
 
-// taskHookCommand is the Claude Code SessionStart command. The guard is the
-// same one as the decision brief: a Grok session that also reads
-// ~/.claude/settings.json exits before any task file is read.
-const taskHookCommand = claudeGuard + taskEnvCommand
-
-// taskEnvCommandV1 is the first unreleased body this branch wrote. basename
+// taskEnvCommandV1 is the first unreleased body this tree wrote. basename
 // stripped a trailing newline from the file name, the export was unquoted,
 // and any set CLAUDE_ENV_FILE was opened for append. The recognizer still
-// matches it so re-init upgrades it in place.
+// matches it so a later init removes that hook too.
 const taskEnvCommandV1 = `export PATH="${PATH:-}:/usr/bin:/bin"
 sdf_id=
 sdf_len=

@@ -46,9 +46,8 @@ const identityLookupTimeout = 3 * time.Second
 const identityGitReserve = 500 * time.Millisecond
 
 // identityWaitDelay is how long a command may keep its pipes open after
-// the deadline kills it. internal/verify sets the same field, there at
-// 5 seconds. Here 500ms is enough for a stuck stdout to be dropped so it
-// does not hold sdf decision add.
+// the deadline kills it. Here 500ms is enough for a stuck stdout to be
+// dropped so it does not hold sdf decision add.
 const identityWaitDelay = 500 * time.Millisecond
 
 // identityStdoutCap is the most stdout one lookup keeps. A longer stream

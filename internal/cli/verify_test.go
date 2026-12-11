@@ -201,6 +201,133 @@ func TestVerifyDecisionAndTrust(t *testing.T) {
 	})
 }
 
+func TestVerifyTestOnlyFlip(t *testing.T) {
+	t.Run("flipped failing test is green", func(t *testing.T) {
+		repo, db := trustModule(t, 1)
+		testPath := filepath.Join(repo, "p", "answer_test.go")
+		b, err := os.ReadFile(testPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		updated := strings.Replace(string(b), "!= 1 {", "!= 0 {", 1)
+		if updated == string(b) {
+			t.Fatal("assertion not replaced")
+		}
+		if err := os.WriteFile(testPath, []byte(updated), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := fileHash(t, testPath)
+		t.Chdir(repo)
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 1 || got.stdout != "decision: active\ntrust: p/answer_test.go: green\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+		}
+		if fileHash(t, testPath) != before {
+			t.Fatal("answer_test.go was rewritten")
+		}
+	})
+	t.Run("already passing test edit is unscored", func(t *testing.T) {
+		repo, db := trustModule(t, 0)
+		testPath := filepath.Join(repo, "p", "answer_test.go")
+		b, err := os.ReadFile(testPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(testPath, append(b, []byte("\n// still expects 0\n")...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := fileHash(t, testPath)
+		t.Chdir(repo)
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 0 || got.stdout != "decision: active\ntrust: p/answer_test.go: unscored\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+		}
+		if fileHash(t, testPath) != before {
+			t.Fatal("answer_test.go was rewritten")
+		}
+	})
+	t.Run("production green stays when the test also changes", func(t *testing.T) {
+		repo, db := trustModule(t, 0)
+		answer := filepath.Join(repo, "p", "answer.go")
+		b, err := os.ReadFile(answer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(answer, append(b, []byte("\nfunc Unused() int { return 1 }\n")...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		testPath := filepath.Join(repo, "p", "answer_test.go")
+		tb, err := os.ReadFile(testPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(testPath, append(tb, []byte("\n// comment\n")...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		beforeGo := fileHash(t, answer)
+		beforeTest := fileHash(t, testPath)
+		t.Chdir(repo)
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 1 || got.stdout != "decision: active\ntrust: p/answer.go: green\ntrust: p/answer_test.go: unscored\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+		}
+		if fileHash(t, answer) != beforeGo || fileHash(t, testPath) != beforeTest {
+			t.Fatal("working files were rewritten")
+		}
+	})
+	t.Run("new untracked test that flips a failing package is green", func(t *testing.T) {
+		repo, db := failingPackage(t)
+		extra := filepath.Join(repo, "p", "extra_test.go")
+		// passed is only in this untracked file, so HEAD does not compile
+		// and this file is what makes go test exit 0. The overlay omits it.
+		body := []byte("package p\n\nimport \"testing\"\n\nfunc passed() int { return 0 }\n\nfunc TestAnswer(t *testing.T) {\n\tif Answer() != 0 {\n\t\tt.Fatal(Answer())\n\t}\n}\n")
+		if err := os.WriteFile(extra, body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := fileHash(t, extra)
+		t.Chdir(repo)
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 1 || got.stdout != "decision: active\ntrust: p/extra_test.go: green\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+		}
+		if fileHash(t, extra) != before {
+			t.Fatal("extra_test.go was rewritten")
+		}
+		if _, err := os.Stat(extra); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+// failingPackage is an active decision whose HEAD package does not compile.
+// answer.go calls passed, and no committed file defines it.
+func failingPackage(t *testing.T) (repo, db string) {
+	t.Helper()
+	repo = t.TempDir()
+	db = filepath.Join(t.TempDir(), "decisions.sqlite")
+	if err := os.MkdirAll(filepath.Join(repo, "p"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"go.mod":      "module example.com/trust\n\ngo 1.26\n",
+		"p/answer.go": "package p\n\nfunc Answer() int {\n\treturn passed()\n}\n",
+	}
+	for name, body := range files {
+		path := filepath.Join(repo, filepath.FromSlash(name))
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, repo, "init", "-q", "-b", "main")
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "base")
+	out := run(t, "decision", "add", "--db", db, "--id", "live", "--statement", "live", "--status", "decision", "--decided-by", "ada")
+	if out.code != 0 {
+		t.Fatalf("add live: %d %s", out.code, out.stderr)
+	}
+	return repo, db
+}
+
 func TestVerifyRejectsTheOldForm(t *testing.T) {
 	repo, db := trustModule(t, 0)
 	t.Chdir(repo)

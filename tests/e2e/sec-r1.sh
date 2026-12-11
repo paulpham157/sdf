@@ -2,8 +2,8 @@
 # Security scenario K2 (also P2): git config github.user, then decision add
 # with no --decided-by.
 #
-# F2 (also P1) called sdf verify and was removed with #476. The exam's
-# coverage lives in internal/verify tests and internal/cli/taskledger_test.go.
+# F2 (also P1) called sdf verify and was removed with #476. Task grading
+# left with #485. Working-tree trust lives in internal/cli/verify_test.go.
 #
 # The Go test runs the attack once. This script only runs the commands.
 #

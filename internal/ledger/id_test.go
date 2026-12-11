@@ -58,8 +58,8 @@ func TestValidIDRules(t *testing.T) {
 	}
 }
 
-// The verifier's task.ValidID (PR #190) is UTF-8, no control character,
-// and this pattern. ValidID must accept exactly the same ids.
+// ValidID accepts exactly IDPattern. The pattern is also the id rule an
+// older sdf.task/v1 record used.
 func TestValidIDMatchesTheVerifierRule(t *testing.T) {
 	const verifierPattern = `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`
 	if ledger.IDPattern != verifierPattern {

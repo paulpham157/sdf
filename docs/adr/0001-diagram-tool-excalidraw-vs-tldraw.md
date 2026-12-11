@@ -60,7 +60,7 @@ then export a PNG by hand at 2× on the palette above.
 | `08-ledger-chain` | 12 | 2584 | `docs/ledger.md` |
 | `09-ci-workflows` | 7 | 2896 | `CONTRIBUTING.md` |
 | `10-git-hooks` | 13 | 2944 | `docs/receiver.md` |
-| `11-task-declare` | 11 | 2636 | `docs/tasks.md` |
+| `11-task-declare` | 11 | 2636 | removed with `docs/tasks.md` |
 | `12-claude-code-spans` | 10 | 1616 | `docs/agents.md` |
 | `13-grok-spans` | 11 | 2000 | `docs/agents.md` |
 | `14-qwen-spans` | 11 | 1884 | `docs/agents.md` |

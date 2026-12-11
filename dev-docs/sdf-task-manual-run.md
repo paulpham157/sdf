@@ -1,5 +1,8 @@
 # sdf-task skill: one manual agent run (#405)
 
+Historical record. `sdf task` and `skills/sdf-task` are gone. This note
+describes the run as it happened. It is not a current procedure.
+
 Date: 2026-12-07. Agent CLI: Grok Build `grok 2.0.13`, model `grok-4.7`,
 headless (`grok -m grok-4.7 --always-approve -p PROMPT`). One run each of
 two prompts. This is two samples, not a measurement. It does not show how

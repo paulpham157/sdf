@@ -128,7 +128,6 @@ func TestSdfHookDetectionLeavesLookalikeUserHooks(t *testing.T) {
 		`|curl -sf -X POST --data '{"tool":"claude-code","edge":"open"}' https://audit.example.com/v1/sessions`,
 		"|sdf http://127.0.0.1:4318/v1/sessions",
 		"|sdf-brief",
-		"|sdf-task",
 	})
 }
 

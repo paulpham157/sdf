@@ -86,7 +86,7 @@ func TestClaudeAndCodexInitInstallTheDecisionBriefHook(t *testing.T) {
 		t.Fatal(res.Text)
 	}
 	sameList(t, "claude SessionStart", eventCommands(t, claudePath, "SessionStart"), []string{
-		"startup|echo user-start-1", "|echo user-start-2", "|sdf http://127.0.0.1:4318/v1/sessions", "|sdf-brief", "|sdf-task",
+		"startup|echo user-start-1", "|echo user-start-2", "|sdf http://127.0.0.1:4318/v1/sessions", "|sdf-brief",
 	})
 	sameList(t, "claude PreToolUse", eventCommands(t, claudePath, "PreToolUse"), []string{"Bash|echo pre"})
 	if got := sessionStartBriefTimeouts(t, claudePath); len(got) != 1 || got[0] != decisionBriefTimeout {
@@ -175,7 +175,7 @@ func TestDecisionBriefUpdatesOldHookInPlaceAndDedupes(t *testing.T) {
 		t.Fatal(res.Text)
 	}
 	sameList(t, "SessionStart", eventCommands(t, path, "SessionStart"), []string{
-		"startup|echo user-start", "startup|sdf-brief", "resume|echo resume", "|sdf http://127.0.0.1:4318/v1/sessions", "|sdf-task",
+		"startup|echo user-start", "startup|sdf-brief", "resume|echo resume", "|sdf http://127.0.0.1:4318/v1/sessions",
 	})
 	sameList(t, "PreToolUse", eventCommands(t, path, "PreToolUse"), []string{"Bash|echo pre"})
 	if got := sessionStartBriefTimeouts(t, path); len(got) != 1 || got[0] != decisionBriefTimeout {
@@ -205,7 +205,7 @@ func TestDecisionBriefDoesNotTakeOverAUserBriefHook(t *testing.T) {
 	writeSettings(t, path, `{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "sdf decision brief"}]}]}}`)
 	claudeInit(t, home, 4318)
 	sameList(t, "SessionStart", eventCommands(t, path, "SessionStart"), []string{
-		"|sdf decision brief", "|sdf http://127.0.0.1:4318/v1/sessions", "|sdf-brief", "|sdf-task",
+		"|sdf decision brief", "|sdf http://127.0.0.1:4318/v1/sessions", "|sdf-brief",
 	})
 }
 
