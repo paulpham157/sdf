@@ -5,9 +5,8 @@
 # repository workflow is removed. See docs/action.md. Locally, run
 # `sdf verify --decision ID` (docs/verify.md).
 #
-# The job runs only when a pull request has a label sdf-task:<id>. Without
-# that label the job is skipped. When the job runs, the action is still
-# deprecated and the verify step is ERROR.
+# The old label was sdf-task:. The action is deprecated and the verify
+# step is ERROR.
 name: sdf verify
 
 on:
@@ -25,7 +24,6 @@ concurrency:
 jobs:
   verify:
     name: sdf verify
-    if: contains(join(github.event.pull_request.labels.*.name, ' '), 'sdf-task:')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

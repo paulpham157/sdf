@@ -190,9 +190,9 @@ A database written by an older sdf can still hold content until you run
 
 ## How it works
 
-[![Overall architecture: coding agents export OTLP to sdf serve, which redacts content by default and writes local SQLite; the UI and sdf summary / sdf decision read that store. Optional task declare, sdf verify, the ledger, and the GitHub Action sit beside collection. sdf verify checks the working tree and does not open a ledger. This repository does not run the Action.](docs/diagrams/01-architecture.png)](docs/diagrams/01-architecture.png)
+[![Overall architecture: coding agents export OTLP to sdf serve, which redacts content by default and writes local SQLite; the UI and sdf summary / sdf decision read that store. sdf verify, the ledger, and the GitHub Action sit beside collection. sdf task is gone. sdf verify checks the working tree and does not open a ledger. The Action does not open a ledger.](docs/diagrams/01-architecture.png)](docs/diagrams/01-architecture.png)
 
-Source: [01-architecture.tldr](docs/diagrams/01-architecture.tldr) (open in [tldraw](https://www.tldraw.com); the official file extension is `.tldr`).
+Source: [01-architecture.excalidraw](docs/diagrams/01-architecture.excalidraw) (open in [Excalidraw](https://excalidraw.com); PNG from `npm run render` under `docs/diagrams`).
 
 Agents export OTLP to the local receiver. sdf stores what it needs for
 summaries and outcomes, and (by default) drops prompt and tool text

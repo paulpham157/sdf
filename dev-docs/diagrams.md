@@ -72,7 +72,7 @@ that store. `sdf verify`, the ledger, and the GitHub Action sit beside
 collection. The Action does not open a ledger. `sdf task` is gone.
 
 - Source: `README.md` and `docs/index.md` (How it works); `internal/cli/cli.go`; `internal/server`; `.github/actions/sdf-verify`
-- Files: [01-architecture.tldr](../docs/diagrams/01-architecture.tldr), [01-architecture.png](../docs/diagrams/01-architecture.png)
+- Files: [01-architecture.excalidraw](../docs/diagrams/01-architecture.excalidraw), [01-architecture.png](../docs/diagrams/01-architecture.png)
 - Embedded in: [README](../README.md) and the [docs home](../docs/index.md)
 
 ### 02 Receiver
@@ -123,13 +123,12 @@ temporary Go overlay. Working files stay as they are.
 
 ### 07 GitHub Action
 
-The `sdf-verify` Action builds the verifier, prepares the runner,
-checks out the pull request head, and runs `sdf verify` against the
-protected base task (`--task-ref`, `--no-data-dir`). It does not open a
-ledger.
+The `sdf-verify` Action is deprecated. A job that runs it ends ERROR
+before checkout. It does not call `sdf verify` and it does not run
+`runner-setup.sh`. It does not open a ledger.
 
-- Source: `docs/action.md`; `.github/actions/sdf-verify/action.yml`
-- Files: [07-github-action-verify.tldr](../docs/diagrams/07-github-action-verify.tldr), [07-github-action-verify.png](../docs/diagrams/07-github-action-verify.png)
+- Source: `docs/action.md`; `.github/actions/sdf-verify/action.yml`; `.github/actions/sdf-verify/verify.sh`
+- Files: [07-github-action-verify.excalidraw](../docs/diagrams/07-github-action-verify.excalidraw), [07-github-action-verify.png](../docs/diagrams/07-github-action-verify.png)
 - Embedded in: [action.md](../docs/action.md)
 
 ### 08 Ledger chain
@@ -139,7 +138,7 @@ file may still hold an `sdf.task/v1` record. Nothing in this release
 appends a new task record. `sdf verify` does not open a ledger.
 
 - Source: `docs/ledger.md`; `internal/ledger/ledger.go`, `pin.go`
-- Files: [08-ledger-chain.tldr](../docs/diagrams/08-ledger-chain.tldr), [08-ledger-chain.png](../docs/diagrams/08-ledger-chain.png)
+- Files: [08-ledger-chain.excalidraw](../docs/diagrams/08-ledger-chain.excalidraw), [08-ledger-chain.png](../docs/diagrams/08-ledger-chain.png)
 - Embedded in: [ledger.md](../docs/ledger.md)
 
 ### 09 Repository workflows
