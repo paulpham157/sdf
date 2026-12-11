@@ -18,7 +18,6 @@ import (
 
 var undoLine = regexp.MustCompile(`(?m)^backup set (\S+); undo with: sdf rollback (\S+)$`)
 
-// printedSet is the one backup set a command named on stdout.
 func printedSet(t *testing.T, stdout string) backup.SetID {
 	t.Helper()
 	m := undoLine.FindAllStringSubmatch(stdout, -1)
@@ -132,8 +131,6 @@ func TestBackupSetPutsBackTheGlobalGitConfig(t *testing.T) {
 	}
 }
 
-// sdf start writes serve.json before it looks at the pid file. A live pid
-// that is not an sdf daemon stops it there, so no daemon is spawned.
 func TestBackupSetRecordsServeConfig(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("sdf start is not supported on Windows")
@@ -146,11 +143,7 @@ func TestBackupSetRecordsServeConfig(t *testing.T) {
 	}
 	original := "{\"port\": 4999}\n"
 	writeFile(t, cfg, original)
-	pidPath, err := sdfhome.PIDPath(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, pidPath, strconv.Itoa(os.Getpid())+"\n")
+	refuseToSpawnDaemon(t, home)
 
 	out := run(t, "start", "--port", "5999", "--write-config")
 	if out.code != 1 || !strings.Contains(out.stderr, "not an sdf daemon") || !strings.Contains(out.stdout, "wrote "+cfg) {
@@ -167,6 +160,16 @@ func TestBackupSetRecordsServeConfig(t *testing.T) {
 	if got := mustRead(t, cfg); got != original {
 		t.Fatalf("serve.json %q", got)
 	}
+}
+
+func refuseToSpawnDaemon(t *testing.T, home string) {
+	t.Helper()
+	pidPath, err := sdfhome.PIDPath(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	liveNonDaemonPID := os.Getpid()
+	writeFile(t, pidPath, strconv.Itoa(liveNonDaemonPID)+"\n")
 }
 
 func TestBackupSetRecordsPrices(t *testing.T) {

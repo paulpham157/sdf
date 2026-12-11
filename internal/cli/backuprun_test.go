@@ -17,8 +17,8 @@ func TestRecordedCommandMasksSecretFlagValues(t *testing.T) {
 		{"flag last", []string{"start", "--token"}, "start --token"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := recordedCommand(tc.args); got != tc.want {
-				t.Fatalf("recordedCommand(%q) = %q, want %q", tc.args, got, tc.want)
+			if got := redactedCommand(tc.args); got != tc.want {
+				t.Fatalf("redactedCommand(%q) = %q, want %q", tc.args, got, tc.want)
 			}
 		})
 	}

@@ -386,11 +386,6 @@ func qwen(req Request) (Result, error) {
 		b.WriteString("not written (pass --write)\n")
 		return Result{Text: b.String()}, nil
 	}
-	// checkWritable is the precheck every other agent's write runs
-	// (replaceFile): it refuses a file with no write bit (0400, 0444, 0000;
-	// root could open those), one this user cannot open for writing, a
-	// non-regular file, an unwritable directory, and, as root, a symlink
-	// that leaves the settings directory and $HOME.
 	if err := checkWritable(path); err != nil {
 		return Result{}, err
 	}
@@ -421,8 +416,7 @@ func qwenManagedView(tel *qwenObject) (*qwenObject, int) {
 
 // qwenCheckLinkTarget decides whether settings.json may be written at
 // target, the end of the symlink chain that starts at path (they are equal
-// when path is not a symlink). The write creates missing parent directories
-// (0700) only where this allows them.
+// when path is not a symlink).
 //
 //   - No symlink: the settings directory (~/.qwen or $QWEN_HOME) and its
 //     parents may be created, as Qwen Code itself does.

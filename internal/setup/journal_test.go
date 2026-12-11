@@ -20,7 +20,6 @@ func journalOf(t *testing.T, home string) backup.Journal {
 	return backup.Open(dir)
 }
 
-// journalSets lists the backup sets under home, newest first.
 func journalSets(t *testing.T, home string) []backup.Set {
 	t.Helper()
 	sets, err := journalOf(t, home).Sets()
@@ -30,8 +29,6 @@ func journalSets(t *testing.T, home string) []backup.Set {
 	return sets
 }
 
-// setFile finds path (the path sdf was given, or the file it resolved to)
-// in the newest set that changed it.
 func setFile(t *testing.T, home, path string) (backup.Set, backup.File) {
 	t.Helper()
 	abs, err := filepath.Abs(path)
@@ -49,8 +46,6 @@ func setFile(t *testing.T, home, path string) (backup.Set, backup.File) {
 	return backup.Set{}, backup.File{}
 }
 
-// assertBackedUp checks that the newest set that changed path kept want as
-// the bytes path had before.
 func assertBackedUp(t *testing.T, home, path, want string) {
 	t.Helper()
 	_, f := setFile(t, home, path)
@@ -66,7 +61,6 @@ func assertBackedUp(t *testing.T, home, path, want string) {
 	}
 }
 
-// assertNoSets checks that nothing under home was recorded.
 func assertNoSets(t *testing.T, home string) {
 	t.Helper()
 	if sets := journalSets(t, home); len(sets) != 0 {
@@ -80,11 +74,6 @@ func failRenames(t *testing.T, fail func(oldpath, newpath string) error) {
 	t.Cleanup(func() { backup.RenameFile = os.Rename })
 }
 
-// legacyWrite runs sdf init --write and leaves what an sdf from before the
-// backup journal left: path.sdf-bak, with the earlier bytes and mode, beside
-// each file the write changed (beside the resolved file for Qwen), and
-// ~/.sdf/init-created.json naming each file it created. The journal is
-// removed, so Rollback falls back to those files.
 func legacyWrite(t *testing.T, req Request) Result {
 	t.Helper()
 	plan := req

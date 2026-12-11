@@ -16,8 +16,6 @@ import (
 	"github.com/paulpham157/sdf/internal/sdfhome"
 )
 
-// beginRun returns run, or, when run is nil, a new run on the backup journal
-// under home. done closes a run beginRun began and is a no-op otherwise.
 func beginRun(run *backup.Run, home, command string) (*backup.Run, func(error) error, error) {
 	if run != nil {
 		return run, func(err error) error { return err }, nil
@@ -35,8 +33,6 @@ func beginRun(run *backup.Run, home, command string) (*backup.Run, func(error) e
 	}, nil
 }
 
-// undoStep puts back the files run changed after mark and adds an undo
-// failure to cause.
 func undoStep(run *backup.Run, mark backup.Mark, cause error) error {
 	if err := run.UndoSince(mark); err != nil {
 		return fmt.Errorf("%w; undoing this init's files also failed: %v", cause, err)
@@ -316,7 +312,6 @@ func previewJSON(path string, merge func(map[string]any) (bool, error), shape ma
 	return fmt.Sprintf("not written (pass --write to update %s; %s).\nsdf would set:\n%s%s\n", path, backupNote, encoded, note)
 }
 
-// backupNote ends every dry-run line that names a file --write would change.
 const backupNote = "an existing file is first backed up to ~/.sdf/backups, and sdf rollback undoes the write"
 
 // restrictTo returns the parts of merged named by shape: an object in shape
@@ -416,8 +411,7 @@ func trimPathErr(err error) error {
 //
 // This is a precheck, not a transaction. Between it and the rename another
 // process can change a mode, a directory, or a link (TOCTOU). The write
-// still fails safely then (temp file removed, target unchanged). A file
-// this same init already wrote is put back by Run from the backup set.
+// still fails safely then (temp file removed, target unchanged).
 func checkAllWritable(paths ...string) error {
 	for _, path := range paths {
 		if err := checkWritable(path); err != nil {
@@ -427,14 +421,6 @@ func checkAllWritable(paths ...string) error {
 	return nil
 }
 
-// replaceFile writes body to path through run, which backs up an existing
-// file first. A symlinked path is written through: the link stays and its
-// target gets the new bytes; a link to a missing file creates that file. The
-// target's permission bits are kept, and its owner and group when the
-// process may set them; a new file gets fallback. A read-only target is
-// refused before anything is written. If the write fails, path is left as it
-// was.
-//
 // The rename gives the target a new inode, so other hard links to the old
 // file keep the old bytes, and extended attributes and ACLs are not copied.
 func replaceFile(run *backup.Run, path string, body []byte, fallback os.FileMode) (string, error) {

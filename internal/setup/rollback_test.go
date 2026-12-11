@@ -43,8 +43,6 @@ func TestRollbackGrokRemovesCreatedFilesAndRestoresAnOverwrite(t *testing.T) {
 	}
 }
 
-// On a home that had only config.toml, rollback leaves only config.toml:
-// the hook and the decision skill go with the directories the write made.
 func TestRollbackGrokRemovesTheDirectoriesTheWriteCreated(t *testing.T) {
 	clearGrokEnv(t)
 	home := t.TempDir()
@@ -74,8 +72,6 @@ func TestRollbackGrokRemovesTheDirectoriesTheWriteCreated(t *testing.T) {
 	}
 }
 
-// Each rollback undoes the newest write that is not rolled back yet, so two
-// writes take two rollbacks back to the file the user had.
 func TestRollbackStepsBackThroughEachWrite(t *testing.T) {
 	home := t.TempDir()
 	path := filepath.Join(home, ".claude", "settings.json")
@@ -542,9 +538,6 @@ func TestRollbackRefusesAMatchingFileWithNoProof(t *testing.T) {
 	})
 }
 
-// An sdf from before the backup journal left path.sdf-bak and
-// ~/.sdf/init-created.json. With no backup set for the write, rollback uses
-// them, and its own changes land in a backup set that sdf rollback undoes.
 func TestBackupSetLegacySdfBakRollsBackAWriteNoSetRecorded(t *testing.T) {
 	clearGrokEnv(t)
 	home := t.TempDir()
@@ -594,8 +587,6 @@ func TestBackupSetLegacySdfBakRollsBackAWriteNoSetRecorded(t *testing.T) {
 	}
 }
 
-// A backup set wins over an .sdf-bak an earlier sdf left, and that file
-// stays as it was.
 func TestBackupSetLegacySdfBakIsLeftAloneWhenASetRecordedTheWrite(t *testing.T) {
 	clearGrokEnv(t)
 	home := t.TempDir()

@@ -19,9 +19,7 @@ func cmdStart(args []string, stdout, stderr io.Writer) int {
 	return startAs("start", args, stdout, stderr)
 }
 
-// startAs is sdf start. name is the command a --write-config backup set
-// records: start, or restart when sdf restart starts the daemon.
-func startAs(name string, args []string, stdout, stderr io.Writer) int {
+func startAs(recordAs string, args []string, stdout, stderr io.Writer) int {
 	if code := requireDaemonOS(stderr, "start"); code != 0 {
 		return code
 	}
@@ -47,7 +45,7 @@ func startAs(name string, args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "sdf start: %s\n", err)
 			return 1
 		}
-		run, err := beginBackup(append([]string{name}, args...))
+		run, err := beginBackup(append([]string{recordAs}, args...))
 		if err != nil {
 			fmt.Fprintf(stderr, "sdf start: write config: %s\n", displayErr(err))
 			return 1

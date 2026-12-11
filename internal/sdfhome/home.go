@@ -76,8 +76,6 @@ func DataDir(home string) (string, error) {
 	return filepath.Join(root, DataName), nil
 }
 
-// BackupsDir is the backup journal. EnsureLayout does not create it; the
-// first backup set does, with mode 0700.
 func BackupsDir(home string) (string, error) {
 	root, err := Dir(home)
 	if err != nil {

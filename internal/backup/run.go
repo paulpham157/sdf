@@ -15,7 +15,6 @@ import (
 	"github.com/paulpham157/sdf/internal/version"
 )
 
-// Write is one file a run puts on disk.
 type Write struct {
 	Path string
 	Body []byte
@@ -287,10 +286,6 @@ func (r *Run) Close() (SetID, error) {
 	return id, nil
 }
 
-// change is the order every write follows: copy the current file into the
-// set, record the change in set.json, then apply it. A failure in either of
-// the first two leaves the file untouched; a failed apply takes the record
-// back.
 func (r *Run) change(path, target string, before fileState, body []byte, after fileState, dirs []string, apply func() error) error {
 	if err := r.open(); err != nil {
 		return backupErr(path, err)
@@ -301,9 +296,9 @@ func (r *Run) change(path, target string, before fileState, body []byte, after f
 		r.discardIfEmpty()
 		return backupErr(path, err)
 	}
-	r.m.Files[i].After, r.m.Files[i].Was = after, nil
+	r.m.Files[i].After, r.m.Files[i].PrevAfter = after, nil
 	if before != r.m.Files[i].Before {
-		r.m.Files[i].Was = &before
+		r.m.Files[i].PrevAfter = &before
 	}
 	r.m.Dirs = append(r.m.Dirs, dirs...)
 	if err := r.persist(); err != nil {
@@ -315,12 +310,10 @@ func (r *Run) change(path, target string, before fileState, body []byte, after f
 		r.takeBack(prevFiles, prevDirs, copied)
 		return fmt.Errorf("%s: %w; it was not changed", path, err)
 	}
-	r.m.Files[i].Was = nil
+	r.m.Files[i].PrevAfter = nil
 	return nil
 }
 
-// A run keeps one entry per target: a later change to the same target keeps
-// the first Before and its copy.
 func (r *Run) entry(path, target string, before fileState, body []byte) (int, string, error) {
 	if i := r.find(target); i >= 0 {
 		return i, "", nil

@@ -72,7 +72,7 @@ MUTANTS = [
         "file": "rollback.go",
         "catches": "STAYS-REVERSIBLE",
         "edits": [(
-            "\t\tcase sameContent(cur, e.After), e.Was != nil && sameContent(cur, *e.Was):\n",
+            "\t\tcase sameContent(cur, e.After), e.PrevAfter != nil && sameContent(cur, *e.PrevAfter):\n",
             "\t\tcase sameContent(cur, e.After):\n",
         )],
     },

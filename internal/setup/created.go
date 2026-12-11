@@ -12,13 +12,6 @@ import (
 	"github.com/paulpham157/sdf/internal/backup"
 )
 
-// createdLedger is ~/.sdf/init-created.json: the files an sdf init --write
-// from before the backup journal created, keyed by the resolved target path,
-// valued by the sha256 of the bytes init wrote. sdf no longer adds to it.
-// The legacy rollback deletes a file that has no .sdf-bak only when the
-// entry is still there and the hash still matches. A missing file is an
-// empty ledger. A file that does not parse is an error, and rollback reports
-// that error as a block and changes nothing.
 type createdLedger struct {
 	Version int               `json:"version"`
 	Created map[string]string `json:"created"`
@@ -77,7 +70,6 @@ func (l *createdLedger) has(target string, body []byte) bool {
 	return ok && sum == createdSum(body)
 }
 
-// save writes the ledger through run, at 0600 in ~/.sdf (0700).
 func (l *createdLedger) save(run *backup.Run, home string) error {
 	if l.Created == nil {
 		l.Created = map[string]string{}

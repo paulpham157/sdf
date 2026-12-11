@@ -16,32 +16,24 @@ import (
 	"testing"
 )
 
-// writeFuncs are the functions that write, rename, remove or create a file or
-// directory, by import path.
 var writeFuncs = map[string][]string{
 	"os":        {"WriteFile", "Create", "CreateTemp", "OpenFile", "Rename", "Remove", "RemoveAll", "Link", "Symlink", "Truncate", "Chmod", "Chown", "Mkdir", "MkdirAll", "MkdirTemp"},
 	"io/ioutil": {"WriteFile", "TempFile", "TempDir"},
 }
 
-// gitConfigReads are the git config options that only read, so a
-// `git config --global` exec that carries one changes no file.
 var gitConfigReads = []string{"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--get-color", "--get-colorbool", "--list", "-l"}
 
-// writeSite is a reference to a write outside internal/backup.
 type writeSite struct {
-	site string // "path/file.go:Func", or "path/file.go:Var" for a package-level var
-	what string // "os.Rename", "git config --global"
-	pos  string // "path/file.go:12"
+	site string
+	what string
+	pos  string
 }
 
-// allowed is a site that writes a file the SPEC leaves out of the backup
-// journal. site is "dir/", "path/file.go" or "path/file.go:Func".
 type allowed struct {
 	site   string
 	reason string
 }
 
-// The SPEC's exclusions from the backup journal.
 const (
 	exclTelemetryDB = "telemetry database and its lock"
 	exclLedger      = "ledger.db"
@@ -101,8 +93,6 @@ func TestWritesGoThroughBackup(t *testing.T) {
 	reportWrites(t, moduleWrites(t), writeAllowlist)
 }
 
-// reportWrites fails t for every write no allowlist entry covers, and for
-// every entry that covers no write.
 func reportWrites(t testing.TB, sites []writeSite, allow []allowed) {
 	violations, stale := checkWrites(sites, allow)
 	for _, v := range violations {
@@ -113,8 +103,31 @@ func reportWrites(t testing.TB, sites []writeSite, allow []allowed) {
 	}
 }
 
-// moduleWrites scans every non-test .go file of the module outside
-// internal/backup.
+func TestJournalCodeNeverDefers(t *testing.T) {
+	dir := filepath.Join(moduleRoot(t), "internal", "backup")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	for _, ent := range entries {
+		name := ent.Name()
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, filepath.Join(dir, name), nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			if d, ok := n.(*ast.DeferStmt); ok {
+				t.Errorf("%s: defer in the journal code; the crash tests kill sdf with a panic at a rename, and a deferred call would run where a dead process runs nothing", fset.Position(d.Pos()))
+			}
+			return true
+		})
+	}
+}
+
 func moduleWrites(t *testing.T) []writeSite {
 	t.Helper()
 	root := moduleRoot(t)
@@ -171,10 +184,6 @@ func moduleRoot(t *testing.T) string {
 	}
 }
 
-// scanWrites lists every reference, called or not, to a function in
-// writeFuncs, and every exec of `git config --global` that is not a read.
-// A function literal that reaches backup.Run.External, which backs up the
-// files first, is skipped (see backedUpArgs).
 func scanWrites(rel string, src []byte) ([]writeSite, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, rel, src, parser.SkipObjectResolution)
@@ -224,10 +233,6 @@ func scanWrites(rel string, src []byte) ([]writeSite, error) {
 	return sites, nil
 }
 
-// backedUpArgs marks the function literals among call's arguments that run
-// inside backup.Run.External: those passed to an External method, and those
-// passed to a function of the same file that hands that parameter straight
-// to an External call. It is nil when there are none.
 func backedUpArgs(call *ast.CallExpr, wrappers map[string][]int) []bool {
 	var params []int
 	switch fun := call.Fun.(type) {
@@ -255,8 +260,6 @@ func backedUpArgs(call *ast.CallExpr, wrappers map[string][]int) []bool {
 	return backedUp
 }
 
-// externalWrappers maps each plain function of the file to the indexes of
-// the parameters it passes straight to an External call.
 func externalWrappers(file *ast.File) map[string][]int {
 	wrappers := map[string][]int{}
 	for _, decl := range file.Decls {
@@ -351,9 +354,6 @@ func isExecCall(call *ast.CallExpr, imports map[string]string) bool {
 	return ok && imports[pkg.Name] == "os/exec" && (sel.Sel.Name == "Command" || sel.Sel.Name == "CommandContext")
 }
 
-// isGlobalGitConfigWrite reports whether the string literals of an exec call
-// read config, then --global, with no read-only option. The program is not
-// required to be the literal "git", so a resolved git path is caught too.
 func isGlobalGitConfigWrite(call *ast.CallExpr) bool {
 	var lits []string
 	for _, arg := range call.Args {
@@ -383,8 +383,6 @@ func position(fset *token.FileSet, pos token.Pos) string {
 	return fmt.Sprintf("%s:%d", p.Filename, p.Line)
 }
 
-// checkWrites splits sites into the ones no allowlist entry covers, and
-// returns the entries that cover no site.
 func checkWrites(sites []writeSite, allow []allowed) (violations []writeSite, stale []allowed) {
 	used := make([]bool, len(allow))
 	for _, s := range sites {
@@ -414,7 +412,6 @@ func covers(entry, site string) bool {
 	return entry == site || entry == file
 }
 
-// failures stands in for the test and keeps what reportWrites fails with.
 type failures struct {
 	testing.TB
 	msgs []string

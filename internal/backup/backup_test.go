@@ -309,8 +309,6 @@ func TestBackupSetConcurrent(t *testing.T) {
 	}
 }
 
-// TestHelperProcess is a separate sdf process for the tests above. It does
-// nothing unless BACKUP_TEST_HELPER is set.
 func TestHelperProcess(t *testing.T) {
 	mode := os.Getenv("BACKUP_TEST_HELPER")
 	if mode == "" {

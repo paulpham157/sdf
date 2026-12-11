@@ -339,10 +339,6 @@ func rollbackBackupSet(path string) (*rollbackBackup, []string, error) {
 	return plain, siblings, nil
 }
 
-// rollbackBackup is the one plain .sdf-bak beside the file. An sdf from
-// before the backup journal used that name for the first free backup. A
-// later write, which never overwrote an older backup, used
-// path.sdf-bak.<stamp> or, for Qwen, path.sdf-bak.N.
 type rollbackBackup struct {
 	path string
 	body []byte
@@ -599,9 +595,6 @@ func recheckRollback(steps []rollbackStep) error {
 	return nil
 }
 
-// applyRollback deletes a file init created, or writes the .sdf-bak bytes
-// back with the .sdf-bak's mode (the mode the file had before init) and
-// then removes that .sdf-bak. A symlinked path is written through and stays.
 func applyRollback(run *backup.Run, step rollbackStep) error {
 	if step.backup == "" {
 		return run.Remove(step.file.target)
@@ -612,9 +605,6 @@ func applyRollback(run *backup.Run, step rollbackStep) error {
 	return run.Remove(step.backup)
 }
 
-// rollbackJournalSet rolls back the newest backup set of sdf init <agent>
-// --write that is not rolled back yet. ok is false when the journal has no
-// such set.
 func rollbackJournalSet(agent string, run *backup.Run) (Result, bool, error) {
 	journal := run.Journal()
 	sets, err := journal.Sets()

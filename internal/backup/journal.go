@@ -49,17 +49,15 @@ func (id SetID) time() time.Time {
 	return t
 }
 
-// compareIDs orders by time, then by sequence number, which needs a numeric
-// compare once a second holds more than 99 sets.
 func compareIDs(a, b SetID) int {
 	if c := strings.Compare(string(a)[:len(idLayout)], string(b)[:len(idLayout)]); c != 0 {
 		return c
 	}
-	na, nb := string(a)[len(idLayout)+1:], string(b)[len(idLayout)+1:]
-	if len(na) != len(nb) {
-		return len(na) - len(nb)
+	seqA, seqB := string(a)[len(idLayout)+1:], string(b)[len(idLayout)+1:]
+	if len(seqA) != len(seqB) {
+		return len(seqA) - len(seqB)
 	}
-	return strings.Compare(na, nb)
+	return strings.Compare(seqA, seqB)
 }
 
 type State string
@@ -118,19 +116,14 @@ type fileState struct {
 }
 
 type fileEntry struct {
-	Path   string    `json:"path"`
-	Target string    `json:"target"`
-	Before fileState `json:"before"`
-	Copy   string    `json:"copy,omitempty"`
-	After  fileState `json:"after"`
-	// Pending is set while another program may be changing the file, so
-	// After is not known yet.
-	Pending bool `json:"pending,omitempty"`
-	// Was is the state sdf itself had left the file in when a later change
-	// of the same run began. A run that dies before that change lands
-	// leaves the file as Was, which is still sdf's doing and not drift.
-	Was *fileState `json:"was,omitempty"`
-	seq int
+	Path      string     `json:"path"`
+	Target    string     `json:"target"`
+	Before    fileState  `json:"before"`
+	Copy      string     `json:"copy,omitempty"`
+	After     fileState  `json:"after"`
+	Pending   bool       `json:"pending,omitempty"`
+	PrevAfter *fileState `json:"prev_after,omitempty"`
+	seq       int
 }
 
 func (e fileEntry) action() Action {
@@ -183,8 +176,6 @@ func (j Journal) read(id SetID) (manifest, error) {
 	return m, nil
 }
 
-// marker reports whether the set was rolled back and by which set ("" when
-// that rollback changed no file).
 func (j Journal) marker(id SetID) (SetID, bool) {
 	body, err := os.ReadFile(filepath.Join(j.setDir(id), markerName))
 	if err != nil {
@@ -322,8 +313,6 @@ func (j Journal) PruneBefore(t time.Time) ([]SetID, error) {
 	return pruned, nil
 }
 
-// prune renames the set out of the listing before deleting it, so a prune
-// that stops halfway never leaves a set that lists with missing copies.
 func (j Journal) prune(id SetID) error {
 	gone := filepath.Join(j.dir, prunedPrefix+string(id))
 	if err := os.Rename(j.setDir(id), gone); err != nil {
@@ -344,8 +333,6 @@ func (j Journal) sweepPruned() {
 	}
 }
 
-// claim creates the directory of a new set. os.Mkdir is the claim, so two
-// runs in the same second never share a set.
 func (j Journal) claim(at time.Time) (SetID, string, error) {
 	prefix := at.Format(idLayout) + "-"
 	ids, err := j.ids()

@@ -8,9 +8,6 @@ import (
 	"testing"
 )
 
-// TestMain points HOME at a temporary directory and unsets the variables
-// that name another config location, so no test reads or writes the
-// developer's agent configs, git config, or backup journal.
 func TestMain(m *testing.M) {
 	pinGoBuildEnv()
 	home, err := os.MkdirTemp("", "sdf-setup-home-")

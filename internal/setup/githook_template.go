@@ -259,9 +259,6 @@ func defaultGitTemplate() (string, error) {
 	return "", errors.New("default git template directory was not found")
 }
 
-// copyTemplate copies the regular files of src into dest, keeping a file
-// dest already has. A directory is created only for a file in it, so an
-// empty one (branches/) is not copied.
 func copyTemplate(run *backup.Run, src, dest string) error {
 	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
 		if err != nil {

@@ -86,8 +86,6 @@ type Result struct {
 	Wrote bool
 }
 
-// initLabel marks the backup set of sdf init <agent> --write, so --rollback
-// can find it.
 func initLabel(agent string) string {
 	if agent == "qwen-code" {
 		agent = "qwen"
@@ -113,12 +111,10 @@ func Run(req Request) (res Result, err error) {
 	if req.Write {
 		run.SetLabel(initLabel(req.Agent))
 	}
-	// A write that fails before the agent returns any text puts back the
-	// files it changed. An error returned with text (pi --install after both
-	// files are written) is a finished write: those files stay.
 	mark := run.Mark()
 	res, err = runAgent(req)
-	if err != nil && res.Text == "" {
+	finishedWrite := res.Text != ""
+	if err != nil && !finishedWrite {
 		err = undoStep(run, mark, err)
 	}
 	if res.Text != "" && !strings.HasSuffix(res.Text, "\n") {
@@ -431,8 +427,6 @@ func codex(req Request) (Result, error) {
 	b.WriteString(status)
 	hookStatus, err := codexHookFile(req.Backup, hooks, hookURL)
 	if err != nil {
-		// config.toml was written; the hook was not. Run puts the config
-		// back from the backup set.
 		return Result{}, err
 	}
 	b.WriteString(hookStatus)
@@ -580,9 +574,6 @@ func grok(req Request) (Result, error) {
 	// and one PreToolUse that injects the decision brief once per session.
 	hookStatus, err := writeBytes(req.Backup, hookPath, []byte(grokHooks(req.Endpoint.base()+"/v1/sessions")), true)
 	if err != nil {
-		// config.toml was written; the hook was not. Run puts the config
-		// back from the backup set (removed if created, restored if
-		// overwritten).
 		return Result{}, err
 	}
 	b.WriteString(hookStatus)

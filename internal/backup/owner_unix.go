@@ -7,9 +7,8 @@ import (
 	"syscall"
 )
 
-// keepOwner gives tmp the uid and gid of target when they differ and the
-// process is allowed to change them (root, or a group the user belongs to).
-// A failed chown is ignored: the new file then belongs to the current user.
+// chown(2) lets only root change the uid, and lets the owner change the gid
+// only to a group it belongs to. Otherwise the file keeps the current user.
 func keepOwner(tmp *os.File, target string) {
 	info, err := os.Stat(target)
 	if err != nil {

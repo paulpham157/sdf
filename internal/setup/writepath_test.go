@@ -164,8 +164,6 @@ func TestDanglingSymlinkCreatesItsTarget(t *testing.T) {
 	}
 }
 
-// failRenameOn makes the rename onto base fail and lets every other write
-// through, including the backup set and the undo of an earlier file.
 func failRenameOn(t *testing.T, base string) {
 	t.Helper()
 	failRenames(t, func(old, new string) error {

@@ -71,9 +71,6 @@ type step struct {
 	reason string
 }
 
-// planRollback decides, for every file of a set, whether it is already as it
-// was before the set, can be put back, or has drifted. look reports what the
-// entry's path resolves to now and that file's state.
 func planRollback(m manifest, look func(path string) (observed, error)) ([]step, error) {
 	steps := make([]step, 0, len(m.Files))
 	for _, e := range m.Files {
@@ -88,7 +85,7 @@ func planRollback(m manifest, look func(path string) (observed, error)) ([]step,
 			s.kind, s.reason = stepDrift, "now resolves to "+obs.Target
 		case cur == e.Before:
 			s.kind = stepSkip
-		case sameContent(cur, e.After), e.Was != nil && sameContent(cur, *e.Was):
+		case sameContent(cur, e.After), e.PrevAfter != nil && sameContent(cur, *e.PrevAfter):
 			s.kind = stepDelete
 			if e.Before.Exists {
 				s.kind = stepRestore

@@ -10,12 +10,8 @@ import (
 	"path/filepath"
 )
 
-// RenameFile moves a finished temp file over a user file. Tests replace it to
-// fail a write after the backup is taken.
 var RenameFile = os.Rename
 
-// syncFile flushes a file or directory to disk. Tests that play thousands of
-// scenarios replace it, because they check ordering and not durability.
 var syncFile = (*os.File).Sync
 
 var errNotRegular = errors.New("not a regular file")
@@ -53,7 +49,6 @@ func ResolveTarget(path string) (string, error) {
 	return "", fmt.Errorf("%s is a symlink loop (or a chain of more than 40 links); fix or remove the link and rerun; it was not changed", path)
 }
 
-// stateOf reads a resolved file. A missing file is a state, not an error.
 func stateOf(target string) (fileState, []byte, error) {
 	info, err := os.Stat(target)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -72,8 +67,7 @@ func stateOf(target string) (fileState, []byte, error) {
 	return fileState{Exists: true, SHA256: digest(body), Mode: uint32(info.Mode().Perm())}, body, nil
 }
 
-// mkdirPrivate creates dir and then sets 0700 explicitly, so the umask can
-// neither widen nor narrow it. An existing dir is left as it is.
+// os.Mkdir applies the umask, so Chmod pins 0700.
 func mkdirPrivate(dir string) error {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return err
@@ -81,8 +75,6 @@ func mkdirPrivate(dir string) error {
 	return os.Chmod(dir, 0o700)
 }
 
-// ensureJournal creates the journal directory. Its parent, ~/.sdf, gets the
-// mode sdf install gives it; only the journal itself is private.
 func ensureJournal(dir string) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err
@@ -93,8 +85,6 @@ func ensureJournal(dir string) error {
 	return nil
 }
 
-// missingDirs lists the directories above a file that do not exist yet, top
-// down.
 func missingDirs(dir string) ([]string, error) {
 	var missing []string
 	for {
@@ -164,9 +154,6 @@ func removeEmptyDirs(dirs []string) error {
 	return first
 }
 
-// writeAtomic replaces target through a temp file in its directory. mode is
-// set with chmod, so the umask does not apply. The owner and group of an
-// existing target are kept when the process may set them.
 func writeAtomic(target string, body []byte, mode fs.FileMode, rename func(string, string) error) error {
 	dir := filepath.Dir(target)
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(target)+".sdf-tmp-*")
@@ -208,7 +195,6 @@ func syncDir(dir string) {
 	}
 }
 
-// writePrivate creates a new 0600 file that must not exist yet.
 func writePrivate(path string, body []byte) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {

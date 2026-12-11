@@ -191,9 +191,6 @@ func hookLogsURL(ep Endpoint) (string, error) {
 	return "http://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/v1/logs", nil
 }
 
-// installOne writes an sdf hook at path. A hook of the user's is chained:
-// its bytes and mode are written to path.sdf-previous, which the sdf hook
-// runs, and then the sdf hook replaces path.
 func installOne(run *backup.Run, path, body string) (bool, error) {
 	info, err := os.Lstat(path)
 	if os.IsNotExist(err) {
@@ -237,8 +234,6 @@ func installOne(run *backup.Run, path, body string) (bool, error) {
 	return true, nil
 }
 
-// uninstallOne removes the sdf hook at path, or writes path.sdf-previous's
-// bytes and mode back over it and removes path.sdf-previous.
 func uninstallOne(run *backup.Run, path string) (string, error) {
 	info, err := os.Lstat(path)
 	if os.IsNotExist(err) {
@@ -320,7 +315,6 @@ func writeExec(run *backup.Run, path, body string) error {
 	return err
 }
 
-// beginUserRun is beginRun on the journal under the user's home.
 func beginUserRun(run *backup.Run, command string) (*backup.Run, func(error) error, error) {
 	if run != nil {
 		return beginRun(run, "", command)

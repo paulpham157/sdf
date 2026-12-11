@@ -24,15 +24,12 @@ const (
 	pruneSets
 )
 
-// rollbackRequest is a parsed sdf rollback command line.
 type rollbackRequest struct {
-	mode  rollbackMode
-	json  bool
-	last  bool
-	force bool
-	// ids holds the one set to roll back, or the sets to prune.
-	ids []string
-	// before is the prune cutoff; zero when pruning by id.
+	mode   rollbackMode
+	json   bool
+	last   bool
+	force  bool
+	ids    []string
 	before time.Time
 }
 
@@ -60,7 +57,7 @@ func cmdRollback(args []string, stdout, stderr io.Writer) int {
 	}
 	switch req.mode {
 	case rollBackSet:
-		return rollBack(j, req, recordedCommand(append([]string{"rollback"}, args...)), stdout, stderr)
+		return rollBack(j, req, redactedCommand(append([]string{"rollback"}, args...)), stdout, stderr)
 	case pruneSets:
 		return prune(j, req, stdout, stderr)
 	default:
@@ -68,7 +65,6 @@ func cmdRollback(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-// unknownArgError is a flag sdf rollback does not take.
 type unknownArgError string
 
 func (e unknownArgError) Error() string { return "unknown flag " + string(e) }
@@ -137,8 +133,6 @@ func parseRollbackArgs(args []string, now time.Time) (rollbackRequest, error) {
 	return req, nil
 }
 
-// parseCutoff reads an RFC3339 time, a Go duration such as 12h, or a number
-// of days such as 30d. A duration or a day count is an age before now.
 func parseCutoff(s string, now time.Time) (time.Time, error) {
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
 		return t, nil

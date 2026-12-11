@@ -15,11 +15,6 @@ import (
 	"github.com/paulpham157/sdf/internal/backup"
 )
 
-// The checks in this file run the real package over every scenario in a
-// small, stated scope and compare the disk with promises a user relies on.
-// .grok/skills/verify-backup-journal/SKILL.md says what the scope is, what
-// each promise protects, and how to read a failure.
-
 type fileSnap struct {
 	Exists bool
 	Body   string
@@ -65,8 +60,6 @@ func (w world) snap() (map[string]fileSnap, error) {
 	return out, nil
 }
 
-// newWorld is a home with one existing file (a, mode 0644) and one file that
-// does not exist yet under a directory that does not exist yet (b).
 func newWorld(root string) (world, error) {
 	home, err := os.MkdirTemp(root, "home-")
 	if err != nil {
@@ -109,9 +102,7 @@ var sdfOps = []sdfOp{
 
 type userAction struct {
 	name string
-	// do reports the file the user changed ("" for none) and whether the
-	// action applies to this world.
-	do func(w world) (string, bool, error)
+	do   func(w world) (string, bool, error)
 }
 
 func userEdit(pick func(world) string) func(world) (string, bool, error) {
@@ -151,8 +142,6 @@ var userActions = []userAction{
 	{"the user deletes b", userDelete(func(w world) string { return w.b })},
 }
 
-// crashAt stops the process model at the n-th replacement of a user file,
-// just before or just after the rename. n == 0 never crashes.
 type crashAt struct {
 	n     int
 	after bool
@@ -171,9 +160,6 @@ func (c crashAt) String() string {
 
 type died struct{}
 
-// crashable runs fn with backup.RenameFile counting replacements and
-// panicking at c. A panic unwinds past every cleanup in the package, which
-// is what a killed process does: whatever is on disk stays as it is.
 func crashable(c crashAt, fn func() error) (calls int, crashed bool, err error) {
 	prev := backup.RenameFile
 	defer func() { backup.RenameFile = prev }()
@@ -272,8 +258,6 @@ func setState(j backup.Journal, id backup.SetID) (backup.State, error) {
 	return "", fmt.Errorf("set %s is no longer listed", id)
 }
 
-// play runs one scenario on a fresh home and returns the first broken
-// promise as an error.
 func play(root string, sc scenario) (out outcome, err error) {
 	w, err := newWorld(root)
 	if err != nil {
@@ -286,14 +270,11 @@ func play(root string, sc scenario) (out outcome, err error) {
 	}
 
 	run := w.j.Begin("sdf init")
-	// inflight is what the files looked like when the change that was under
-	// way began. If sdf dies during that change, a file left in that state
-	// is still sdf's doing.
-	inflight := orig
+	beforeLastOp := orig
 	var crashed bool
 	out.renames1, crashed, err = crashable(sc.c1, func() error {
 		for _, i := range sc.ops {
-			if inflight, err = w.snap(); err != nil {
+			if beforeLastOp, err = w.snap(); err != nil {
 				return err
 			}
 			if err := sdfOps[i].do(w, run); err != nil {
@@ -351,7 +332,7 @@ func play(root string, sc scenario) (out outcome, err error) {
 		return out, err
 	}
 	drift := changed != "" && listed[changed] && pre[changed] != orig[changed]
-	if crashed && drift && pre[changed].Exists == inflight[changed].Exists && pre[changed].Body == inflight[changed].Body {
+	if crashed && drift && pre[changed].Exists == beforeLastOp[changed].Exists && pre[changed].Body == beforeLastOp[changed].Body {
 		drift = false
 	}
 	mine := ""
@@ -528,11 +509,6 @@ func crashes(renames int) []crashAt {
 	return out
 }
 
-// TestJournalInvariants plays every scenario in scope: each ordered choice
-// of up to journalDepth distinct sdf changes in one command, the command
-// dying before or after any file replacement, one user action, a rollback
-// with and without --force, and that rollback dying before or after any
-// file replacement, followed by the documented recovery.
 func TestJournalInvariants(t *testing.T) {
 	depth := 2
 	if d, err := strconv.Atoi(os.Getenv("SDF_VERIFY_JOURNAL_DEPTH")); err == nil && d >= 1 && d <= len(sdfOps) {
@@ -581,12 +557,6 @@ func TestJournalInvariants(t *testing.T) {
 	t.Logf("%d scenarios, depth %d", played, depth)
 }
 
-// TestJournalInvariantsTwoCommands interleaves the writes of two sdf
-// commands that start in the same second, in every order, and closes them in
-// both orders. Each command must keep its own set with its own copies, and
-// rolling both back in either order must restore every file. A directory
-// both wrote into goes when the command that created it is rolled back last;
-// in the other order it stays, empty.
 func TestJournalInvariantsTwoCommands(t *testing.T) {
 	backup.UseClock(t, time.Date(2026, 12, 12, 3, 0, 0, 0, time.UTC))
 	backup.SkipSync(t)

@@ -80,7 +80,7 @@ sdf overwrites a; sdf writes a again [sdf dies before file replacement 2]; the u
 
 Replay the steps by hand against the code. If every step can happen to a real user, the code is wrong. Report it with the steps and the harm, and do not weaken the promise. If a step cannot happen, the check is wrong. Fix the check and say what was wrong.
 
-That example is a real finding from the first run of this check. A second write to the same file replaced the recorded after-state before the write landed, so a death in between left bytes that matched neither state and rollback called it drift. `fileEntry.Was` fixed it.
+That example is a real finding from the first run of this check. A second write to the same file replaced the recorded after-state before the write landed, so a death in between left bytes that matched neither state and rollback called it drift. `fileEntry.PrevAfter` fixed it.
 
 ## Change the code on purpose
 
