@@ -571,3 +571,111 @@ func TestRollbackRefusesADirectoryPutInPlaceOfAFile(t *testing.T) {
 		t.Fatalf("set is %s, want complete", s.State)
 	}
 }
+
+func TestRollbackRestoresAFileUnderAPathThatIsNotUTF8(t *testing.T) {
+	j, home := newJournal(t)
+	dir := filepath.Join(home, "caf\xe9")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Skipf("this filesystem refuses a name that is not UTF-8: %v", err)
+	}
+	cfg, made := filepath.Join(dir, "settings\xff.json"), filepath.Join(dir, "new\xfe", "hook.js")
+	writeFile(t, cfg, "orig\n", 0o640)
+	run := j.Begin("write")
+	write(t, run, cfg, "sdf\n")
+	write(t, run, made, "hook\n")
+	id := closeRun(t, run)
+
+	if _, err := j.Rollback(id, backup.RollbackOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	wantBody(t, cfg, "orig\n")
+	wantMode(t, cfg, 0o640)
+	wantGone(t, filepath.Dir(made))
+	entries, err := os.ReadDir(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("the rollback left %d entries in the home, want the directory and .sdf", len(entries))
+	}
+}
+
+func TestRelativeLinkUnderASymlinkedDirectoryLeadsWhereTheKernelGoes(t *testing.T) {
+	skipWithoutSymlinks(t)
+	j, root := newJournal(t)
+	real := filepath.Join(root, "vol", "users", "cfg", "gitconfig")
+	writeFile(t, real, "orig\n", 0o644)
+	if err := os.MkdirAll(filepath.Join(root, "vol", "users", "me"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(root, "home")
+	symlink(t, filepath.Join(root, "vol", "users", "me"), home)
+	link := filepath.Join(home, ".gitconfig")
+	symlink(t, filepath.Join("..", "cfg", "gitconfig"), link)
+
+	target, err := backup.ResolveTarget(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := filepath.EvalSymlinks(target); err != nil || got != want {
+		t.Fatalf("ResolveTarget(%s) = %s (%v), the kernel goes to %s", link, target, err, want)
+	}
+
+	run := j.Begin("git config")
+	err = run.External([]string{link}, func() error {
+		return os.WriteFile(link, []byte("git\n"), 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := closeRun(t, run)
+	wantBody(t, real, "git\n")
+	if _, err := j.Rollback(id, backup.RollbackOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	wantBody(t, real, "orig\n")
+}
+
+func TestRelativeLinkInAPlainDirectoryKeepsThePathAsSpelled(t *testing.T) {
+	skipWithoutSymlinks(t)
+	_, home := newJournal(t)
+	link := filepath.Join(home, ".gitconfig")
+	symlink(t, filepath.Join("dotfiles", "gitconfig"), link)
+
+	target, err := backup.ResolveTarget(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(home, "dotfiles", "gitconfig"); target != want {
+		t.Fatalf("ResolveTarget(%s) = %s, want %s", link, target, want)
+	}
+}
+
+func TestASetThatNamesACopyOutsideItselfIsRefused(t *testing.T) {
+	j, home := newJournal(t)
+	cfg, outside := filepath.Join(home, "a.conf"), filepath.Join(home, "outside.txt")
+	writeFile(t, cfg, "orig\n", 0o644)
+	writeFile(t, outside, "not a backup\n", 0o644)
+	run := j.Begin("write")
+	write(t, run, cfg, "sdf\n")
+	id := closeRun(t, run)
+
+	manifest := filepath.Join(j.Dir(), string(id), "set.json")
+	body := strings.Replace(readFile(t, manifest), `"copy": "files/0001-a.conf"`, `"copy": "files/../../../../outside.txt"`, 1)
+	if !strings.Contains(body, "outside.txt") {
+		t.Fatalf("set.json has no copy field to change:\n%s", body)
+	}
+	if err := os.WriteFile(manifest, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := j.Rollback(id, backup.RollbackOptions{Force: true})
+	if err == nil || !strings.Contains(err.Error(), "outside the set") {
+		t.Fatalf("Rollback = %v, want a refusal that names the copy", err)
+	}
+	wantBody(t, cfg, "sdf\n")
+}

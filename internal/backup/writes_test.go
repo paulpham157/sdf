@@ -17,13 +17,15 @@ import (
 )
 
 var writeFuncs = map[string][]string{
-	"os":                    {"WriteFile", "Create", "CreateTemp", "OpenFile", "Rename", "Remove", "RemoveAll", "Link", "Symlink", "Truncate", "Chmod", "Chown", "Mkdir", "MkdirAll", "MkdirTemp", "CopyFS", "OpenRoot"},
+	"os":                    {"WriteFile", "Create", "CreateTemp", "OpenFile", "Rename", "Remove", "RemoveAll", "Link", "Symlink", "Truncate", "Chmod", "Chown", "Mkdir", "MkdirAll", "MkdirTemp", "CopyFS", "OpenRoot", "Lchown"},
 	"io/ioutil":             {"WriteFile", "TempFile", "TempDir"},
 	"syscall":               rawWriteFuncs,
 	"golang.org/x/sys/unix": rawWriteFuncs,
 }
 
-var rawWriteFuncs = []string{"Open", "Openat", "Creat", "Rename", "Renameat", "Unlink", "Unlinkat", "Rmdir", "Mkdir", "Mkdirat", "Truncate", "Ftruncate", "Chmod", "Fchmod", "Fchmodat", "Chown", "Link", "Symlink"}
+var rawWriteFuncs = []string{"Open", "Openat", "Creat", "Rename", "Renameat", "Unlink", "Unlinkat", "Rmdir", "Mkdir", "Mkdirat", "Truncate", "Ftruncate", "Chmod", "Fchmod", "Fchmodat", "Chown", "Lchown", "Fchown", "Link", "Symlink"}
+
+var gitConfigScopes = []string{"--global", "--system", "--file", "-f"}
 
 var gitConfigReads = []string{"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--get-color", "--get-colorbool", "--list", "-l"}
 
@@ -220,8 +222,8 @@ func scanWrites(rel string, src []byte) ([]writeSite, error) {
 		var visit func(ast.Node) bool
 		visit = func(n ast.Node) bool {
 			if call, ok := n.(*ast.CallExpr); ok {
-				if isExecCall(call, imports) && isGlobalGitConfigWrite(call) {
-					sites = append(sites, writeSite{site: site, what: "git config --global", pos: position(fset, call.Pos())})
+				if scope := sharedGitConfigWrite(call); scope != "" && isExecCall(call, imports) {
+					sites = append(sites, writeSite{site: site, what: "git config " + scope, pos: position(fset, call.Pos())})
 				}
 				if backedUp := backedUpArgs(call, wrappers); backedUp != nil {
 					ast.Inspect(call.Fun, visit)
@@ -361,7 +363,7 @@ func isExecCall(call *ast.CallExpr, imports map[string]string) bool {
 	return ok && imports[pkg.Name] == "os/exec" && (sel.Sel.Name == "Command" || sel.Sel.Name == "CommandContext")
 }
 
-func isGlobalGitConfigWrite(call *ast.CallExpr) bool {
+func sharedGitConfigWrite(call *ast.CallExpr) (scope string) {
 	var lits []string
 	for _, arg := range call.Args {
 		ast.Inspect(arg, func(n ast.Node) bool {
@@ -373,16 +375,18 @@ func isGlobalGitConfigWrite(call *ast.CallExpr) bool {
 			return true
 		})
 	}
-	next := 0
+	config := false
 	for _, s := range lits {
-		if next < 2 && s == []string{"config", "--global"}[next] {
-			next++
-		}
-		if slices.Contains(gitConfigReads, s) {
-			return false
+		switch {
+		case slices.Contains(gitConfigReads, s):
+			return ""
+		case s == "config":
+			config = true
+		case config && scope == "" && slices.Contains(gitConfigScopes, s):
+			scope = s
 		}
 	}
-	return next == 2
+	return scope
 }
 
 func position(fset *token.FileSet, pos token.Pos) string {
@@ -485,6 +489,8 @@ func get() ([]byte, error) { return exec.Command("git", "config", "--global", "-
 
 func local() error { return exec.Command("git", "config", "core.hooksPath", "h").Run() }
 
+func other() error { return exec.Command("git", "config", "--file", "/h/.gitconfig", "user.name", "n").Run() }
+
 func wrapped(run *backup.Run) error {
 	return run.External([]string{"/h/.gitconfig"}, func() error {
 		return exec.Command("git", "config", "--global", "init.templateDir", "d").Run()
@@ -518,7 +524,8 @@ func notBackedUp() error {
 		"p/dot.go:3 p/dot.go dot import of os",
 		"p/git.go:9 p/git.go:set git config --global",
 		"p/git.go:11 p/git.go:unset git config --global",
-		"p/git.go:35 p/git.go:notBackedUp git config --global",
+		"p/git.go:17 p/git.go:other git config --file",
+		"p/git.go:37 p/git.go:notBackedUp git config --global",
 		"p/value.go:5 p/value.go:move os.Rename",
 	}
 	if !slices.Equal(got, want) {
@@ -556,6 +563,8 @@ func tree() error { return os.CopyFS("d", os.DirFS("s")) }
 
 func root() (*os.Root, error) { return os.OpenRoot("d") }
 
+func owner() error { return os.Lchown("f", 0, 0) }
+
 func pid() int { return syscall.Getpid() }
 `,
 	})
@@ -568,6 +577,7 @@ func pid() int { return syscall.Getpid() }
 		"p/raw.go:open golang.org/x/sys/unix.Open",
 		"p/raw.go:tree os.CopyFS",
 		"p/raw.go:root os.OpenRoot",
+		"p/raw.go:owner os.Lchown",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("scan found\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

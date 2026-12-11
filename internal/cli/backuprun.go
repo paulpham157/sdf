@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"net/url"
 	"strings"
 
 	"github.com/paulpham157/sdf/internal/backup"
@@ -56,7 +57,33 @@ func redactedCommand(args []string) string {
 		if name != arg && !strings.Contains(name, "=") && isSecretFlagName(name) {
 			redactNext = true
 		}
-		out = append(out, redactSecretFlag(arg))
+		out = append(out, redactURLSecrets(redactSecretFlag(arg)))
 	}
 	return strings.Join(out, " ")
+}
+
+func redactURLSecrets(arg string) string {
+	flag, value := "", arg
+	if eq := strings.Index(arg, "="); eq >= 0 && strings.HasPrefix(arg, "-") {
+		flag, value = arg[:eq+1], arg[eq+1:]
+	}
+	if !strings.Contains(value, "://") {
+		return arg
+	}
+	u, err := url.Parse(value)
+	if err != nil {
+		return flag + redactedValue
+	}
+	if u.User == nil && u.RawQuery == "" {
+		return arg
+	}
+	out := u.Scheme + "://"
+	if u.User != nil {
+		out += redactedValue + "@"
+	}
+	out += u.Host + u.EscapedPath()
+	if u.RawQuery != "" {
+		out += "?" + redactedValue
+	}
+	return flag + out
 }

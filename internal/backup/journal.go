@@ -4,6 +4,7 @@
 package backup
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -180,7 +182,51 @@ func (j Journal) read(id SetID) (manifest, error) {
 	if m.ID != string(id) {
 		return manifest{}, fmt.Errorf("backup set %s: %s names set %q", id, manifestName, m.ID)
 	}
-	return m, nil
+	for _, e := range m.Files {
+		if e.Copy != "" && (!strings.HasPrefix(e.Copy, filesDir+"/") || !filepath.IsLocal(filepath.FromSlash(e.Copy))) {
+			return manifest{}, fmt.Errorf("backup set %s: %s names a copy outside the set (%q)", id, manifestName, e.Copy)
+		}
+	}
+	return m.withPaths(fromWirePath), nil
+}
+
+// A path is bytes and JSON is UTF-8. A path that is not valid UTF-8 is
+// stored as base64 behind a NUL, which no path can hold.
+const rawPathPrefix = "\x00base64:"
+
+func wirePath(path string) string {
+	if utf8.ValidString(path) {
+		return path
+	}
+	return rawPathPrefix + base64.StdEncoding.EncodeToString([]byte(path))
+}
+
+func fromWirePath(wire string) string {
+	encoded, ok := strings.CutPrefix(wire, rawPathPrefix)
+	if !ok {
+		return wire
+	}
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return wire
+	}
+	return string(raw)
+}
+
+func (m manifest) withPaths(convert func(string) string) manifest {
+	m.Dirs = slices.Clone(m.Dirs)
+	for i := range m.Dirs {
+		m.Dirs[i] = convert(m.Dirs[i])
+	}
+	m.RemovedDirs = slices.Clone(m.RemovedDirs)
+	for i := range m.RemovedDirs {
+		m.RemovedDirs[i].Path = convert(m.RemovedDirs[i].Path)
+	}
+	m.Files = slices.Clone(m.Files)
+	for i := range m.Files {
+		m.Files[i].Path, m.Files[i].Target = convert(m.Files[i].Path), convert(m.Files[i].Target)
+	}
+	return m
 }
 
 func (j Journal) marker(id SetID) (SetID, bool) {

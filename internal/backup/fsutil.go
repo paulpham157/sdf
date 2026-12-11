@@ -24,7 +24,9 @@ func digest(body []byte) string {
 
 // ResolveTarget follows path's symlinks by hand, so a link to a file that
 // does not exist yet (a stow-style dotfile) resolves to the file to create.
-// A relative link is read relative to the link's directory.
+// A relative link is read relative to the link's directory, as the kernel
+// sees that directory: under a symlinked directory, ".." in the link leaves
+// the real directory, not the link to it.
 func ResolveTarget(path string) (string, error) {
 	current := path
 	for range 40 {
@@ -43,11 +45,30 @@ func ResolveTarget(path string) (string, error) {
 			return "", err
 		}
 		if !filepath.IsAbs(link) {
-			link = filepath.Join(filepath.Dir(current), link)
+			dir := filepath.Dir(current)
+			spelled, real := filepath.Join(dir, link), filepath.Join(realDir(dir), link)
+			link = spelled
+			if realDir(filepath.Dir(spelled)) != realDir(filepath.Dir(real)) {
+				link = real
+			}
 		}
 		current = link
 	}
 	return "", fmt.Errorf("%s is a symlink loop (or a chain of more than 40 links); fix or remove the link and rerun; it was not changed", path)
+}
+
+func realDir(dir string) string {
+	missing := ""
+	for {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(real, missing)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return filepath.Join(dir, missing)
+		}
+		dir, missing = parent, filepath.Join(filepath.Base(dir), missing)
+	}
 }
 
 func stateOf(target string) (fileState, []byte, error) {

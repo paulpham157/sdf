@@ -753,7 +753,8 @@ finished, and you can still roll it back. `--json` prints the same list:
 `action` is `created`, `overwrote`, or `removed`. `backup` is empty for a
 file the command created. `rollback_of` is the id of the set a rollback
 undid, and `null` otherwise. The stored command line replaces the value of
-`--otlp-token` with `[redacted]`.
+`--otlp-token` with `[redacted]`, and does the same to the user name,
+password, and query string of a URL.
 
 `sdf rollback <id>` puts back every file of the set, or none. A file the
 command created is removed. A file it overwrote or removed gets its old
@@ -802,6 +803,13 @@ Limits:
   keeps the old bytes, and a rollback does not join the two again.
 - A command that is killed during a write can leave a
   `.<name>.sdf-tmp-<random>` file beside the target. Delete it.
+- A command that is killed while `git config --global` runs leaves a set
+  that does not know whether git changed the file. Its rollback refuses
+  that file until you pass `--force`.
+- A path whose bytes are not valid UTF-8 is rolled back with its real
+  bytes. `sdf rollback --json` prints it with replacement characters.
+- sdf trusts `~/.sdf/backups`. Whoever can write there can choose what a
+  rollback puts into your files.
 
 An sdf older than this one wrote a `.sdf-bak` copy beside each file, and
 `~/.sdf/init-created.json`. sdf no longer writes either. It leaves the ones

@@ -450,7 +450,7 @@ func (r *Run) entry(path, target string, before fileState, body []byte) (int, st
 	r.ops++
 	if before.Exists {
 		r.copies++
-		e.Copy = fmt.Sprintf("%s/%04d-%s", filesDir, r.copies, filepath.Base(target))
+		e.Copy = fmt.Sprintf("%s/%04d-%s", filesDir, r.copies, strings.ToValidUTF8(filepath.Base(target), "_"))
 		if err := writePrivate(r.copyPath(e.Copy), body); err != nil {
 			return -1, "", err
 		}
@@ -515,7 +515,7 @@ func (r *Run) open() error {
 }
 
 func (r *Run) persist() error {
-	body, err := json.MarshalIndent(r.m, "", "  ")
+	body, err := json.MarshalIndent(r.m.withPaths(wirePath), "", "  ")
 	if err != nil {
 		return err
 	}

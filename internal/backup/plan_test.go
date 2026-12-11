@@ -1,8 +1,10 @@
 package backup
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestRollbackPlan(t *testing.T) {
@@ -71,5 +73,41 @@ func TestRollbackPlanStopsOnUnreadableFile(t *testing.T) {
 	_, err := planRollback(m, func(string) (observed, error) { return observed{}, boom })
 	if !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want %v", err, boom)
+	}
+}
+
+func TestSetJSONPathsKeepBytesThatAreNotUTF8(t *testing.T) {
+	for _, path := range []string{"/home/me/.grok/config.toml", "/home/caf\xe9/.pi/settings.json", "/h/\xff\xfe", ""} {
+		wire := wirePath(path)
+		if !utf8.ValidString(wire) {
+			t.Fatalf("wirePath(%q) = %q, which JSON cannot hold", path, wire)
+		}
+		if got := fromWirePath(wire); got != path {
+			t.Fatalf("fromWirePath(wirePath(%q)) = %q", path, got)
+		}
+	}
+	if got := wirePath("/home/me/.gitconfig"); got != "/home/me/.gitconfig" {
+		t.Fatalf("a UTF-8 path is stored as %q", got)
+	}
+
+	m := manifest{
+		Dirs:        []string{"/h/\xe9"},
+		RemovedDirs: []removedDir{{Path: "/h/\xe9/old", Mode: 0o755}},
+		Files:       []fileEntry{{Path: "/h/\xe9/link", Target: "/h/\xe9/file"}},
+	}
+	body, err := json.Marshal(m.withPaths(wirePath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var read manifest
+	if err := json.Unmarshal(body, &read); err != nil {
+		t.Fatal(err)
+	}
+	read = read.withPaths(fromWirePath)
+	if read.Dirs[0] != m.Dirs[0] || read.RemovedDirs[0] != m.RemovedDirs[0] || read.Files[0].Path != m.Files[0].Path || read.Files[0].Target != m.Files[0].Target {
+		t.Fatalf("set.json gave back %+v, want %+v", read, m)
+	}
+	if m.Dirs[0] != "/h/\xe9" {
+		t.Fatal("withPaths changed the manifest it was called on")
 	}
 }
