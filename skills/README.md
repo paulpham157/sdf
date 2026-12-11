@@ -1,12 +1,12 @@
 # Skills
 
-Agent skills that ship with sdf. They are not loaded from this folder automatically; copy or symlink a skill into the location your coding agent reads.
+Agent skills that ship with sdf. They are not loaded from this folder. `sdf init <agent> --write` copies `sdf-decisions`, including `scripts/`, into that agent's personal skill directory. An existing destination is kept. Without `--write`, init prints the path and creates nothing.
 
 ## sdf-decisions
 
 Instructs an agent to write important choices down with `sdf decision add` and `sdf decision link`. That includes an approval, a rejection, a choice between options, a constraint, and a technical choice the agent settles. Each record names who decided, what was decided, the alternatives, a reason only when one was given, and is linked to the session when the store already has it. `decided_by` is the GitHub login of the team member responsible. Pass that login, or omit `--decided-by` to auto-resolve. A settled decision stored with the login is a locked brief constraint, the same as legacy `user`, unless the login was taken from the OS username. That OS name does not lock. The exact word `agent` is not. Existing login rows with no recorded source lock on upgrade. sdf does not distinguish that person from their agent. An optional `category` displays as `implementation` when unset. See [Decision categories](../docs/design/decision-category.md). At session start, the skill requires [`scripts/brief`](sdf-decisions/scripts/brief) (or `sdf decision brief`). Before a push, merge, release, deploy, or architecture change, the skill requires [`scripts/check`](sdf-decisions/scripts/check) (or `sdf decision check <action>`), and the agent stops to ask the user when that command exits non-zero.
 
-The skill lives at [`sdf-decisions/SKILL.md`](sdf-decisions/SKILL.md), with helpers in [`sdf-decisions/scripts/`](sdf-decisions/scripts/). A `cp -R skills/sdf-decisions …` or symlink of the whole skill folder takes the scripts with it. The commands and fields it uses are those of the `sdf` CLI; see [docs/outcomes.md](../docs/outcomes.md).
+The skill lives at [`sdf-decisions/SKILL.md`](sdf-decisions/SKILL.md), with helpers in [`sdf-decisions/scripts/`](sdf-decisions/scripts/). `sdf init <agent> --write` copies that whole folder. A `cp -R skills/sdf-decisions …` of the whole skill folder also takes the scripts with it. The commands and fields it uses are those of the `sdf` CLI; see [docs/outcomes.md](../docs/outcomes.md).
 
 ### Claude Code
 
@@ -17,12 +17,10 @@ Confirmed from the [Claude Code skills docs](https://code.claude.com/docs/en/ski
 | Personal (all projects on this machine) | `~/.claude/skills/sdf-decisions/SKILL.md` |
 | Project (this repository) | `.claude/skills/sdf-decisions/SKILL.md` |
 
-```bash
-# Personal
-mkdir -p ~/.claude/skills
-cp -R skills/sdf-decisions ~/.claude/skills/
+`sdf init claude-code --write` copies the skill to `~/.claude/skills/sdf-decisions`. If that directory already exists, init prints `kept` and leaves it unchanged.
 
-# Project (run from the repository root)
+```bash
+# Project (run from the repository root). init does not write this path.
 mkdir -p .claude/skills
 cp -R skills/sdf-decisions .claude/skills/
 ```
@@ -38,12 +36,10 @@ Confirmed from the current [Codex / ChatGPT skills docs](https://developers.open
 | Personal | `~/.agents/skills/sdf-decisions/SKILL.md` |
 | Project | `.agents/skills/sdf-decisions/SKILL.md` |
 
-```bash
-# Personal
-mkdir -p ~/.agents/skills
-cp -R skills/sdf-decisions ~/.agents/skills/
+`sdf init codex --write` copies the skill to `~/.agents/skills/sdf-decisions`. It does not use `~/.codex/skills`. If that directory already exists, init prints `kept` and leaves it unchanged.
 
-# Project (run from the repository root)
+```bash
+# Project (run from the repository root). init does not write this path.
 mkdir -p .agents/skills
 cp -R skills/sdf-decisions .agents/skills/
 ```
@@ -59,18 +55,24 @@ Confirmed from the [Qwen Code Agent Skills docs](https://qwenlm.github.io/qwen-c
 | Personal | `~/.qwen/skills/sdf-decisions/SKILL.md` (also `~/.agents/skills/`) |
 | Project | `.qwen/skills/sdf-decisions/SKILL.md` (also `.agents/skills/`) |
 
-```bash
-# Personal
-mkdir -p ~/.qwen/skills
-cp -R skills/sdf-decisions ~/.qwen/skills/
+`sdf init qwen --write` copies the skill to `~/.qwen/skills/sdf-decisions`. It does not use `$QWEN_HOME/skills`. If that directory already exists, init prints `kept` and leaves it unchanged.
 
-# Project (run from the repository root)
+```bash
+# Project (run from the repository root). init does not write this path.
 mkdir -p .qwen/skills
 cp -R skills/sdf-decisions .qwen/skills/
 ```
 
 You can also paste the same instructions into `QWEN.md` or `AGENTS.md` if you want them loaded as standing context instead of as a skill.
 
+### Grok Build
+
+`sdf init grok --write` copies the skill to `~/.grok/skills/sdf-decisions`, or to `$GROK_HOME/skills/sdf-decisions` when `GROK_HOME` is set. That is the same home `sdf init grok` already uses for `config.toml`. If that directory already exists, init prints `kept` and leaves it unchanged. Init does not write a project skill directory.
+
+### Pi
+
+`sdf init pi --write` copies the skill to `~/.pi/agent/skills/sdf-decisions`. If that directory already exists, init prints `kept` and leaves it unchanged. Init does not write a project skill directory.
+
 ### After installing
 
-`sdf` must be on `PATH`, and the agent should run the commands against the same store `sdf serve` is using (default `sdf-telemetry.sqlite` in the current directory, or `--db PATH`). The SessionStart hook installed by `sdf init --write` stays an inline `sdf decision brief` command; it does not call these skill scripts, so init still works when the skill folder is not installed.
+`sdf` must be on `PATH`, and the agent should run the commands against the same store `sdf serve` is using (default `sdf-telemetry.sqlite` in the current directory, or `--db PATH`). The SessionStart hook installed by `sdf init --write` for Claude Code and Codex stays an inline `sdf decision brief` command. It does not call these skill scripts. Grok Build gets a PreToolUse hook that sets `hookSpecificOutput.additionalContext` to that stdout after the first tool call finishes. The hook reads the session directory on the event. A denied or rejected call tries again, and resume or compact deliver the brief again. A Grok session that never calls a tool does not see the brief. Pi does not get a brief hook. For Pi, and for a Grok session with no tool call, the path to the brief is this skill, or running `sdf decision brief`.

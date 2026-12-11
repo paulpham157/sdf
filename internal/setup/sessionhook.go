@@ -267,7 +267,10 @@ func insertGuard(command, guard string) string {
 // 2.0.20 on 2026-12-11 showed that SessionStart systemMessage and plain
 // stdout never reach the model, and that PreToolUse
 // hookSpecificOutput.additionalContext does, beside the tool result, on the
-// first tool call. A session that never calls a tool does not see the brief.
+// first tool call. A root systemMessage is shown to the user, not placed
+// in the model prompt. additionalContext sits in a reminder cut at 10,000
+// characters. The default brief is at most 2048 bytes. A session that never
+// calls a tool does not see the brief.
 // PostToolUse writes the done marker after that tool finishes. A second
 // SessionStart command clears the marker when source is load (resume).
 // PostCompact clears it after compact. The SessionStart key stays one entry
