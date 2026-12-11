@@ -12,7 +12,7 @@ What each tool exports:
 | Claude Code | Beta spans when `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1` and `OTEL_TRACES_EXPORTER=otlp` | Event catalog when `OTEL_LOGS_EXPORTER=otlp` | Counters, including tokens and cost, with `session.id` by default, when `OTEL_METRICS_EXPORTER=otlp` | Nothing is exported until `CLAUDE_CODE_ENABLE_TELEMETRY=1`. Traces also need both trace flags. HTTP is port 4318. gRPC is port 4317. |
 | Codex CLI | Process spans when `otel.trace_exporter` is an OTLP/HTTP URL | Session record (`codex.sse_event`, `codex.tool_result`, and the other `codex.*` events) | Large catalog. Turn metrics carry `conversation.id` only when every tag is valid | Does not read `OTEL_*`. `metrics_exporter` defaults to `statsig`. A model id containing `:` drops the turn metrics. |
 | Qwen Code (`@qwen-code/qwen-code`) | Built in. `qwen-code.interaction`, `qwen-code.llm_request`, `qwen-code.tool` (with `blocked_on_user` and `execution` children), `qwen-code.subagent`, and `qwen-code.hook` spans with `session.id` and `gen_ai.*` | `qwen-code.*` events (`api_response`, `tool_call`, `user_prompt`, ...) with `session.id`. Prompts and request/response text when `logPrompts` is on, which is the default. Every `tool_call` carries the full tool arguments and error text whatever `logPrompts` says. sdf stores none of that text unless `sdf serve --store-content` | `qwen-code.*` cumulative counters, including `qwen-code.token.usage`. No session id unless `telemetry.metrics.includeSessionId` | Off until `telemetry.enabled`. Default protocol is gRPC on port 4317. No cost metric. `sdf init qwen` sets `logPrompts: false`. Mapping is from the docs and source (v0.28.4), not a live capture. |
-| Grok Build (`grok`) | The external stream has no traces. Internal spans are a separate pipeline, mapped from a signed-in 1.0.92 run (`agent.prompt`, `tool.execution`, ...), when `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` points here and `GROK_INTERNAL_OTLP_HEADERS` replaces the xAI token. One custom-model run with no xAI login sent no traces. Also checked with 2.0.13 (Cursor login): no internal spans arrived | `grok_code.*` events (`user_prompt`, `api_request`, `tool_result`, `session_end`, ...) with `session.id`, when `GROK_EXTERNAL_OTEL=1` and `OTEL_LOGS_EXPORTER=otlp`. Prompt text and tool bodies are off by default | `grok_code.*` delta counters, including `grok_code.token.usage` and `grok_code.cost.usage` (USD), with `session.id` by default. Startup metrics have none. A 2.0.13 Cursor login had no `grok_code.cost.usage` or `cost_usd_micros`, so sdf computes cost | Off until `GROK_EXTERNAL_OTEL=1` and an exporter are both set. HTTP protobuf uses port 4318; gRPC uses port 4317. No working directory on the events; the session hook from `sdf init grok --write` supplies it, and `--repo` is the fallback. A literal space in the token header always works; 1.0.92 was also seen live to accept `%20`. Mapped from a live 1.0.92 session; `sdf init grok --write`, its session hook (with the working directory), and the git-hook session id were also checked live with 1.0.92. Also checked with 2.0.13 (Cursor login). |
+| Grok Build (`grok`) | The external stream has no traces. Internal spans are a separate pipeline, mapped from a signed-in 1.0.92 run (`agent.prompt`, `tool.execution`, ...), when `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` points here and `GROK_INTERNAL_OTLP_HEADERS` replaces the xAI token. One custom-model run with no xAI login sent no traces. Also checked with 2.0.13 (Cursor login): no internal spans arrived. Also checked with 2.0.19 (Cursor login, public grok 1.0.110, 2026-12-11): logs and metrics still arrived, and internal spans stayed local under privacy mode 0 even when `GROK_INTERNAL_OTLP_*` was set. The session hook cannot stand in for that span tree. Do not enable trace upload (`[telemetry] trace_upload` / `GROK_TELEMETRY_TRACE_UPLOAD`). That switch is product upload, not local OTLP | `grok_code.*` events (`user_prompt`, `api_request`, `tool_result`, `session_end`, ...) with `session.id`, when `GROK_EXTERNAL_OTEL=1` and `OTEL_LOGS_EXPORTER=otlp`. Prompt text and tool bodies are off by default | `grok_code.*` delta counters, including `grok_code.token.usage` and `grok_code.cost.usage` (USD), with `session.id` by default. Startup metrics have none. A 2.0.13 Cursor login had no `grok_code.cost.usage` or `cost_usd_micros`, so sdf computes cost | Off until `GROK_EXTERNAL_OTEL=1` and an exporter are both set. HTTP protobuf uses port 4318; gRPC uses port 4317. No working directory on the events; the session hook from `sdf init grok --write` supplies it, and `--repo` is the fallback. A literal space in the token header always works; 1.0.92 was also seen live to accept `%20`. Mapped from a live 1.0.92 session; `sdf init grok --write`, its session hook (with the working directory), and the git-hook session id were also checked live with 1.0.92. Also checked with 2.0.13 (Cursor login). |
 | Pi (`@earendil-works/pi-coding-agent`) plus `pi-otel` | Extension spans (`invoke_agent`, `pi.turn`, `chat`, `execute_tool`) with `session.id` | `pi.session.start` and `pi.session.end` only, and only with `PI_OTEL_LOGS=1`. The id is `pi.session.id` | Counters and one duration histogram, only with `PI_OTEL_METRICS=1`. No session id | Not built in. Metrics and logs default off. Default protocol is gRPC on port 4317, which this receiver accepts. |
 
 The sections below cover settings, signal catalogs, and how to point each tool at the receiver.
@@ -962,13 +962,31 @@ prints that internal spans send `x-userid`, `x-teamid`, and
   without `GROK_TELEMETRY_ENABLED=true`. Turning Grok telemetry on also sends
   Grok's own analytics to xAI. `OTEL_TRACES_EXPORTER=none` turns these spans
   off ([endpoints.rs L212-L219](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-config/src/endpoints.rs#L212-L219)).
-  A Cursor login with 2.0.13 sent no internal spans; they may need an xAI
-  login with trace upload (`[telemetry] trace_upload` /
-  `GROK_TELEMETRY_TRACE_UPLOAD`).
+  A Cursor login with 2.0.13 sent no internal spans. Checked again on
+  2026-12-11 with Grok Build 2.0.19 (public grok 1.0.110), a Cursor login,
+  no `--oauth`, and trace upload off. `grok-cli` logs and metrics still
+  reached sdf. Internal spans did not. Grok's log said traces stay local
+  under privacy mode 0. The same run set
+  `GROK_TELEMETRY_ENABLED=session_metrics`,
+  `GROK_INTERNAL_OTLP_TRACES_ENDPOINT`, and `GROK_INTERNAL_OTLP_HEADERS`
+  (replacing the xAI bearer) together. xAI rejected the stand-in deployment
+  key, and there was still no `POST /v1/traces`. Those settings did not open
+  the privacy mode 0 gate. Public grok 1.0.106, without a Cursor login, did
+  send spans when the internal OTLP variables were set. The same settings do
+  not open that gate on unified 2.0.19. `sdf init grok` only prints the two
+  `GROK_INTERNAL_OTLP_*` lines and does not write them into a file. Setting
+  them does not open privacy mode 0. Do not enable trace upload
+  (`[telemetry] trace_upload` / `GROK_TELEMETRY_TRACE_UPLOAD`). That switch
+  sends product upload to xAI. It is not the local OTLP switch. The session
+  hook attaches only `SessionStart`, `SessionEnd`, and `Stop`. It has no
+  parent span id, no model, no token counts, and no ttft, so it cannot stand
+  in for this span tree. The external stream already has
+  `grok_code.tool_result`, `grok_code.token.usage`, and `grok_code.turn.ttft`.
 - This schema is internal to Grok and undocumented. The names below are what
   1.0.92 sent; a newer release can change them. 2.0.13 (Cursor login) sent
-  none, so these names were not rechecked. Its binary also contains the span
-  names `grok_code.interaction`, `grok_code.tool`,
+  none, so these names were not rechecked. 2.0.19 under privacy mode 0 also
+  sent no spans, so the names were still not rechecked from a capture. The
+  binary also contains the span names `grok_code.interaction`, `grok_code.tool`,
   `grok_code.tool.blocked_on_user`, and `grok_code.tool.execution` (with the
   attribute names `span.type`, `session.id`, `prompt.id`, and
   `interaction.sequence` on the interaction). sdf accepts both sets and treats the
