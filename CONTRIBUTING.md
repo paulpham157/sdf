@@ -202,8 +202,8 @@ describes the backup journal and `sdf rollback`.
   PID file, temp files) has an entry in `writeAllowlist` with its reason.
   An entry that matches no write also fails the test. The scan reads
   syntax. It finds the `os` and `io/ioutil` write functions, the raw
-  `syscall` and `golang.org/x/sys/unix` ones, and `git config --global`
-  spelled as literal arguments. It does not see a write that a dependency
+  `syscall` and `golang.org/x/sys/unix` ones, and `git config` with
+  `--global`, `--system`, or `--file` spelled as literal arguments. It does not see a write that a dependency
   or another program makes, a method on an `*os.File` that was opened for
   reading, or a write placed inside the function given to `Run.External`.
   Review those by hand.
