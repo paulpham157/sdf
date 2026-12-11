@@ -115,7 +115,10 @@ func Run(req Request) (Result, error) {
 			err = skillErr
 		}
 	}
-	if !undone && err == nil {
+	// Record created files even when a later step failed with text, such as
+	// pi install or the skill copy. Rollback uses this ledger. A run that
+	// undid its own files has nothing to record.
+	if !undone {
 		noteCreatedLedger(req.Home, &res)
 	}
 	return res, err
@@ -134,8 +137,9 @@ const decisionSkill = "sdf-decisions"
 
 // skillDir returns the personal skill directory for agent, or "" when this
 // repo records none. Pi's directory is ~/.pi/agent/skills, the same personal
-// path the recall live adapter writes. Qwen uses ~/.qwen/skills under
-// Request.Home. QWEN_HOME is the settings directory and is not a skill path.
+// path the recall live adapter writes. Qwen reads user skills from
+// Storage.getGlobalQwenDir()/skills (qwen-code v0.28.4, e8424c88), which is
+// $QWEN_HOME/skills when QWEN_HOME is set and ~/.qwen/skills otherwise.
 // Codex uses ~/.agents/skills, not ~/.codex/skills.
 func skillDir(req Request) string {
 	switch req.Agent {
@@ -144,7 +148,7 @@ func skillDir(req Request) string {
 	case "codex":
 		return filepath.Join(req.Home, ".agents", "skills")
 	case "qwen", "qwen-code":
-		return filepath.Join(req.Home, ".qwen", "skills")
+		return filepath.Join(filepath.Dir(qwenUserSettingsPath(req)), "skills")
 	case "pi":
 		return filepath.Join(req.Home, ".pi", "agent", "skills")
 	case "grok":

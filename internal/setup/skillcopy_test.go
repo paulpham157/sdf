@@ -62,9 +62,11 @@ func TestInitWriteCopiesDecisionSkill(t *testing.T) {
 			},
 		},
 		{
-			name:  "qwen-ignores-qwen-home",
+			name:  "qwen-home",
 			agent: "qwen",
-			dest:  func(home string) string { return filepath.Join(home, ".qwen", "skills", decisionSkill) },
+			dest: func(home string) string {
+				return filepath.Join(home, "custom-qwen", "skills", decisionSkill)
+			},
 			prep: func(t *testing.T, home string) {
 				t.Setenv("QWEN_HOME", filepath.Join(home, "custom-qwen"))
 			},
@@ -94,9 +96,9 @@ func TestInitWriteCopiesDecisionSkill(t *testing.T) {
 				t.Fatalf("missing wrote line for %s in\n%s", dest, res.Text)
 			}
 			assertSkillCopy(t, dest)
-			if tc.name == "qwen-ignores-qwen-home" {
-				if _, err := os.Stat(filepath.Join(home, "custom-qwen", "skills")); !os.IsNotExist(err) {
-					t.Fatal("skill copied under QWEN_HOME", err)
+			if tc.name == "qwen-home" {
+				if _, err := os.Stat(filepath.Join(home, ".qwen", "skills")); !os.IsNotExist(err) {
+					t.Fatal("skill copied under ~/.qwen while QWEN_HOME is set", err)
 				}
 			}
 		})
