@@ -138,7 +138,7 @@ copies the whole `skills/sdf-decisions` folder (including `scripts/`) into
 that agent's personal skill directory. An existing destination is kept.
 Without `--write`, init prints the path and creates nothing. The paths are
 `~/.claude/skills` (Claude Code), `~/.agents/skills` (Codex),
-`~/.qwen/skills` or `$QWEN_HOME/skills` (Qwen Code),
+`~/.qwen/skills` (Qwen Code),
 `~/.grok/skills` or `$GROK_HOME/skills` (Grok Build), and
 `~/.pi/agent/skills` (Pi). Details are in
 [skills/README.md](../skills/README.md).
