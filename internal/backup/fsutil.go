@@ -14,6 +14,10 @@ import (
 // fail a write after the backup is taken.
 var RenameFile = os.Rename
 
+// syncFile flushes a file or directory to disk. Tests that play thousands of
+// scenarios replace it, because they check ordering and not durability.
+var syncFile = (*os.File).Sync
+
 var errNotRegular = errors.New("not a regular file")
 
 func digest(body []byte) string {
@@ -180,7 +184,7 @@ func writeAtomic(target string, body []byte, mode fs.FileMode, rename func(strin
 		return fail(err)
 	}
 	keepOwner(tmp, target)
-	if err := tmp.Sync(); err != nil {
+	if err := syncFile(tmp); err != nil {
 		return fail(err)
 	}
 	if err := tmp.Close(); err != nil {
@@ -197,7 +201,7 @@ func writeAtomic(target string, body []byte, mode fs.FileMode, rename func(strin
 
 func syncDir(dir string) {
 	if d, err := os.Open(dir); err == nil {
-		_ = d.Sync()
+		_ = syncFile(d)
 		_ = d.Close()
 	}
 }
@@ -219,7 +223,7 @@ func writePrivate(path string, body []byte) error {
 	if _, err := f.Write(body); err != nil {
 		return fail(err)
 	}
-	if err := f.Sync(); err != nil {
+	if err := syncFile(f); err != nil {
 		return fail(err)
 	}
 	if err := f.Close(); err != nil {
