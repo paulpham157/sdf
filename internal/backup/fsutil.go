@@ -81,8 +81,10 @@ func mkdirPrivate(dir string) error {
 	return os.Chmod(dir, 0o700)
 }
 
+// ensureJournal creates the journal directory. Its parent, ~/.sdf, gets the
+// mode sdf install gives it; only the journal itself is private.
 func ensureJournal(dir string) error {
-	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err
 	}
 	if err := mkdirPrivate(dir); err != nil && !errors.Is(err, fs.ErrExist) {
