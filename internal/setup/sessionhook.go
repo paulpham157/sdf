@@ -252,6 +252,13 @@ func insertGuard(command, guard string) string {
 // Claude's command-hook shape. The process receives GROK_SESSION_ID, and the
 // event JSON uses sessionId rather than session_id. User hooks are trusted;
 // a project .grok/hooks file is not, until the folder is trusted.
+//
+// SessionStart does not deliver a decision brief. Grok drops ordinary
+// stdout there, and a root systemMessage is shown to the user, not placed
+// in the model prompt. PreToolUse is the path that reaches the model:
+// hookSpecificOutput.additionalContext is placed beside the tool result,
+// inside a reminder cut at 10,000 characters. The default brief is at most
+// 2048 bytes. A session that never calls a tool does not see the brief.
 func grokHooks(url string) string {
 	return fmt.Sprintf(`{
   "hooks": {
@@ -263,11 +270,49 @@ func grokHooks(url string) string {
     ],
     "Stop": [
       {"hooks": [{"type": "command", "command": %q, "timeout": %d}]}
+    ],
+    "PreToolUse": [
+      {"hooks": [{"type": "command", "command": %q, "timeout": %d}]}
     ]
   }
 }
-`, grokSessionHookCommand("open", url), grokSessionHookCommand("close", url), stopHookCommand("grok"), stopHookTimeout)
+`, grokSessionHookCommand("open", url), grokSessionHookCommand("close", url), stopHookCommand("grok"), stopHookTimeout, grokDecisionBriefCommand, decisionBriefTimeout)
 }
+
+// grokDecisionBriefCommand prints one JSON object whose additionalContext is
+// the unchanged stdout of `sdf decision brief`, or prints nothing and exits
+// 0. It runs once per GROK_SESSION_ID. The marker is a file under
+// sdf-telemetry.sqlite.grok-brief.d in the working directory, named by that
+// id, created with noclobber so a later PreToolUse in the same session
+// injects nothing. The marker is written only after stdout is captured, so
+// a missing sdf or a non-zero sdf leaves the session unmarked and a later
+// tool call can try again. A different session id still injects. The brief
+// command takes no --db and reads no new environment variable. The store is
+// sdf-telemetry.sqlite in the working directory, the same default as the
+// Claude and Codex hooks.
+//
+// Grok substitutes a plain $VAR at load time and refuses one it cannot
+// resolve unless the command assigns it. Locals are sdf_-prefixed.
+// GROK_SESSION_ID uses ${GROK_SESSION_ID:-}, which Grok leaves for sh.
+// The JSON escape is the same awk as the git hook (sdf_json_escape):
+// backslash, quote, tab, CR, and a newline between lines. Command
+// substitution already strips trailing newlines, and printf adds one back,
+// matching decisionBriefCommand. $(...) would strip that newline again,
+// so the JSON string ends with the two characters \n instead.
+const grokDecisionBriefCommand = `export PATH="${PATH:-}:/usr/bin:/bin"; ` +
+	`sdf_sid=${GROK_SESSION_ID:-}; ` +
+	`case "$sdf_sid" in ""|*[!A-Za-z0-9_-]*) exit 0 ;; esac; ` +
+	`sdf_len=$(printf '%s' "$sdf_sid" | awk '{print length}'); ` +
+	`[ "$sdf_len" -le 256 ] || exit 0; ` +
+	`sdf_mark="sdf-telemetry.sqlite.grok-brief.d/$sdf_sid"; ` +
+	`command -v sdf >/dev/null 2>&1 || exit 0; ` +
+	`sdf_out=$(sdf decision brief </dev/null 2>/dev/null) || exit 0; ` +
+	`[ -n "$sdf_out" ] || exit 0; ` +
+	`mkdir -p sdf-telemetry.sqlite.grok-brief.d 2>/dev/null || exit 0; ` +
+	`( set -C; : > "$sdf_mark" ) 2>/dev/null || exit 0; ` +
+	`sdf_esc=$(printf '%s' "$sdf_out" | awk 'BEGIN{ORS=""} { if (NR>1) printf "\\n"; gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); gsub(/\t/, "\\t"); gsub(/\r/, "\\r"); print }'); ` +
+	`printf '%s\n' "{\"hookSpecificOutput\":{\"additionalContext\":\"${sdf_esc}\\n\"}}"; ` +
+	`exit 0`
 
 // grokSessionHookCommand posts one edge. GROK_SESSION_ID is the id Grok puts
 // in the hook environment (grok-build 2bdd1d6, xai-grok-hooks

@@ -583,6 +583,7 @@ func grok(req Request) (Result, error) {
 	if !req.Write {
 		fmt.Fprintf(&b, "not written (pass --write to append this block to %s; an existing [telemetry] table is left unchanged)\n", path)
 		fmt.Fprintf(&b, "not written (pass --write to install %s)\n", hookPath)
+		b.WriteString(decisionBriefStoreNote())
 		return Result{Text: b.String()}, nil
 	}
 	configStatus, configWrote, err := writeGrokConfig(path, hookPath, block)
@@ -591,7 +592,8 @@ func grok(req Request) (Result, error) {
 	}
 	b.WriteString(configStatus)
 	// writeBytes replaces sdf-session.json, including a file an older sdf
-	// wrote. The new file has one SessionStart, one SessionEnd, and one Stop.
+	// wrote. The new file has one SessionStart, one SessionEnd, one Stop,
+	// and one PreToolUse that injects the decision brief once per session.
 	hookStatus, err := writeBytes(hookPath, []byte(grokHooks(req.Endpoint.base()+"/v1/sessions")), true)
 	if err != nil {
 		// config.toml was written; the hook was not. Run undoes the config
@@ -601,6 +603,7 @@ func grok(req Request) (Result, error) {
 	}
 	b.WriteString(hookStatus)
 	b.WriteString(hookTokenNoteFor(req.Endpoint))
+	b.WriteString(decisionBriefStoreNote())
 	return Result{Text: b.String(), Wrote: configWrote || strings.HasPrefix(hookStatus, "wrote ")}, nil
 }
 

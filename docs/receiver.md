@@ -887,11 +887,17 @@ posts both edges and reads `GROK_SESSION_ID`, then `sessionId`.
 
 For Claude Code and Codex, `--write` also appends a SessionStart hook that
 runs `sdf decision brief` with no flags, a 2 second timeout, and fail-open
-exit. Claude Code and Codex inject the brief from stdout. The hook reads
+exit. Claude Code and Codex inject the brief from stdout. For Grok Build,
+`--write` adds a PreToolUse command in `$GROK_HOME/hooks/sdf-session.json`.
+That command prints one JSON object.
+`hookSpecificOutput.additionalContext` is the unchanged stdout of `sdf decision brief`, once per `GROK_SESSION_ID`.
+Grok places that text beside the tool result. A session that never calls a
+tool does not see the brief. Each hook reads
 `sdf-telemetry.sqlite` in the session
-working directory (there is no environment variable); start the session
+working directory (there is no environment variable, and the command does
+not pass `--db`); start the session
 from the directory that holds the store, or the hook injects nothing.
-Other agents do not get that hook; run the command or use the skill. See
+Pi, Qwen Code, and Cursor do not get that hook; run the command or use the skill. See
 [Decisions at session start](agents.md#decisions-at-session-start).
 
 For Grok Build, `--write` writes `$GROK_HOME/hooks/sdf-session.json` (default
