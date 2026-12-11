@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 )
@@ -67,6 +68,36 @@ func stateOf(target string) (fileState, []byte, error) {
 	return fileState{Exists: true, SHA256: digest(body), Mode: uint32(info.Mode().Perm())}, body, nil
 }
 
+func refuseReadOnly(path, target string, perm fs.FileMode) error {
+	if perm&0o222 == 0 {
+		return fmt.Errorf("%s is read-only (mode %04o); it was not changed", path, perm)
+	}
+	f, err := os.OpenFile(target, os.O_WRONLY, 0)
+	if err != nil {
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			err = pe.Err
+		}
+		return fmt.Errorf("%s is not writable (%v); it was not changed", path, err)
+	}
+	return f.Close()
+}
+
+// probeUmask reads the process umask without changing it: a directory made
+// with mode 0777 inside dir keeps every bit the umask does not clear.
+func probeUmask(dir string) (fs.FileMode, error) {
+	probe := filepath.Join(dir, fmt.Sprintf(".umask-%d-%d", os.Getpid(), rand.Uint64()))
+	if err := os.Mkdir(probe, 0o777); err != nil {
+		return 0, err
+	}
+	info, err := os.Lstat(probe)
+	_ = os.Remove(probe)
+	if err != nil {
+		return 0, err
+	}
+	return 0o777 &^ info.Mode().Perm(), nil
+}
+
 // os.Mkdir applies the umask, so Chmod pins 0700.
 func mkdirPrivate(dir string) error {
 	if err := os.Mkdir(dir, 0o700); err != nil {
@@ -120,10 +151,10 @@ func makeDirs(dirs []string, mode fs.FileMode) error {
 	return nil
 }
 
-// RemoveEmptyDir removes dir when it is an empty directory. A directory that
+// removeEmptyDir removes dir when it is an empty directory. A directory that
 // is missing or not empty, or a path that is not a directory, is left alone
 // without an error.
-func RemoveEmptyDir(dir string) error {
+func removeEmptyDir(dir string) error {
 	info, err := os.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -147,7 +178,7 @@ func RemoveEmptyDir(dir string) error {
 func removeEmptyDirs(dirs []string) error {
 	var first error
 	for i := len(dirs) - 1; i >= 0; i-- {
-		if err := RemoveEmptyDir(dirs[i]); err != nil && first == nil {
+		if err := removeEmptyDir(dirs[i]); err != nil && first == nil {
 			first = err
 		}
 	}

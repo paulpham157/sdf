@@ -192,9 +192,9 @@ describes the backup journal and `sdf rollback`.
 
 - The command begins one run with `beginBackup` in `internal/cli` and
   closes it with `closeBackup`, which prints the set id.
-- Write a file with `Run.Write`, remove one with `Run.Remove`, and wrap a
-  program that writes files itself (`git config --global`) in
-  `Run.External`. Do not call `os.WriteFile`, `os.Rename`, `os.Remove`, or
+- Write a file with `Run.Write`, remove one with `Run.Remove`, remove an
+  empty directory with `Run.RemoveDir`, and wrap a program that writes
+  files itself (`git config --global`) in `Run.External`. Do not call `os.WriteFile`, `os.Rename`, `os.Remove`, or
   the other `os` write functions on a user file.
 - `TestWritesGoThroughBackup` in `internal/backup/writes_test.go` scans
   every non-test `.go` file outside `internal/backup` and fails on a direct

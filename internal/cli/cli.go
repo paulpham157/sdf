@@ -1315,7 +1315,7 @@ func cmdPrices(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf prices refresh: %s\n", displayErr(err))
 		return 1
 	}
-	if _, err := run.Write(backup.Write{Path: outPath, Body: snap.Body, Mode: 0o644, DirMode: 0o755}); err != nil {
+	if _, err := run.Write(backup.Write{Path: outPath, Body: snap.Body, Mode: 0o644, Umask: true, DirMode: 0o755}); err != nil {
 		fmt.Fprintf(stderr, "sdf prices refresh: %s\n", displayErr(err))
 		return closeBackup(run, "prices refresh", 1, stdout, stderr)
 	}

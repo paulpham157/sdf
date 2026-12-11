@@ -690,6 +690,11 @@ When sdf cannot make the copy, for example because `~/.sdf/backups` is not
 writable, the command exits non-zero and does not change that file. No flag
 skips the backup. A command that changes no file records no set.
 
+sdf writes the new file beside the old one and renames it into place, so a
+write is whole or absent. sdf refuses a file that is read-only, and it needs
+to create a file in that file's directory. A symlink stays a link, and the
+file it points at is the one copied and written.
+
 These commands record a backup set:
 
 - `sdf init <agent> --write`: the agent's settings files, the session hook,
@@ -753,7 +758,8 @@ undid, and `null` otherwise. The stored command line replaces the value of
 `sdf rollback <id>` puts back every file of the set, or none. A file the
 command created is removed. A file it overwrote or removed gets its old
 bytes and mode back. A directory the command created is removed when it is
-empty. A file that is already as it was before is skipped. `--last` rolls
+empty, and undoing the rollback makes it again with the mode it had. A file
+that is already as it was before is skipped. `--last` rolls
 back the newest set that is not rolled back and is not itself a rollback.
 
 sdf compares each file with the SHA-256 it recorded after the write. When a
@@ -788,6 +794,8 @@ Limits:
 - When two commands write into a directory that the first one created, and
   you roll back the first one before the second, the empty directory stays.
 - A set stores absolute paths. It does not follow a file you move.
+- The rename gives the file a new inode. Another hard link to the old file
+  keeps the old bytes, and a rollback does not join the two again.
 - A command that is killed during a write can leave a
   `.<name>.sdf-tmp-<random>` file beside the target. Delete it.
 

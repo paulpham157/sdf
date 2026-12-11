@@ -85,7 +85,7 @@ func Rollback(req Request) (res Result, err error) {
 		return Result{}, err
 	}
 	defer func() { err = done(err) }()
-	if out, ok, err := rollbackJournalSet(req.Agent, run); ok {
+	if out, ok, err := rollbackJournalSet(req.Agent, files, run); ok {
 		return out, err
 	}
 	ledger, err := loadCreatedLedger(req.Home)
@@ -605,14 +605,14 @@ func applyRollback(run *backup.Run, step rollbackStep) error {
 	return run.Remove(step.backup)
 }
 
-func rollbackJournalSet(agent string, run *backup.Run) (Result, bool, error) {
+func rollbackJournalSet(agent string, files []rollbackFile, run *backup.Run) (Result, bool, error) {
 	journal := run.Journal()
 	sets, err := journal.Sets()
 	if err != nil {
 		return Result{}, true, err
 	}
 	i := slices.IndexFunc(sets, func(s backup.Set) bool {
-		return s.Label == initLabel(agent) && s.State != backup.StateRolledBack
+		return s.Label == initLabel(agent) && s.State != backup.StateRolledBack && changedAnyOf(s, files)
 	})
 	if i < 0 {
 		return Result{}, false, nil
@@ -639,4 +639,26 @@ func rollbackJournalSet(agent string, run *backup.Run) (Result, bool, error) {
 		fmt.Fprintf(&b, "rolled back %s; undo with: sdf rollback %s\n", set.ID, out.Rollback)
 	}
 	return Result{Text: b.String(), Wrote: out.Rollback != ""}, true, nil
+}
+
+// changedAnyOf reports whether set changed one of the files this request's
+// init writes, so a Pi write in another project, or a --global one, is not
+// taken for this project's.
+func changedAnyOf(set backup.Set, files []rollbackFile) bool {
+	for _, file := range files {
+		path, err := filepath.Abs(file.path)
+		if err != nil {
+			continue
+		}
+		target, err := backup.ResolveTarget(path)
+		if err != nil {
+			target = path
+		}
+		for _, f := range set.Files {
+			if f.Path == path || f.Target == target {
+				return true
+			}
+		}
+	}
+	return false
 }

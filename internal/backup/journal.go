@@ -98,15 +98,21 @@ type File struct {
 }
 
 type manifest struct {
-	ID         string      `json:"id"`
-	Time       string      `json:"time"`
-	Version    string      `json:"sdf_version"`
-	Command    string      `json:"command"`
-	Label      string      `json:"label,omitempty"`
-	RollbackOf string      `json:"rollback_of,omitempty"`
-	Closed     bool        `json:"closed"`
-	Dirs       []string    `json:"dirs,omitempty"`
-	Files      []fileEntry `json:"files"`
+	ID          string       `json:"id"`
+	Time        string       `json:"time"`
+	Version     string       `json:"sdf_version"`
+	Command     string       `json:"command"`
+	Label       string       `json:"label,omitempty"`
+	RollbackOf  string       `json:"rollback_of,omitempty"`
+	Closed      bool         `json:"closed"`
+	Dirs        []string     `json:"dirs,omitempty"`
+	RemovedDirs []removedDir `json:"removed_dirs,omitempty"`
+	Files       []fileEntry  `json:"files"`
+}
+
+type removedDir struct {
+	Path string `json:"path"`
+	Mode uint32 `json:"mode"`
 }
 
 type fileState struct {

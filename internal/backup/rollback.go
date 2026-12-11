@@ -198,6 +198,11 @@ func (j Journal) Rollback(id SetID, opt RollbackOptions) (RollbackResult, error)
 		return RollbackResult{Set: id}, err
 	}
 
+	if run.dir != "" {
+		if err := run.remakeDirs(m.RemovedDirs); err != nil {
+			return RollbackResult{Set: id}, j.abandon(id, run, err)
+		}
+	}
 	for i, s := range steps {
 		f := j.fileView(id, s.entry)
 		var err error
@@ -217,7 +222,9 @@ func (j Journal) Rollback(id SetID, opt RollbackOptions) (RollbackResult, error)
 			return RollbackResult{Set: id}, j.abandon(id, run, err)
 		}
 	}
-	_ = removeEmptyDirs(m.Dirs)
+	for i := len(m.Dirs) - 1; i >= 0; i-- {
+		_ = run.RemoveDir(m.Dirs[i])
+	}
 	rid, err := run.Close()
 	if err != nil {
 		return res, fmt.Errorf("backup set %s was rolled back, but its rollback set could not be closed: %w", id, err)

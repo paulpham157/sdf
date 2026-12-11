@@ -155,7 +155,7 @@ func UninstallGitHooks(dir string, run *backup.Run) (res Result, err error) {
 			b.WriteString(line)
 		}
 	}
-	_ = backup.RemoveEmptyDir(chainDir(top))
+	_ = run.RemoveDir(chainDir(top))
 	if b.Len() == 0 {
 		b.WriteString("no sdf git hooks were installed\n")
 	}

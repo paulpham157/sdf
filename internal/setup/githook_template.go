@@ -285,7 +285,7 @@ func copyTemplate(run *backup.Run, src, dest string) error {
 		if mode == 0 {
 			mode = 0o644
 		}
-		_, err = run.Write(backup.Write{Path: target, Body: body, Mode: mode, DirMode: 0o755})
+		_, err = run.Write(backup.Write{Path: target, Body: body, Mode: mode, Umask: true, DirMode: 0o755})
 		return err
 	})
 }
@@ -353,29 +353,43 @@ func globalGitConfigRun(run *backup.Run, command string, fn func() error) (err e
 		return err
 	}
 	defer func() { err = done(err) }()
-	files, err := globalGitConfigFiles()
+	file, err := globalGitConfigFile()
 	if err != nil {
 		return err
 	}
-	return run.External(files, fn)
+	return run.External([]string{file}, fn)
 }
 
-// globalGitConfigFiles are the files git config --global may write:
-// $GIT_CONFIG_GLOBAL when it is set, otherwise ~/.gitconfig and
-// $XDG_CONFIG_HOME/git/config (~/.config/git/config).
-func globalGitConfigFiles() ([]string, error) {
+// globalGitConfigFile is the one file git config --global writes:
+// $GIT_CONFIG_GLOBAL when it is set, otherwise ~/.gitconfig, or
+// $XDG_CONFIG_HOME/git/config (~/.config/git/config) when git can read that
+// file and cannot read ~/.gitconfig.
+func globalGitConfigFile() (string, error) {
 	if file := os.Getenv("GIT_CONFIG_GLOBAL"); file != "" {
-		return []string{file}, nil
+		return file, nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	xdg := os.Getenv("XDG_CONFIG_HOME")
-	if xdg == "" {
-		xdg = filepath.Join(home, ".config")
+	xdgHome := os.Getenv("XDG_CONFIG_HOME")
+	if xdgHome == "" {
+		xdgHome = filepath.Join(home, ".config")
 	}
-	return []string{filepath.Join(home, ".gitconfig"), filepath.Join(xdg, "git", "config")}, nil
+	user, xdg := filepath.Join(home, ".gitconfig"), filepath.Join(xdgHome, "git", "config")
+	if !readable(user) && readable(xdg) {
+		return xdg, nil
+	}
+	return user, nil
+}
+
+func readable(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	_ = f.Close()
+	return true
 }
 
 func runGitConfig(cmd *exec.Cmd, what string) error {

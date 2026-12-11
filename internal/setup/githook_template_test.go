@@ -195,6 +195,92 @@ func TestGitTemplateHonorsTheEnvironmentWithoutWritingConfig(t *testing.T) {
 	}
 }
 
+func TestGlobalGitConfigFileIsTheOneGitWrites(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode 000 file")
+	}
+	isolateGit(t)
+	put := func(t *testing.T, path string, mode os.FileMode) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("[user]\n\tname = x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
+	}
+	for _, tc := range []struct {
+		name    string
+		arrange func(t *testing.T, home string) (want string)
+	}{
+		{"neither file exists", func(t *testing.T, home string) string {
+			return filepath.Join(home, ".gitconfig")
+		}},
+		{"only the XDG file exists", func(t *testing.T, home string) string {
+			put(t, filepath.Join(home, ".config", "git", "config"), 0o644)
+			return filepath.Join(home, ".config", "git", "config")
+		}},
+		{"both exist", func(t *testing.T, home string) string {
+			put(t, filepath.Join(home, ".gitconfig"), 0o644)
+			put(t, filepath.Join(home, ".config", "git", "config"), 0o644)
+			return filepath.Join(home, ".gitconfig")
+		}},
+		{"the XDG file cannot be read", func(t *testing.T, home string) string {
+			put(t, filepath.Join(home, ".gitconfig"), 0o644)
+			put(t, filepath.Join(home, ".config", "git", "config"), 0)
+			return filepath.Join(home, ".gitconfig")
+		}},
+		{"only an unreadable XDG file exists", func(t *testing.T, home string) string {
+			put(t, filepath.Join(home, ".config", "git", "config"), 0)
+			return filepath.Join(home, ".gitconfig")
+		}},
+		{"XDG_CONFIG_HOME names another directory", func(t *testing.T, home string) string {
+			xdg := filepath.Join(home, "xdg")
+			t.Setenv("XDG_CONFIG_HOME", xdg)
+			put(t, filepath.Join(xdg, "git", "config"), 0o644)
+			return filepath.Join(xdg, "git", "config")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("GIT_CONFIG_GLOBAL", "")
+			t.Setenv("XDG_CONFIG_HOME", "")
+			want := tc.arrange(t, home)
+			got, err := globalGitConfigFile()
+			if err != nil || got != want {
+				t.Fatalf("globalGitConfigFile() = %q, %v, want %q", got, err, want)
+			}
+
+			cmd := exec.Command("git", "config", "--global", "sdf.probe", "written")
+			for _, item := range os.Environ() {
+				key, value, _ := strings.Cut(item, "=")
+				if key == "GIT_CONFIG_GLOBAL" || key == "XDG_CONFIG_HOME" && value == "" {
+					continue
+				}
+				cmd.Env = append(cmd.Env, item)
+			}
+			cmd.Env = append(cmd.Env, "GIT_CONFIG_NOSYSTEM=1")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("git config --global: %v: %s", err, out)
+			}
+			body, err := os.ReadFile(want)
+			if err != nil || !strings.Contains(string(body), "probe = written") {
+				t.Fatalf("git did not write %s: %v: %q", want, err, body)
+			}
+		})
+	}
+
+	t.Setenv("GIT_CONFIG_GLOBAL", "/elsewhere/gitconfig")
+	if got, err := globalGitConfigFile(); err != nil || got != "/elsewhere/gitconfig" {
+		t.Fatalf("with GIT_CONFIG_GLOBAL set: %q, %v", got, err)
+	}
+}
+
 func templateEnv(t *testing.T) (string, string) {
 	t.Helper()
 	isolateGit(t)

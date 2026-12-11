@@ -610,6 +610,58 @@ func TestRollingBackARollbackRestoresTheSet(t *testing.T) {
 	wantBody(t, cfg, "1\n")
 }
 
+func TestRollingBackARollbackMakesTheDirectoriesAgainWithTheirModes(t *testing.T) {
+	j, home := newJournal(t)
+	p, q := filepath.Join(home, "p"), filepath.Join(home, "p", "q")
+	prices := filepath.Join(q, "prices.json")
+	run := j.Begin("create")
+	if _, err := run.Write(backup.Write{Path: prices, Body: []byte("{}\n"), Mode: 0o644, DirMode: 0o755}); err != nil {
+		t.Fatal(err)
+	}
+	first := closeRun(t, run)
+	if err := os.Chmod(q, 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	undo := rollback(t, j, first, backup.RollbackOptions{}).Rollback
+	wantGone(t, p)
+
+	redo := rollback(t, j, undo, backup.RollbackOptions{}).Rollback
+	wantBody(t, prices, "{}\n")
+	wantMode(t, p, 0o755)
+	wantMode(t, q, 0o750)
+
+	rollback(t, j, redo, backup.RollbackOptions{})
+	wantGone(t, p)
+}
+
+func TestRemoveDirIsMadeAgainByARollback(t *testing.T) {
+	j, home := newJournal(t)
+	chain := filepath.Join(home, "hooks", "sdf-chain.d")
+	hook := filepath.Join(chain, "pre-push")
+	writeFile(t, hook, "#!/bin/sh\n", 0o755)
+	kept := filepath.Join(home, "hooks", "kept")
+	writeFile(t, filepath.Join(kept, "user-file"), "mine\n", 0o644)
+
+	run := j.Begin("uninstall")
+	if err := run.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{chain, kept, filepath.Join(home, "missing"), hook} {
+		if err := run.RemoveDir(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := closeRun(t, run)
+	wantGone(t, chain)
+	wantBody(t, filepath.Join(kept, "user-file"), "mine\n")
+
+	rollback(t, j, id, backup.RollbackOptions{})
+	wantBody(t, hook, "#!/bin/sh\n")
+	wantMode(t, hook, 0o755)
+	wantMode(t, chain, 0o755)
+}
+
 func TestRollbackIsAllOrNothing(t *testing.T) {
 	j, home := newJournal(t)
 	a := filepath.Join(home, "a.conf")

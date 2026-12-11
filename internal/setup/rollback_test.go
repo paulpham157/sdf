@@ -271,6 +271,48 @@ func TestRollbackCodexRestoresTheWholeHooksFile(t *testing.T) {
 	}
 }
 
+func TestRollbackPiTakesTheSetOfThisProject(t *testing.T) {
+	home := t.TempDir()
+	projA, projB := filepath.Join(home, "projA"), filepath.Join(home, "projB")
+	settingsA := filepath.Join(projA, ".pi", "settings.json")
+	global := filepath.Join(home, ".pi", "agent", "settings.json")
+	for _, req := range []Request{
+		{Agent: "pi", Home: home, ProjectDir: projA, Write: true, Endpoint: endpoint()},
+		{Agent: "pi", Home: home, ProjectDir: projA, Global: true, Write: true, Endpoint: endpoint()},
+	} {
+		if _, err := Run(req); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	res, err := Rollback(Request{Agent: "pi", Home: home, ProjectDir: projB, Endpoint: endpoint()})
+	if err != nil || res.Text != "nothing to roll back\n" {
+		t.Fatalf("rollback in a project with no write: %q, %v", res.Text, err)
+	}
+	for _, path := range []string{settingsA, global} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("a rollback in another project changed %s: %v", path, err)
+		}
+	}
+
+	if _, err := Rollback(Request{Agent: "pi", Home: home, ProjectDir: projA, Endpoint: endpoint()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(settingsA); !os.IsNotExist(err) {
+		t.Fatalf("the project settings are still there: %v", err)
+	}
+	if _, err := os.Stat(global); err != nil {
+		t.Fatalf("the project rollback took the newer --global set: %v", err)
+	}
+
+	if _, err := Rollback(Request{Agent: "pi", Home: home, ProjectDir: projA, Global: true, Endpoint: endpoint()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(global); !os.IsNotExist(err) {
+		t.Fatalf("the global settings are still there: %v", err)
+	}
+}
+
 func TestRollbackPiGlobalUsesTheGlobalPaths(t *testing.T) {
 	home := t.TempDir()
 	project := filepath.Join(home, "proj")

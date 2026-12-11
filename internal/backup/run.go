@@ -22,6 +22,9 @@ type Write struct {
 	Mode fs.FileMode
 	// Exact also sets Mode on an existing file.
 	Exact bool
+	// Umask applies the process umask to the Mode of a new file, as
+	// os.WriteFile does.
+	Umask bool
 	// DirMode is used for the parent directories this write creates; 0 means
 	// 0700.
 	DirMode fs.FileMode
@@ -44,6 +47,7 @@ type Run struct {
 	dir     string
 	seq     int
 	copies  int
+	umask   *fs.FileMode
 }
 
 type Mark struct {
@@ -73,7 +77,8 @@ func (r *Run) Mark() Mark {
 
 // Write backs up the file at w.Path, records the change, then replaces the
 // file atomically. A symlinked path is written through and stays a link. The
-// mode of an existing file is kept unless w.Exact. When the backup cannot be
+// mode of an existing file is kept unless w.Exact. An existing file that
+// this process cannot open for writing is refused. When the backup cannot be
 // made, or the write fails, the file is left as it was.
 func (r *Run) Write(w Write) (Change, error) {
 	path, err := filepath.Abs(w.Path)
@@ -98,6 +103,17 @@ func (r *Run) Write(w Write) (Change, error) {
 	change := Change{Target: target}
 	if before.Exists && bytes.Equal(body, w.Body) && fs.FileMode(before.Mode) == mode {
 		return change, nil
+	}
+	if before.Exists {
+		if err := refuseReadOnly(path, target, fs.FileMode(before.Mode)); err != nil {
+			return change, err
+		}
+	} else if w.Umask {
+		mask, err := r.processUmask()
+		if err != nil {
+			return change, backupErr(path, err)
+		}
+		mode &^= mask
 	}
 	dirs, err := missingDirs(filepath.Dir(target))
 	if err != nil {
@@ -202,6 +218,95 @@ func (r *Run) External(paths []string, fn func() error) error {
 	persistErr := r.persist()
 	r.discardIfEmpty()
 	return firstErr(runErr, firstErr(readErr, persistErr))
+}
+
+// RemoveDir removes the directory at path when it is empty and records it
+// with its mode, so a rollback of this set makes it again. A directory that
+// is missing or not empty, or a path that is not a directory, is left alone
+// without an error.
+func (r *Run) RemoveDir(path string) error {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && !info.IsDir() {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if entries, err := os.ReadDir(path); err != nil || len(entries) > 0 {
+		return err
+	}
+	if r.dir == "" {
+		return removeEmptyDir(path)
+	}
+	prev := slices.Clone(r.m.RemovedDirs)
+	r.m.RemovedDirs = append(r.m.RemovedDirs, removedDir{Path: path, Mode: uint32(info.Mode().Perm())})
+	if err := r.persist(); err != nil {
+		r.m.RemovedDirs = prev
+		return backupErr(path, err)
+	}
+	if err := removeEmptyDir(path); err != nil {
+		r.m.RemovedDirs = prev
+		_ = r.persist()
+		return err
+	}
+	if _, err := os.Lstat(path); err == nil {
+		r.m.RemovedDirs = prev
+		return r.persist()
+	}
+	return nil
+}
+
+// remakeDirs makes the directories a rolled-back set removed, each with the
+// mode it had, and records them as directories this run created.
+func (r *Run) remakeDirs(removed []removedDir) error {
+	parentsFirst := slices.Clone(removed)
+	slices.SortStableFunc(parentsFirst, func(a, b removedDir) int { return len(a.Path) - len(b.Path) })
+	for _, d := range parentsFirst {
+		if _, err := os.Lstat(d.Path); err == nil {
+			continue
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		parents, err := missingDirs(filepath.Dir(d.Path))
+		if err != nil {
+			return err
+		}
+		prev := len(r.m.Dirs)
+		r.m.Dirs = append(append(r.m.Dirs, parents...), d.Path)
+		if err := r.persist(); err != nil {
+			r.m.Dirs = r.m.Dirs[:prev]
+			return backupErr(d.Path, err)
+		}
+		if err := makeDirs(parents, 0); err != nil {
+			return err
+		}
+		if err := os.Mkdir(d.Path, fs.FileMode(d.Mode)); err != nil {
+			return err
+		}
+		if err := os.Chmod(d.Path, fs.FileMode(d.Mode)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Run) processUmask() (fs.FileMode, error) {
+	if r.umask != nil {
+		return *r.umask, nil
+	}
+	if err := ensureJournal(r.journal.dir); err != nil {
+		return 0, err
+	}
+	mask, err := probeUmask(r.journal.dir)
+	if err != nil {
+		return 0, err
+	}
+	r.umask = &mask
+	return mask, nil
 }
 
 func firstErr(first, next error) error {
