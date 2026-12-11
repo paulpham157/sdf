@@ -6,9 +6,9 @@ An older file may still hold an `sdf.task/v1` record. `sdf audit` checks
 that record's hash with the rest of the chain. Nothing in this release
 appends a new task record, and `sdf audit` does not rewrite the file.
 
-[![Optional hash-chained ledger: genesis, task, evidence, and verdict entries. sdf audit pins a prefix with VerifyPrefix, so later appends stay allowed. sdf verify does not open a ledger.](diagrams/08-ledger-chain.png)](diagrams/08-ledger-chain.png)
+[![Optional hash-chained ledger: genesis, then an older sdf.task/v1 record nothing new appends. sdf audit walks the chain and pins a prefix with VerifyPrefix, so later appends stay allowed. sdf verify does not open a ledger.](diagrams/08-ledger-chain.png)](diagrams/08-ledger-chain.png)
 
-Source: [08-ledger-chain.tldr](diagrams/08-ledger-chain.tldr) (open in [tldraw](https://www.tldraw.com); the official file extension is `.tldr`).
+Source: [08-ledger-chain.excalidraw](diagrams/08-ledger-chain.excalidraw) (open in [Excalidraw](https://excalidraw.com); PNG from `npm run render` under `docs/diagrams`).
 
 ## Who writes it
 

@@ -67,8 +67,6 @@ func mainWith(args []string, stdout, stderr io.Writer) int {
 		return cmdCheck(args[1:], stdout, stderr)
 	case "decision":
 		return cmdDecision(args[1:], stdout, stderr)
-	case "task":
-		return cmdTaskGone(stderr)
 	case "verify":
 		return cmdVerify(args[1:], stdout, stderr)
 	case "audit":

@@ -54,8 +54,9 @@ func TestDemoCommandIsGone(t *testing.T) {
 	}
 }
 
-// sdf task is gone (#485). Stderr says so and does not suggest declaring one.
-// The command creates no file.
+// sdf task is not a command (#485). It is unrecognized, the same as any
+// other missing name, and it does not suggest declaring one. The command
+// creates no file.
 func TestTaskCommandIsGone(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
@@ -69,10 +70,10 @@ func TestTaskCommandIsGone(t *testing.T) {
 		if out.code != 2 || out.stdout != "" {
 			t.Fatalf("%v: code %d stdout %q\n%s", args, out.code, out.stdout, out.stderr)
 		}
-		if !strings.Contains(out.stderr, "sdf task: this command is gone") {
+		if !strings.Contains(out.stderr, `unrecognized command "task"`) {
 			t.Fatalf("%v: %q", args, out.stderr)
 		}
-		for _, banned := range []string{"declare a task", "sdf task declare", "sdf task show", ".sdf/tasks"} {
+		for _, banned := range []string{"this command is gone", "declare a task", "sdf task declare", "sdf task show", ".sdf/tasks"} {
 			if strings.Contains(strings.ToLower(out.stderr), banned) {
 				t.Fatalf("%v suggests a new task: %q", args, out.stderr)
 			}
