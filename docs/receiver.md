@@ -1071,7 +1071,15 @@ decision` edge for each valid `SDF-Decision` id, or, if no trailer ids were
 sent and the commit's session already implements exactly one active
 decision, for that decision. Unknown or retracted ids are rejected and
 logged (SHA and id only) and never become ghost edges. The id is not stored
-as a trailer record: only the implements edge is persisted. A 200 is not
+as a trailer record: only the implements edge is persisted. Each of those
+edges records `exists`. The check is `git cat-file -t` and
+`git rev-parse --verify <sha>^{commit}` in the checkout `sdf.git.repo`
+names, with the id and the path as separate arguments. `exists` is true
+only when the peeled id is that full commit object in that checkout. A
+missing checkout, a short SHA, an object that exists only in another
+repository, or any check that cannot be run stores `exists` false.
+`sdf decision audit` and `sdf decision recall` call that false flag
+unverified. `exists` does not mean the commit is authentic. A 200 is not
 returned until that write has committed. A repeated event for the same SHA
 does not create a duplicate edge.
 

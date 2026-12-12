@@ -38,3 +38,11 @@ The explicit start edge of an agent session that SDF records from a SessionStart
 **Stop reminder**:
 A once-per-session refusal of agent stop that asks whether unrecorded decisions exist. Polarity is agent-specific (Pi uses `continue`; Claude Code and Codex use `block`).
 _Avoid_: SessionEnd, block (as the universal refuse-stop token)
+
+**Exists**:
+A recorded fact that a commit object is present in the checkout an **implements** edge names. It is not authenticity: an agent can create a real commit.
+_Avoid_: verified
+
+**Unverified**:
+An **implements** edge whose **exists** flag is false, because the commit object was not confirmed in that checkout.
+_Avoid_: verified, inauthentic

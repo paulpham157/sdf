@@ -63,10 +63,10 @@ func TestAddColumnDuplicateIsSuccessWhenPresent(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
 		t.Fatal(err)
 	}
-	if err := addColumn(ctx, conn, "decisions", "category"); err != nil {
+	if err := addColumn(ctx, conn, "decisions", "category", "TEXT"); err != nil {
 		t.Fatal(err)
 	}
-	if err := addColumn(ctx, conn, "decisions", "category"); err != nil {
+	if err := addColumn(ctx, conn, "decisions", "category", "TEXT"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
@@ -109,7 +109,7 @@ func TestAddColumnRollsBackWithTheTransaction(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
 		t.Fatal(err)
 	}
-	if err := addColumn(ctx, conn, "decisions", "decided_by_source"); err != nil {
+	if err := addColumn(ctx, conn, "decisions", "decided_by_source", "TEXT"); err != nil {
 		t.Fatal(err)
 	}
 	other, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(200)")

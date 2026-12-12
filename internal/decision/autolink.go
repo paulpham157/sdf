@@ -66,6 +66,12 @@ func WithoutGitDecisionAttributes(records []record.Record) []record.Record {
 // id is a valid decision id, that id or a session id. An id that fails
 // idPattern is logged as "invalid id" with the SHA only; the raw value is
 // never written. A nil log is discarded.
+//
+// Each stored edge records exists. True means CommitExists confirmed the
+// full id in the event's sdf.git.repo checkout. False (unverified) is a
+// missing checkout, a short id, an object that is not a commit in that
+// checkout, or any check that could not be run. The check's error is not
+// returned and is not logged.
 func AutoLinkGitCommits(s *store.Store, records []record.Record, log io.Writer) error {
 	if log == nil {
 		log = io.Discard
@@ -78,14 +84,14 @@ func AutoLinkGitCommits(s *store.Store, records []record.Record, log io.Writer) 
 		if sha == "" {
 			continue
 		}
-		if err := autoLinkOne(s, rec, sha, decisionIDsFrom(rec), log); err != nil {
+		if err := autoLinkOne(s, rec, sha, decisionIDsFrom(rec), commitObjectExists(rec, sha), log); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func autoLinkOne(s *store.Store, rec record.Record, sha string, ids []string, log io.Writer) error {
+func autoLinkOne(s *store.Store, rec record.Record, sha string, ids []string, exists bool, log io.Writer) error {
 	if len(ids) > 0 {
 		for _, id := range ids {
 			if !idPattern.MatchString(id) {
@@ -94,7 +100,7 @@ func autoLinkOne(s *store.Store, rec record.Record, sha string, ids []string, lo
 				fmt.Fprintf(log, "sdf: git.commit: rejected auto-link of commit:%s: invalid id\n", sha)
 				continue
 			}
-			if err := linkCommit(s, sha, id, log); err != nil {
+			if err := linkCommit(s, sha, id, exists, log); err != nil {
 				return err
 			}
 		}
@@ -115,18 +121,19 @@ func autoLinkOne(s *store.Store, rec record.Record, sha string, ids []string, lo
 	case 0:
 		return nil
 	case 1:
-		return linkCommit(s, sha, targets[0], log)
+		return linkCommit(s, sha, targets[0], exists, log)
 	default:
 		fmt.Fprintf(log, "sdf: git.commit: skipped auto-link of commit:%s: session %s implements more than one decision (%s)\n", sha, session, strings.Join(targets, ", "))
 		return nil
 	}
 }
 
-func linkCommit(s *store.Store, sha, id string, log io.Writer) error {
+func linkCommit(s *store.Store, sha, id string, exists bool, log io.Writer) error {
 	_, err := Link(s, EdgeInput{
-		Relation: RelImplements,
-		From:     Endpoint{Kind: KindCommit, Ref: sha},
-		To:       Endpoint{Kind: KindDecision, Ref: id},
+		Relation:     RelImplements,
+		From:         Endpoint{Kind: KindCommit, Ref: sha},
+		To:           Endpoint{Kind: KindDecision, Ref: id},
+		CommitExists: &exists,
 	})
 	if err == nil {
 		return nil
@@ -168,6 +175,32 @@ func isGitHookCommit(rec record.Record) bool {
 		return false
 	}
 	return true
+}
+
+// commitObjectExists reports whether sha is a commit object in the
+// checkout the event named (sdf.git.repo). The check is CommitExists:
+// git cat-file -t, then rev-parse --verify <sha>^{commit}, and the peeled
+// id must be sha itself. A short id, a missing or deleted checkout, an
+// object that exists only in another repository, or any error is false.
+// The error is not returned and is not logged: a forged event must not
+// fail ingest or leak a git diagnostic. False is stored as exists=false
+// (unverified). True only means the object is a commit in that checkout.
+func commitObjectExists(rec record.Record, sha string) bool {
+	if _, ok := FullCommitSHA(sha); !ok {
+		return false
+	}
+	if rec.Attributes == nil {
+		return false
+	}
+	checkout, ok := rec.Attributes["sdf.git.repo"].(string)
+	if !ok {
+		return false
+	}
+	checkout = strings.TrimSpace(checkout)
+	if checkout == "" {
+		return false
+	}
+	return CommitExists(checkout, sha) == nil
 }
 
 func hookCommitSHA(rec record.Record) string {

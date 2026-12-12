@@ -56,6 +56,57 @@ func skillOnlyScenarios() map[string]wantScenario {
 	}
 }
 
+func TestScoreSurfacesUnverifiedWithoutChangingHits(t *testing.T) {
+	const sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	fx := recall.Fixture{
+		Name: "unverified",
+		Labels: recall.Labels{
+			Decisions: []recall.LabeledDecision{{ID: "use-wal", Statement: "Use WAL mode.", Status: "decision"}},
+			Links:     []recall.LabeledLink{{Commit: sha, Decision: "use-wal"}},
+		},
+	}
+	no := false
+	yes := true
+	scored := func(exists *bool) recall.ScenarioResult {
+		t.Helper()
+		return recall.Score(fx, decision.Graph{
+			Decisions: []decision.Record{{ID: "use-wal", Statement: "Use WAL mode.", Status: decision.StatusDecision}},
+			Edges: []decision.Edge{{
+				Relation: decision.RelImplements,
+				From:     decision.Endpoint{Kind: decision.KindCommit, Ref: sha},
+				To:       decision.Endpoint{Kind: decision.KindDecision, Ref: "use-wal"},
+				Exists:   exists,
+			}},
+		})
+	}
+	unverified := scored(&no)
+	if unverified.Links.Hits != 1 || unverified.Links.Labeled != 1 || unverified.Links.Recall != 1 {
+		t.Fatalf("unverified changed the link score: %+v", unverified.Links)
+	}
+	if len(unverified.UnverifiedLinks) != 1 || unverified.UnverifiedLinks[0] != "commit:"+sha+" decision:use-wal unverified" {
+		t.Fatalf("unverified links %+v", unverified.UnverifiedLinks)
+	}
+	confirmed := scored(&yes)
+	if confirmed.Links.Hits != 1 || len(confirmed.UnverifiedLinks) != 0 {
+		t.Fatalf("confirmed %+v links %+v", confirmed.Links, confirmed.UnverifiedLinks)
+	}
+	legacy := scored(nil)
+	if legacy.Links.Hits != 1 || len(legacy.UnverifiedLinks) != 0 {
+		t.Fatalf("legacy %+v links %+v", legacy.Links, legacy.UnverifiedLinks)
+	}
+	rep := recall.Report{Pipeline: "score", Scenarios: []recall.ScenarioResult{unverified}}
+	text, err := rep.JSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, `"unverified_links"`) || !strings.Contains(text, "unverified") {
+		t.Fatalf("harness JSON did not surface unverified:\n%s", text)
+	}
+	if !strings.Contains(rep.Markdown(), "Unverified commit links: 1") || !strings.Contains(rep.Markdown(), sha) {
+		t.Fatalf("markdown:\n%s", rep.Markdown())
+	}
+}
+
 func TestSkillOnlyBaseline(t *testing.T) {
 	rep, err := recall.Measure(recall.SkillOnly{})
 	if err != nil {

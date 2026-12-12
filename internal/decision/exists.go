@@ -37,6 +37,12 @@ func FullCommitSHA(ref string) (string, bool) {
 // tree, or tag is rejected. A prefix, including the first 40 hex
 // characters of a sha256 id, is rejected and is not expanded. Git is not
 // asked to fetch a missing object from a promisor remote.
+//
+// Auto-link uses this instead of `git cat-file -e`. cat-file -e succeeds
+// for any object type and expands a unique abbreviation, so a 7-character
+// prefix of a real commit would look present. The arguments are separate
+// exec fields, with --end-of-options before the id, so a checkout path or
+// an id cannot become a git flag. The peeled id has to equal sha.
 func CommitExists(checkout, sha string) error {
 	if checkout == "" || strings.HasPrefix(checkout, "-") {
 		return fmt.Errorf("refusing checkout %q", checkout)
