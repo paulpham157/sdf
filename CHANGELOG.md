@@ -82,6 +82,7 @@ Support for four legacy agents is dropped.
 
 ### Docs
 
+- `skills/README.md` lists the personal and project skill paths for Grok Build and Pi, with the official docs checked on 2026-12-12 and a manual `cp -R skills/sdf-decisions` command for each project path ([#480](https://github.com/paulpham157/sdf/issues/480)).
 - Re-export `15-summary-cost` and `16-session-outcomes` from the tldraw sources so the PNGs match the merged session cost wording in `docs/outcomes.md` (`policy=merged_pr`, partial/`unknown_count`, and "chưa có" when nothing merged) ([#433](https://github.com/paulpham157/sdf/issues/433), [#399](https://github.com/paulpham157/sdf/issues/399)).
 - State in `docs/receiver.md` and `sdf decision pre-push` help that an `SDF-Decision` trailer is a claim, that a commit with no stored event and no trailer is not examined, that a 5-second budget lets the push continue, and that `git push --no-verify` skips the hook. `--mode block` is documented as advisory. The pre-push success line no longer says each recorded commit "implements a decision" ([#398](https://github.com/paulpham157/sdf/issues/398)).
 
