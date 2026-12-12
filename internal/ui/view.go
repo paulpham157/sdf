@@ -654,7 +654,7 @@ const ActivityByDayCap = 366
 const activityMinStartUnixNano int64 = 1_577_836_800_000_000_000
 
 // activityByDay groups sessions by the UTC date of Repository.StartUnixNano.
-// The series is empty when no session has a plausible start time. Quiet
+// The series is empty when no session has a dated start time. Quiet
 // days inside the window have Sessions 0 and a known 0 cost.
 func activityByDay(sessions []summary.SessionSummary) ([]ActivityDay, int) {
 	by := map[string][]summary.SessionSummary{}
@@ -682,8 +682,6 @@ func activityByDay(sessions []summary.SessionSummary) ([]ActivityDay, int) {
 	if !seen {
 		return []ActivityDay{}, undated
 	}
-	// The window ends on the latest dated day. Earlier dated sessions
-	// stay out of the series and stay out of undated.
 	windowStart := last.AddDate(0, 0, -(ActivityByDayCap - 1))
 	if first.Before(windowStart) {
 		first = windowStart
@@ -708,11 +706,8 @@ func activityDaysInclusive(from, to time.Time) []string {
 		return nil
 	}
 	span := int(to.Sub(from).Hours()/24) + 1
-	if span > ActivityByDayCap {
-		span = ActivityByDayCap
-	}
 	out := make([]string, 0, span)
-	for n := 0; !from.After(to) && n < span; n++ {
+	for !from.After(to) {
 		out = append(out, from.Format("2006-01-02"))
 		from = from.AddDate(0, 0, 1)
 	}

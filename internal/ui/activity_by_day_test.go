@@ -14,8 +14,6 @@ import (
 	"github.com/paulpham157/sdf/internal/ui"
 )
 
-// activityMinStart is 2020-01-01T00:00:00Z. A start at this instant is dated.
-// One nanosecond earlier is not.
 var activityMinStart = time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 
 func promptAt(id string, at int64) record.Record {
@@ -100,7 +98,7 @@ func TestSnapshotActivityByDayMinimumStart(t *testing.T) {
 // The session before that window is absent and is not undated.
 func TestSnapshotActivityByDayCapsAt366(t *testing.T) {
 	latest := time.Date(2026, 12, 12, 15, 0, 0, 0, time.UTC)
-	// 366 days before the latest day is still inside the window.
+	// 365 days before the latest day is still inside the window.
 	inside := latest.AddDate(0, 0, -(ui.ActivityByDayCap - 1))
 	// One day earlier is dated, and outside the series.
 	outside := latest.AddDate(0, 0, -ui.ActivityByDayCap)
@@ -195,5 +193,68 @@ func TestSnapshotActivityByDaySamplesStayWithinCap(t *testing.T) {
 	}
 	if len(days) == 0 {
 		t.Fatalf("samples produced no dated days\n%s", raw[:min(400, len(raw))])
+	}
+}
+
+// A 1970 start is not "no start time": the card says so, and the empty
+// plot and table use the same words.
+func TestOverviewCardEpochSessionIsNotMissingAStart(t *testing.T) {
+	db := openDB(t)
+	mustInsert(t, db, promptAt("epoch", 2_000_000_000))
+	page := renderPage(t, startUI(t, db), "#/overview", "")
+	for _, want := range []string{
+		"No sessions to plot.",
+		"1 session has no start time, or one before 2020-01-01, and is not plotted.",
+		"No session started on or after 2020-01-01, so there is nothing to plot.",
+	} {
+		if !strings.Contains(page.Text, want) && !strings.Contains(page.Markup, want) {
+			t.Errorf("overview missing %q\ntext:\n%s", want, page.Text)
+		}
+	}
+	if strings.Contains(page.Text, "had no start time") || strings.Contains(page.Markup, "had no start time") {
+		t.Fatalf("page still says the session had no start time:\n%s", page.Text)
+	}
+	if strings.Contains(page.Markup, "No sessions with a start time.") {
+		t.Fatalf("empty table still says %q\n%s", "No sessions with a start time.", page.Markup)
+	}
+}
+
+// Recent days stay in the headline, and the 1970 session is the undated line.
+func TestOverviewCardNamesPlottedDaysAndEarlyStart(t *testing.T) {
+	db := openDB(t)
+	mustInsert(t, db,
+		promptAt("epoch", 2_000_000_000),
+		promptAt("recent-a", time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC).UnixNano()),
+		promptAt("recent-b", time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC).UnixNano()),
+	)
+	page := renderPage(t, startUI(t, db), "#/overview", "")
+	for _, want := range []string{
+		"2 sessions started from 2026-12-10 to 2026-12-12 (UTC).",
+		"1 session has no start time, or one before 2020-01-01, and is not plotted.",
+	} {
+		if !strings.Contains(page.Text, want) {
+			t.Errorf("overview missing %q\ntext:\n%s", want, page.Text)
+		}
+	}
+}
+
+// A dated session before the 366-day window is not called a dated count,
+// and the headline names the window the rows cover.
+func TestOverviewCardNamesWindowNotDatedCount(t *testing.T) {
+	latest := time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC)
+	earlier := latest.AddDate(0, 0, -400)
+	db := openDB(t)
+	mustInsert(t, db,
+		promptAt("earlier", earlier.UnixNano()),
+		promptAt("latest", latest.UnixNano()),
+	)
+	page := renderPage(t, startUI(t, db), "#/overview", "")
+	windowStart := latest.AddDate(0, 0, -(ui.ActivityByDayCap - 1)).UTC().Format("2006-01-02")
+	want := "1 session started from " + windowStart + " to 2026-12-12 (UTC)."
+	if !strings.Contains(page.Text, want) {
+		t.Fatalf("overview missing %q\ntext:\n%s", want, page.Text)
+	}
+	if strings.Contains(page.Text, "dated session") {
+		t.Fatalf("headline still says dated session:\n%s", page.Text)
 	}
 }
