@@ -460,6 +460,178 @@ func TestRestartWriteConfigKeepsDaemonWhenJournalIsNotWritable(t *testing.T) {
 	}
 }
 
+// TestRestartWithoutWriteConfigMakesLayoutOnEmptyHome covers sdf restart
+// with no --write-config on a home that has no ~/.sdf. Restart creates the
+// layout before it starts, the same way start does, and then the daemon is
+// running.
+func TestRestartWithoutWriteConfigMakesLayoutOnEmptyHome(t *testing.T) {
+	home := t.TempDir()
+	bin := daemonBinary(t)
+	httpPort := freeDaemonPort(t)
+	grpcPort := freeDaemonPort(t)
+	uiPort := freeDaemonPort(t)
+	env := append(os.Environ(), "HOME="+home)
+	runBin := func(args ...string) ([]byte, error) {
+		cmd := exec.Command(bin, args...)
+		cmd.Env = env
+		return cmd.CombinedOutput()
+	}
+
+	if _, err := os.Stat(filepath.Join(home, ".sdf")); !os.IsNotExist(err) {
+		t.Fatalf("~/.sdf already present: %v", err)
+	}
+	out, err := runBin("restart",
+		"--no-ui",
+		"--port", httpPort,
+		"--grpc-port", grpcPort,
+		"--ui-addr", "127.0.0.1:"+uiPort,
+	)
+	t.Cleanup(func() {
+		stop := exec.Command(bin, "stop")
+		stop.Env = env
+		_ = stop.Run()
+	})
+	if err != nil {
+		t.Fatalf("restart: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "started sdf daemon") {
+		t.Fatalf("restart out: %s", out)
+	}
+	pid := daemonPID(t, bin, env)
+	if err := syscall.Kill(pid, 0); err != nil {
+		t.Fatalf("daemon pid %d is not running: %v", pid, err)
+	}
+	for _, name := range []string{"bin", "config", "log", "data"} {
+		info, err := os.Stat(filepath.Join(home, ".sdf", name))
+		if err != nil || !info.IsDir() {
+			t.Fatalf("~/.sdf/%s: %v", name, err)
+		}
+	}
+}
+
+// TestRestartWriteConfigRefusesForeignPIDBeforeWriting covers a refused
+// sdf restart --write-config when the pid file names a live process that is
+// not sdf. The refusal comes before any write: serve.json is unchanged, the
+// journal gains no set, and the foreign process is not signalled.
+func TestRestartWriteConfigRefusesForeignPIDBeforeWriting(t *testing.T) {
+	home := t.TempDir()
+	bin := daemonBinary(t)
+	httpPort := freeDaemonPort(t)
+	grpcPort := freeDaemonPort(t)
+	uiPort := freeDaemonPort(t)
+	env := append(os.Environ(), "HOME="+home)
+	runBin := func(args ...string) ([]byte, error) {
+		cmd := exec.Command(bin, args...)
+		cmd.Env = env
+		return cmd.CombinedOutput()
+	}
+
+	if out, err := runBin("install"); err != nil {
+		t.Fatalf("install: %v\n%s", err, out)
+	}
+	if out, err := runBin("start",
+		"--no-ui",
+		"--port", httpPort,
+		"--grpc-port", grpcPort,
+		"--ui-addr", "127.0.0.1:"+uiPort,
+		"--write-config",
+	); err != nil {
+		t.Fatalf("start: %v\n%s", err, out)
+	}
+	if out, err := runBin("stop"); err != nil {
+		t.Fatalf("stop: %v\n%s", err, out)
+	}
+
+	sleepCmd := exec.Command("sleep", "300")
+	if err := sleepCmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	foreign := sleepCmd.Process.Pid
+	t.Cleanup(func() {
+		_ = sleepCmd.Process.Kill()
+		_, _ = sleepCmd.Process.Wait()
+	})
+	pidPath := filepath.Join(home, ".sdf", "sdf.pid")
+	if err := os.WriteFile(pidPath, []byte(strconv.Itoa(foreign)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := filepath.Join(home, ".sdf", "config", "serve.json")
+	before, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setsBefore := backupSetNames(t, filepath.Join(home, ".sdf", "backups"))
+
+	out, err := runBin("restart",
+		"--no-ui",
+		"--port", freeDaemonPort(t),
+		"--grpc-port", grpcPort,
+		"--ui-addr", "127.0.0.1:"+uiPort,
+		"--write-config",
+	)
+	if err == nil {
+		t.Fatalf("restart should refuse a foreign pid: %s", out)
+	}
+	if !strings.Contains(string(out), "not an sdf daemon") {
+		t.Fatalf("restart out: %s", out)
+	}
+	if strings.Contains(string(out), "wrote ") || strings.Contains(string(out), "backup set ") {
+		t.Fatalf("restart wrote before refusing:\n%s", out)
+	}
+	after, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatalf("serve.json changed:\nbefore %s\nafter  %s", before, after)
+	}
+	setsAfter := backupSetNames(t, filepath.Join(home, ".sdf", "backups"))
+	if !sameNames(setsBefore, setsAfter) {
+		t.Fatalf("backup sets %v, want %v", setsAfter, setsBefore)
+	}
+	if err := syscall.Kill(foreign, 0); err != nil {
+		t.Fatalf("foreign pid %d was signalled: %v", foreign, err)
+	}
+	body, err := os.ReadFile(pidPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(body)) != strconv.Itoa(foreign) {
+		t.Fatalf("pid file changed to %q", body)
+	}
+}
+
+func backupSetNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		t.Fatal(err)
+	}
+	var names []string
+	for _, ent := range entries {
+		if ent.IsDir() {
+			names = append(names, ent.Name())
+		}
+	}
+	return names
+}
+
+func sameNames(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func freeDaemonPort(t *testing.T) string {
 	t.Helper()
 	for {
