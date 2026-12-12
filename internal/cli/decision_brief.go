@@ -34,7 +34,7 @@ const (
 // query fails) prints the unavailable line and exits 0. A stdout write
 // error exits 0 with nothing on stderr. A usage error still exits 2.
 func cmdDecisionBrief(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	maxItems := defaultBriefItems
 	maxBytes := defaultBriefBytes
 	format := "text"
@@ -105,14 +105,14 @@ func cmdDecisionBrief(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	// Same default as the other sdf decision commands: a path relative to the
-	// process working directory, no environment variable. Stat before open
-	// so a missing file is not created and a FIFO, directory, or device is
-	// never opened. A path whose parent is a file, such as
-	// existing-file/x.sqlite, fails Stat with ENOTDIR and prints the
-	// unavailable line. A 0-byte or non-sdf file that cannot be opened does
-	// too. A file that opens and has no decision rows prints nothing: there
-	// are no rules to apply.
+	// Same default as the other sdf decision commands (implicitStorePath):
+	// SDF_DB, else an existing sdf-telemetry.sqlite in the working directory,
+	// else ~/.sdf/data/sdf-telemetry.sqlite. Stat before open so a missing
+	// file is not created and a FIFO, directory, or device is never opened.
+	// A path whose parent is a file, such as existing-file/x.sqlite, fails
+	// Stat with ENOTDIR and prints the unavailable line. A 0-byte or non-sdf
+	// file that cannot be opened does too. A file that opens and has no
+	// decision rows prints nothing: there are no rules to apply.
 	asJSON := format == "json"
 	info, err := os.Stat(dbPath)
 	if err != nil {
@@ -124,7 +124,7 @@ func cmdDecisionBrief(args []string, stdout, stderr io.Writer) int {
 	if !info.Mode().IsRegular() {
 		return writeBrief(stdout, unavailableBrief(asJSON))
 	}
-	db, err := store.OpenReadOnlyBusy(dbPath, int(briefBusyTimeout/time.Millisecond))
+	db, err := openReadOnlyBusy(dbPath, int(briefBusyTimeout/time.Millisecond))
 	if err != nil {
 		return writeBrief(stdout, unavailableBrief(asJSON))
 	}

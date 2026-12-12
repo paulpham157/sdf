@@ -11,7 +11,6 @@ import (
 
 	"github.com/paulpham157/sdf/internal/decision"
 	"github.com/paulpham157/sdf/internal/setup"
-	"github.com/paulpham157/sdf/internal/store"
 )
 
 const hookUsage = "usage: sdf hook stop --agent AGENT [--db PATH]"
@@ -48,7 +47,7 @@ func cmdHook(args []string, stdout, stderr io.Writer) int {
 // reminded, there is no session id, the store cannot be read, or the facts
 // do not warrant a reminder. A usage error exits 2.
 func cmdHookStop(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	agent := ""
 	agentSet := false
 	for i := 0; i < len(args); i++ {
@@ -111,7 +110,7 @@ func cmdHookStop(args []string, stdout, stderr io.Writer) int {
 	if reminded, err := stopAlreadyReminded(marker, sessionID); err != nil || reminded {
 		return 0
 	}
-	db, err := store.OpenReadOnlyBusy(dbPath, stopHookBusyMS)
+	db, err := openReadOnlyBusy(dbPath, stopHookBusyMS)
 	if err != nil {
 		return 0
 	}

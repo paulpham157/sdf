@@ -41,6 +41,7 @@ type serveOpts struct {
 
 	// Parsing bookkeeping (not persisted).
 	dbSet        bool       `json:"-"`
+	dbFromFlag   bool       `json:"-"`
 	tokenSet     bool       `json:"-"`
 	tokenFileSet bool       `json:"-"`
 	contentSet   bool       `json:"-"`
@@ -169,6 +170,7 @@ func (o *serveOpts) applyLimitStrings() {
 func (o serveOpts) persistable() serveOpts {
 	out := o
 	out.dbSet = false
+	out.dbFromFlag = false
 	out.tokenSet = false
 	out.tokenFileSet = false
 	out.contentSet = false
@@ -306,9 +308,9 @@ func parseServeArgs(args []string, cmd string, stdout, stderr io.Writer, loadCon
 				fmt.Fprintf(stderr, "sdf %s: --db requires a value\n", cmd)
 				return serveOpts{}, 2
 			}
-			opts.DBPath, opts.dbSet = v, true
+			opts.DBPath, opts.dbSet, opts.dbFromFlag = v, true, true
 		case strings.HasPrefix(arg, "--db="):
-			opts.DBPath, opts.dbSet = strings.TrimPrefix(arg, "--db="), true
+			opts.DBPath, opts.dbSet, opts.dbFromFlag = strings.TrimPrefix(arg, "--db="), true, true
 		case arg == "--no-ui":
 			opts.UIOn = false
 		case arg == "--ui-addr":
@@ -390,6 +392,7 @@ func parseServeArgs(args []string, cmd string, stdout, stderr io.Writer, loadCon
 			return serveOpts{}, 2
 		}
 	}
+	opts.DBPath = resolveServeDB(opts.DBPath, opts.dbFromFlag, opts.dbSet && !opts.dbFromFlag)
 	return opts, 0
 }
 
@@ -417,6 +420,47 @@ func writeStartHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "Serve flags match sdf serve (host, ports, db, token, UI, limits, prices, repo, github, budget, store-content).")
 }
 
+// daemonChild is the argv and environment of the re-exec'd __daemon.
+// A token passed with --otlp-token is given to the child as SDF_OTLP_TOKEN
+// and is not placed on the command line, so /proc/pid/cmdline and ps do not
+// show it. SDF_OTLP_TOKEN_FILE is dropped in that case: the child would
+// refuse to start if both variables were set. --otlp-token-file stays a
+// path on argv; the file contents are not copied onto the command line.
+func daemonChild(opts serveOpts, base []string) (args []string, env []string) {
+	args = append([]string{"__daemon"}, opts.argv()...)
+	env = append([]string{}, base...)
+	if !opts.tokenSet {
+		return args, env
+	}
+	env = replaceEnv(env, "SDF_OTLP_TOKEN", opts.OTLPToken)
+	env = dropEnv(env, "SDF_OTLP_TOKEN_FILE")
+	return args, env
+}
+
+func replaceEnv(env []string, key, value string) []string {
+	prefix := key + "="
+	out := make([]string, 0, len(env)+1)
+	for _, item := range env {
+		if strings.HasPrefix(item, prefix) || item == key {
+			continue
+		}
+		out = append(out, item)
+	}
+	return append(out, prefix+value)
+}
+
+func dropEnv(env []string, key string) []string {
+	prefix := key + "="
+	out := make([]string, 0, len(env))
+	for _, item := range env {
+		if strings.HasPrefix(item, prefix) || item == key {
+			continue
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
 func (o serveOpts) argv() []string {
 	var args []string
 	args = append(args, "--host", o.Host)
@@ -439,9 +483,6 @@ func (o serveOpts) argv() []string {
 	}
 	if o.Budget != "" {
 		args = append(args, "--budget", o.Budget)
-	}
-	if o.tokenSet {
-		args = append(args, "--otlp-token", o.OTLPToken)
 	}
 	if o.tokenFileSet {
 		args = append(args, "--otlp-token-file", o.OTLPTokenFile)

@@ -233,9 +233,19 @@ func TestDecisionListUsage(t *testing.T) {
 }
 
 func TestDecisionListDefaultsToTheServeStore(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	dir := t.TempDir()
 	t.Chdir(dir)
-	seedDecisionGraph(t, "sdf-telemetry.sqlite")
+	if err := os.WriteFile(filepath.Join(dir, "sdf-telemetry.sqlite"), []byte("not a database"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	homeDB := filepath.Join(home, ".sdf", "data", "sdf-telemetry.sqlite")
+	if err := os.MkdirAll(filepath.Dir(homeDB), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	seedDecisionGraph(t, homeDB)
 	out := run(t, "decision", "list", "--json")
 	if out.code != 0 || len(decisionsDoc(t, out.stdout).Decisions) != 2 {
 		t.Fatalf("%d %q %q", out.code, out.stdout, out.stderr)

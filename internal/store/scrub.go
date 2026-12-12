@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -109,7 +110,8 @@ func (s *Store) columns() (string, error) {
 		"start_unix_nano", "end_unix_nano", "time_unix_nano", "value",
 		"metric_unit", "metric_temporality", "metric_kind",
 		"attributes_json", "resource_json", "body",
-		"trace_id", "span_id", "parent_span_id", "status_code", "status_message"}
+		"trace_id", "span_id", "parent_span_id", "status_code", "status_message",
+		"dedup_key", "event_time"}
 	for i, c := range cols {
 		if !present[c] {
 			cols[i] = "NULL AS " + c
@@ -200,7 +202,7 @@ func (s *Store) Scrub(dryRun bool) (ScrubResult, error) {
 	// changing the greatest id. Bump the generation in this transaction
 	// so a cached summary is not reused.
 	if res.Changed > 0 {
-		if err := bumpRecordGeneration(tx); err != nil {
+		if err := bumpRecordGeneration(context.Background(), tx); err != nil {
 			return res, err
 		}
 	}
