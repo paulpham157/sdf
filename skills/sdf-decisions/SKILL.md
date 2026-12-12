@@ -19,7 +19,7 @@ sh scripts/brief
 # Underlying command: sdf decision brief
 ```
 
-The helper takes no flags by default. It reads `sdf-telemetry.sqlite` in the current working directory, the same default as `sdf serve` and the other `sdf decision` commands. There is no environment variable for the path, and you should not pass `--db` unless the store is not at that default. Start the session from the directory that holds the store, or pass the same `--db` as `sdf serve`:
+The helper takes no flags by default. It reads `sdf-telemetry.sqlite` in the current working directory, the same default as the other `sdf decision` commands. `sdf serve` and `sdf start` write `~/.sdf/data/sdf-telemetry.sqlite` by default, so when the daemon runs with its default store, the helper does not see that store. There is no environment variable for the path, and you should not pass `--db` unless the store is not at that default. Start the session from the directory that holds the store, or pass the same `--db` as `sdf serve` (for the default daemon store, `--db ~/.sdf/data/sdf-telemetry.sqlite`):
 
 ```bash
 sh scripts/brief --db PATH

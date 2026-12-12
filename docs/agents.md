@@ -35,8 +35,11 @@ read, `sdf decision brief` prints
 0; that is the line Claude Code and Codex inject. If `sdf` is missing, use
 the `sdf-decisions` skill. The hook reads
 `sdf-telemetry.sqlite` in the session working directory, the same default
-as `sdf serve` and the other `sdf decision` commands (there is no
+as the other `sdf decision` commands (there is no
 environment variable, and the installed command does not pass `--db`).
+`sdf serve` and `sdf start` write `~/.sdf/data/sdf-telemetry.sqlite` by
+default, so when the daemon runs with its default store, the hook does not
+see that store and injects nothing.
 Start the session from the directory that holds the store, or the hook
 injects nothing. Claude Code's command is prefixed with
 `[ -z "${GROK_HOOK_EVENT:-}" ] || exit 0` so a Grok session that also reads
