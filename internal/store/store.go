@@ -76,7 +76,11 @@ CREATE TABLE IF NOT EXISTS decision_edges (
     from_ref TEXT NOT NULL,
     to_kind TEXT NOT NULL,
     to_ref TEXT NOT NULL,
-    recorded_at TEXT NOT NULL
+    recorded_at TEXT NOT NULL,
+    -- exists is 1 when auto-link confirmed the commit object in the
+    -- event's checkout, 0 when that check failed closed, and NULL when
+    -- the edge did not record a check. It is not authenticity.
+    "exists" INTEGER
 );
 `
 
@@ -775,13 +779,23 @@ func (s *Store) migrate() error {
 	if err := s.migratePaths(); err != nil {
 		return err
 	}
+	if err := s.addMissingColumnsTyped("decision_edges", []string{"exists"}, "INTEGER"); err != nil {
+		return err
+	}
 	return s.migrateRecordRevision()
 }
 
-// addMissingColumns adds any of cols that table does not already have.
-// It is idempotent. A table that already has every column is only read, so
-// opening a current file takes no write lock, and a read-only open never
-// reaches here (OpenReadOnly does not migrate).
+// addMissingColumns adds any of cols that table does not already have, as
+// TEXT. It is idempotent. A table that already has every column is only
+// read, so opening a current file takes no write lock, and a read-only
+// open never reaches here (OpenReadOnly does not migrate).
+func (s *Store) addMissingColumns(table string, cols []string) error {
+	return s.addMissingColumnsTyped(table, cols, "TEXT")
+}
+
+// addMissingColumnsTyped is addMissingColumns with an explicit SQLite
+// column type. sqlType is TEXT or INTEGER; it is not taken from outside
+// this package.
 //
 // When a column is still missing, the re-check and the ALTER run on one
 // pinned connection inside BEGIN IMMEDIATE. The connection is pinned because
@@ -794,7 +808,12 @@ func (s *Store) migrate() error {
 // it does not ALTER them. SQLite has no ADD COLUMN IF NOT EXISTS. If ALTER
 // still reports "duplicate column name", that statement is success when a
 // fresh read on the pinned connection shows the column is present.
-func (s *Store) addMissingColumns(table string, cols []string) error {
+func (s *Store) addMissingColumnsTyped(table string, cols []string, sqlType string) error {
+	switch sqlType {
+	case "TEXT", "INTEGER":
+	default:
+		return fmt.Errorf("store: refusing column type %q", sqlType)
+	}
 	ctx := context.Background()
 	missing, err := missingColumns(ctx, s.db, table, cols)
 	if err != nil {
@@ -822,7 +841,7 @@ func (s *Store) addMissingColumns(table string, cols []string) error {
 		return err
 	}
 	for _, col := range missing {
-		if err := addColumn(ctx, conn, table, col); err != nil {
+		if err := addColumn(ctx, conn, table, col, sqlType); err != nil {
 			return err
 		}
 	}
@@ -877,8 +896,8 @@ func readTableColumns(ctx context.Context, q querier, table string) (map[string]
 // addColumn adds col to table. SQLite has no ADD COLUMN IF NOT EXISTS.
 // When the column was added between the check and this statement, the
 // error names it and the column is already there; that is success.
-func addColumn(ctx context.Context, conn execQuerier, table, col string) error {
-	_, err := conn.ExecContext(ctx, "ALTER TABLE "+table+" ADD COLUMN "+col+" TEXT")
+func addColumn(ctx context.Context, conn execQuerier, table, col, sqlType string) error {
+	_, err := conn.ExecContext(ctx, "ALTER TABLE "+quoteIdent(table)+" ADD COLUMN "+quoteIdent(col)+" "+sqlType)
 	if err == nil || !duplicateColumn(err, col) {
 		return err
 	}
@@ -1261,6 +1280,12 @@ type Decision struct {
 // DecisionEdge is one directed edge. Kind is "decision", "session", or
 // "commit". Relation is one of constrains, implements, supersedes,
 // validates, contradicts, blocks, conflicts_with, refines.
+//
+// Exists is the auto-link commit-object check. Nil is SQL NULL: the edge
+// did not record one (a manual link, or a row written before the column).
+// False means the check failed closed. True means git reported that the
+// commit id is a commit object in the checkout the event named. True does
+// not mean the commit is authentic.
 type DecisionEdge struct {
 	Relation   string
 	FromKind   string
@@ -1268,6 +1293,7 @@ type DecisionEdge struct {
 	ToKind     string
 	ToRef      string
 	RecordedAt string
+	Exists     *bool
 }
 
 // InsertDecision appends one decision. The caller has already checked the
@@ -1388,9 +1414,9 @@ func (s *Store) AppendDecisionEdge(e DecisionEdge, check func(DecisionGraph) err
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, `
-		INSERT INTO decision_edges (relation, from_kind, from_ref, to_kind, to_ref, recorded_at)
-		VALUES (?, ?, ?, ?, ?, ?)
-	`, e.Relation, e.FromKind, e.FromRef, e.ToKind, e.ToRef, e.RecordedAt); err != nil {
+		INSERT INTO decision_edges (relation, from_kind, from_ref, to_kind, to_ref, recorded_at, "exists")
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+	`, e.Relation, e.FromKind, e.FromRef, e.ToKind, e.ToRef, e.RecordedAt, existsArg(e.Exists)); err != nil {
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
@@ -1439,7 +1465,7 @@ type querier interface {
 
 func loadDecisionEdges(ctx context.Context, q querier) ([]DecisionEdge, error) {
 	rows, err := q.QueryContext(ctx, `
-		SELECT relation, from_kind, from_ref, to_kind, to_ref, recorded_at
+		SELECT relation, from_kind, from_ref, to_kind, to_ref, recorded_at, "exists"
 		FROM decision_edges
 		ORDER BY id
 	`)
@@ -1450,8 +1476,13 @@ func loadDecisionEdges(ctx context.Context, q querier) ([]DecisionEdge, error) {
 	var out []DecisionEdge
 	for rows.Next() {
 		var e DecisionEdge
-		if err := rows.Scan(&e.Relation, &e.FromKind, &e.FromRef, &e.ToKind, &e.ToRef, &e.RecordedAt); err != nil {
+		var exists sql.NullInt64
+		if err := rows.Scan(&e.Relation, &e.FromKind, &e.FromRef, &e.ToKind, &e.ToRef, &e.RecordedAt, &exists); err != nil {
 			return nil, err
+		}
+		if exists.Valid {
+			on := exists.Int64 != 0
+			e.Exists = &on
 		}
 		out = append(out, e)
 	}
@@ -1459,6 +1490,40 @@ func loadDecisionEdges(ctx context.Context, q querier) ([]DecisionEdge, error) {
 		out = []DecisionEdge{}
 	}
 	return out, rows.Err()
+}
+
+// PromoteDecisionEdgeExists sets exists to 1 on the matching edge when
+// the stored value is 0. A stored 1 stays 1. NULL stays NULL. It reports
+// whether a row changed. Auto-link calls it when a later event confirms a
+// commit that an earlier event stored as unverified.
+func (s *Store) PromoteDecisionEdgeExists(relation, fromKind, fromRef, toKind, toRef string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.Exec(`
+		UPDATE decision_edges
+		SET "exists" = 1
+		WHERE relation = ? AND from_kind = ? AND from_ref = ? AND to_kind = ? AND to_ref = ?
+		  AND "exists" = 0
+	`, relation, fromKind, fromRef, toKind, toRef)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+// existsArg is the SQL value of a recorded exists flag. Nil is NULL.
+func existsArg(v *bool) any {
+	if v == nil {
+		return nil
+	}
+	if *v {
+		return 1
+	}
+	return 0
 }
 
 // KnownSession reports whether any telemetry row carries this session id.

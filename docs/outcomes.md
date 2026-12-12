@@ -192,7 +192,7 @@ is stored only when the store already has telemetry for it. A commit id is
 prints that same id, in the current directory or in `--repo PATH`, even
 when telemetry has not named it. That shows the object is a commit in that
 directory. It does not show the commit is authentic, and it does not fetch
-the object. The check needs git 2.45 or later (`GIT_NO_LAZY_FETCH`). When `--repo` is omitted and git cannot read the current
+the object. The check sets `GIT_NO_LAZY_FETCH=1` (git 2.44) and passes `-c protocol.allow=never -c core.fsmonitor=false -c core.hooksPath=/dev/null`, so a git that ignores the environment variable still cannot fetch or run a hook from that checkout. When `--repo` is omitted and git cannot read the current
 directory, a SHA telemetry has already named is still accepted. The edge
 is not a copy of the telemetry. A commit SHA is matched without regard to
 case, so a SHA the agent exported in uppercase still matches the lowercase
@@ -912,7 +912,7 @@ or the hash-ledger `sdf audit` command.
 sdf decision audit [--db PATH] [--json] [--since RFC3339] [--until RFC3339]
 ```
 
-It reports three kinds of finding:
+It reports four kinds of finding:
 
 1. **Active decision with no `implements` edge** (`active_without_implements`).
    A decision whose `effective_status` is `active` and that no `implements`
@@ -941,6 +941,15 @@ It reports three kinds of finding:
    with a decision end whose `effective_status` is `retracted` or
    `superseded`, at either end. `supersedes` edges are not checked: they are
    how a decision becomes superseded.
+4. **Unverified edge** (`unverified_edges`). An auto-linked `implements`
+   edge whose stored `exists` flag is false. Git did not confirm that the
+   full commit id is a commit object in the checkout the event named
+   (`sdf.git.repo`): the checkout is missing, the id is abbreviated, the
+   object exists only in some other repository, or the check could not be
+   run. `exists` false is what the text calls unverified. It is not a
+   claim about authenticity; a true flag only means the object is a commit
+   in that checkout. A manual link, and a row written before the column,
+   leave `exists` unset and are not listed here.
 
 Exit codes: **0** no findings, **1** at least one finding, **2** usage error
 (unknown flag, a time that is not RFC3339, `--since` not before `--until`),
@@ -952,7 +961,7 @@ Stop/SessionEnd hook can tell "something to link" (1) from "could not check"
 times, for example `2026-11-21T00:00:00Z`, so two runs split at one instant
 count every item once. They apply to a decision's `recorded_at` (finding 1
 and the `decisions_*` totals), a commit's time (finding 2, `commits[]`, and
-every `commits_*` total), and an edge's `recorded_at` (finding 3 and
+every `commits_*` total), and an edge's `recorded_at` (findings 3 and 4, and
 `edges_checked`). A
 commit's time is the record time of the first stored event that names it
 (`received_at` when the event has none). Links are read from every edge
@@ -963,7 +972,7 @@ item whose stored time does not parse is left out.
 Text output is a summary line and one section per kind with findings:
 
 ```text
-Findings: 3
+Findings: 4
 
 Active decisions with no implements edge: 1 of 3
   decision:store-columns  decision  2026-11-20T15:02:11.000000+00:00  Store hot attributes in their own columns.
@@ -973,6 +982,9 @@ Commits whose session is not linked to a decision: 1 of 3 with a session
 
 Edges at a retracted or superseded decision: 1 of 4 checked
   validates  commit:3f2a9c1e5b7d4a6c8e0f1a2b3c4d5e6f7a8b9c0d  decision:drop-cgo  2026-11-20T15:03:40.000000+00:00  (to drop-cgo retracted)
+
+Unverified edges: 1
+  implements  commit:deadbeefdeadbeefdeadbeefdeadbeefdeadbeef  decision:cover-n  2026-11-20T15:04:00.000000+00:00  unverified (exists=false)
 ```
 
 With no findings it prints one line, `No findings: N active decisions, N
@@ -1016,7 +1028,8 @@ a change that removes or renames one gets a new `schema` value. Every list is
     "stale_edges": [
       {"relation": "validates", "from": {"kind": "commit", "ref": "3f2a9c1e5b7d4a6c8e0f1a2b3c4d5e6f7a8b9c0d"}, "to": {"kind": "decision", "ref": "drop-cgo"},
        "recorded_at": "2026-11-20T15:03:40.000000+00:00", "stale": [{"end": "to", "id": "drop-cgo", "effective_status": "retracted"}]}
-    ]
+    ],
+    "unverified_edges": []
   }
 }
 ```
@@ -1038,6 +1051,7 @@ a change that removes or renames one gets a new `schema` value. Every list is
 | `active_without_implements[]` | `id`, `status` (as stored), `recorded_at`, `statement` |
 | `unlinked_session_commits[]` | `sha` (lowercase), `session_id`, `timestamp` (record time of the event that named the session, UTC), `source` (`event` or `trailer`), `event` (`sdf.git.commit` or `claude_code.tool_result`), and `repo` and `branch` when the hook sent them |
 | `stale_edges[]` | `relation`, `from`, `to`, `recorded_at`, and `stale[]`: each decision end that is stale, with `end` (`from` or `to`), `id`, `effective_status`, and `superseded_by` when superseded |
+| `unverified_edges[]` | `relation`, `from`, `to`, `recorded_at`, and `exists` (false). Text calls the row unverified. `exists` means the commit object was in the event's checkout; it does not mean the commit is authentic |
 
 `sdf decision pre-push`, which the `pre-push` git hook runs, applies the
 same rules to the commits a push sends and warns (or, with
@@ -1062,12 +1076,15 @@ recall in sessions that recorded a decision is
 `sdf decision recall` prints that ratio for a store. It is link recall by
 proxy: there are no labels, and a commit in the window is a miss when its
 session has a decision and the commit itself has no `implements` edge. A
-session-only `implements` edge does not count that commit as linked. The
+session-only `implements` edge does not count that commit as linked.
+`unverified_edges` lists auto-linked edges whose `exists` flag is false,
+the same rows audit calls unverified, and the text prints
+`unverified (exists=false)`. Those rows do not change the ratio. The
 denominator is `commits_in_decision_sessions`. When that is zero the ratio
 is unknown. `--since` is a Go duration (`24h`, `90m`) or an inclusive
 RFC3339 time. `--until` is exclusive RFC3339. The command opens the store
 with `OpenReadOnly` and exits 0 when the report is written, including when
-there are misses (unlike `sdf decision audit`, which exits 1 on findings),
+there are misses or unverified edges (unlike `sdf decision audit`, which exits 1 on findings),
 2 on a usage error, and 3 when the store cannot be read. The overview
 chart's recall is the share of every recorded commit that has an
 `implements` edge. The labeled harness, the live runner, the LLM judge,

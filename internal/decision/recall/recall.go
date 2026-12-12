@@ -106,6 +106,11 @@ type ScenarioResult struct {
 	MissedLinks     []string
 	FalseDecisions  []string
 	FalseLinks      []string
+	// UnverifiedLinks are implements edges whose exists flag is false,
+	// "commit:SHA decision:ID unverified". They still count as recorded
+	// links. The list is empty when every commit edge confirmed the
+	// object or did not record the check.
+	UnverifiedLinks []string
 }
 
 // IDPair is a labeled decision and the stored decision Score matched to it.
@@ -406,11 +411,16 @@ func Score(fx Fixture, g decision.Graph) ScenarioResult {
 		sha, decisionID string
 	}
 	var links []gotLink
+	var unverified []string
 	for _, e := range g.Edges {
 		if e.Relation != decision.RelImplements || e.From.Kind != decision.KindCommit || e.To.Kind != decision.KindDecision {
 			continue
 		}
-		links = append(links, gotLink{sha: strings.ToLower(e.From.Ref), decisionID: e.To.Ref})
+		sha := strings.ToLower(e.From.Ref)
+		links = append(links, gotLink{sha: sha, decisionID: e.To.Ref})
+		if e.Exists != nil && !*e.Exists {
+			unverified = append(unverified, "commit:"+sha+" decision:"+e.To.Ref+" unverified")
+		}
 	}
 	usedLink := map[int]bool{}
 	missedLinks := []string{}
@@ -453,6 +463,7 @@ func Score(fx Fixture, g decision.Graph) ScenarioResult {
 		MissedLinks:     missedLinks,
 		FalseDecisions:  falseDec,
 		FalseLinks:      falseLinks,
+		UnverifiedLinks: unverified,
 	}
 }
 

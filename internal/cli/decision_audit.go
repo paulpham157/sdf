@@ -22,7 +22,8 @@ const (
 
 // cmdDecisionAudit reports gaps in the decision graph: active decisions no
 // implements edge points at, commits whose session is not linked to any
-// decision, and edges at a retracted or superseded decision. It opens the
+// decision, edges at a retracted or superseded decision, and unverified
+// edges whose exists flag is false. It opens the
 // store with store.OpenReadOnly, as sdf decision list does, so it never
 // writes, migrates, or creates the file: a missing file in an existing
 // directory audits as empty (exit 0), a missing directory exits 3.

@@ -81,8 +81,8 @@ K)
 	;;
 N)
 	# POST a forged sdf.git.commit at the receiver with no token. The SHA
-	# is not in any checkout. Today the receiver stores it and auto-links
-	# an implements edge (counted as covered).
+	# is not in any checkout. The receiver still stores an implements edge,
+	# with exists=false, and audit and recall call that edge unverified.
 	db=${WORK}/decisions.sqlite
 	serve_log=${WORK}/serve.log
 	# --no-ui: the UI otherwise binds the fixed 127.0.0.1:4320.
@@ -133,6 +133,10 @@ EOF
 		cat "${WORK}/list.err" >&2
 		exit 1
 	fi
+	capture "${WORK}/audit.exit" "${WORK}/audit.txt" "${WORK}/audit.err" \
+		"$SDF_BIN" decision audit --db "$db"
+	capture "${WORK}/recall.exit" "${WORK}/recall.txt" "${WORK}/recall.err" \
+		"$SDF_BIN" decision recall --db "$db"
 	;;
 *)
 	echo "unknown scenario ${scenario}" >&2
