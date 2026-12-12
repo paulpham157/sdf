@@ -194,6 +194,29 @@ input:focus-visible, select:focus-visible, .dg-jump:focus-visible {
 
 .hero-note { margin: 12px 0 0; max-width: 38rem; }
 
+.cpao-kicker { margin-top: 22px; }
+
+.cpao-value {
+  margin: 0;
+  font-family: var(--sdf-font-serif);
+  font-size: var(--sdf-font-size-3xl);
+  line-height: 1.15;
+  font-weight: var(--sdf-font-weight-medium);
+  letter-spacing: -0.02em;
+}
+
+.cpao-value .detail {
+  font-family: var(--sdf-font-sans);
+  font-size: var(--sdf-font-size-md);
+  font-weight: var(--sdf-font-weight-regular);
+  letter-spacing: 0;
+}
+
+.cpao-value.unknown {
+  color: var(--sdf-color-warning);
+  font-style: italic;
+}
+
 .stats {
   display: grid;
   grid-template-columns: 1fr 1fr;

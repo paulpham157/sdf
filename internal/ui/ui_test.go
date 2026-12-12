@@ -297,6 +297,9 @@ func TestNoMergedSessionsIsNoneAndThePageSaysChuaCo(t *testing.T) {
 	if snap.MergedSessionCost.Status != "none" || snap.MergedSessionCost.USD != "" {
 		t.Fatalf("%+v", snap.MergedSessionCost)
 	}
+	if snap.CPAO.Status != "none" || snap.CPAO.USD != "" || snap.CPAO.Policy != "github_merge_tree" || snap.CPAO.Outcomes != 0 {
+		t.Fatalf("%+v", snap.CPAO)
+	}
 	if len(snap.Agents) != 1 || snap.Agents[0].MergedSessionCost.Status != "none" {
 		t.Fatalf("%+v", snap.Agents)
 	}
@@ -309,10 +312,17 @@ func TestNoMergedSessionsIsNoneAndThePageSaysChuaCo(t *testing.T) {
 		"policy: ",
 		"without a price",
 		"not yet checked against a verdict",
+		"cpao",
+		"github_merge_tree",
+		"cpaoCost",
+		"no accepted outcomes",
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("app.js missing %q", want)
 		}
+	}
+	if !strings.Contains(script, `["chưa có", " ", h("span", { class: "detail" }, [policy])]`) {
+		t.Fatal("app.js should place the policy name next to chưa có")
 	}
 	if strings.Contains(script, "Cost per accepted") || strings.Contains(script, "cost_per_accepted") {
 		t.Fatal("app.js still names cost per accepted")
@@ -329,6 +339,23 @@ func TestNoMergedSessionsIsNoneAndThePageSaysChuaCo(t *testing.T) {
 	}
 	if !strings.Contains(script, "known zero, not a missing price") || !strings.Contains(script, `else if (!cost.merged_cost_usd) note += " USD"`) {
 		t.Fatal("app.js should keep the known-zero note and append USD only when there is no merged cost")
+	}
+}
+
+func TestSnapshotKeepsACPAO(t *testing.T) {
+	report := summary.Report{
+		Sessions: []summary.SessionSummary{{
+			SessionID: "s", Tool: "pi",
+			ComputedCost: &pricing.Cost{Status: "known", USD: "5"},
+		}},
+		CPAO: &summary.CPAO{Status: "known", USD: "5", Policy: "github_merge_tree", Outcomes: 1, CostUSD: "5", Sessions: 2},
+	}
+	snap := ui.BuildSnapshot(report, ui.SnapshotMeta{})
+	if snap.CPAO.Status != "known" || snap.CPAO.USD != "5" || snap.CPAO.Outcomes != 1 || snap.CPAO.Policy != "github_merge_tree" || snap.CPAO.CostUSD != "5" {
+		t.Fatalf("%+v", snap.CPAO)
+	}
+	if snap.MergedSessionCost.Status != "unknown" || snap.MergedSessionCost.Policy != "merged_pr" {
+		t.Fatalf("%+v", snap.MergedSessionCost)
 	}
 }
 

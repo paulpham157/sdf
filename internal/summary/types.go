@@ -205,7 +205,8 @@ type BudgetStatus struct {
 // merged. The reason is "no merged sessions". Nothing is divided by zero.
 // Status "unknown" is everything else: no sessions, an unknown outcome, a
 // duplicate commit, or a non-decimal cost. USD is empty unless Status is
-// "known". This number is not yet checked against a verdict.
+// "known". This number is not checked against a verdict. CPAO is the
+// figure that is.
 type MergedSessionCost struct {
 	Status         string `json:"status"`
 	USD            string `json:"usd,omitempty"`
@@ -219,6 +220,37 @@ type MergedSessionCost struct {
 	Sessions       int    `json:"sessions"`
 	UnknownCost    int    `json:"unknown_cost"`
 	UnknownOutcome int    `json:"unknown_outcome"`
+}
+
+// CPAO is computed cost divided by the number of unique accepted outcomes.
+// An outcome is one task and one git tree. Policy is "github_merge_tree":
+// a merged pull request counts when its tree equals a PASS verdict's tree
+// and that verdict's task_id is the pull request's own. The merge SHA is
+// not compared with submitted_sha. A tree that does not match is not
+// counted. Two pull requests with the same tree do not share one verdict.
+//
+// Status "known" means every session on an accepted outcome has a known
+// cost. USD is the quotient. Outcomes is the unique count and CostUSD is
+// the sum.
+// Status "partial" means at least one of those sessions has an unknown
+// cost. USD is empty, PartialUSD is the sum of the known costs,
+// UnknownCount is how many of those sessions have no price, and Outcomes
+// is still the unique count. Nothing is divided.
+// Status "none" means sessions exist and no outcome was accepted. The
+// reason is "no accepted outcomes". Nothing is divided by zero.
+// Status "unknown" is no sessions, a cost that is not a decimal, or a pull
+// request number listed twice. USD is empty unless Status is "known".
+type CPAO struct {
+	Status       string `json:"status"`
+	USD          string `json:"usd,omitempty"`
+	Reason       string `json:"reason,omitempty"`
+	Note         string `json:"note,omitempty"`
+	Policy       string `json:"policy"`
+	Outcomes     int    `json:"outcomes,omitempty"`
+	CostUSD      string `json:"cost_usd,omitempty"`
+	PartialUSD   string `json:"partial_usd,omitempty"`
+	UnknownCount int    `json:"unknown_count"`
+	Sessions     int    `json:"sessions"`
 }
 
 // Unattributed is records that could not be joined to exactly one session.
@@ -236,6 +268,9 @@ type Report struct {
 	Sessions          []SessionSummary   `json:"sessions"`
 	Unattributed      []Unattributed     `json:"unattributed"`
 	MergedSessionCost *MergedSessionCost `json:"merged_session_cost,omitempty"`
+	// CPAO is cost per accepted outcome. Nil means it was not computed.
+	// outcome.Attach always sets it.
+	CPAO *CPAO `json:"cpao,omitempty"`
 	// Budget is set only when a budget file was passed in. Nil leaves the
 	// report identical to a report with no budget configured.
 	Budget *BudgetStatus `json:"budget,omitempty"`

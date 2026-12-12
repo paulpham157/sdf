@@ -96,7 +96,53 @@ sessions have no price. Status `none` means sessions exist and every outcome
 is known, but nothing merged (reason `no merged sessions`); that is not zero,
 and nothing is divided by zero. Status `unknown` is everything else: no
 sessions, an unknown outcome, the same commit on two merged sessions, or a
-cost that is not a decimal. This number is not yet checked against a verdict.
+cost that is not a decimal. This number is not checked against a verdict.
+CPAO, below, is the figure that is.
+
+## Cost per accepted outcome
+
+`cpao` (the text line `cpao_usd`) is the computed cost of the sessions that
+contributed to an accepted outcome, divided by how many distinct accepted
+outcomes there are. An accepted outcome is one task and one git tree. Two
+sessions on that same task and tree are one outcome, and their costs are
+added before the division. `merged_session_cost` is a different number. It
+still divides by the number of merged sessions, still uses policy
+`merged_pr`, and still does not read a verdict. Renaming that older field
+is already done. `cpao` does not reuse the name `cost_per_accepted_outcome`.
+
+The policy is `github_merge_tree`. A pull request is accepted when it is
+merged and its tree equals the `tree` on a verdict whose `status` is `PASS`
+and whose `task_id` is that pull request's own `task_id`. Those are the
+fields a verifier records, together with `submitted_sha`. The merge commit
+SHA is not compared with `submitted_sha`. A squash or a rebase is counted
+when the trees match, including when the merge SHA is a new commit. When
+the trees differ, the pull request is not counted, including when the merge
+SHA equals `submitted_sha`.
+
+Matching is fail-closed. A missing tree, a tree that is not a 40- or
+64-character git object id, an empty `task_id`, or a verdict whose status
+is not `PASS` is not a match. The same tree on two pull requests counts
+only the pull request whose own `task_id` is the one on that PASS verdict.
+The other pull request is not counted, even though the trees are equal. A
+missing match is left out. A shared tree does not spread one verdict onto
+another task.
+
+`outcome.Attach` fills `cpao` from the pulls and verdicts it was given. With
+none supplied, nothing is accepted. `sdf summary` and the UI do not read a
+ledger on their own, so a store that has sessions and no verdict in that
+input has status `none`.
+
+Status `known` means every session on an accepted outcome has a known
+computed cost. `usd` is the quotient, `outcomes` is the unique count, and
+`cost_usd` is the sum. Status `partial` means at least one of those sessions
+has no known cost: `usd` is empty, `partial_usd` is the sum of the known
+costs, `unknown_count` is how many of those sessions have no price, and
+`outcomes` is still the unique count. Nothing is divided. Status `none`
+means sessions exist and no outcome was accepted. The reason is
+`no accepted outcomes`. The UI shows `chưa có`, with the policy name beside
+it. Nothing is divided by zero. Status `unknown` is no sessions, a cost that
+is not a decimal, or a pull request number listed twice. `usd` is empty
+unless the status is `known`.
 
 ## Decision records
 

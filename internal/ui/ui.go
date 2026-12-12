@@ -19,7 +19,10 @@
 // cached for the current records snapshot and price catalog, so a repeat
 // request does not read every record again. An insert or a content scrub
 // advances that snapshot and the next request recomputes. Outcomes are
-// attached on every request. GET /api/decisions reads the append-only
+// attached on every request. CPAO is attached with them: computed cost
+// divided by unique accepted outcomes (policy github_merge_tree). With no
+// matching PASS verdict the status is none and the page shows "chưa có"
+// next to the policy name. GET /api/decisions reads the append-only
 // decision records; it is empty when none have been recorded, and it is
 // not part of the summary. GET /api/decisions/graph arranges those records
 // into chapters for the Decisions tab (see package decisiongraph), over

@@ -113,6 +113,9 @@ func Format(report Report) string {
 	if report.MergedSessionCost != nil {
 		lines = append(lines, "merged_session_cost_usd: "+formatMergedSessionCost(report.MergedSessionCost))
 	}
+	if report.CPAO != nil {
+		lines = append(lines, "cpao_usd: "+formatCPAO(report.CPAO))
+	}
 	if report.Budget != nil {
 		lines = append(lines, "budget: "+formatBudget(report.Budget))
 	}
@@ -309,6 +312,28 @@ func formatBudget(budget *BudgetStatus) string {
 		text += " day=" + budget.Day
 	}
 	return text
+}
+
+func formatCPAO(cost *CPAO) string {
+	policy := cost.Policy
+	switch cost.Status {
+	case "known":
+		text := cost.USD + " (policy=" + policy + ", outcomes=" + itoa(cost.Outcomes) + ", cost_usd=" + cost.CostUSD + ")"
+		if cost.Note != "" {
+			text += "; " + cost.Note
+		}
+		return text
+	case "partial":
+		return "partial " + cost.PartialUSD + " (policy=" + policy + ", outcomes=" + itoa(cost.Outcomes) + ", unknown_count=" + itoa(cost.UnknownCount) + ")"
+	case "none":
+		return "none (policy=" + policy + ", no accepted outcomes)"
+	default:
+		reason := cost.Reason
+		if reason == "" {
+			reason = "unknown"
+		}
+		return "unknown (" + reason + ") (policy=" + policy + ")"
+	}
 }
 
 func formatMergedSessionCost(cost *MergedSessionCost) string {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/paulpham157/sdf/internal/accept"
 	"github.com/paulpham157/sdf/internal/pricing"
 	"github.com/paulpham157/sdf/internal/record"
 	"github.com/paulpham157/sdf/internal/summary"
@@ -114,6 +115,9 @@ func TestNoDirectoryStaysUnlinked(t *testing.T) {
 	if report.MergedSessionCost.Status != "unknown" || report.MergedSessionCost.USD != "" || report.MergedSessionCost.Policy != "merged_pr" {
 		t.Fatalf("%+v", report.MergedSessionCost)
 	}
+	if report.CPAO == nil || report.CPAO.Status != "none" || report.CPAO.USD != "" || report.CPAO.Policy != accept.PolicyName || report.CPAO.Outcomes != 0 {
+		t.Fatalf("%+v", report.CPAO)
+	}
 }
 
 func TestMergedOutcomeSetsMergedSessionCost(t *testing.T) {
@@ -140,7 +144,65 @@ func TestMergedOutcomeSetsMergedSessionCost(t *testing.T) {
 	if gotCost.Status != "known" || gotCost.USD != "2" || gotCost.MergedSessions != 1 || gotCost.MergedCostUSD != "2" || gotCost.Policy != "merged_pr" || gotCost.PartialUSD != "" || gotCost.UnknownCount != 0 {
 		t.Fatalf("%+v", gotCost)
 	}
+	if report.CPAO == nil || report.CPAO.Status != "none" || report.CPAO.USD != "" || report.CPAO.Policy != accept.PolicyName {
+		t.Fatalf("cpao without a verdict %+v", report.CPAO)
+	}
 	_ = open
+}
+
+func TestAttachKeepsMergedSessionCostWhenCPAOMatchesTheTree(t *testing.T) {
+	dir := gitRepo(t)
+	sha := commitAt(t, dir, 1_700_000_000, "landed")
+	treeOut, err := exec.Command("git", "-C", dir, "rev-parse", sha+"^{tree}").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := strings.TrimSpace(string(treeOut))
+	gitCmd(t, dir, "remote", "add", "origin", "https://github.com/example/demo.git")
+	lookup := &scriptedLookup{pulls: map[string][]summary.PullRequest{
+		sha: {{Number: 12, URL: "https://github.com/example/demo/pull/12", State: "closed", Merged: true}},
+	}, checks: "success"}
+	session := sess("ok", dir, 1_700_000_000, 1_700_000_005, "2")
+	matched := &summary.Report{Sessions: []summary.SessionSummary{session}}
+	mergeSHA := strings.Repeat("22", 20)
+	if mergeSHA == sha {
+		t.Fatal("fixture merge sha equals submitted sha")
+	}
+	Attach(matched, Options{
+		Lookup: lookup,
+		Acceptance: &accept.Evidence{
+			Pulls: []accept.Pull{{
+				Number: 12, Merged: true, TaskID: "task-1", Tree: tree, MergeSHA: mergeSHA,
+			}},
+			Verdicts: []accept.Verdict{{
+				TaskID: "task-1", Tree: tree, SubmittedSHA: sha, Status: "PASS",
+			}},
+		},
+	})
+	if matched.MergedSessionCost == nil || matched.MergedSessionCost.Status != "known" || matched.MergedSessionCost.USD != "2" || matched.MergedSessionCost.Policy != "merged_pr" || matched.MergedSessionCost.MergedSessions != 1 {
+		t.Fatalf("merged %+v", matched.MergedSessionCost)
+	}
+	if matched.CPAO == nil || matched.CPAO.Status != "known" || matched.CPAO.Outcomes != 1 || matched.CPAO.USD != "2" || matched.CPAO.CostUSD != "2" || matched.CPAO.Policy != accept.PolicyName {
+		t.Fatalf("cpao %+v", matched.CPAO)
+	}
+	miss := &summary.Report{Sessions: []summary.SessionSummary{sess("ok", dir, 1_700_000_000, 1_700_000_005, "2")}}
+	Attach(miss, Options{
+		Lookup: lookup,
+		Acceptance: &accept.Evidence{
+			Pulls: []accept.Pull{{
+				Number: 12, Merged: true, TaskID: "task-1", Tree: strings.Repeat("ab", 20), MergeSHA: sha,
+			}},
+			Verdicts: []accept.Verdict{{
+				TaskID: "task-1", Tree: strings.Repeat("cd", 20), SubmittedSHA: sha, Status: "PASS",
+			}},
+		},
+	})
+	if miss.MergedSessionCost == nil || miss.MergedSessionCost.USD != "2" || miss.MergedSessionCost.Policy != "merged_pr" {
+		t.Fatalf("merged after tree mismatch %+v", miss.MergedSessionCost)
+	}
+	if miss.CPAO == nil || miss.CPAO.Status != "none" || miss.CPAO.USD != "" || miss.CPAO.Outcomes != 0 {
+		t.Fatalf("tree mismatch counted %+v", miss.CPAO)
+	}
 }
 
 func TestUnmergedIsNoneAndMissingCostIsPartial(t *testing.T) {
