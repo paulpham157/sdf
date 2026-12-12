@@ -202,16 +202,19 @@ type Endpoint struct {
 // Exists is set on an implements edge auto-link recorded. True means git
 // reported that the commit id is a commit object in the checkout the event
 // named. False means that check failed closed (missing checkout, abbreviated
-// id, object only in another repository, or git could not be asked). Nil
-// means the edge did not record a check: a manual link, or a row written
-// before the column. False is what audit and recall call unverified. True
-// does not mean the commit is authentic.
+// id, or object only in another repository) or that this batch did not ask
+// git. Nil means the edge did not record a check: a manual link, or a row
+// written before the column. False is what audit and recall call unverified.
+// ExistsUnchecked is true only when False is the not-asked value (the batch
+// cap or the git budget), not a git miss and not NULL. True does not mean
+// the commit is authentic.
 type Edge struct {
-	Relation   string   `json:"relation"`
-	From       Endpoint `json:"from"`
-	To         Endpoint `json:"to"`
-	RecordedAt string   `json:"recorded_at"`
-	Exists     *bool    `json:"exists,omitempty"`
+	Relation        string   `json:"relation"`
+	From            Endpoint `json:"from"`
+	To              Endpoint `json:"to"`
+	RecordedAt      string   `json:"recorded_at"`
+	Exists          *bool    `json:"exists,omitempty"`
+	ExistsUnchecked bool     `json:"-"`
 }
 
 // Graph is every decision and edge, in insertion order.
@@ -252,6 +255,10 @@ type EdgeInput struct {
 	// is a manual link and every edge that did not run that check.
 	// False is unverified. The name of the stored flag is exists.
 	CommitExists *bool
+	// ExistsUnchecked stores the not-asked value. Readers still report
+	// exists false. It is not NULL, and a later confirmation can promote
+	// it. CommitExists should be false when this is set.
+	ExistsUnchecked bool
 }
 
 // ValidateRecord checks in the way Add does, without opening the store.
@@ -435,13 +442,14 @@ func linkOn(s graphStore, in EdgeInput) (Edge, []string, error) {
 	}
 	var warnings []string
 	err = s.AppendDecisionEdge(store.DecisionEdge{
-		Relation:   edge.Relation,
-		FromKind:   edge.From.Kind,
-		FromRef:    edge.From.Ref,
-		ToKind:     edge.To.Kind,
-		ToRef:      edge.To.Ref,
-		RecordedAt: edge.RecordedAt,
-		Exists:     in.CommitExists,
+		Relation:        edge.Relation,
+		FromKind:        edge.From.Kind,
+		FromRef:         edge.From.Ref,
+		ToKind:          edge.To.Kind,
+		ToRef:           edge.To.Ref,
+		RecordedAt:      edge.RecordedAt,
+		Exists:          in.CommitExists,
+		ExistsUnchecked: in.ExistsUnchecked,
 	}, func(g store.DecisionGraph) error {
 		for _, r := range g.Retractions {
 			for _, end := range []Endpoint{edge.From, edge.To} {
@@ -697,6 +705,7 @@ type graphStore interface {
 	KnownCommit(string) (bool, error)
 	AppendDecisionEdge(store.DecisionEdge, func(store.DecisionGraph) error) error
 	PromoteDecisionEdgeExists(relation, fromKind, fromRef, toKind, toRef string) (bool, error)
+	RecordDecisionEdgeCheckedMiss(relation, fromKind, fromRef, toKind, toRef string) (bool, error)
 }
 
 func loadGraph(ctx context.Context, s graphStore) (Graph, error) {
@@ -736,11 +745,12 @@ func loadGraph(ctx context.Context, s graphStore) (Graph, error) {
 	}
 	for _, e := range edges {
 		out.Edges = append(out.Edges, Edge{
-			Relation:   e.Relation,
-			From:       Endpoint{Kind: e.FromKind, Ref: e.FromRef},
-			To:         Endpoint{Kind: e.ToKind, Ref: e.ToRef},
-			RecordedAt: e.RecordedAt,
-			Exists:     e.Exists,
+			Relation:        e.Relation,
+			From:            Endpoint{Kind: e.FromKind, Ref: e.FromRef},
+			To:              Endpoint{Kind: e.ToKind, Ref: e.ToRef},
+			RecordedAt:      e.RecordedAt,
+			Exists:          e.Exists,
+			ExistsUnchecked: e.ExistsUnchecked,
 		})
 	}
 	byID := make(map[string]*Retraction, len(retractions))
