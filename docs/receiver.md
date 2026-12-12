@@ -1096,8 +1096,10 @@ writes a pending file under the temp directory, not in the project and not
 in the sqlite store. PostToolUse writes the done marker only when that
 pending file exists. A tool denied by another hook, or rejected at the
 approval prompt, has no PostToolUse, so the next tool call prints the brief
-again. An empty brief writes the done marker immediately. A missing `sdf`
-writes neither file. A missing session id delivers on every tool call and
+again. An empty brief from an existing store writes the done marker
+immediately. When the session directory has no store, the hook writes
+neither file, so a later tool call reads a store created there. A missing
+`sdf` writes neither file. A missing session id delivers on every tool call and
 writes no file. PostCompact removes both files for that session id. A
 resume (`SessionStart` with `source` `load`) keeps them, because the
 restored history still holds the brief. A session with no tool call does

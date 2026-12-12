@@ -63,9 +63,11 @@ event. A non-empty brief writes a pending file outside the project and
 outside the sqlite store. PostToolUse writes the done marker only when that
 pending file exists, then removes it. A tool denied by another hook, or
 rejected at the approval prompt, has no PostToolUse, so the next tool call
-delivers the brief again. An empty brief writes the done marker immediately
-and injects nothing. A missing `sdf`, a missing store, or a command error
-exits 0 and injects nothing. When the store exists but cannot be read, the
+delivers the brief again. An empty brief from an existing store writes the
+done marker immediately and injects nothing. When the session directory has
+no store, the hook injects nothing and writes no marker, so a later tool
+call reads a store created there. A missing `sdf` or a command error exits
+0 and injects nothing. When the store exists but cannot be read, the
 unavailable line still reaches the model. If `sdf` cannot be started,
 neither file is written, so a later tool call can try. A missing session id
 delivers on every tool call and writes no file. Compact (`PostCompact`)

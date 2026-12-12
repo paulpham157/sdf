@@ -353,12 +353,15 @@ func grokBriefPaths() string {
 // the hook changes to the first cwd on the event, the directory the session
 // was started in, and reads the store there. A failed cd exits 0 and writes
 // no marker, so a later call can try. An empty cwd keeps the process
-// directory.
+// directory. When that directory has no sdf-telemetry.sqlite, the attempt
+// writes no done marker, so a later tool call reads a store created there.
+// The check runs before the brief, so a store created while the brief runs
+// cannot mark a brief that was never delivered.
 //
 // The marker files live under the temp directory, named from cksum of the
 // id, so they are neither in the user's project nor in the sqlite store.
 // Brief stdout is captured to a temp file, not a command substitution, so a
-// trailing newline is kept. An empty brief is a completed attempt and writes
+// trailing newline is kept. An empty brief from an existing store writes
 // the done marker before exit. A non-empty brief is escaped to a second temp
 // file before any JSON is printed. A failed escape prints nothing and leaves
 // no file, so a later tool call can try. A successful escape writes only the
@@ -388,6 +391,7 @@ func grokDecisionBriefCommand() string {
 		`if [ -n "$sdf_mark" ] && [ -f "$sdf_mark" ]; then exit 0; fi; ` +
 		`sdf_cwd=$(printf '%s' "$sdf_json" | ` + firstFieldExpr("cwd") + `); ` +
 		`if [ -n "$sdf_cwd" ]; then cd -- "$sdf_cwd" 2>/dev/null || exit 0; fi; ` +
+		`[ -e sdf-telemetry.sqlite ] || sdf_mark=; ` +
 		`sdf_file=$(mktemp 2>/dev/null) || exit 0; ` +
 		`if ! sdf decision brief </dev/null >"$sdf_file" 2>/dev/null; then rm -f "$sdf_file" || true; exit 0; fi; ` +
 		`if [ ! -s "$sdf_file" ]; then ` + grokBriefMark + `rm -f "$sdf_file" || true; exit 0; fi; ` +
