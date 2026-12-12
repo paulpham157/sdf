@@ -1,2 +1,2 @@
-3d0c262ea09a56ad0871cf00a02d932b221bb2edc036091b4efe974b563e0e52  internal/cli/daemon.go
-1fbb1d77071a27deed641dc11150f235c28d1e2d337f6ed726839673920a66b9  internal/cli/daemon_unix.go
+e99de861338e2a4837219193d62b8a2677a30d168b8bf6fc2b09c5a7e85ee023  internal/cli/daemon.go
+a66952440c7046682aecc874b87dfb07d788ceb3ca61b49a7ee8ba11c4542beb  internal/cli/daemon_unix.go

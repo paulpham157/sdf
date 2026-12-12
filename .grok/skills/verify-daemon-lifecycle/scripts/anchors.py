@@ -24,7 +24,12 @@ ANCHORS = [
         "if processLooksLikeSDF(pid) {",
         "return daemonState{pid: pid, occupied: true}, nil",
     ]),
-    ("SClassify, SRmStale, CLink before Spawn, FailRm", DAEMON, "startDaemonFrom", [
+    ("Begin: start takes the lock, then startDaemonLocked", DAEMON, "startDaemonFrom", [
+        "unlock, err := lockDaemonSlot(home, true)",
+        "defer unlock()",
+        "return startDaemonLocked(recordAs, home, opts, stdout, stderr)",
+    ]),
+    ("SClassify, SRmStale, CLink before Spawn, FailRm", DAEMON, "startDaemonLocked", [
         "st, err := readDaemonState(home)",
         "if st.occupied {",
         "if st.stale { _ = removePIDFile(home) }",
@@ -32,19 +37,24 @@ ANCHORS = [
         "pid, err := startDaemon(home, opts)",
         "if err != nil { _ = removePIDFile(home)",
     ]),
-    ("TClassify, TRmStale, TSignal before TRm", DAEMON, "cmdStop", [
+    ("Begin: stop takes the lock; TClassify, TRmStale, TSignal before TRm", DAEMON, "cmdStop", [
+        "unlock, err := lockDaemonSlot(home, false)",
+        "if errors.Is(err, fs.ErrNotExist) {",
+        "defer unlock()",
         "st, err := readDaemonState(home)",
         "if st.stale { _ = removePIDFile(home)",
         "if !st.running {",
         "if err := stopDaemon(st.pid); err != nil {",
         "_ = removePIDFile(home)",
     ]),
-    ("RClassify, RSignal, RRm, RRmStale, then startDaemonFrom", DAEMON, "cmdRestart", [
+    ("Begin: restart takes the lock; RClassify, RSignal, RRm, RRmStale, then startDaemonLocked", DAEMON, "cmdRestart", [
+        "unlock, err := lockDaemonSlot(home, true)",
+        "defer unlock()",
         "st, err := readDaemonState(home)",
         "if st.running { if err := stopDaemon(st.pid); err != nil {",
         "_ = removePIDFile(home)",
         "} else if st.stale { _ = removePIDFile(home) }",
-        'return startDaemonFrom("restart", home, opts, stdout, stderr)',
+        'return startDaemonLocked("restart", home, opts, stdout, stderr)',
     ]),
     ("RemoveFile: removePIDFile removes whatever is there", DAEMON, "removePIDFile", [
         "return os.Remove(path)",
@@ -69,6 +79,12 @@ ANCHORS = [
         "if os.IsNotExist(readErr) { continue }",
         "if parseErr == nil && processHoldsDaemonSlot(pid) {",
         "if remErr := os.Remove(path); remErr != nil && !os.IsNotExist(remErr) {",
+    ]),
+    ("Begin, Unlock: exclusive flock on sdf.pid.lock, released by the returned func", UNIX, "lockDaemonSlot", [
+        "path, err := daemonLockPath(home)",
+        "f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)",
+        "err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)",
+        "_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)",
     ]),
     ("Signal, WaitGone: identity check, SIGTERM, wait until gone", UNIX, "stopDaemon", [
         "if !processIsOurDaemon(pid) {",
@@ -97,5 +113,8 @@ CALL_SITES = {
     "claimPIDFile(": {DAEMON: 1, UNIX: 1, "internal/cli/daemon_windows.go": 1},
     "readDaemonState(": {DAEMON: 5},
     "stopDaemon(": {DAEMON: 2, UNIX: 1, "internal/cli/daemon_windows.go": 1},
-    "PIDPath(": {DAEMON: 4, UNIX: 1, "internal/sdfhome/home.go": 1},
+    "PIDPath(": {DAEMON: 5, UNIX: 1, "internal/sdfhome/home.go": 1},
+    "lockDaemonSlot(": {DAEMON: 3, UNIX: 1, "internal/cli/daemon_windows.go": 1},
+    "startDaemonLocked(": {DAEMON: 3},
+    "daemonLockPath(": {DAEMON: 1, UNIX: 1},
 }
