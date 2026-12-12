@@ -3,6 +3,7 @@
 package cli_test
 
 import (
+	"bytes"
 	"net"
 	"net/http"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -382,6 +384,116 @@ func TestDaemonRestart(t *testing.T) {
 	if !healthOK {
 		t.Fatal("health on restarted port never came up")
 	}
+}
+
+func TestRestartWriteConfigKeepsDaemonWhenJournalIsNotWritable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a 0500 directory")
+	}
+	home := t.TempDir()
+	bin := daemonBinary(t)
+	httpPort := freeDaemonPort(t)
+	grpcPort := freeDaemonPort(t)
+	uiPort := freeDaemonPort(t)
+	env := append(os.Environ(), "HOME="+home)
+	runBin := func(args ...string) ([]byte, error) {
+		cmd := exec.Command(bin, args...)
+		cmd.Env = env
+		return cmd.CombinedOutput()
+	}
+
+	if out, err := runBin("install"); err != nil {
+		t.Fatalf("install: %v\n%s", err, out)
+	}
+	if out, err := runBin("start",
+		"--no-ui",
+		"--port", httpPort,
+		"--grpc-port", grpcPort,
+		"--ui-addr", "127.0.0.1:"+uiPort,
+		"--write-config",
+	); err != nil {
+		t.Fatalf("start: %v\n%s", err, out)
+	}
+	backups := filepath.Join(home, ".sdf", "backups")
+	t.Cleanup(func() {
+		_ = os.Chmod(backups, 0o700)
+		stop := exec.Command(bin, "stop")
+		stop.Env = env
+		_ = stop.Run()
+	})
+
+	cfg := filepath.Join(home, ".sdf", "config", "serve.json")
+	before, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := daemonPID(t, bin, env)
+	if err := os.Chmod(backups, 0o500); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := runBin("restart",
+		"--no-ui",
+		"--port", freeDaemonPort(t),
+		"--grpc-port", freeDaemonPort(t),
+		"--ui-addr", "127.0.0.1:"+freeDaemonPort(t),
+		"--write-config",
+	)
+	if err == nil {
+		t.Fatalf("restart should fail when the journal cannot be written: %s", out)
+	}
+	if !strings.Contains(string(out), "permission denied") {
+		t.Fatalf("restart out: %s", out)
+	}
+	after, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatalf("serve.json changed:\nbefore %s\nafter  %s", before, after)
+	}
+	if got := daemonPID(t, bin, env); got != pid {
+		t.Fatalf("daemon pid %d, want %d still running\n%s", got, pid, out)
+	}
+	if err := syscall.Kill(pid, 0); err != nil {
+		t.Fatalf("old daemon pid %d is not running: %v", pid, err)
+	}
+}
+
+func freeDaemonPort(t *testing.T) string {
+	t.Helper()
+	for {
+		port := freePort(t)
+		switch port {
+		case "4317", "4318", "4320":
+			continue
+		default:
+			return port
+		}
+	}
+}
+
+func daemonPID(t *testing.T, bin string, env []string) int {
+	t.Helper()
+	cmd := exec.Command(bin, "status")
+	cmd.Env = env
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("status: %v\n%s", err, out)
+	}
+	const prefix = "status=running pid="
+	for _, line := range strings.Split(string(out), "\n") {
+		if !strings.HasPrefix(line, prefix) {
+			continue
+		}
+		n, err := strconv.Atoi(strings.TrimPrefix(line, prefix))
+		if err != nil || n <= 0 {
+			t.Fatalf("status pid: %s", out)
+		}
+		return n
+	}
+	t.Fatalf("status: %s", out)
+	return 0
 }
 
 func TestStopRefusesForeignPID(t *testing.T) {
