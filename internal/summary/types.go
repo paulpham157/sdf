@@ -223,11 +223,15 @@ type MergedSessionCost struct {
 }
 
 // CPAO is computed cost divided by the number of unique accepted outcomes.
-// An outcome is one task and one git tree. Policy is "github_merge_tree":
-// a merged pull request counts when its tree equals a PASS verdict's tree
-// and that verdict's task_id is the pull request's own. The merge SHA is
-// not compared with submitted_sha. A tree that does not match is not
-// counted. Two pull requests with the same tree do not share one verdict.
+// An outcome is one task and one git tree, and it is counted only when at
+// least one input session is linked to a pull request for it. Policy is
+// "github_merge_tree": a merged pull request counts when its tree equals a
+// PASS verdict's tree, that verdict's task_id is the pull request's own,
+// and no FAIL verdict names that same task and tree. The merge SHA is not
+// compared with submitted_sha. A tree that does not match is not counted.
+// Two pull requests with the same tree do not share one verdict. Pull
+// request identity is the repository plus the number. The same number in
+// two repositories is two pull requests.
 //
 // Status "known" means every session on an accepted outcome has a known
 // cost. USD is the quotient. Outcomes is the unique count and CostUSD is
@@ -236,10 +240,13 @@ type MergedSessionCost struct {
 // cost. USD is empty, PartialUSD is the sum of the known costs,
 // UnknownCount is how many of those sessions have no price, and Outcomes
 // is still the unique count. Nothing is divided.
-// Status "none" means sessions exist and no outcome was accepted. The
-// reason is "no accepted outcomes". Nothing is divided by zero.
-// Status "unknown" is no sessions, a cost that is not a decimal, or a pull
-// request number listed twice. USD is empty unless Status is "known".
+// Status "none" means sessions exist and no outcome in this input was
+// accepted. The reason is "no accepted outcomes" when evidence was
+// supplied, and "no acceptance evidence supplied" when it was not.
+// Nothing is divided by zero.
+// Status "unknown" is no sessions, a cost that is not a decimal, or one
+// repository's pull request number listed twice. USD is empty unless
+// Status is "known".
 type CPAO struct {
 	Status       string `json:"status"`
 	USD          string `json:"usd,omitempty"`

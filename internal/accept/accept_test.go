@@ -77,8 +77,23 @@ func TestNoAcceptanceDoesNotDivide(t *testing.T) {
 		SessionID:    "s",
 		ComputedCost: &pricing.Cost{Status: "known", USD: "5"},
 	}}, nil)
-	if none.Status != "none" || none.USD != "" || none.Policy != PolicyName {
+	if none.Status != "none" || none.Reason != NoEvidenceReason || none.USD != "" || none.Policy != PolicyName || none.Outcomes != 0 {
 		t.Fatalf("%+v", none)
+	}
+	supplied := ForSessions([]summary.SessionSummary{{
+		SessionID:    "s",
+		ComputedCost: &pricing.Cost{Status: "known", USD: "5"},
+	}}, &Evidence{})
+	if supplied.Status != "none" || supplied.Reason != "no accepted outcomes" || supplied.USD != "" {
+		t.Fatalf("supplied empty evidence %+v", supplied)
+	}
+	text = summary.Format(summary.Report{
+		Sessions:     []summary.SessionSummary{{SessionID: "s", Tool: "pi"}},
+		Unattributed: []summary.Unattributed{},
+		CPAO:         &none,
+	})
+	if !strings.Contains(text, "cpao_usd: none (policy=github_merge_tree, no acceptance evidence supplied)\n") {
+		t.Fatalf("text\n%s", text)
 	}
 }
 
@@ -213,11 +228,141 @@ func TestRatioRoundsWhenItDoesNotTerminate(t *testing.T) {
 			pass("task-b", treeB, sha1),
 			pass("task-c", treeC, sha1),
 		},
-		Sessions: []Session{session("only", 1, "1")},
+		Sessions: []Session{
+			session("a", 1, "1"),
+			session("b", 2, "0"),
+			session("c", 3, "0"),
+		},
 	}
 	got := Cost(in)
 	if got.Status != "known" || got.Outcomes != 3 || got.CostUSD != "1" || got.USD != "0.333333333333" || got.Note != "ratio rounded to 12 decimal places" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestAcceptedPullWithNoSessionDoesNotInflateTheDenominator(t *testing.T) {
+	in := Input{
+		Pulls: []Pull{
+			pull(12, "task-a", treeA, sha1, true),
+			pull(13, "task-b", treeB, sha2, true),
+		},
+		Verdicts: []Verdict{
+			pass("task-a", treeA, sha3),
+			pass("task-b", treeB, sha3),
+		},
+		Sessions: []Session{session("s", 12, "10")},
+	}
+	got := Cost(in)
+	if got.Status != "known" || got.Outcomes != 1 || got.CostUSD != "10" || got.USD != "10" || got.UnknownCount != 0 {
+		t.Fatalf("%+v", got)
+	}
+	if got.USD == "5" || got.Outcomes == 2 {
+		t.Fatalf("unlinked pull request 13 was counted: %+v", got)
+	}
+}
+
+func TestSinceWindowDropsOutcomesOutsideTheWindow(t *testing.T) {
+	evidence := Input{
+		Pulls: []Pull{
+			pull(12, "task-a", treeA, sha1, true),
+			pull(13, "task-b", treeB, sha2, true),
+		},
+		Verdicts: []Verdict{
+			pass("task-a", treeA, sha3),
+			pass("task-b", treeB, sha3),
+		},
+	}
+	all := Cost(Input{
+		Pulls: evidence.Pulls, Verdicts: evidence.Verdicts,
+		Sessions: []Session{session("in-window", 12, "10"), session("before-window", 13, "90")},
+	})
+	if all.Outcomes != 2 || all.USD != "50" {
+		t.Fatalf("both sessions %+v", all)
+	}
+	// --since keeps the sessions inside the window and drops the rest.
+	window := Cost(Input{
+		Pulls: evidence.Pulls, Verdicts: evidence.Verdicts,
+		Sessions: []Session{session("in-window", 12, "10")},
+	})
+	if window.Status != "known" || window.Outcomes != 1 || window.CostUSD != "10" || window.USD != "10" {
+		t.Fatalf("window %+v", window)
+	}
+}
+
+func TestSamePullNumberInTwoReposDoesNotCollide(t *testing.T) {
+	in := Input{
+		Pulls: []Pull{
+			pullRepo("acme/one", 12, "task-a", treeA, sha1, true),
+			pullRepo("acme/two", 12, "task-b", treeB, sha2, true),
+		},
+		Verdicts: []Verdict{
+			pass("task-a", treeA, sha3),
+			pass("task-b", treeB, sha3),
+		},
+		Sessions: []Session{
+			{ID: "a", Repo: "acme/one", Pull: 12, CostUSD: "2"},
+			{ID: "b", Repo: "acme/two", Pull: 12, CostUSD: "8"},
+		},
+	}
+	got := Cost(in)
+	if got.Status != "known" || got.Outcomes != 2 || got.CostUSD != "10" || got.USD != "5" {
+		t.Fatalf("%+v", got)
+	}
+	unnamed := Cost(Input{
+		Pulls:    []Pull{pullRepo("acme/one", 12, "task-a", treeA, sha1, true)},
+		Verdicts: []Verdict{pass("task-a", treeA, sha3)},
+		Sessions: []Session{session("loose", 12, "2")},
+	})
+	if unnamed.Status != "none" || unnamed.Outcomes != 0 || unnamed.USD != "" {
+		t.Fatalf("empty repo matched a named repo: %+v", unnamed)
+	}
+}
+
+func TestPullURLMatchesHostOwnerName(t *testing.T) {
+	yes := true
+	sessions := []summary.SessionSummary{{
+		SessionID:    "s",
+		ComputedCost: &pricing.Cost{Status: "known", USD: "4"},
+		Outcome: &summary.SessionOutcome{
+			Accepted:    &yes,
+			PullRequest: &summary.PullRequest{Number: 12, URL: "https://github.com/Acme/One/pull/12"},
+		},
+	}}
+	got := ForSessions(sessions, &Evidence{
+		Pulls:    []Pull{pullRepo("https://github.com/acme/one/pull/12", 12, "task-a", treeA, sha1, true)},
+		Verdicts: []Verdict{pass("task-a", treeA, sha2)},
+	})
+	if got.Status != "known" || got.Outcomes != 1 || got.USD != "4" || got.CostUSD != "4" {
+		t.Fatalf("%+v", got)
+	}
+	copied := SessionsFrom(sessions)
+	if len(copied) != 1 || copied[0].Repo != "github.com/acme/one" || copied[0].Pull != 12 || copied[0].CostUSD != "4" {
+		t.Fatalf("%+v", copied)
+	}
+}
+
+func TestFailAlongsidePassIsNotAccepted(t *testing.T) {
+	got := Cost(Input{
+		Pulls: []Pull{pull(1, "task-a", treeA, sha1, true)},
+		Verdicts: []Verdict{
+			pass("task-a", treeA, sha2),
+			{TaskID: "task-a", Tree: treeA, SubmittedSHA: sha3, Status: "FAIL"},
+		},
+		Sessions: []Session{session("s", 1, "10")},
+	})
+	if got.Status != "none" || got.Outcomes != 0 || got.USD != "" || got.CostUSD != "" {
+		t.Fatalf("PASS+FAIL counted %+v", got)
+	}
+	otherTree := Cost(Input{
+		Pulls: []Pull{pull(1, "task-a", treeA, sha1, true)},
+		Verdicts: []Verdict{
+			pass("task-a", treeA, sha2),
+			{TaskID: "task-a", Tree: treeB, SubmittedSHA: sha3, Status: "FAIL"},
+		},
+		Sessions: []Session{session("s", 1, "10")},
+	})
+	if otherTree.Status != "known" || otherTree.Outcomes != 1 || otherTree.USD != "10" {
+		t.Fatalf("FAIL on another tree blocked the PASS: %+v", otherTree)
 	}
 }
 
@@ -300,7 +445,11 @@ func fixture(p Pull, v Verdict, sessions ...Session) Input {
 }
 
 func pull(number int, task, tree, mergeSHA string, merged bool) Pull {
-	return Pull{Number: number, Merged: merged, TaskID: task, Tree: tree, MergeSHA: mergeSHA}
+	return pullRepo("", number, task, tree, mergeSHA, merged)
+}
+
+func pullRepo(repo string, number int, task, tree, mergeSHA string, merged bool) Pull {
+	return Pull{Repo: repo, Number: number, Merged: merged, TaskID: task, Tree: tree, MergeSHA: mergeSHA}
 }
 
 func pass(task, tree, submitted string) Verdict {

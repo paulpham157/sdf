@@ -105,44 +105,64 @@ CPAO, below, is the figure that is.
 contributed to an accepted outcome, divided by how many distinct accepted
 outcomes there are. An accepted outcome is one task and one git tree. Two
 sessions on that same task and tree are one outcome, and their costs are
-added before the division. `merged_session_cost` is a different number. It
+added before the division. An accepted pull request that no input session
+is linked to is not in that count. A `--since` window drops the sessions
+outside it, so an outcome whose sessions are all outside the window is not
+counted either. That under-counts rather than charging those outcomes to
+the sessions that remain. `merged_session_cost` is a different number. It
 still divides by the number of merged sessions, still uses policy
 `merged_pr`, and still does not read a verdict. Renaming that older field
 is already done. `cpao` does not reuse the name `cost_per_accepted_outcome`.
 
 The policy is `github_merge_tree`. A pull request is accepted when it is
 merged and its tree equals the `tree` on a verdict whose `status` is `PASS`
-and whose `task_id` is that pull request's own `task_id`. Those are the
+and whose `task_id` is that pull request's own `task_id`, and no verdict
+for that same `task_id` and `tree` has `status` `FAIL`. Those are the
 fields a verifier records, together with `submitted_sha`. The merge commit
 SHA is not compared with `submitted_sha`. A squash or a rebase is counted
 when the trees match, including when the merge SHA is a new commit. When
 the trees differ, the pull request is not counted, including when the merge
 SHA equals `submitted_sha`.
 
+A pull request's identity is its repository plus its number. The repository
+is `host/owner/name` when the value is a GitHub URL (the `/pull/N` suffix
+is dropped), and `owner/name` when that is what was supplied. An empty
+repository is the single unnamed repository and matches only another empty
+one. Pull request 12 in `acme/one` is not pull request 12 in `acme/two`.
+
 Matching is fail-closed. A missing tree, a tree that is not a 40- or
 64-character git object id, an empty `task_id`, or a verdict whose status
-is not `PASS` is not a match. The same tree on two pull requests counts
+is not exactly `PASS` is not a match. A `FAIL` verdict for the same
+`task_id` and `tree` blocks that pair even when a `PASS` verdict for the
+pair is also present. A `FAIL` for a different task or a different tree
+does not block the other pair. The same tree on two pull requests counts
 only the pull request whose own `task_id` is the one on that PASS verdict.
 The other pull request is not counted, even though the trees are equal. A
 missing match is left out. A shared tree does not spread one verdict onto
 another task.
 
-`outcome.Attach` fills `cpao` from the pulls and verdicts it was given. With
-none supplied, nothing is accepted. `sdf summary` and the UI do not read a
-ledger on their own, so a store that has sessions and no verdict in that
-input has status `none`.
+`outcome.Attach` fills `cpao` from the pulls and verdicts it was given.
+With none supplied (`Acceptance` nil), sessions exist and the status is
+`none` with reason `no acceptance evidence supplied`. That is not the same
+as a supplied set that matched nothing, whose reason is
+`no accepted outcomes`. `sdf summary` and the UI do not read a ledger on
+their own. The live acceptance producer lands with
+[#414](https://github.com/paulpham157/sdf/issues/414). Until then the
+overview shows `chưa có` beside the policy name, and the note under it is
+`not computed in this view`.
 
 Status `known` means every session on an accepted outcome has a known
-computed cost. `usd` is the quotient, `outcomes` is the unique count, and
-`cost_usd` is the sum. Status `partial` means at least one of those sessions
-has no known cost: `usd` is empty, `partial_usd` is the sum of the known
-costs, `unknown_count` is how many of those sessions have no price, and
-`outcomes` is still the unique count. Nothing is divided. Status `none`
-means sessions exist and no outcome was accepted. The reason is
-`no accepted outcomes`. The UI shows `chưa có`, with the policy name beside
-it. Nothing is divided by zero. Status `unknown` is no sessions, a cost that
-is not a decimal, or a pull request number listed twice. `usd` is empty
-unless the status is `known`.
+computed cost. `usd` is the quotient, `outcomes` is the unique count of
+outcomes that have a session in this input, and `cost_usd` is the sum.
+Status `partial` means at least one of those sessions has no known cost:
+`usd` is empty, `partial_usd` is the sum of the known costs,
+`unknown_count` is how many of those sessions have no price, and
+`outcomes` is still that unique count. Nothing is divided. The overview
+labels that figure `partial sum $…, not CPAO` so the sum is not read as
+the quotient. Status `none` means sessions exist and no outcome in this
+input was accepted. Nothing is divided by zero. Status `unknown` is no
+sessions, a cost that is not a decimal, or one repository's pull request
+number listed twice. `usd` is empty unless the status is `known`.
 
 ## Decision records
 

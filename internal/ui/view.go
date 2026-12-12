@@ -147,8 +147,9 @@ type ToolCount struct {
 }
 
 // BuildSnapshot projects a summary report. It does not price tokens again.
-// The report's merged session cost is copied. CPAO is copied the same way,
-// and computed with no verdicts when the report has none. Each agent calls
+// The report's merged session cost is copied. CPAO is copied the same way.
+// When the report has none, it is computed with no acceptance evidence,
+// so the reason says the evidence was not supplied. Each agent calls
 // outcome.MergedSessionCost on its own sessions. CPAO stays on the report:
 // splitting it per agent would count one outcome twice.
 func BuildSnapshot(report summary.Report, meta SnapshotMeta) Snapshot {

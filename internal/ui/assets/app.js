@@ -147,19 +147,33 @@
     return usd === "NaN" || usd === "Inf" || usd === "Infinity" || usd === "+Inf" || usd === "-Inf";
   }
 
+  function chuaCo(className, policy) {
+    return h("p", { class: className }, [
+      h("span", { lang: "vi" }, ["chưa có"]),
+      " ",
+      h("span", { class: "detail" }, [policy]),
+    ]);
+  }
+
+  function partialCPAO(amount) {
+    if (amount == null || amount === "" || amount === "-") return "partial sum, not CPAO";
+    return "partial sum $" + amount + ", not CPAO";
+  }
+
   function cpaoCost(cost) {
     const policy = cpaoPolicy(cost);
     if (cost && cost.status === "none") {
+      const note = cost.reason === "no acceptance evidence supplied" ? "not computed in this view" : "no accepted outcomes";
       return {
-        value: h("p", { class: "cpao-value" }, ["chưa có", " ", h("span", { class: "detail" }, [policy])]),
-        note: "no accepted outcomes",
+        value: chuaCo("cpao-value", policy),
+        note: note,
       };
     }
     if (cost && cost.status === "partial") {
       const n = cost.unknown_count || 0;
       const amount = partialAmount(cost.partial_usd);
       return {
-        value: h("p", { class: "cpao-value" }, [amount, " ", h("span", { class: "detail" }, [policy])]),
+        value: h("p", { class: "cpao-value" }, [partialCPAO(amount), " ", h("span", { class: "detail" }, [policy])]),
         note: withoutPrice(n),
       };
     }
@@ -183,7 +197,7 @@
     const policy = policyLabel(cost);
     if (cost && cost.status === "none") {
       return {
-        value: h("p", { class: "hero-value" }, ["chưa có", " ", h("span", { class: "detail" }, [policy])]),
+        value: chuaCo("hero-value", policy),
         note: "no merged sessions",
       };
     }
@@ -220,7 +234,7 @@
     const policy = policyLabel(per);
     if (per.status === "none") {
       return h("div", { class: "amount" }, [
-        h("div", null, ["chưa có"]),
+        h("div", null, [h("span", { lang: "vi" }, ["chưa có"])]),
         h("div", { class: "reason" }, [policy]),
       ]);
     }

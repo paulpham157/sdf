@@ -326,7 +326,11 @@ func formatCPAO(cost *CPAO) string {
 	case "partial":
 		return "partial " + cost.PartialUSD + " (policy=" + policy + ", outcomes=" + itoa(cost.Outcomes) + ", unknown_count=" + itoa(cost.UnknownCount) + ")"
 	case "none":
-		return "none (policy=" + policy + ", no accepted outcomes)"
+		reason := cost.Reason
+		if reason == "" {
+			reason = "no accepted outcomes"
+		}
+		return "none (policy=" + policy + ", " + reason + ")"
 	default:
 		reason := cost.Reason
 		if reason == "" {

@@ -115,7 +115,7 @@ func TestNoDirectoryStaysUnlinked(t *testing.T) {
 	if report.MergedSessionCost.Status != "unknown" || report.MergedSessionCost.USD != "" || report.MergedSessionCost.Policy != "merged_pr" {
 		t.Fatalf("%+v", report.MergedSessionCost)
 	}
-	if report.CPAO == nil || report.CPAO.Status != "none" || report.CPAO.USD != "" || report.CPAO.Policy != accept.PolicyName || report.CPAO.Outcomes != 0 {
+	if report.CPAO == nil || report.CPAO.Status != "none" || report.CPAO.Reason != accept.NoEvidenceReason || report.CPAO.USD != "" || report.CPAO.Policy != accept.PolicyName || report.CPAO.Outcomes != 0 {
 		t.Fatalf("%+v", report.CPAO)
 	}
 }
@@ -144,8 +144,8 @@ func TestMergedOutcomeSetsMergedSessionCost(t *testing.T) {
 	if gotCost.Status != "known" || gotCost.USD != "2" || gotCost.MergedSessions != 1 || gotCost.MergedCostUSD != "2" || gotCost.Policy != "merged_pr" || gotCost.PartialUSD != "" || gotCost.UnknownCount != 0 {
 		t.Fatalf("%+v", gotCost)
 	}
-	if report.CPAO == nil || report.CPAO.Status != "none" || report.CPAO.USD != "" || report.CPAO.Policy != accept.PolicyName {
-		t.Fatalf("cpao without a verdict %+v", report.CPAO)
+	if report.CPAO == nil || report.CPAO.Status != "none" || report.CPAO.Reason != accept.NoEvidenceReason || report.CPAO.USD != "" || report.CPAO.Policy != accept.PolicyName {
+		t.Fatalf("cpao without acceptance evidence %+v", report.CPAO)
 	}
 	_ = open
 }
@@ -172,7 +172,7 @@ func TestAttachKeepsMergedSessionCostWhenCPAOMatchesTheTree(t *testing.T) {
 		Lookup: lookup,
 		Acceptance: &accept.Evidence{
 			Pulls: []accept.Pull{{
-				Number: 12, Merged: true, TaskID: "task-1", Tree: tree, MergeSHA: mergeSHA,
+				Repo: "github.com/example/demo", Number: 12, Merged: true, TaskID: "task-1", Tree: tree, MergeSHA: mergeSHA,
 			}},
 			Verdicts: []accept.Verdict{{
 				TaskID: "task-1", Tree: tree, SubmittedSHA: sha, Status: "PASS",
@@ -190,7 +190,7 @@ func TestAttachKeepsMergedSessionCostWhenCPAOMatchesTheTree(t *testing.T) {
 		Lookup: lookup,
 		Acceptance: &accept.Evidence{
 			Pulls: []accept.Pull{{
-				Number: 12, Merged: true, TaskID: "task-1", Tree: strings.Repeat("ab", 20), MergeSHA: sha,
+				Repo: "https://github.com/example/demo/pull/12", Number: 12, Merged: true, TaskID: "task-1", Tree: strings.Repeat("ab", 20), MergeSHA: sha,
 			}},
 			Verdicts: []accept.Verdict{{
 				TaskID: "task-1", Tree: strings.Repeat("cd", 20), SubmittedSHA: sha, Status: "PASS",

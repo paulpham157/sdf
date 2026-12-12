@@ -297,7 +297,7 @@ func TestNoMergedSessionsIsNoneAndThePageSaysChuaCo(t *testing.T) {
 	if snap.MergedSessionCost.Status != "none" || snap.MergedSessionCost.USD != "" {
 		t.Fatalf("%+v", snap.MergedSessionCost)
 	}
-	if snap.CPAO.Status != "none" || snap.CPAO.USD != "" || snap.CPAO.Policy != "github_merge_tree" || snap.CPAO.Outcomes != 0 {
+	if snap.CPAO.Status != "none" || snap.CPAO.USD != "" || snap.CPAO.Reason != "no acceptance evidence supplied" || snap.CPAO.Policy != "github_merge_tree" || snap.CPAO.Outcomes != 0 {
 		t.Fatalf("%+v", snap.CPAO)
 	}
 	if len(snap.Agents) != 1 || snap.Agents[0].MergedSessionCost.Status != "none" {
@@ -316,13 +316,18 @@ func TestNoMergedSessionsIsNoneAndThePageSaysChuaCo(t *testing.T) {
 		"github_merge_tree",
 		"cpaoCost",
 		"no accepted outcomes",
+		"no acceptance evidence supplied",
+		"not computed in this view",
+		"partial sum $",
+		", not CPAO",
+		`lang: "vi"`,
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("app.js missing %q", want)
 		}
 	}
-	if !strings.Contains(script, `["chưa có", " ", h("span", { class: "detail" }, [policy])]`) {
-		t.Fatal("app.js should place the policy name next to chưa có")
+	if !strings.Contains(script, `h("span", { lang: "vi" }, ["chưa có"])`) {
+		t.Fatal("app.js should mark chưa có as Vietnamese")
 	}
 	if strings.Contains(script, "Cost per accepted") || strings.Contains(script, "cost_per_accepted") {
 		t.Fatal("app.js still names cost per accepted")

@@ -30,8 +30,9 @@ type Options struct {
 	Lookup Lookup
 	// GitHubNote is recorded when the user asked for GitHub and Lookup is nil.
 	GitHubNote string
-	// Acceptance is the merged pull requests and PASS verdicts CPAO reads.
-	// Nil accepts nothing. It does not change MergedSessionCost.
+	// Acceptance is the merged pull requests and verdicts CPAO reads.
+	// Nil means that evidence was not supplied. A supplied set that
+	// matches nothing is a different result. It does not change MergedSessionCost.
 	Acceptance *accept.Evidence
 }
 
