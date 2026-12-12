@@ -249,13 +249,24 @@ func TestPrePushWarnsAboutAnAgentCommitAndStillPushes(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("warn mode failed the push: exit %d\n%s", r.code, r.output)
 	}
-	if !strings.Contains(r.output, "1 of 1 pushed commits recorded in SDF implement no decision") ||
+	if !strings.Contains(r.output, "2 of 2 pushed commits recorded in SDF implement no decision") ||
 		!strings.Contains(r.output, "commit:"+agent) || !strings.Contains(r.output, "session: grok-prepush-1") ||
+		!strings.Contains(r.output, "commit:"+human) ||
 		!strings.Contains(r.output, "The push continues (warn mode)") {
 		t.Fatalf("warning:\n%s", r.output)
 	}
-	if strings.Contains(r.output, human) {
-		t.Fatalf("a commit SDF never recorded was judged:\n%s", r.output)
+	events, err := f.store.LoadCommitEvents()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sawHuman := false
+	for _, ev := range events {
+		if ev.SHA == human && ev.SessionID == "" && ev.Name == "sdf.git.commit" {
+			sawHuman = true
+		}
+	}
+	if !sawHuman {
+		t.Fatalf("hook did not store a sessionless commit event: %+v", events)
 	}
 	if got := f.remoteHead("refs/heads/main"); got != human {
 		t.Fatalf("remote main %s, want %s", got, human)

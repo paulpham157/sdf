@@ -12,32 +12,36 @@ import (
 // prepare-commit-msg, or pre-push.
 //
 // The script sends the commit SHA, the checkout toplevel, the branch name,
-// the agent session id, and any SDF-Decision trailer values. It does not
-// read the subject, the body, other trailers, or the diff. Trailer values
-// are read with git log --format=%(trailers:key=SDF-Decision,valueonly),
-// not by dumping every trailer. prepare-commit-msg only appends an
-// SDF-Session trailer, and only when a session id is present; it does not
-// write SDF-Decision. A down receiver or a missing curl does not fail the
-// commit. Proxy variables are cleared so the POST cannot leave the machine.
+// the agent session id, and any SDF-Decision trailer values. It posts
+// sdf.git.commit for every commit, including one with no session and no
+// SDF-Decision trailer. It does not read the subject, the body, other
+// trailers, or the diff. Trailer values are read with
+// git log --format=%(trailers:key=SDF-Decision,valueonly), not by dumping
+// every trailer. prepare-commit-msg only appends an SDF-Session trailer,
+// and only when a session id is present; it does not write SDF-Decision.
+// A down receiver or a missing curl does not fail the commit. Proxy
+// variables are cleared so the POST cannot leave the machine.
 //
 // pre-push sends nothing. It runs sdf decision pre-push with the hook's
 // stdin. That command reads the store, the SDF-Decision trailer, and file
 // names of pushed commits only, never content. It returns non-zero only
 // when a chained hook fails or when that command blocks (block mode, a
-// missing decision); a path match does not block, and a missing sdf or any
-// failure of the check lets the push go on.
+// commit that is not covered); a path match does not block, and a missing
+// sdf or any failure of the check lets the push go on.
 const hookScriptTemplate = `#!/bin/sh
 # sdf-git-hook:v1
 # Installed by sdf init --git-hooks. Re-run that command to replace this file.
 # Posts the commit SHA, checkout path, branch, agent session id, and any
-# SDF-Decision trailer values to a loopback sdf serve. It does not send
-# the subject, the body, other trailers, or the diff.
+# SDF-Decision trailer values to a loopback sdf serve, for every commit,
+# including one with no session and no trailer. It does not send the
+# subject, the body, other trailers, or the diff.
 # Failure is ignored, and the request cannot use an HTTP proxy.
 # A receiver token is read at run time from SDF_OTLP_TOKEN or
 # SDF_OTLP_TOKEN_FILE; it is never stored in this file.
-# pre-push posts nothing: it runs sdf decision pre-push, which warns about
-# pushed commits with no decision. That command reads the SDF-Decision
-# trailer and file names of pushed commits only, never content.
+# pre-push posts nothing: it runs sdf decision pre-push. warn names a
+# pushed commit with no decision. block does not trust an SDF-Decision
+# trailer and does not skip a commit the hook never saw. That command
+# reads the SDF-Decision trailer and file names only, never content.
 # It never fails a push because sdf or its store is unavailable.
 # Skip it with git push --no-verify or SDF_PRE_PUSH=off.
 
@@ -371,9 +375,6 @@ SDF_DECISION_EOF
   fi
   if [ -n "$decision_items" ]; then
     decision_attr=$(printf '%s' "{\"key\":\"sdf.git.decision\",\"value\":{\"arrayValue\":{\"values\":[$decision_items]}}},")
-  fi
-  if [ -z "$sid" ] && [ -z "$decision_attr" ]; then
-    return 0
   fi
   esc_repo=$(sdf_json_escape "$repo")
   esc_branch=$(sdf_json_escape "$branch")

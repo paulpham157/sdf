@@ -42,7 +42,7 @@ func TestCheckPushClassifiesCommits(t *testing.T) {
 		{SHA: sha('f'), Trailers: []string{"nope", "gone", ""}}, // unknown to SDF, trailers only
 		{SHA: sha('9')},                                         // unknown to SDF, no trailer: not judged
 	}
-	r := checkPush(g, events, commits)
+	r := checkPush(g, events, commits, pushOpts{})
 	if r.Pushed != 7 || r.Recorded != 6 || r.Covered != 3 || len(r.Missing) != 3 {
 		t.Fatalf("%+v", r)
 	}

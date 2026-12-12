@@ -1325,12 +1325,16 @@ has committed. A repeated event for the same SHA does not create a
 duplicate edge.
 
 `prepare-commit-msg` appends an `SDF-Session: <id>` trailer only when a
-session id is present. It does not write an `SDF-Decision` trailer. A
-commit made outside an agent gets no `SDF-Session` trailer, but it still
-gets an `sdf.git.commit` event when it carries a valid `SDF-Decision`
-trailer. If two agents' ids are set at once, the commit is not
-attributed (a trailer can still produce an event). Hooks installed by an older sdf do not read the Claude Code or
-Qwen Code variables; re-run `sdf init --git-hooks` to replace them in place.
+session id is present. It does not write an `SDF-Decision` trailer.
+`post-commit` and `post-rewrite` post `sdf.git.commit` for every commit,
+including one with no session and no trailer. A commit made outside an
+agent gets no `SDF-Session` trailer and the event has no session id, so
+it is recorded and not attributed. If two agents' ids are set at once,
+the commit is not attributed and the event is still posted, with no
+session id. Hooks installed by an older sdf post a commit with no
+session only when it carries a valid `SDF-Decision` trailer, and they
+do not read the Claude Code or Qwen Code variables; re-run
+`sdf init --git-hooks` to replace them in place.
 
 The id has to be the one the agent's telemetry already uses:
 
@@ -1390,7 +1394,8 @@ live-verified on the same Codex. The banner listed the `.git` path as
 writable, the commit succeeded, and sdf linked it with match `hook`. The
 `SDF-Session` trailer matched `CODEX_THREAD_ID` and `conversation.id`.
 `CODEX_SESSION_ID` equaled `CODEX_THREAD_ID`. A human commit with no agent
-session variables set stayed unlinked.
+session variables set stayed unlinked. The current hook still posts
+`sdf.git.commit` for that commit, with no session id.
 
 ```bash
 codex exec -C <repo> -s workspace-write \
@@ -1451,31 +1456,50 @@ remote-tracking branches when the remote is a URL). A delete (`local_sha`
 all zeros) sends nothing and is not checked. At most the newest 1000
 commits are checked.
 
-**What counts as "has a decision".** Pre-push judges only commits SDF
-recorded. The SHA is named by a stored event (an `sdf.git.commit` hook
-event or a Claude Code tool result), or the commit has an `SDF-Decision:
-<id>` trailer. A commit SDF never saw is not judged, including one linked
-by hand because it exists in a checkout: `sdf decision link` can store
-that edge without an event, and this check does not look for it. A judged
-commit is treated as having a decision when an `implements` edge runs from
-`commit:SHA` to a recorded decision, or its `SDF-Decision` trailer claims
-one, and that decision is not retracted (a superseded one still counts). A link from the
-commit's session alone does not count, but the warning names the session's
-active decisions as the likely `--to`. A trailer that names no recorded
-decision, or a retracted one, is reported.
+**What counts as covered.** `warn` (the default) judges a pushed commit
+SDF recorded (a stored `sdf.git.commit` or a Claude Code tool result
+names the SHA) or that carries an `SDF-Decision: <id>` trailer. The hook
+posts `sdf.git.commit` for every commit, including one with no session,
+so warn names those commits once the current hook is installed. A commit
+with no stored event and no trailer is not judged. A judged commit is
+covered when an `implements` edge runs from `commit:SHA` to a recorded
+decision that is not retracted (a superseded one still counts), or when
+the trailer names such a decision. The `exists` flag is not read. A link
+from the commit's session alone does not count, but the warning names
+the session's active decisions as the likely `--to`. A trailer that names
+no recorded decision, or a retracted one, is reported. The trailer is a
+claim in the commit message.
 
-**Modes.** `warn` (default) prints and exits 0. `block` makes the push fail
-when a judged commit has no decision. `off` skips the check, including the
-path warning. Set the mode per repository with `git config sdf.prePush block`,
-or per command with `SDF_PRE_PUSH=block|warn|off`, which wins over git config.
+`--mode block` judges every pushed commit. It does not treat a bare
+`SDF-Decision` trailer as covered, and it does not skip a commit the hook
+never saw. A commit is covered only by an `implements` edge whose
+`exists` flag is true and whose decision is not retracted, or by an
+`sdf.git.commit` event whose session id also appears on some other stored
+row (a real session, not that commit event alone). An edge with `exists`
+false or unset, including a manual `sdf decision link`, does not cover.
+A commit event posted to an unauthenticated receiver does not cover when
+its session is not real and the edge does not have `exists` true. Stderr
+names each uncovered SHA and the command exits 1. `--trust-trailers`
+with `--mode block` keeps the warn rules above, and exits 1 when one of
+those judged commits is not covered. It does not change warn.
+
+**Modes.** `warn` (default) prints and exits 0. `block` makes the push
+fail when a pushed commit is not covered by the block rules above. `off`
+skips the check, including the path warning. Set the mode per repository
+with `git config sdf.prePush block`, or per command with
+`SDF_PRE_PUSH=block|warn|off`, which wins over git config.
 `git push --no-verify` skips every pre-push hook.
 
-**Limits.** `--mode block` is advisory because of these four limits:
+**Limits.** Local pre-push is still advisory. It cannot stop
+`git push --no-verify`, and it cannot stop an unauthenticated receiver
+from accepting a forged event. CI
+([#406](https://github.com/paulpham157/sdf/issues/406)) is the
+authoritative gate.
 
-- An `SDF-Decision` trailer is a claim in the commit message, not a verified `implements` edge (`internal/decision/prepush.go:137`).
-- A commit with no stored event and no `SDF-Decision` trailer is not examined (`internal/decision/prepush.go:121`).
-- When the check runs longer than 5 seconds, the push continues (`internal/cli/decision_prepush.go:32`).
-- `git push --no-verify` skips the pre-push hook (`internal/setup/githook_script.go:42`).
+- In `warn`, and in `--mode block --trust-trailers`, an `SDF-Decision` trailer is a claim, and a commit with no stored event and no trailer is not examined.
+- In `--mode block` without `--trust-trailers`, a trailer alone is not covered and a commit the hook never saw is not covered. `exists` true means this process found that full commit object in the checkout the event named. It is not authenticity.
+- When the check runs longer than 5 seconds, the push continues, in every mode.
+- `git push --no-verify` skips the pre-push hook.
 
 **Paths on a decision.** `sdf decision add --path GLOB` (repeatable) and
 `sdf decision scope --id ID --path GLOB` record path globs on a decision.

@@ -302,8 +302,8 @@ func TestPrePushTouchModes(t *testing.T) {
 	gitAt(t, dir, "config", "sdf.prePush", "block")
 	withPrePushStdin(t, pushLine(head, parent))
 	code, _, stderr := runSDF("decision", "pre-push", "--db", db, "--remote", "origin")
-	if code != 0 || !strings.Contains(stderr, "The push continues.") || strings.Contains(stderr, "Push blocked") {
-		t.Fatalf("block+touch exit %d\n%s", code, stderr)
+	if code != 1 || !strings.Contains(stderr, "Push blocked") || !strings.Contains(stderr, "commit:"+head) || strings.Contains(stderr, "The push continues.") {
+		t.Fatalf("block+unseen exit %d\n%s", code, stderr)
 	}
 	recordCommit(t, db, head)
 	withPrePushStdin(t, pushLine(head, parent))

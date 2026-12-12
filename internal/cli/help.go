@@ -223,7 +223,7 @@ pull requests in the same SQLite file as sdf serve.
   recall   sdf decision recall [--json] [--since DURATION|RFC3339] [--until RFC3339]
   scope    sdf decision scope --id ID --path GLOB...
   touches  sdf decision touches (--range A..B | --paths -)
-  pre-push run by the git pre-push hook: warns about pushed commits with no decision, and about changed file names that match an active decision's paths
+  pre-push run by the git pre-push hook: warns about pushed commits with no decision. --mode block does not trust an SDF-Decision trailer and does not skip a commit the hook never saw. A path match warns and does not block
 Run sdf decision <add|link|list|graph|brief|check|retract|audit|recall|scope|touches|pre-push> --help for the flags.`
 
 const auditHelp = `Checks the hash-chained ledger. An older file may still hold an sdf.task/v1
