@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-var topCommands = []string{"serve", "install", "start", "stop", "status", "restart", "summary", "check", "init", "prices", "rollback", "decision", "audit", "verify", "redact", "hook", "version"}
+var topCommands = []string{"serve", "install", "start", "stop", "status", "restart", "summary", "check", "init", "prices", "rollback", "decision", "audit", "report", "verify", "redact", "hook", "version"}
 
 // Every command in the usage line has a help line, so a new command (as
 // redact was) cannot be added to the dispatch without one.

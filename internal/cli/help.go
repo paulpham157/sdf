@@ -29,6 +29,7 @@ var commands = []command{
 	{"rollback", "List the backup sets sdf keeps of the files it changed, roll one back, or prune them"},
 	{"decision", "Record, link, list, or retract decisions (" + strings.Join(decisionSubcommands(), ", ") + ")"},
 	{"audit", "Verify the hash-chained ledger, or print its head"},
+	{"report", "Print a task, its criteria, evidence, and verdict hashes from the ledger"},
 	{"verify", "Warn when the working tree lacks an active decision or a test that fails without the change"},
 	{"redact", "Drop stored prompt, response, tool, and error text from a database"},
 	{"hook", "On agent stop, remind once per session to record an unrecorded decision"},
