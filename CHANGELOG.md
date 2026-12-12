@@ -122,6 +122,8 @@ Support for four legacy agents is dropped.
 
 ### Fixes
 
+- `sdf init claude-code` and `sdf init codex` no longer say the decision brief hook reads the same default store as `sdf serve`. The note, its code comment, `docs/agents.md`, and `skills/sdf-decisions/SKILL.md` now say that `sdf serve` and `sdf start` write `~/.sdf/data/sdf-telemetry.sqlite` by default, while the hook reads `sdf-telemetry.sqlite` in the session working directory, the same default as the other `sdf decision` commands, so a daemon running with its default store is not visible to the hook. No default path changed ([#495](https://github.com/paulpham157/sdf/issues/495)).
+
 - `GET /api/snapshot` bounds `activity_by_day` so one bad start time cannot fill a day for every date back to 1970. The series holds at most 366 rows, the latest dated day and the 365 days before it. A session that started earlier than that window is left out of the series. A start before 2020-01-01T00:00:00Z, including zero and negative, is `undated_sessions`, the same as a session with no start time. A start at that instant is dated. The overview page's Sessions and cost card names the first and last day it covers. It says that the sessions not plotted have no start time or one before 2020-01-01 ([#496](https://github.com/paulpham157/sdf/issues/496)).
 
 - `sdf verify` scores a Go file that build constraints exclude on the platform it runs on as `trust: <path>: unscored`, and that line does not fail the command. Before, the same file was `green` and the command exited 1, because dropping its added lines left `go test` passing. A file the constraint includes, including a `_<GOOS>.go` name for the platform in use, is scored as before ([#498](https://github.com/paulpham157/sdf/issues/498)).

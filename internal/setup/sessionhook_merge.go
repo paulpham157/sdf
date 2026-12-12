@@ -607,12 +607,12 @@ const codexHooksTrustNote = "Review and trust the new or changed sdf hooks in Co
 
 // decisionBriefStoreNote is appended to Claude and Codex init output. Grok
 // uses grokBriefNote. There is no canonical store path for the hook to pin:
-// sdf serve, sdf summary, and
-// every sdf decision command default to sdf-telemetry.sqlite in the process
-// working directory, with no environment variable, and sdf init does not
-// record a path. The installed hooks are user-global, so baking in --db at
-// init time would point every session at whatever directory init happened to
-// run in.
+// sdf serve and sdf start default to ~/.sdf/data/sdf-telemetry.sqlite, while
+// sdf summary and every sdf decision command default to sdf-telemetry.sqlite
+// in the process working directory, with no environment variable, and sdf
+// init does not record a path. The installed hooks are user-global, so baking
+// in --db at init time would point every session at whatever directory init
+// happened to run in.
 func decisionBriefStoreNote() string {
-	return "The decision brief hook reads sdf-telemetry.sqlite in the session working directory, the same default as sdf serve and the other sdf decision commands (override only with --db; there is no env var). Start the session from the directory that holds the store, or the hook injects nothing.\n"
+	return "The decision brief hook reads sdf-telemetry.sqlite in the session working directory, the same default as the other sdf decision commands (override only with --db; there is no env var). sdf serve and sdf start write ~/.sdf/data/sdf-telemetry.sqlite by default, so when the daemon runs with its default store, the hook does not see that store and injects nothing. Start the session from the directory that holds the store, or the hook injects nothing.\n"
 }
