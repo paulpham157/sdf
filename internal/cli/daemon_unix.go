@@ -201,7 +201,7 @@ func lockDaemonSlot(home string, mkdir bool) (func(), error) {
 		}
 		if !time.Now().Before(deadline) {
 			_ = f.Close()
-			return nil, fmt.Errorf("%w (lock %s held for %s)", errDaemonSlotBusy, path, daemonLockWait)
+			return nil, fmt.Errorf("%w (waited %s for %s)", errDaemonSlotBusy, daemonLockWait, path)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
