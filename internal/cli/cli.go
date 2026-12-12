@@ -1351,13 +1351,14 @@ func cmdPrices(args []string, stdout, stderr io.Writer) int {
 	return closeBackup(run, "prices refresh", 0, stdout, stderr)
 }
 
-const initUsage = "usage: sdf init [--check] [--host HOST] [--port PORT] [--grpc-port PORT] [--git-hooks | --uninstall-git-hooks] [--db PATH] [--git-template [--set-template-dir] | --uninstall-git-template [--unset-template-dir]] [claude-code|codex|pi|qwen|grok] [--write | --rollback] [--global] [--install]"
+const initUsage = "usage: sdf init [--check] [--host HOST] [--port PORT] [--grpc-port PORT] [--git-hooks | --uninstall-git-hooks] [--db PATH] [--git-template [--set-template-dir] | --uninstall-git-template [--unset-template-dir]] [claude-code|codex|pi|qwen|grok] [--content] [--write | --rollback] [--global] [--install]"
 
 func cmdInit(args []string, stdout, stderr io.Writer) (code int) {
 	host := "127.0.0.1"
 	port := 4318
 	grpcPort := 4317
 	write := false
+	content := false
 	rollback := false
 	install := false
 	global := false
@@ -1380,6 +1381,8 @@ func cmdInit(args []string, stdout, stderr io.Writer) (code int) {
 			return 0
 		case arg == "--write":
 			write = true
+		case arg == "--content":
+			content = true
 		case arg == "--rollback":
 			rollback = true
 		case arg == "--install":
@@ -1498,6 +1501,18 @@ func cmdInit(args []string, stdout, stderr io.Writer) (code int) {
 		fmt.Fprintln(stderr, "sdf init: --global applies to pi")
 		return 2
 	}
+	if content && agent == "" {
+		fmt.Fprintln(stderr, "sdf init: --content requires an agent")
+		return 2
+	}
+	if content && agent == "pi" {
+		fmt.Fprintln(stderr, "sdf init: --content does not apply to pi")
+		return 2
+	}
+	if rollback && content {
+		fmt.Fprintln(stderr, "sdf init: --rollback and --content cannot be combined")
+		return 2
+	}
 	if rollback && write {
 		fmt.Fprintln(stderr, "sdf init: --rollback and --write cannot be combined")
 		return 2
@@ -1574,7 +1589,7 @@ func cmdInit(args []string, stdout, stderr io.Writer) (code int) {
 			return 1
 		}
 	} else if agent != "" {
-		res, err := setup.Run(setup.Request{Agent: agent, Endpoint: ep, Write: write, Install: install, Global: global, Backup: run})
+		res, err := setup.Run(setup.Request{Agent: agent, Endpoint: ep, Write: write, Install: install, Global: global, Content: content, Backup: run})
 		if res.Text != "" {
 			fmt.Fprint(stdout, res.Text)
 		}

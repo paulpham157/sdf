@@ -402,6 +402,14 @@ is copied to `sdf.git_commit_id` first, so commit links still work. Span
 events and metric exemplars are never stored. Content under a key sdf does
 not know is stored; see [known gaps](https://github.com/paulpham157/sdf/blob/main/dev-docs/gaps.md).
 
+`sdf init <agent> --content` is the other switch: it turns that agent's own
+export gates on (Grok's four `otel_log_*` keys, Codex `log_user_prompt`, Qwen
+`logPrompts`, Claude Code's `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS`,
+and `OTEL_LOG_TOOL_CONTENT`, each `1`). It does not turn on `--store-content`,
+it does not edit `serve.json`, and it does not restart the daemon. Restart
+the agent after `--write`. A fresh `sdf init <agent> --write` without
+`--content` still leaves the gates off. Pi has no content gate in `sdf init`.
+
 To keep the text, opt in when starting the receiver:
 
 ```bash
@@ -927,7 +935,10 @@ not write. A file, or a link that does not lead to a directory, in place of
 that directory is refused the same way and named as such. A symlink loop is refused
 with a message saying so. Without `--write`, the JSON agents print only the
 keys sdf would set, not the rest of the file. A file that is not valid JSON is
-left untouched. An existing Codex `[otel]` table is left untouched.
+left untouched. An existing Codex `[otel]` table is left untouched, except
+`sdf init codex --content`, which sets `log_user_prompt = true` in that table
+and leaves the other keys. A later init without `--content` does not turn it
+back off.
 
 ```bash
 sdf init claude-code
@@ -981,9 +992,12 @@ is single-quoted.
 `sdf init qwen` (alias `qwen-code`) merges `enabled: true`, `otlpEndpoint`
 (the HTTP receiver), `otlpProtocol: "http"`, and `logPrompts: false` into
 the `telemetry` object of `$QWEN_HOME/settings.json` or
-`~/.qwen/settings.json`. Qwen Code's own default for `logPrompts` is true,
-so sdf turns it off even when the file says `true`, and warns. It does the
-same for `includeSensitiveSpanAttributes`. A workspace or system file can
+`~/.qwen/settings.json`. Qwen Code's own default for `logPrompts` is true.
+A fresh init sets `logPrompts` to false. When the file already says `true`,
+init leaves it on and says so. `sdf init qwen --content` sets it to true,
+including when the `telemetry` object already exists, and a later init
+without `--content` does not set it back to false. It still turns
+`includeSensitiveSpanAttributes` off when it finds that key on. A workspace or system file can
 still turn them back on (see below); the receiver drops that content before
 storing anything, whatever the settings ([content storage](#content-storage)). Key order, indentation, a UTF-8
 BOM, big integers, and `&`, `<`, `>` in strings are kept; other keys are not
@@ -1053,6 +1067,13 @@ not a transaction. If `config.toml` is written and `hooks/sdf-session.json`
 then fails, the `config.toml` this run created is removed, and one this run
 overwrote is restored from the backup set. An existing
 `[telemetry]` table is left unchanged; add the printed keys to it by hand.
+`sdf init grok --content` is the exception for the four content gates: it
+sets them to `true` in that table (comments and unrelated keys stay) and
+prints that the daemon still drops the text unless it was started with
+`--store-content`, and that grok has to be started again. It does not edit
+`serve.json` and does not restart the daemon. A later `sdf init grok --write`
+without `--content` does not set the gates back to false. A fresh init still
+writes them false.
 The file is parsed as TOML, so a `[ telemetry ]` header with spaces, an
 inline `telemetry = {...}`, dotted `telemetry.x = ...` keys, and a quoted
 `"telemetry"` key all count as an existing table (appending a second one
