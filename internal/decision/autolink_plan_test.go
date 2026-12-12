@@ -159,6 +159,119 @@ func TestPlanAutoLinkDoesNotHoldTheWriteLock(t *testing.T) {
 	}
 }
 
+func TestPlanAutoLinkStoresAutoSourceAndLeavesManual(t *testing.T) {
+	restore := TestingSetRunCommitExists(func(context.Context, string, string) error { return nil })
+	t.Cleanup(restore)
+	db := openPlanDB(t)
+	if _, err := Add(db, RecordInput{
+		ID: "use-sqlite", Statement: "Keep the collector store in SQLite.",
+		Status: StatusDecision, DecidedBy: DecidedByUser,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		autoSHA   = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		plainSHA  = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+		manualSHA = "cccccccccccccccccccccccccccccccccccccccc"
+	)
+	auto := planCommit(autoSHA, "use-sqlite")
+	plan, err := PlanAutoLink(db, [][]record.Record{{auto}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.InsertLinked(WithoutGitDecisionAttributes([]record.Record{auto}), func(tx *store.Tx) error {
+		return plan.Apply(tx, 0)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	edge := mustImplements(t, db, autoSHA)
+	if edge.Exists == nil || !*edge.Exists || edge.ExistsSource != ExistsSourceAuto {
+		t.Fatalf("auto edge exists=%v source=%q", boolText(edge.Exists), edge.ExistsSource)
+	}
+	again, err := PlanAutoLink(db, [][]record.Record{{auto}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.InsertLinked(WithoutGitDecisionAttributes([]record.Record{auto}), func(tx *store.Tx) error {
+		return again.Apply(tx, 0)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	edge = mustImplements(t, db, autoSHA)
+	if edge.Exists == nil || !*edge.Exists || edge.ExistsSource != ExistsSourceAuto {
+		t.Fatalf("replay changed the auto edge exists=%v source=%q", boolText(edge.Exists), edge.ExistsSource)
+	}
+
+	for _, sha := range []string{plainSHA, manualSHA} {
+		if _, err := db.Insert([]record.Record{{
+			Signal: "logs", Name: record.Str("sdf.git.commit"),
+			Attributes: map[string]any{"vcs.ref.head.revision": sha, "event.name": "sdf.git.commit"},
+			Resource:   map[string]any{},
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Link(db, EdgeInput{
+		Relation: RelImplements,
+		From:     Endpoint{Kind: KindCommit, Ref: plainSHA},
+		To:       Endpoint{Kind: KindDecision, Ref: "use-sqlite"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	yes := true
+	if _, err := Link(db, EdgeInput{
+		Relation:     RelImplements,
+		From:         Endpoint{Kind: KindCommit, Ref: manualSHA},
+		To:           Endpoint{Kind: KindDecision, Ref: "use-sqlite"},
+		Exists:       []string{manualSHA},
+		CommitExists: &yes,
+		ExistsSource: ExistsSourceManual,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	follow, err := PlanAutoLink(db, [][]record.Record{{
+		planCommit(plainSHA, "use-sqlite"),
+		planCommit(manualSHA, "use-sqlite"),
+	}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.InsertLinked(WithoutGitDecisionAttributes([]record.Record{
+		planCommit(plainSHA, "use-sqlite"),
+		planCommit(manualSHA, "use-sqlite"),
+	}), func(tx *store.Tx) error {
+		return follow.Apply(tx, 0)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	plain := mustImplements(t, db, plainSHA)
+	if plain.Exists != nil || plain.ExistsSource != "" {
+		t.Fatalf("unset manual link exists=%v source=%q", boolText(plain.Exists), plain.ExistsSource)
+	}
+	manual := mustImplements(t, db, manualSHA)
+	if manual.Exists == nil || !*manual.Exists || manual.ExistsSource != ExistsSourceManual {
+		t.Fatalf("verified manual link exists=%v source=%q", boolText(manual.Exists), manual.ExistsSource)
+	}
+}
+
+func mustImplements(t *testing.T, db *store.Store, sha string) Edge {
+	t.Helper()
+	g, err := Load(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []Edge
+	for _, e := range g.Edges {
+		if e.Relation == RelImplements && e.From.Kind == KindCommit && e.From.Ref == sha {
+			found = append(found, e)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("%s has %d implements edges", sha, len(found))
+	}
+	return found[0]
+}
+
 func planCommit(sha, id string) record.Record {
 	return record.Record{
 		Signal: "logs",

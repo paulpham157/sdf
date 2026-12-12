@@ -15,7 +15,9 @@ import (
 // TestPrePushWarnsWhenACommitTouchesADecisionPath installs the hooks, records
 // a decision with a path glob, and pushes a commit that changes a matching
 // file. The push warns and succeeds. After the decision is retracted, a
-// later push of another matching file is silent.
+// later push of another matching file no longer warns about that path.
+// The hook recorded the commit, so warn still names it as implementing
+// no decision.
 func TestPrePushWarnsWhenACommitTouchesADecisionPath(t *testing.T) {
 	dir := t.TempDir()
 	srv := startServe(t)
@@ -75,7 +77,7 @@ func TestPrePushWarnsWhenACommitTouchesADecisionPath(t *testing.T) {
 	must(nil, dir, binPath(t), "decision", "retract", "--db", srv.db, "--id", "no-cgo", "--reason", "lifted")
 	write("b.go", "package b\n")
 	code, out = run(nil, repo, "git", "push", "origin", "main")
-	if code != 0 || strings.Contains(out, "sdf:") {
+	if code != 0 || strings.Contains(out, "touches paths") || strings.Contains(out, "no-cgo") || !strings.Contains(out, "implement no decision") {
 		t.Fatalf("after retract: exit %d\n%s", code, out)
 	}
 }

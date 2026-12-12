@@ -153,6 +153,12 @@ without --write. Agents: claude-code, codex, pi, qwen, grok.
   --write                write the settings to the agent's file; every file it changes
                          is first backed up to a backup set in ~/.sdf/backups, which
                          sdf rollback undoes; see docs/receiver.md
+  --content              turn on this agent's export of prompt, response, and tool text
+                         (claude-code, codex, qwen, grok). Off unless this flag is set.
+                         A later init without --content does not turn those keys back off.
+                         Pi has no content gate. The daemon still drops that text unless
+                         it was started with --store-content. Does not edit serve.json
+                         and does not restart the daemon. Restart the agent after --write
   --rollback             undo that agent's newest --write that is not rolled back: roll
                          back its whole backup set, git hooks the same command installed
                          included. A file changed since then refuses the command and
@@ -227,7 +233,7 @@ pull requests in the same SQLite file as sdf serve.
   recall   sdf decision recall [--json] [--since DURATION|RFC3339] [--until RFC3339]
   scope    sdf decision scope --id ID --path GLOB...
   touches  sdf decision touches (--range A..B | --paths -)
-  pre-push run by the git pre-push hook: warns about pushed commits with no decision, and about changed file names that match an active decision's paths
+  pre-push run by the git pre-push hook: warns about pushed commits with no decision. --mode block does not trust an SDF-Decision trailer or an auto-link the hook stored from one, does not skip a commit the hook never saw, and fails closed when the store or git cannot be read. sdf decision link from the checkout covers that commit. A path match warns and does not block
 Run sdf decision <add|link|list|graph|brief|check|retract|audit|recall|scope|touches|pre-push> --help for the flags.`
 
 const auditHelp = `Checks the hash-chained ledger. An older file may still hold an sdf.task/v1

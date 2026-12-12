@@ -84,7 +84,13 @@ CREATE TABLE IF NOT EXISTS decision_edges (
     -- 2 when this batch did not ask git (cap or budget), and NULL when
     -- the edge did not record a check. 0 and 2 are unverified. 2 is not
     -- a manual NULL. It is not authenticity.
-    "exists" INTEGER
+    "exists" INTEGER,
+    -- exists_source is "manual" when sdf decision link confirmed the
+    -- commit in a checkout, "auto" when auto-link recorded the check,
+    -- and NULL otherwise. Strict pre-push trusts exists=1 from "manual"
+    -- on its own, and exists=1 from "auto" or NULL only together with a
+    -- real session.
+    exists_source TEXT
 );
 
 CREATE TABLE IF NOT EXISTS path_writes (
@@ -801,6 +807,9 @@ func (s *Store) migrate() error {
 	if err := s.addMissingColumnsTyped("decision_edges", []string{"exists"}, "INTEGER"); err != nil {
 		return err
 	}
+	if err := s.addMissingColumns("decision_edges", []string{"exists_source"}); err != nil {
+		return err
+	}
 	return s.migrateRecordRevision()
 }
 
@@ -1391,6 +1400,8 @@ type DecisionEdge struct {
 	RecordedAt      string
 	Exists          *bool
 	ExistsUnchecked bool
+	// ExistsSource is "manual", "auto", or empty (SQL NULL).
+	ExistsSource string
 }
 
 // InsertDecision appends one decision. The caller has already checked the
@@ -1530,13 +1541,13 @@ func appendDecisionEdge(ctx context.Context, q dbExec, e DecisionEdge, check fun
 		return err
 	}
 	_, err = q.ExecContext(ctx, `
-		INSERT INTO decision_edges (relation, from_kind, from_ref, to_kind, to_ref, recorded_at, "exists")
-		SELECT ?, ?, ?, ?, ?, ?, ?
+		INSERT INTO decision_edges (relation, from_kind, from_ref, to_kind, to_ref, recorded_at, "exists", exists_source)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?
 		WHERE NOT EXISTS (
 			SELECT 1 FROM decision_edges
 			WHERE relation = ? AND from_kind = ? AND from_ref = ? AND to_kind = ? AND to_ref = ?
 		)
-	`, e.Relation, e.FromKind, e.FromRef, e.ToKind, e.ToRef, e.RecordedAt, existsArg(e.Exists, e.ExistsUnchecked),
+	`, e.Relation, e.FromKind, e.FromRef, e.ToKind, e.ToRef, e.RecordedAt, existsArg(e.Exists, e.ExistsUnchecked), nullText(e.ExistsSource),
 		e.Relation, e.FromKind, e.FromRef, e.ToKind, e.ToRef)
 	return err
 }
@@ -1580,7 +1591,7 @@ type querier interface {
 
 func loadDecisionEdges(ctx context.Context, q querier) ([]DecisionEdge, error) {
 	rows, err := q.QueryContext(ctx, `
-		SELECT relation, from_kind, from_ref, to_kind, to_ref, recorded_at, "exists"
+		SELECT relation, from_kind, from_ref, to_kind, to_ref, recorded_at, "exists", exists_source
 		FROM decision_edges
 		ORDER BY id
 	`)
@@ -1592,8 +1603,12 @@ func loadDecisionEdges(ctx context.Context, q querier) ([]DecisionEdge, error) {
 	for rows.Next() {
 		var e DecisionEdge
 		var exists sql.NullInt64
-		if err := rows.Scan(&e.Relation, &e.FromKind, &e.FromRef, &e.ToKind, &e.ToRef, &e.RecordedAt, &exists); err != nil {
+		var source sql.NullString
+		if err := rows.Scan(&e.Relation, &e.FromKind, &e.FromRef, &e.ToKind, &e.ToRef, &e.RecordedAt, &exists, &source); err != nil {
 			return nil, err
+		}
+		if source.Valid {
+			e.ExistsSource = source.String
 		}
 		if exists.Valid {
 			switch exists.Int64 {
@@ -1668,6 +1683,28 @@ func recordDecisionEdgeCheckedMiss(ctx context.Context, q interface {
 		SET "exists" = 0
 		WHERE relation = ? AND from_kind = ? AND from_ref = ? AND to_kind = ? AND to_ref = ?
 		  AND "exists" = 2
+	`, relation, fromKind, fromRef, toKind, toRef)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+// MarkDecisionEdgeVerified sets exists to 1 and exists_source to manual
+// on the matching edge. sdf decision link calls it when git confirmed the
+// commit and an implements edge is already stored, including one auto-link
+// wrote from a trailer. It reports whether a row was updated.
+func (s *Store) MarkDecisionEdgeVerified(relation, fromKind, fromRef, toKind, toRef string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.Exec(`
+		UPDATE decision_edges
+		SET "exists" = 1, exists_source = 'manual'
+		WHERE relation = ? AND from_kind = ? AND from_ref = ? AND to_kind = ? AND to_ref = ?
 	`, relation, fromKind, fromRef, toKind, toRef)
 	if err != nil {
 		return false, err

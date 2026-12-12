@@ -73,6 +73,11 @@ type Request struct {
 	// Global writes Pi's ~/.pi/agent/settings.json instead of .pi/settings.json.
 	// It applies only to pi. Project settings stay untouched.
 	Global bool
+	// Content turns the agent's own export of prompt, response, and tool
+	// text on. Off, a fresh init still writes those gates off (Claude omits
+	// them). A later init without Content does not turn a gate back off.
+	// Pi has no content gate. Content does not change what sdf stores.
+	Content bool
 	// RunInstall replaces `pi install` in tests. Nil runs pi on PATH.
 	RunInstall func(ctx context.Context) (string, error)
 	// Backup records every file this request changes. Nil begins a run on
@@ -144,8 +149,20 @@ func Run(req Request) (res Result, err error) {
 			err = skillErr
 		}
 	}
+	if req.Content && res.Text != "" {
+		if !strings.HasSuffix(res.Text, "\n") {
+			res.Text += "\n"
+		}
+		res.Text += contentOptInNote
+	}
 	return res, err
 }
+
+// contentOptInNote is printed whenever --content is set. The daemon still
+// drops the text unless it was started with --store-content, and the agent
+// process has to be started again. serve.json is not edited and the daemon
+// is not restarted.
+const contentOptInNote = "sdf still drops prompt, response, and tool text unless the daemon was started with --store-content. This command does not edit serve.json and does not restart the daemon. Restart the agent process before these settings apply.\n"
 
 // decisionSkill is the directory name copied from the embedded skill.
 const decisionSkill = "sdf-decisions"
@@ -286,6 +303,9 @@ func normalize(req *Request) error {
 	if req.Global && req.Agent != "pi" {
 		return errors.New("--global applies to pi")
 	}
+	if req.Content && req.Agent == "pi" {
+		return errors.New("--content does not apply to pi")
+	}
 	if req.Endpoint.Host == "" {
 		req.Endpoint.Host = "127.0.0.1"
 	}
@@ -330,14 +350,18 @@ func normalize(req *Request) error {
 }
 
 func claude(req Request) (Result, error) {
-	env := claudeEnv(req.Endpoint)
+	env := claudeEnv(req.Endpoint, req.Content)
 	path := filepath.Join(req.Home, ".claude", "settings.json")
 	var b strings.Builder
 	fmt.Fprintf(&b, "Claude Code telemetry is off until CLAUDE_CODE_ENABLE_TELEMETRY=1.\n")
 	fmt.Fprintf(&b, "Set these in the shell that launches claude, or in %s under env.\n", path)
 	fmt.Fprintf(&b, "A repository .claude/settings.json cannot turn these exporters on.\n")
 	fmt.Fprintf(&b, "Docs: https://code.claude.com/docs/en/monitoring-usage\n\n")
-	for _, key := range claudeOrder {
+	order := claudeOrder
+	if req.Content {
+		order = append(append([]string{}, claudeOrder...), claudeContentVars...)
+	}
+	for _, key := range order {
 		fmt.Fprintf(&b, "export %s\n", quoteEndpointLine(key+"="+env[key]))
 	}
 	merge := func(root map[string]any) (bool, error) {
@@ -384,9 +408,20 @@ var claudeOrder = []string{
 	"OTEL_TRACES_EXPORT_INTERVAL",
 }
 
-func claudeEnv(ep Endpoint) map[string]string {
+// claudeContentVars are the Claude Code gates for prompt text, tool
+// arguments, and tool output. The monitoring doc's example value is "1"
+// (https://code.claude.com/docs/en/monitoring-usage). Unset, assistant
+// response text follows OTEL_LOG_USER_PROMPTS, so that variable is not set
+// on its own. Without --content the three are omitted, which leaves them off.
+var claudeContentVars = []string{
+	"OTEL_LOG_USER_PROMPTS",
+	"OTEL_LOG_TOOL_DETAILS",
+	"OTEL_LOG_TOOL_CONTENT",
+}
+
+func claudeEnv(ep Endpoint, content bool) map[string]string {
 	base := ep.base()
-	return map[string]string{
+	env := map[string]string{
 		"CLAUDE_CODE_ENABLE_TELEMETRY":        "1",
 		"CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
 		"OTEL_TRACES_EXPORTER":                "otlp",
@@ -400,11 +435,17 @@ func claudeEnv(ep Endpoint) map[string]string {
 		"OTEL_LOGS_EXPORT_INTERVAL":           "5000",
 		"OTEL_TRACES_EXPORT_INTERVAL":         "5000",
 	}
+	if content {
+		for _, key := range claudeContentVars {
+			env[key] = "1"
+		}
+	}
+	return env
 }
 
 func codex(req Request) (Result, error) {
 	path := filepath.Join(req.CodexHome, "config.toml")
-	block := codexBlock(req.Endpoint)
+	block := codexBlock(req.Endpoint, req.Content)
 	var b strings.Builder
 	fmt.Fprintf(&b, "Codex does not read OTEL_*. Put this [otel] table in %s.\n", path)
 	fmt.Fprintf(&b, "A project .codex/config.toml cannot set otel.\n")
@@ -414,7 +455,11 @@ func codex(req Request) (Result, error) {
 	hooks := filepath.Join(req.CodexHome, "hooks.json")
 	hookURL := req.Endpoint.base() + "/v1/sessions"
 	if !req.Write {
-		b.WriteString("\nnot written (pass --write to append this block; an existing [otel] table is left unchanged)\n")
+		if req.Content {
+			b.WriteString("\nnot written (pass --write to set log_user_prompt = true in " + path + ", including an existing [otel] table)\n")
+		} else {
+			b.WriteString("\nnot written (pass --write to append this block; an existing [otel] table is left unchanged)\n")
+		}
 		b.WriteString(codexHookPreview(hooks, hookURL))
 		b.WriteString(decisionBriefStoreNote())
 		return Result{Text: b.String()}, nil
@@ -425,6 +470,40 @@ func codex(req Request) (Result, error) {
 	}
 	// An existing [otel] table is left alone, but the session hook is still
 	// merged: a user who set up [otel] by hand would otherwise get no hook.
+	// --content is the exception: it sets log_user_prompt = true inside
+	// that table and leaves every other key as it is.
+	if hasOtelTable(string(existing)) && req.Content {
+		if err := checkAllWritable(path, hooks); err != nil {
+			return Result{}, err
+		}
+		if err := codexHookCheck(hooks, hookURL); err != nil {
+			return Result{}, err
+		}
+		updated, err := setTableBools(existing, "otel", []string{"log_user_prompt"}, true)
+		if err != nil {
+			return Result{}, fmt.Errorf("%s: %w; it was not changed", path, err)
+		}
+		configWrote := false
+		if bytes.Equal(updated, existing) {
+			b.WriteString("\n" + path + " already has these values\n")
+		} else {
+			status, err := replaceFile(req.Backup, path, updated, 0o600)
+			if err != nil {
+				return Result{}, err
+			}
+			b.WriteString("\n")
+			b.WriteString(status)
+			configWrote = true
+		}
+		hookStatus, err := codexHookFile(req.Backup, hooks, hookURL)
+		if err != nil {
+			return Result{}, err
+		}
+		b.WriteString(hookStatus)
+		b.WriteString(hookTokenNoteFor(req.Endpoint))
+		b.WriteString(decisionBriefStoreNote())
+		return Result{Text: b.String(), Wrote: configWrote || strings.HasPrefix(hookStatus, "wrote ")}, nil
+	}
 	if hasOtelTable(string(existing)) {
 		if err := checkAllWritable(hooks); err != nil {
 			return Result{}, err
@@ -481,18 +560,22 @@ func codex(req Request) (Result, error) {
 	return Result{Text: b.String(), Wrote: true}, nil
 }
 
-func codexBlock(ep Endpoint) string {
+func codexBlock(ep Endpoint, content bool) string {
 	base := ep.base()
+	prompt := "false"
+	if content {
+		prompt = "true"
+	}
 	return strings.TrimSpace(fmt.Sprintf(`
 # Codex reads [otel] from $CODEX_HOME/config.toml, not from a project config.
 # https://developers.openai.com/codex/config-reference
 [otel]
 environment = "dev"
-log_user_prompt = false
+log_user_prompt = %s
 exporter = { otlp-http = { endpoint = "%s/v1/logs", protocol = "binary" } }
 trace_exporter = { otlp-http = { endpoint = "%s/v1/traces", protocol = "binary" } }
 metrics_exporter = { otlp-http = { endpoint = "%s/v1/metrics", protocol = "binary" } }
-`, base, base, base)) + "\n"
+`, prompt, base, base, base)) + "\n"
 }
 
 // hasOtelTable reports whether config.toml sets the top-level otel key in
@@ -575,7 +658,7 @@ func pi(req Request) (Result, error) {
 func grok(req Request) (Result, error) {
 	path := filepath.Join(req.GrokHome, "config.toml")
 	hookPath := filepath.Join(req.GrokHome, "hooks", "sdf-session.json")
-	block := grokBlock(req.Endpoint)
+	block := grokBlock(req.Endpoint, req.Content)
 	var b strings.Builder
 	fmt.Fprintf(&b, "Grok Build's external stream exports metrics and logs, not traces.\n")
 	fmt.Fprintf(&b, "Internal spans are a separate pipeline.\n")
@@ -599,18 +682,28 @@ func grok(req Request) (Result, error) {
 	b.WriteString(grokInternalHeadersExport + "\n\n")
 	b.WriteString(block)
 	b.WriteString("\n")
-	for _, gate := range grokContentGates {
-		if v := os.Getenv(gate); grokEnvTrue(v) {
-			b.WriteString(grokGateWarning(gate, strings.TrimSpace(v)))
+	// An OTEL_LOG_* value in this shell wins over the file. Without
+	// --content that is a warning, because the file pins the gates off.
+	// With --content the file is being turned on, so a matching env value
+	// is not a reason to unset it.
+	if !req.Content {
+		for _, gate := range grokContentGates {
+			if v := os.Getenv(gate); grokEnvTrue(v) {
+				b.WriteString(grokGateWarning(gate, strings.TrimSpace(v)))
+			}
 		}
 	}
 	if !req.Write {
-		fmt.Fprintf(&b, "not written (pass --write to append this block to %s; an existing [telemetry] table is left unchanged)\n", path)
+		if req.Content {
+			fmt.Fprintf(&b, "not written (pass --write to set the content gates to true in %s, including an existing [telemetry] table)\n", path)
+		} else {
+			fmt.Fprintf(&b, "not written (pass --write to append this block to %s; an existing [telemetry] table is left unchanged)\n", path)
+		}
 		fmt.Fprintf(&b, "not written (pass --write to install %s)\n", hookPath)
 		b.WriteString(grokBriefNote)
 		return Result{Text: b.String()}, nil
 	}
-	configStatus, configWrote, err := writeGrokConfig(req.Backup, path, hookPath, block)
+	configStatus, configWrote, err := writeGrokConfig(req.Backup, path, hookPath, block, req.Content)
 	if err != nil {
 		return Result{}, err
 	}
@@ -700,7 +793,27 @@ func grokEnv(ep Endpoint) []string {
 	}
 }
 
-func grokBlock(ep Endpoint) string {
+// grokLogKeys are the [telemetry] gates for prompt text, responses, tool
+// metadata, and tool bodies. otel_log_assistant_responses follows
+// otel_log_user_prompts when it is absent, so a fresh init writes all four.
+var grokLogKeys = []string{
+	"otel_log_user_prompts",
+	"otel_log_assistant_responses",
+	"otel_log_tool_details",
+	"otel_log_tool_content",
+}
+
+func grokBlock(ep Endpoint, content bool) string {
+	gate := "false"
+	gateNote := `# Content and detail gates, pinned off. Grok's defaults are off too, but
+# otel_log_assistant_responses follows otel_log_user_prompts when unset, so
+# all four are written explicitly. An OTEL_LOG_* env var still wins.`
+	if content {
+		gate = "true"
+		gateNote = `# Content and detail gates, turned on by sdf init grok --content.
+# otel_log_assistant_responses follows otel_log_user_prompts when unset, so
+# all four are written explicitly. An OTEL_LOG_* env var still wins.`
+	}
 	return strings.TrimSpace(fmt.Sprintf(`
 # Grok reads [telemetry] from $GROK_HOME/config.toml (default ~/.grok/config.toml).
 # A project .grok/config.toml cannot set otel_*. Env vars win over this file.
@@ -711,14 +824,12 @@ otel_metrics_exporter = "otlp"
 otel_logs_exporter = "otlp"
 otel_protocol = "http/protobuf"
 otel_endpoint = "%s"
-# Content and detail gates, pinned off. Grok's defaults are off too, but
-# otel_log_assistant_responses follows otel_log_user_prompts when unset, so
-# all four are written explicitly. An OTEL_LOG_* env var still wins.
-otel_log_user_prompts = false
-otel_log_assistant_responses = false
-otel_log_tool_details = false
-otel_log_tool_content = false
-`, ep.base())) + "\n"
+%s
+otel_log_user_prompts = %s
+otel_log_assistant_responses = %s
+otel_log_tool_details = %s
+otel_log_tool_content = %s
+`, ep.base(), gateNote, gate, gate, gate, gate)) + "\n"
 }
 
 // writeGrokConfig appends block to config.toml unless it already has a
@@ -727,7 +838,7 @@ otel_log_tool_content = false
 // checked first with checkAllWritable, so a read-only config, a refused
 // symlink as root, or an unwritable hooks/ directory fails before anything
 // changes; config.toml is then replaced atomically with replaceFile.
-func writeGrokConfig(run *backup.Run, path, hookPath, block string) (string, bool, error) {
+func writeGrokConfig(run *backup.Run, path, hookPath, block string, content bool) (string, bool, error) {
 	existing, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return "", false, readErr(path, err)
@@ -735,6 +846,23 @@ func writeGrokConfig(run *backup.Run, path, hookPath, block string) (string, boo
 	has, err := grokHasTelemetry(existing)
 	if err != nil {
 		return "", false, fmt.Errorf("%s is not valid TOML (%v); Grok cannot load it either. Fix it and rerun; it was not changed", path, err)
+	}
+	if has && content {
+		if err := checkAllWritable(path, hookPath); err != nil {
+			return "", false, err
+		}
+		updated, err := setTableBools(existing, "telemetry", grokLogKeys, true)
+		if err != nil {
+			return "", false, fmt.Errorf("%s: %w; it was not changed", path, err)
+		}
+		if bytes.Equal(updated, existing) {
+			return path + " already has these values\n", false, nil
+		}
+		status, err := replaceFile(run, path, updated, 0o600)
+		if err != nil {
+			return "", false, err
+		}
+		return status, true, nil
 	}
 	if has {
 		if err := checkAllWritable(hookPath); err != nil {
