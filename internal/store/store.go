@@ -1271,6 +1271,29 @@ func loadDecisionEdges(ctx context.Context, q querier) ([]DecisionEdge, error) {
 	return out, rows.Err()
 }
 
+// PromoteDecisionEdgeExists sets exists to 1 on the matching edge when
+// the stored value is 0. A stored 1 stays 1. NULL stays NULL. It reports
+// whether a row changed. Auto-link calls it when a later event confirms a
+// commit that an earlier event stored as unverified.
+func (s *Store) PromoteDecisionEdgeExists(relation, fromKind, fromRef, toKind, toRef string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.Exec(`
+		UPDATE decision_edges
+		SET "exists" = 1
+		WHERE relation = ? AND from_kind = ? AND from_ref = ? AND to_kind = ? AND to_ref = ?
+		  AND "exists" = 0
+	`, relation, fromKind, fromRef, toKind, toRef)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 // existsArg is the SQL value of a recorded exists flag. Nil is NULL.
 func existsArg(v *bool) any {
 	if v == nil {

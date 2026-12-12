@@ -1,0 +1,343 @@
+package decision
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/paulpham157/sdf/internal/record"
+	"github.com/paulpham157/sdf/internal/store"
+)
+
+func TestCommitExistsRejectsNonCommitsAndHEAD(t *testing.T) {
+	dir, g := testRepo(t)
+	commit := strings.TrimSpace(g("rev-parse", "HEAD"))
+	tree := strings.TrimSpace(g("rev-parse", "HEAD^{tree}"))
+	blob := hashObject(t, dir, "hello\n")
+	g("tag", "-a", "v1", "-m", "annotated")
+	tag := strings.TrimSpace(g("rev-parse", "v1^{tag}"))
+	if tag == commit || tree == commit || blob == commit {
+		t.Fatalf("objects collided commit=%s tree=%s blob=%s tag=%s", commit, tree, blob, tag)
+	}
+	for _, sha := range []string{tree, blob, tag, "HEAD", "head", commit[:7]} {
+		if err := CommitExists(dir, sha); err == nil {
+			t.Fatalf("CommitExists accepted %s", sha)
+		}
+	}
+	if err := CommitExists(dir, commit); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCommitExistsGitInvocationIsHardened(t *testing.T) {
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, g := testRepo(t)
+	sha := strings.TrimSpace(g("rev-parse", "HEAD"))
+
+	bin := t.TempDir()
+	logPath := filepath.Join(bin, "args")
+	wrapper := filepath.Join(bin, "git")
+	script := "#!/bin/sh\n{\nprintf '%s\\n' \"$@\"\nprintf 'ENV %s\\n' \"$GIT_NO_LAZY_FETCH\"\nprintf '\\n'\n} >> \"$GIT_ARG_LOG\"\nexec \"$GIT_REAL\" \"$@\"\n"
+	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_ARG_LOG", logPath)
+	t.Setenv("GIT_REAL", real)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	if err := CommitExists(dir, "HEAD"); err == nil {
+		t.Fatal("HEAD was accepted")
+	}
+	if _, err := os.Stat(logPath); !os.IsNotExist(err) {
+		t.Fatal("HEAD reached git")
+	}
+	if err := CommitExists(dir, sha); err != nil {
+		t.Fatal(err)
+	}
+	logged, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(logged)
+	for _, want := range []string{
+		"-c\nprotocol.allow=never\n",
+		"-c\ncore.fsmonitor=false\n",
+		"-c\ncore.hooksPath=/dev/null\n",
+		"ENV 1\n",
+	} {
+		if strings.Count(text, want) < 2 {
+			t.Fatalf("git args missing %q on both invocations:\n%s", want, text)
+		}
+	}
+}
+
+func TestCommitExistsIgnoresPartialCloneSSHCommand(t *testing.T) {
+	dir, g := testRepo(t)
+	marker := filepath.Join(dir, "pwned")
+	script := filepath.Join(dir, "ssh-hook")
+	body := "#!/bin/sh\ntouch " + marker + "\nexit 1\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	g("config", "core.sshCommand", script)
+	g("config", "extensions.partialClone", "origin")
+	g("config", "remote.origin.url", "git@127.0.0.1:no/such.git")
+	g("config", "remote.origin.promisor", "true")
+	g("config", "remote.origin.partialclonefilter", "blob:none")
+
+	err := CommitExists(dir, "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef")
+	if err == nil {
+		t.Fatal("missing object was confirmed")
+	}
+	if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
+		t.Fatalf("core.sshCommand ran: %v", statErr)
+	}
+}
+
+func TestAutoLinkUpgradesUnverifiedAndDoesNotDowngrade(t *testing.T) {
+	dir, g := testRepo(t)
+	sha := strings.TrimSpace(g("rev-parse", "HEAD"))
+	db := openDecisionDB(t)
+	if _, err := Add(db, RecordInput{
+		ID: "use-sqlite", Statement: "Keep the collector store in SQLite.", Status: StatusDecision,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	gone := filepath.Join(t.TempDir(), "missing-checkout")
+	postCommit(t, db, sha, gone, "use-sqlite")
+	if flag := edgeExists(t, db, sha, "use-sqlite"); flag == nil || *flag {
+		t.Fatalf("forged checkout exists=%v", flag)
+	}
+
+	log := postCommit(t, db, sha, dir, "use-sqlite")
+	if strings.Contains(log, "rejected") {
+		t.Fatalf("upgrade was logged as a rejection: %s", log)
+	}
+	if flag := edgeExists(t, db, sha, "use-sqlite"); flag == nil || !*flag {
+		t.Fatalf("verified retry exists=%v", flag)
+	}
+
+	log = postCommit(t, db, sha, gone, "use-sqlite")
+	if flag := edgeExists(t, db, sha, "use-sqlite"); flag == nil || !*flag {
+		t.Fatalf("later miss downgraded exists=%v log=%s", flag, log)
+	}
+}
+
+func TestAutoLinkDoesNotPromoteAManualLink(t *testing.T) {
+	dir, g := testRepo(t)
+	sha := strings.TrimSpace(g("rev-parse", "HEAD"))
+	db := openDecisionDB(t)
+	if _, err := Add(db, RecordInput{
+		ID: "use-sqlite", Statement: "Keep the collector store in SQLite.", Status: StatusDecision,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Insert([]record.Record{{
+		Signal: "logs", Name: record.Str("sdf.git.commit"),
+		Attributes: map[string]any{"vcs.ref.head.revision": sha},
+		Resource:   map[string]any{},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Link(db, EdgeInput{
+		Relation: RelImplements,
+		From:     Endpoint{Kind: KindCommit, Ref: sha},
+		To:       Endpoint{Kind: KindDecision, Ref: "use-sqlite"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	postCommit(t, db, sha, dir, "use-sqlite")
+	if flag := edgeExists(t, db, sha, "use-sqlite"); flag != nil {
+		t.Fatalf("manual link exists=%v", *flag)
+	}
+}
+
+func TestAutoLinkCapsAndCachesExistsChecks(t *testing.T) {
+	prev := maxCommitExistsChecks
+	maxCommitExistsChecks = 1
+	t.Cleanup(func() { maxCommitExistsChecks = prev })
+
+	dir, g := testRepo(t)
+	first := strings.TrimSpace(g("rev-parse", "HEAD"))
+	g("commit", "-q", "--allow-empty", "-m", "second")
+	second := strings.TrimSpace(g("rev-parse", "HEAD"))
+	if first == second {
+		t.Fatal("second commit matched the first")
+	}
+	db := openDecisionDB(t)
+	for _, id := range []string{"one", "two"} {
+		if _, err := Add(db, RecordInput{
+			ID: id, Statement: "Keep " + id + ".", Status: StatusDecision,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	postCommits(t, db, []commitEvent{
+		{first, dir, "one"},
+		{second, dir, "one"},
+		{first, dir, "two"},
+	})
+	if flag := edgeExists(t, db, first, "one"); flag == nil || !*flag {
+		t.Fatalf("first check exists=%v", boolText(flag))
+	}
+	if flag := edgeExists(t, db, second, "one"); flag == nil || *flag {
+		t.Fatalf("check past the cap exists=%v", boolText(flag))
+	}
+	if flag := edgeExists(t, db, first, "two"); flag == nil || !*flag {
+		t.Fatalf("cached check exists=%v", boolText(flag))
+	}
+}
+
+type commitEvent struct {
+	sha, repo, id string
+}
+
+func postCommits(t *testing.T, db *store.Store, events []commitEvent) string {
+	t.Helper()
+	recs := make([]record.Record, 0, len(events))
+	for _, ev := range events {
+		attrs := map[string]any{
+			"vcs.ref.head.revision": ev.sha,
+			AttrGitDecision:         ev.id,
+		}
+		if ev.repo != "" {
+			attrs["sdf.git.repo"] = ev.repo
+		}
+		recs = append(recs, record.Record{
+			Signal:     "logs",
+			Name:       record.Str("sdf.git.commit"),
+			Attributes: attrs,
+			Resource:   map[string]any{},
+		})
+	}
+	if _, err := db.Insert(WithoutGitDecisionAttributes(recs)); err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	if err := AutoLinkGitCommits(db, recs, &log); err != nil {
+		t.Fatal(err)
+	}
+	return log.String()
+}
+
+func boolText(v *bool) string {
+	if v == nil {
+		return "nil"
+	}
+	if *v {
+		return "true"
+	}
+	return "false"
+}
+
+func openDecisionDB(t *testing.T) *store.Store {
+	t.Helper()
+	db, err := store.Open(filepath.Join(t.TempDir(), "telemetry.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+func postCommit(t *testing.T, db *store.Store, sha, repo, id string) string {
+	t.Helper()
+	attrs := map[string]any{
+		"vcs.ref.head.revision": sha,
+		AttrGitDecision:         id,
+	}
+	if repo != "" {
+		attrs["sdf.git.repo"] = repo
+	}
+	rec := record.Record{
+		Signal:     "logs",
+		Name:       record.Str("sdf.git.commit"),
+		Attributes: attrs,
+		Resource:   map[string]any{},
+	}
+	stored := WithoutGitDecisionAttributes([]record.Record{rec})
+	if _, err := db.Insert(stored); err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	if err := AutoLinkGitCommits(db, []record.Record{rec}, &log); err != nil {
+		t.Fatal(err)
+	}
+	return log.String()
+}
+
+func edgeExists(t *testing.T, db *store.Store, sha, id string) *bool {
+	t.Helper()
+	g, err := Load(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range g.Edges {
+		if e.Relation == RelImplements && e.From.Kind == KindCommit && e.From.Ref == sha && e.To.Ref == id {
+			return e.Exists
+		}
+	}
+	t.Fatalf("no implements edge for %s -> %s", sha, id)
+	return nil
+}
+
+func testRepo(t *testing.T) (string, func(args ...string) string) {
+	t.Helper()
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "gitconfig")
+	if err := os.WriteFile(cfg, []byte("[user]\n\tname = sdf\n\temail = sdf@example.com\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = testGitEnv(cfg)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	g("init", "-q", "-b", "main")
+	g("commit", "-q", "--allow-empty", "-m", dir)
+	return dir, g
+}
+
+func hashObject(t *testing.T, dir, body string) string {
+	t.Helper()
+	cmd := exec.Command("git", "hash-object", "-w", "--stdin")
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(body)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func testGitEnv(cfg string) []string {
+	var env []string
+	for _, e := range os.Environ() {
+		key, _, _ := strings.Cut(e, "=")
+		if strings.HasPrefix(key, "GIT_") {
+			continue
+		}
+		env = append(env, e)
+	}
+	return append(env,
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL="+cfg,
+		"GIT_AUTHOR_NAME=sdf",
+		"GIT_AUTHOR_EMAIL=sdf@example.com",
+		"GIT_COMMITTER_NAME=sdf",
+		"GIT_COMMITTER_EMAIL=sdf@example.com",
+		"GIT_TERMINAL_PROMPT=0",
+	)
+}

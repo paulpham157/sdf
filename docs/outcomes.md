@@ -192,7 +192,7 @@ is stored only when the store already has telemetry for it. A commit id is
 prints that same id, in the current directory or in `--repo PATH`, even
 when telemetry has not named it. That shows the object is a commit in that
 directory. It does not show the commit is authentic, and it does not fetch
-the object. The check needs git 2.45 or later (`GIT_NO_LAZY_FETCH`). When `--repo` is omitted and git cannot read the current
+the object. The check sets `GIT_NO_LAZY_FETCH=1` (git 2.44) and passes `-c protocol.allow=never -c core.fsmonitor=false -c core.hooksPath=/dev/null`, so a git that ignores the environment variable still cannot fetch or run a hook from that checkout. When `--repo` is omitted and git cannot read the current
 directory, a SHA telemetry has already named is still accepted. The edge
 is not a copy of the telemetry. A commit SHA is matched without regard to
 case, so a SHA the agent exported in uppercase still matches the lowercase
