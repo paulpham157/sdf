@@ -43,7 +43,7 @@ type Snapshot struct {
 	// session start. Quiet days inside the window are included with
 	// zero sessions and a known 0 cost. The window is at most
 	// ActivityByDayCap days, ending on the latest dated start. A start
-	// before ActivityMinStart, or no start time, is UndatedSessions
+	// before 2020-01-01T00:00:00Z, or no start time, is UndatedSessions
 	// and not a day. A dated start before the window is omitted.
 	ActivityByDay   []ActivityDay `json:"activity_by_day"`
 	UndatedSessions int           `json:"undated_sessions"`
@@ -647,11 +647,11 @@ func formatRat(r *big.Rat) (string, bool) {
 // started earlier is left out of the series and is not undated.
 const ActivityByDayCap = 366
 
-// ActivityMinStart is the earliest start that still has a day. A session
-// whose start is before this instant, including zero and negative, is
-// undated. A start exactly at this instant is dated. One bad clock must
-// not fill activity_by_day back to 1970.
-var ActivityMinStart = time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+// activityMinStartUnixNano is 2020-01-01T00:00:00Z. A session whose start
+// is before this instant, including zero and negative, is undated. A
+// start exactly at this instant is dated. One bad clock must not fill
+// activity_by_day back to 1970.
+const activityMinStartUnixNano int64 = 1_577_836_800_000_000_000
 
 // activityByDay groups sessions by the UTC date of Repository.StartUnixNano.
 // The series is empty when no session has a plausible start time. Quiet
@@ -663,7 +663,7 @@ func activityByDay(sessions []summary.SessionSummary) ([]ActivityDay, int) {
 	seen := false
 	for _, session := range sessions {
 		start := session.Repository.StartUnixNano
-		if start == nil || *start < ActivityMinStart.UnixNano() {
+		if start == nil || *start < activityMinStartUnixNano {
 			undated++
 			continue
 		}
