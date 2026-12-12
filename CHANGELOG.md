@@ -82,6 +82,7 @@ Support for four legacy agents is dropped.
 
 ### Docs
 
+- Fix the README Quickstart and `docs/index.md`: `go install ...@latest` resolves to `v0.1.0`, which has no `sdf install`, `start`, `stop`, `status`, `restart`, or `rollback`, and no `sdf verify --decision`. Both now install `@main`, and the README says why `@latest` does not match the steps ([#499](https://github.com/paulpham157/sdf/issues/499)). `docs/index.md` also names the default store of `sdf serve`, `~/.sdf/data/sdf-telemetry.sqlite`.
 - Re-export `15-summary-cost` and `16-session-outcomes` from the tldraw sources so the PNGs match the merged session cost wording in `docs/outcomes.md` (`policy=merged_pr`, partial/`unknown_count`, and "chưa có" when nothing merged) ([#433](https://github.com/paulpham157/sdf/issues/433), [#399](https://github.com/paulpham157/sdf/issues/399)).
 - State in `docs/receiver.md` and `sdf decision pre-push` help that an `SDF-Decision` trailer is a claim, that a commit with no stored event and no trailer is not examined, that a 5-second budget lets the push continue, and that `git push --no-verify` skips the hook. `--mode block` is documented as advisory. The pre-push success line no longer says each recorded commit "implements a decision" ([#398](https://github.com/paulpham157/sdf/issues/398)).
 

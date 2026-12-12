@@ -27,16 +27,15 @@ no API key or network connection.
 ## Quickstart
 
 You need a supported coding agent already installed, and Go 1.26 or
-newer. Install from the [v0.1.0 release](https://github.com/paulpham157/sdf/releases/tag/v0.1.0)
-or with:
+newer. Install the current `main` branch with:
 
 ```bash
-go install github.com/paulpham157/sdf/cmd/sdf@latest
+go install github.com/paulpham157/sdf/cmd/sdf@main
 sdf serve
 ```
 
 It listens for OTLP/HTTP on `127.0.0.1:4318` and OTLP/gRPC on
-`127.0.0.1:4317`, writes `sdf-telemetry.sqlite` in the current directory,
+`127.0.0.1:4317`, writes `~/.sdf/data/sdf-telemetry.sqlite`,
 and serves the UI at <http://127.0.0.1:4320/>. Leave it running. In
 another terminal:
 

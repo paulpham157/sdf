@@ -63,7 +63,7 @@ You need a supported coding agent already installed, and Go 1.26 or
 newer.
 
 ```bash
-go install github.com/paulpham157/sdf/cmd/sdf@latest
+go install github.com/paulpham157/sdf/cmd/sdf@main
 sdf install
 sdf start                 # background daemon (macOS/Linux)
 # or: sdf serve           # foreground, same defaults
@@ -88,13 +88,18 @@ open <http://127.0.0.1:4320/> or run `sdf summary`.
 `go install` puts `sdf` in `$(go env GOPATH)/bin` (usually `~/go/bin`);
 keep that directory on your `PATH`. If `sdf version` says `command not
 found`, run `export PATH="$(go env GOPATH)/bin:$PATH"` and add that line
-to your shell profile. `@latest` installs `v0.1.0`. You can also pin it
-with `go install github.com/paulpham157/sdf/cmd/sdf@v0.1.0`. Prebuilt
-archives for Linux, macOS, and Windows (amd64 and arm64) are on
-[GitHub Releases](https://github.com/paulpham157/sdf/releases/tag/v0.1.0).
+to your shell profile.
 
-Or build from source (no C compiler needed): see
-[Development setup](CONTRIBUTING.md#development-setup).
+`@main` installs the current tip of the `main` branch, and `sdf version`
+prints a pseudo-version. Do not use `@latest` for the steps above. The
+only release tag is `v0.1.0`, which `@latest` resolves to, and it has no
+`sdf install`, `start`, `stop`, `status`, `restart`, or `rollback`, no
+`~/.sdf` layout, and no `sdf verify --decision`. On `v0.1.0`, `sdf install`
+exits 2 with `unrecognized command "install"`. The prebuilt archives on
+[GitHub Releases](https://github.com/paulpham157/sdf/releases/tag/v0.1.0)
+are that same `v0.1.0` build. To build `main` from a clone instead (no C
+compiler needed), see [Development setup](CONTRIBUTING.md#development-setup);
+run `./sdf install` from the clone.
 
 Without `--write`, `sdf init` only prints the exporter settings.
 
