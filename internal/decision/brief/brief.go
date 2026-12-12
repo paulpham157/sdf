@@ -76,10 +76,14 @@ type Item struct {
 }
 
 // Result is the ranked brief after caps. Items is never nil. Omitted is
-// how many ranked items were left off.
+// how many ranked items were left off. Constraints holds sentences from
+// CONSTRAINTS.md on the default branch when CODEOWNERS covers that file
+// alone. The key is omitted when there are none. Those sentences are
+// rules. Items under the store notice stay recorded data.
 type Result struct {
-	Items   []Item `json:"items"`
-	Omitted int    `json:"omitted"`
+	Constraints []string `json:"constraints,omitempty"`
+	Items       []Item   `json:"items"`
+	Omitted     int      `json:"omitted"`
 }
 
 // constraintIdentity reports whether a settled decision is in the

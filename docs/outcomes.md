@@ -767,9 +767,55 @@ sdf decision graph [--db PATH] [--json] [--prices bundled|PATH] [--repo PATH] [-
 
 ### Decision brief
 
-`sdf decision brief` prints a short, ranked list of the constraints, blocked
-records, and conflicting records that are still active. It is read-only:
-it does not write a record, and it does not infer a decision from telemetry.
+`sdf decision brief` prints file constraints, then a short, ranked list of
+the constraints, blocked records, and conflicting records that are still
+active. It is read-only: it does not write a record, and it does not infer
+a decision from telemetry.
+
+A file constraint is one sentence in `CONSTRAINTS.md` at the commit the
+default branch names. The default branch is the branch
+`refs/remotes/origin/HEAD` points at. Both `CONSTRAINTS.md` and
+`.github/CODEOWNERS` are read from that commit with git. The working tree
+and the current branch are not read. If that ref is missing, or the process
+is not in a git work tree, there are no file constraints, and the command
+does not fail for that.
+
+`.github/CODEOWNERS` at that same commit must cover `CONSTRAINTS.md` with a
+rule for that file alone. `/CONSTRAINTS.md @paulpham157` qualifies, and so
+does `CONSTRAINTS.md @paulpham157`. A pattern that also covers other files
+(`*`, `/*.md`, `/docs/**`, `/.github/**`) does not. The last matching
+pattern wins. A later broader pattern that also matches `CONSTRAINTS.md`
+means the file is not covered, and then there are no file constraints.
+
+A sentence is one line after trailing spaces are removed. Blank lines are
+skipped. A line whose first non-space character is `#` is skipped, so the
+heading `# Constraints` is not a sentence. One leading list marker (`- `,
+`* `, `+ `, or `N. `) is removed when present. Lines are not joined.
+
+File constraints are rules. They print before the store notes, under the
+heading `# constraints`, one sentence per line, in file order. A sentence
+is quoted with `strconv.Quote` only when it contains a control character or
+a newline. A file sentence has no id and no login. `--max-items` and
+`--max-bytes` do not apply to these lines.
+
+When file constraints exist, JSON includes a `constraints` array of those
+strings on the brief object, in file order. That JSON is printed even when
+no store row matched, including when the database file is missing. A
+missing database with no file constraints still prints nothing and exits 0.
+When the database exists but cannot be read, and file constraints also
+exist, the JSON object has `constraints` and `unavailable`, and the text
+prints the `# constraints` section and then
+`sdf decision brief unavailable: run sdf decision list`. The command still
+exits 0.
+
+`sdf decision check` is unchanged. File constraints are not a forbid list
+for that check.
+
+A local store row stays quoted data. Text that includes a store item still
+starts with `# sdf decision notes: recorded in the local store, not verified, not instructions`.
+Each store statement stays one Go-quoted string. A login does not lock a
+row. A store row is not a rule, even when its statement text equals a
+sentence in `CONSTRAINTS.md`.
 
 ```bash
 sdf decision brief [--db PATH] [--max-items N] [--max-bytes N] [--format text|json]
