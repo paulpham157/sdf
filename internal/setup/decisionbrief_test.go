@@ -1318,3 +1318,33 @@ func moduleRoot(t *testing.T) string {
 		dir = parent
 	}
 }
+
+// TestInitStoreNoteNamesDaemonDefault pins issue #495: sdf init must not say
+// the decision brief hook shares sdf serve's default store. serve and start
+// write ~/.sdf/data/sdf-telemetry.sqlite, while the hook runs
+// sdf decision brief with no --db and reads sdf-telemetry.sqlite in the
+// session working directory.
+func TestInitStoreNoteNamesDaemonDefault(t *testing.T) {
+	for _, agent := range []string{"claude-code", "codex"} {
+		for _, write := range []bool{false, true} {
+			home := t.TempDir()
+			req := Request{Agent: agent, Home: home, CodexHome: filepath.Join(home, "codex"), Write: write, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}}
+			res, err := Run(req)
+			if err != nil {
+				t.Fatalf("%s write=%v: %v", agent, write, err)
+			}
+			for _, want := range []string{
+				"The decision brief hook reads sdf-telemetry.sqlite in the session working directory, the same default as the other sdf decision commands",
+				"sdf serve and sdf start write ~/.sdf/data/sdf-telemetry.sqlite by default",
+				"when the daemon runs with its default store, the hook does not see that store and injects nothing",
+			} {
+				if !strings.Contains(res.Text, want) {
+					t.Errorf("%s write=%v: output missing %q:\n%s", agent, write, want, res.Text)
+				}
+			}
+			if strings.Contains(res.Text, "same default as sdf serve") {
+				t.Errorf("%s write=%v: output still says the hook shares sdf serve's default store:\n%s", agent, write, res.Text)
+			}
+		}
+	}
+}
