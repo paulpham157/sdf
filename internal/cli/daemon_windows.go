@@ -32,6 +32,10 @@ func claimPIDFile(home string) error {
 	return fmt.Errorf("daemon mode is not supported on Windows")
 }
 
+func lockDaemonSlot(home string, mkdir bool) (func(), error) {
+	return nil, fmt.Errorf("daemon mode is not supported on Windows")
+}
+
 func stopDaemon(pid int) error {
 	return fmt.Errorf("daemon mode is not supported on Windows")
 }

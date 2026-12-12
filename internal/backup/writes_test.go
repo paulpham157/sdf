@@ -44,7 +44,7 @@ const (
 	exclTelemetryDB = "telemetry database and its lock"
 	exclLedger      = "ledger.db"
 	exclLogs        = "logs"
-	exclPIDFile     = "PID file"
+	exclPIDFile     = "PID file and its lock"
 	exclStopMarker  = "stop-hook marker and its lock"
 	exclTempFiles   = "temp files"
 	exclBinary      = "the binary copy ~/.sdf/bin/sdf"
@@ -59,6 +59,7 @@ var writeAllowlist = []allowed{
 	{"internal/cli/daemon.go:writePIDFile", exclPIDFile},
 	{"internal/cli/daemon.go:removePIDFile", exclPIDFile},
 	{"internal/cli/daemon_unix.go:claimPIDFile", exclPIDFile},
+	{"internal/cli/daemon_unix.go:lockDaemonSlot", exclPIDFile},
 	{"internal/cli/install.go:copyBinary", exclBinary},
 	{"internal/cli/stopmark.go:markStopReminded", exclStopMarker},
 	{"internal/cli/stopmark.go:stopLock", exclStopMarker},

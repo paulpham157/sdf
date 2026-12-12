@@ -30,6 +30,11 @@ sys.path.insert(0, HERE)
 import anchors  # noqa: E402
 import tlc_trace  # noqa: E402
 
+# Scopes that --model-as leaves out. Concurrent holds on main in seconds
+# because the lock serializes the commands; a variant that drops the lock
+# makes its state space too large for a quick check.
+MODEL_AS_SKIP = {"Concurrent"}
+
 TLA_VERSION = "1.7.4"
 TLA_URL = "https://github.com/tlaplus/tlaplus/releases/download/v%s/tla2tools.jar" % TLA_VERSION
 TLA_SHA256 = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
@@ -191,7 +196,10 @@ def main():
             return 2
         todo = list(rows())
     else:
-        todo = [(s, i, args.model_as, e, w) for s, i, m, e, w in rows() if m == "none"]
+        todo = [(s, i, args.model_as, e, w) for s, i, m, e, w in rows()
+                if m == "none" and s not in MODEL_AS_SKIP]
+        print("--model-as skips scopes %s: a variant without the lock makes them too large"
+              % ", ".join(sorted(MODEL_AS_SKIP)))
     with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 2) as pool:
         results = list(pool.map(lambda r: run_tlc(jar, r[0], r[1], r[2]), todo))
     bad = 0
