@@ -187,6 +187,9 @@ func installDecisionSkill(req Request) (string, error) {
 	}
 	_, err := os.Lstat(dest)
 	if err == nil {
+		if err := recordSkillUse(req.Backup, dest); err != nil {
+			return "", err
+		}
 		return "kept " + dest + "\n", nil
 	}
 	if !os.IsNotExist(err) {
@@ -197,6 +200,32 @@ func installDecisionSkill(req Request) (string, error) {
 		return "", undoStep(req.Backup, mark, err)
 	}
 	return "wrote " + dest + "\n", nil
+}
+
+// recordSkillUse remembers each file of a skill copy this command kept.
+// The set that created those files then leaves them in place while this
+// set is still in effect.
+func recordSkillUse(run *backup.Run, dest string) error {
+	var targets []string
+	err := filepath.WalkDir(dest, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return err
+		}
+		target, err := backup.ResolveTarget(abs)
+		if err != nil {
+			return err
+		}
+		targets = append(targets, target)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return run.Use(targets...)
 }
 
 // copyEmbeddedSkill writes the embedded sdf-decisions tree onto dest, which
