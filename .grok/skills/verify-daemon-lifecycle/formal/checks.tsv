@@ -1,0 +1,19 @@
+# scope	invariant	mutant	expect	why
+# expect: holds | violated (a mutant must be caught) | finding:<id> (a known bug on main; see SKILL.md)
+# Baseline: main must keep these.
+Serial	AtMostOneDaemon	none	holds	one command at a time never leaves two daemons
+Serial	NoOrphan	none	holds	one command at a time never hides a daemon from sdf.pid
+TwoStartsFreshQuick	AtMostOneDaemon	none	holds	claimPIDFile stops a second start on a fresh home
+TwoStartsFreshQuick	NoOrphan	none	holds	claimPIDFile stops a second start on a fresh home
+StartStopQuick	AtMostOneDaemon	none	holds	start racing stop never leaves two daemons
+# Known findings on main (sync commit). Rows flip to FIXED when the code is fixed.
+TwoStartsQuick	AtMostOneDaemon	none	finding:F1	two starts on a stale sdf.pid both spawn
+StartStopLiveQuick	NoOrphan	none	finding:F2	stop deletes the pid file of the daemon a racing start just made
+RestartStartQuick	AtMostOneDaemon	none	finding:F3	restart and start on a stale sdf.pid both spawn
+TwoStartsFresh	AtMostOneDaemon	none	finding:F4	a start that stalls 1.5 s after reading a claim deletes the next daemon's pid file
+# Teeth: each property fails on a broken variant of the code it guards.
+Serial	AtMostOneDaemon	stop-no-wait	violated	stopDaemon returns right after SIGTERM (daemon_unix.go:185-199 gone)
+Serial	NoOrphan	no-parent-write	violated	startDaemon skips writePIDFile (daemon_unix.go:225 gone)
+Serial	NoOrphan	alive-always-false	violated	processAlive answers false for a live pid (daemon_unix.go:27-37)
+TwoStartsFreshQuick	AtMostOneDaemon	no-claim	violated	startDaemonFrom spawns without claimPIDFile (daemon.go:70 gone)
+TwoStartsFreshQuick	AtMostOneDaemon	claim-ignores-holder	violated	claimPIDFile removes a live holder's claim (daemon_unix.go:161 gone)
