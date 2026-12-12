@@ -929,3 +929,72 @@ func TestLinkThroughAMissingDirectoryThenDotDotIsRefused(t *testing.T) {
 		wantBody(t, real, "sdf\n")
 	})
 }
+
+func TestLinkThroughAFileThenDotDotNamesWhatIsInTheWay(t *testing.T) {
+	skipWithoutSymlinks(t)
+	cases := []struct {
+		name, text, inWay, why string
+		setup                  func(t *testing.T, dir string)
+	}{
+		{"regular file", "file/../real.toml", "file", "is not a directory", func(t *testing.T, dir string) {
+			writeFile(t, filepath.Join(dir, "file"), "x\n", 0o644)
+		}},
+		{"link to a file", "rl/../real.toml", "rl", "is a symlink that does not lead to a directory", func(t *testing.T, dir string) {
+			symlink(t, "real.toml", filepath.Join(dir, "rl"))
+		}},
+		{"symlink loop", "loop/../real.toml", "loop", "is a symlink that does not lead to a directory", func(t *testing.T, dir string) {
+			symlink(t, "loop", filepath.Join(dir, "loop"))
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, home := newJournal(t)
+			grok := filepath.Join(home, ".grok")
+			real := filepath.Join(grok, "real.toml")
+			writeFile(t, real, "[ui]\n", 0o644)
+			c.setup(t, grok)
+			link := filepath.Join(grok, "config.toml")
+			symlink(t, c.text, link)
+			if _, err := filepath.EvalSymlinks(link); err == nil {
+				t.Fatalf("the kernel follows %s; the case is wrong", c.text)
+			}
+			_, err := backup.ResolveTarget(link)
+			want := filepath.Join(grok, c.inWay) + ", which " + c.why
+			if err == nil || !strings.Contains(err.Error(), link) || !strings.Contains(err.Error(), want) {
+				t.Fatalf("ResolveTarget = %v, want a refusal naming %s and %q", err, link, want)
+			}
+			wantBody(t, real, "[ui]\n")
+		})
+	}
+}
+
+func TestRollbackRefusesToDropASharedFileTheUserEdited(t *testing.T) {
+	j, home := newJournal(t)
+	skill := filepath.Join(home, ".pi", "agent", "skills", "sdf-decisions", "SKILL.md")
+	p2 := filepath.Join(home, "p2", ".pi", "settings.json")
+	r1 := j.Begin("init pi --write")
+	write(t, r1, skill, "sdf\n")
+	first := closeRun(t, r1)
+	r2 := j.Begin("init pi --write")
+	if err := r2.Use(skill); err != nil {
+		t.Fatal(err)
+	}
+	write(t, r2, p2, "{}\n")
+	second := closeRun(t, r2)
+
+	rollback(t, j, first, backup.RollbackOptions{})
+	wantBody(t, skill, "sdf\n")
+	writeFile(t, skill, "mine\n", 0o644)
+
+	_, err := j.Rollback(second, backup.RollbackOptions{})
+	var drift *backup.DriftError
+	if !errors.As(err, &drift) || !strings.Contains(err.Error(), skill) {
+		t.Fatalf("Rollback = %v, want a drift refusal naming %s", err, skill)
+	}
+	wantBody(t, skill, "mine\n")
+	wantBody(t, p2, "{}\n")
+
+	rollback(t, j, second, backup.RollbackOptions{Force: true})
+	wantGone(t, skill)
+	wantGone(t, p2)
+}
