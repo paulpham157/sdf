@@ -1306,23 +1306,29 @@ as a trailer record: only the implements edge is persisted. Each of those
 edges records `exists`. The check runs only when that edge will be
 written or a stored false can be upgraded. An unknown or retracted id is
 rejected first and does not start git. One ingest spends at most 5 seconds
-in git. It is `git cat-file -t` and `git rev-parse --verify <sha>^{commit}`
-in the checkout `sdf.git.repo` names, with the id and the path as separate
-arguments, each limited to 2 seconds. That checkout has to be on the same
+in git. That clock starts when the first git lookup runs, after the
+decision is known to exist and is not retracted. It is `git cat-file -t`
+and `git rev-parse --verify <sha>^{commit}` in the checkout `sdf.git.repo`
+names, with the id and the path as separate arguments. Each command is
+limited to 2 seconds, and its pipe wait is reserved inside the time still
+left on the 5 second clock. That checkout has to be on the same
 machine as `sdf serve`. `sdf.git.repo` is a path the client chose, and
 `exists` true only means this process found that full commit object in
-that local directory. A missing checkout, a short SHA, a ref name, an
-object that exists only in another repository, or any check that cannot
-be run stores `exists` false. Git is invoked with `GIT_NO_LAZY_FETCH=1`
-(added in git 2.44) and `-c protocol.allow=never -c core.fsmonitor=false
--c core.hooksPath=/dev/null`, so a git that ignores the environment
-variable still cannot fetch or run a hook from the checkout's config.
-`sdf decision audit` and `sdf decision recall` call that false flag
-unverified. `exists` does not mean the commit is authentic. A later event
-for the same edge that does confirm the object upgrades a stored false to
-true. A stored true stays true. A 200 is not returned until that write
-has committed. A repeated event for the same SHA does not create a
-duplicate edge.
+that local directory. A missing checkout, a short SHA, a ref name, or an
+object that exists only in another repository stores `exists` false. A
+pair this ingest does not ask git about, because it is past 32 checks or
+past those 5 seconds, is stored as not-checked rather than as a git miss.
+Readers still report that row as unverified. It is not NULL. Git is
+invoked with `GIT_NO_LAZY_FETCH=1` (added in git 2.44) and
+`-c protocol.allow=never -c core.fsmonitor=false -c core.hooksPath=/dev/null`,
+so a git that ignores the environment variable still cannot fetch or run
+a hook from the checkout's config. `sdf decision audit` and
+`sdf decision recall` call that false flag unverified. `exists` does not
+mean the commit is authentic. A later event for the same edge that does
+confirm the object upgrades a stored false or a not-checked row to true.
+A stored true stays true. A 200 is not returned until that write has
+committed. A repeated event for the same SHA does not create a duplicate
+edge.
 
 `prepare-commit-msg` appends an `SDF-Session: <id>` trailer only when a
 session id is present. It does not write an `SDF-Decision` trailer.
