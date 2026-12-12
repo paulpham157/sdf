@@ -69,10 +69,12 @@ findings); `check` exits 1 when an in-force decision forbids `push`,
 `merge`, `release`, `deploy`, or an architecture change. `sdf init
 --write` for Claude Code and Codex also installs
 a SessionStart hook that runs `sdf decision brief` (no flags, 2s timeout,
-fail-open). For Grok Build it installs a PreToolUse hook that injects that
-stdout once per session, beside the first tool call. A Grok session that
-never calls a tool does not see the brief. Pi, Qwen Code, and Cursor run
-the command or use the `sdf-decisions` skill
+fail-open). `sdf init grok --write` injects that brief through PreToolUse
+`additionalContext` after the first tool call finishes, again after a
+denied or rejected call, and again after compact. The brief
+reads the session directory. A Grok session that never calls a tool does
+not see it. Pi, Qwen Code, and Cursor run the command or
+use the `sdf-decisions` skill
 ([Decisions at session start](docs/agents.md#decisions-at-session-start)).
 `sdf init` does not install a SessionStart hook that sets a task id.
 The `pre-push` git hook from `sdf init --git-hooks --db PATH` warns
@@ -183,6 +185,40 @@ Declare, Verify, Record baseline in `tests/e2e/dvr_loop_test.go` (scenarios
 A–K, N, and one subtest each for F2/P1 and K2/P2). A hole is recorded as
 the current expectation; the failure names the issue that flips it.
 
+### Code that writes a user file
+
+A command that creates, overwrites, or removes a user file does it through
+`internal/backup`, so the file is copied into a backup set before it
+changes. The [receiver guide](docs/receiver.md#backups-and-rollback)
+describes the backup journal and `sdf rollback`.
+
+- The command begins one run with `beginBackup` in `internal/cli` and
+  closes it with `closeBackup`, which prints the set id.
+- Write a file with `Run.Write`, remove one with `Run.Remove`, remove an
+  empty directory with `Run.RemoveDir`, and wrap a program that writes
+  files itself (`git config --global`) in `Run.External`. Do not call `os.WriteFile`, `os.Rename`, `os.Remove`, or
+  the other `os` write functions on a user file.
+- `TestWritesGoThroughBackup` in `internal/backup/writes_test.go` scans
+  every non-test `.go` file outside `internal/backup` and fails on a direct
+  write. A file the journal leaves out (the telemetry database, logs, the
+  PID file, temp files) has an entry in `writeAllowlist` with its reason.
+  An entry that matches no write also fails the test. The scan reads
+  syntax. It finds the `os` and `io/ioutil` write functions, the raw
+  `syscall` and `golang.org/x/sys/unix` ones, and `git config` with
+  `--global`, `--system`, or `--file` spelled as literal arguments. It does not see a write that a dependency
+  or another program makes, a method on an `*os.File` that was opened for
+  reading, or a write placed inside the function given to `Run.External`.
+  Review those by hand.
+- `TestJournalInvariants` in `internal/backup/invariants_test.go` runs the
+  journal over every small scenario of writes, crashes, user edits, and
+  rollbacks. After a change to `internal/backup`, follow
+  `.grok/skills/verify-backup-journal/SKILL.md`. It runs the deeper bound
+  and the mutants.
+- Non-test code in `internal/backup` does not use `defer`. The invariants
+  test kills sdf with a panic at a rename, and a deferred call would run
+  where a dead process runs nothing. `TestJournalCodeNeverDefers` fails on
+  one.
+
 ## Documentation site
 
 The Markdown under `docs/` is built with [MkDocs](https://www.mkdocs.org/)
@@ -255,7 +291,7 @@ check decisions. Record user-visible changes in `CHANGELOG.md` under
 | [dev-docs/gaps.md](dev-docs/gaps.md) | Known limits of the collector and the summary |
 | [dev-docs/sdf-task-manual-run.md](dev-docs/sdf-task-manual-run.md) | Historical note from #405: one manual Grok Build run against the removed `sdf-task` skill. Two samples, not a measurement. The skill and `sdf task` are gone. |
 | [dev-docs/openrouter-pricing-audit.md](dev-docs/openrouter-pricing-audit.md) | Audit of the bundled OpenRouter prices against vendor pages (#435), rerun with `make pricing-audit` or `go run ./tools/pricingaudit`. |
-| [GLOSSARY.md](GLOSSARY.md) | Shared domain terms (agents, hook export, session open, stop reminder) |
+| [GLOSSARY.md](GLOSSARY.md) | Shared domain terms (agents, hook export, session open, stop reminder, backup set, backup journal) |
 | [dev-docs/research/session-boundary.md](dev-docs/research/session-boundary.md) | How each agent marks session open and close |
 | [dev-docs/research/user-prompt-extraction.md](dev-docs/research/user-prompt-extraction.md) | How to separate user-typed prompt text from harness text. Local transcript shapes were checked live on 2026-11-27 (Linux, non-interactive); some rows remain needs verification. The experimental filter is `internal/promptextract`. |
 | [dev-docs/research/expect-fail-415.md](dev-docs/research/expect-fail-415.md) | Ticket 415, observed on `e44b91c` while `sdf task declare` still existed. The command is gone. The note stays as a record of that run. |

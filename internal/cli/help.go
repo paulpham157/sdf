@@ -26,6 +26,7 @@ var commands = []command{
 	{"check", "Run the case set embedded in the binary against the summary"},
 	{"init", "Print or write an agent's telemetry settings; --check probes the receiver"},
 	{"prices", "Refresh the cached OpenRouter price table (the only network call for prices)"},
+	{"rollback", "List the backup sets sdf keeps of the files it changed, roll one back, or prune them"},
 	{"decision", "Record, link, list, or retract decisions (" + strings.Join(decisionSubcommands(), ", ") + ")"},
 	{"audit", "Verify the hash-chained ledger, or print its head"},
 	{"verify", "Warn when the working tree lacks an active decision or a test that fails without the change"},
@@ -144,18 +145,21 @@ line per case. not_checked is reported and is not a failure. No network.
 const initHelp = `Prints the settings that point an agent at sdf serve. Nothing is written
 without --write. Agents: claude-code, codex, pi, qwen, grok.
 
-  --write                write the settings to the agent's file (an existing file is
-                         copied to a .sdf-bak sibling first); see docs/receiver.md
-  --rollback             undo that agent's --write: restore a file from its one plain
-                         .sdf-bak, or delete a file init created only while it is still
-                         the bytes init wrote and ~/.sdf/init-created.json records that
-                         init created it. A matching file with no .sdf-bak and no record
-                         is refused. A symlink stays; the file it points at is removed
-                         or restored, and the backup sits beside the path you passed
-                         (beside the file a Qwen link points at). A restored file keeps
-                         its original mode. A .sdf-bak.<stamp> sibling, or any file that
-                         cannot be identified, refuses the whole command and changes
-                         nothing. Does not uninstall git hooks
+  --write                write the settings to the agent's file; every file it changes
+                         is first backed up to a backup set in ~/.sdf/backups, which
+                         sdf rollback undoes; see docs/receiver.md
+  --rollback             undo that agent's newest --write that is not rolled back: roll
+                         back its whole backup set, git hooks the same command installed
+                         included. A file changed since then refuses the command and
+                         changes nothing. With no backup set for that agent, use the
+                         .sdf-bak files an older sdf left: restore a file from its one
+                         plain .sdf-bak, or delete a file init created only while it is
+                         still the bytes init wrote and ~/.sdf/init-created.json records
+                         that init created it. A matching file with no .sdf-bak and no
+                         record, a .sdf-bak.<stamp> sibling, or any file that cannot be
+                         identified refuses the whole command and changes nothing. A
+                         symlink stays; the file it points at is removed or restored with
+                         its original mode
   --install              pi: run pi install npm:pi-otel
   --global               pi: write ~/.pi/agent/settings.json, not the project file
   --check                probe the receiver on --port and --grpc-port, and whether
@@ -172,7 +176,35 @@ const pricesHelp = `Fetches the OpenRouter model catalog and caches it for compu
 the only command that calls the network for prices.
 
   --url URL              catalog URL (default OpenRouter)
-  --out PATH             where to write it (default the sdf cache directory)`
+  --out PATH             where to write it (default the sdf cache directory); a file
+                         it replaces is backed up first, and sdf rollback puts it back`
+
+const rollbackHelp = `Before a command overwrites, removes, or creates a file, sdf copies the file
+into a backup set under ~/.sdf/backups. With no flags, sdf rollback lists the
+sets, newest first, with each file and what the command did to it. It never
+prints file contents and changes nothing.
+
+  --json                 print the list as JSON
+  --last                 roll back the newest set that is not rolled back and
+                         is not itself a rollback
+  <id>                   roll back that set; name a rollback's id to undo it
+  --force                also roll back files that changed after sdf wrote
+                         them; their current bytes are kept in the
+                         rollback's own set first
+  --prune <id>...        delete those sets from ~/.sdf/backups
+  --prune --before TIME  delete the sets older than TIME: an RFC3339 time, a
+                         duration such as 12h, or days such as 30d
+
+A rollback puts back every file of the set, or none. A file the command
+created is removed. A file it overwrote or removed gets its old bytes and
+mode back. When a file changed after sdf wrote it, sdf names the file and its
+backup copy, changes nothing, and exits 1. A rollback is a backup set too, so
+it can be undone. A set is open when its command stopped before it finished;
+it can still be rolled back. Rolling back ~/.sdf/config/serve.json does not
+restart the daemon; run sdf restart. sdf never prunes on its own, and prune
+never touches your files.
+
+Exit codes: 0 done, 1 refused or failed, 2 usage error.`
 
 const decisionHelp = `Records decisions and the links between decisions, sessions, commits, and
 pull requests in the same SQLite file as sdf serve.
