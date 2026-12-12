@@ -126,6 +126,8 @@ Support for four legacy agents is dropped.
 
 - `sdf verify` scores a Go file that build constraints exclude on the platform it runs on as `trust: <path>: unscored`, and that line does not fail the command. Before, the same file was `green` and the command exited 1, because dropping its added lines left `go test` passing. A file the constraint includes, including a `_<GOOS>.go` name for the platform in use, is scored as before ([#498](https://github.com/paulpham157/sdf/issues/498)).
 
+- A decision-graph chapter with no branch and no pull request is titled `session` plus the full session id, so the id can be pasted into `sdf summary --session`. A challenged item names a session or decision source in full and keeps the first 12 characters of a commit SHA. A cut that remains is by character, so it does not split a multi-byte character ([#497](https://github.com/paulpham157/sdf/issues/497)).
+
 - `sdf start` publishes `~/.sdf/sdf.pid` only when the pid is already written, and each publisher uses its own temp file. Two concurrent starts cannot both claim an empty file. The parent and the daemon child no longer rename one shared `sdf.pid.tmp`. A child that has exited and is still a zombie is not treated as running, so start does not report success when nothing is listening.
 
 - Daemon HTTP request lines record only the method, path, and status, and they go to `~/.sdf/log/sdf.log` through the same rotate tee as the other daemon lines. A line containing `error`, `fatal`, or `warning:` is still copied to `sdf-error.log`. A bare request line such as `"POST" "/v1/logs" 500` stays in `sdf.log`. Rotation stays about 50 MiB times 10. The line does not include the request body ([#466](https://github.com/paulpham157/sdf/issues/466)).
