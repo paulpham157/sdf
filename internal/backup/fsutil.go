@@ -65,12 +65,27 @@ func ResolveTarget(path string) (string, error) {
 
 type missingDirError struct{ Dir string }
 
-func (e *missingDirError) Error() string { return e.Dir + " does not exist" }
+func (e *missingDirError) Error() string { return e.Dir + " " + e.why() }
+
+// why says what the kernel finds at Dir instead of a directory it can enter.
+func (e *missingDirError) why() string {
+	info, err := os.Lstat(e.Dir)
+	switch {
+	case err != nil:
+		return "does not exist"
+	case info.Mode()&fs.ModeSymlink != 0:
+		return "is a symlink that does not lead to a directory"
+	case !info.IsDir():
+		return "is not a directory"
+	default:
+		return "cannot be entered"
+	}
+}
 
 func refuseDanglingDotDot(link string, err error) error {
 	var missing *missingDirError
 	if errors.As(err, &missing) {
-		return fmt.Errorf("%s is a symlink through %s, which does not exist; the kernel does not follow this link; it was not changed", link, missing.Dir)
+		return fmt.Errorf("%s is a symlink through %s, which %s; the kernel does not follow this link; it was not changed", link, missing.Dir, missing.why())
 	}
 	return err
 }

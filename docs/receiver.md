@@ -848,7 +848,8 @@ copy. For Pi, that is the newest `--write` in the current project, or with
 `--global` the newest global one. It rolls back the whole backup set of
 that command, the `sdf-decisions` skill copy and git hooks the same command
 installed included. A skill copy that another backup set still uses is left
-in place; rolling back the last such set removes it. A file that changed since the write refuses the
+in place; rolling back the last such set removes it, and refuses like any
+other changed file when that copy changed since sdf wrote it. A file that changed since the write refuses the
 command, changes nothing, and prints the `sdf rollback <id> --force` line
 to use. The rollback is itself a backup set.
 
@@ -878,7 +879,8 @@ it only inside the agent's config directory or `$HOME` (a link to
 `/elsewhere/missing/config.toml` is refused). A link whose text goes through
 a directory that does not exist and then `..` is refused: the kernel does
 not follow it, and sdf names the link and the missing directory and does
-not write. A symlink loop is refused
+not write. A file, or a link that does not lead to a directory, in place of
+that directory is refused the same way and named as such. A symlink loop is refused
 with a message saying so. Without `--write`, the JSON agents print only the
 keys sdf would set, not the rest of the file. A file that is not valid JSON is
 left untouched. An existing Codex `[otel]` table is left untouched.

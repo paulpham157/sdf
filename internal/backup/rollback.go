@@ -193,6 +193,17 @@ func (j Journal) Rollback(id SetID, opt RollbackOptions) (RollbackResult, error)
 		}
 	}
 	removing := usage.pathsToDrop(m.Uses)
+	if !opt.Force {
+		for _, path := range removing {
+			reason, err := usage.drifted(path)
+			if err != nil {
+				return res, fmt.Errorf("backup set %s was not rolled back: %w", id, err)
+			}
+			if reason != "" {
+				drifts = append(drifts, Drift{Path: path, Reason: reason})
+			}
+		}
+	}
 	if len(drifts) > 0 {
 		return res, &DriftError{Set: id, Files: drifts}
 	}
@@ -296,11 +307,13 @@ func (j Journal) markChain(m manifest, undone, by SetID) {
 // used is a file some other set that is still in effect kept without
 // changing it. owned is a file some other set that is still in effect
 // wrote and has not removed. created is a file some set, including a
-// rolled-back one, created. dirs are directories some set created.
+// rolled-back one, created. wrote is the last state some set left a file
+// in. dirs are directories some set created.
 type journalUsage struct {
 	used    map[string]bool
 	owned   map[string]bool
 	created map[string]bool
+	wrote   map[string]fileState
 	dirs    map[string]struct{}
 }
 
@@ -317,10 +330,12 @@ func (j Journal) usageExcept(self SetID) (journalUsage, error) {
 	if err != nil {
 		return journalUsage{}, err
 	}
+	slices.SortFunc(ids, compareIDs)
 	u := journalUsage{
 		used:    map[string]bool{},
 		owned:   map[string]bool{},
 		created: map[string]bool{},
+		wrote:   map[string]fileState{},
 		dirs:    map[string]struct{}{},
 	}
 	for _, id := range ids {
@@ -334,6 +349,9 @@ func (j Journal) usageExcept(self SetID) (journalUsage, error) {
 		for _, e := range m.Files {
 			if !e.Before.Exists {
 				markUsage(u.created, e.Path, e.Target)
+			}
+			if !e.Pending {
+				u.wrote[e.Path], u.wrote[e.Target] = e.After, e.After
 			}
 		}
 		if id == self {
@@ -351,6 +369,25 @@ func (j Journal) usageExcept(self SetID) (journalUsage, error) {
 		markUsage(u.used, m.Uses...)
 	}
 	return u, nil
+}
+
+// drifted says why a shared file a rollback would remove no longer holds what
+// sdf last wrote there. It is "" when the file holds those bytes or is gone.
+func (u journalUsage) drifted(path string) (string, error) {
+	now, _, err := stateOf(path)
+	if errors.Is(err, errNotRegular) {
+		return "is no longer a regular file", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !now.Exists {
+		return "", nil
+	}
+	if wrote, ok := u.wrote[path]; !ok || !wrote.Exists || wrote.SHA256 != now.SHA256 {
+		return "was changed after sdf wrote it", nil
+	}
+	return "", nil
 }
 
 func (u journalUsage) pathsToDrop(uses []string) []string {
