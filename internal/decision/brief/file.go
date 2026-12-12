@@ -235,6 +235,32 @@ func formatConstraintsText(sentences []string) string {
 	return b.String()
 }
 
+// FitSentences keeps file sentences in order until adding one would make
+// render exceed maxBytes. The heading is included only when at least one
+// sentence fits. A sentence that does not fit is skipped, and a later
+// shorter sentence can still be kept. maxBytes below 0 means no byte cap.
+// render is the same function the store trim uses, so text and JSON share
+// one budget. The returned byte count is len(render) of the kept sentences
+// with an empty store result.
+func FitSentences(sentences []string, maxBytes int, render func(Result) []byte) (kept []string, used int) {
+	if maxBytes == 0 || len(sentences) == 0 || render == nil {
+		return nil, 0
+	}
+	for _, s := range sentences {
+		next := append(append([]string(nil), kept...), s)
+		n := len(render(Result{Constraints: next}))
+		if maxBytes >= 0 && n > maxBytes {
+			continue
+		}
+		kept = next
+		used = n
+	}
+	if len(kept) == 0 {
+		return nil, 0
+	}
+	return kept, used
+}
+
 // quoteConstraint quotes s with strconv.Quote only when s contains a
 // control character or a newline. A leading quote is left as written.
 func quoteConstraint(s string) string {

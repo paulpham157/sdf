@@ -5,10 +5,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/paulpham157/sdf/internal/decision"
+	"github.com/paulpham157/sdf/internal/decision/brief"
 	"github.com/paulpham157/sdf/internal/store"
 )
 
@@ -165,6 +167,33 @@ func TestDecisionBriefStoreRowStaysQuotedData(t *testing.T) {
 	}
 	if strings.Count(out.stdout, "Keep the store local.") != 2 {
 		t.Fatalf("sentence count: %q", out.stdout)
+	}
+}
+
+func TestDecisionBriefMaxBytesKeepsALaterShorterSentence(t *testing.T) {
+	dir := briefRepo(t)
+	briefCommit(t, dir, ".github/CODEOWNERS", briefOwners)
+	briefCommit(t, dir, "CONSTRAINTS.md", "# Constraints\nKeep the store on this machine and do not copy it.\nShort.\n")
+	pointOriginHead(t, dir)
+	t.Chdir(dir)
+
+	section := "# constraints\nShort.\n"
+	dbPath := filepath.Join(t.TempDir(), "missing.sqlite")
+	out := run(t, "decision", "brief", "--db", dbPath, "--max-bytes", strconv.Itoa(len(section)))
+	if out.code != 0 || out.stderr != "" || out.stdout != section {
+		t.Fatalf("%d %q %q", out.code, out.stdout, out.stderr)
+	}
+	if len(out.stdout) > len(section) {
+		t.Fatalf("over cap: %q", out.stdout)
+	}
+	shortJSON := brief.JSONBytes(brief.Result{Constraints: []string{"Short."}})
+	js := run(t, "decision", "brief", "--db", dbPath, "--format", "json", "--max-bytes", strconv.Itoa(len(shortJSON)))
+	if js.code != 0 || js.stderr != "" || js.stdout != string(shortJSON) {
+		t.Fatalf("json %d %q %q", js.code, js.stdout, js.stderr)
+	}
+	none := run(t, "decision", "brief", "--db", dbPath, "--max-bytes", strconv.Itoa(len("# constraints\n")))
+	if none.code != 0 || none.stdout != "" || none.stderr != "" {
+		t.Fatalf("heading only: %d %q %q", none.code, none.stdout, none.stderr)
 	}
 }
 

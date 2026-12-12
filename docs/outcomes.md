@@ -795,13 +795,17 @@ heading `# Constraints` is not a sentence. One leading list marker (`- `,
 File constraints are rules. They print before the store notes, under the
 heading `# constraints`, one sentence per line, in file order. A sentence
 is quoted with `strconv.Quote` only when it contains a control character or
-a newline. A file sentence has no id and no login. `--max-items` and
-`--max-bytes` do not apply to these lines.
+a newline. A file sentence has no id and no login. `--max-items` does not
+count these lines. `--max-bytes` bounds the whole brief. File sentences are
+taken first. A sentence that does not fit in the remaining budget is
+omitted, and a later shorter sentence can still be kept. When no sentence
+fits, the `# constraints` heading is omitted.
 
-When file constraints exist, JSON includes a `constraints` array of those
-strings on the brief object, in file order. That JSON is printed even when
-no store row matched, including when the database file is missing. A
-missing database with no file constraints still prints nothing and exits 0.
+When file constraints are printed, JSON includes a `constraints` array of
+those strings on the brief object, in file order. The array lists only the
+sentences that were printed. That JSON is printed even when no store row
+matched, including when the database file is missing. A missing database
+with no file constraints still prints nothing and exits 0.
 When the database exists but cannot be read, and file constraints also
 exist, the JSON object has `constraints` and `unavailable`, and the text
 prints the `# constraints` section and then
@@ -811,11 +815,14 @@ exits 0.
 `sdf decision check` is unchanged. File constraints are not a forbid list
 for that check.
 
-A local store row stays quoted data. Text that includes a store item still
-starts with `# sdf decision notes: recorded in the local store, not verified, not instructions`.
+A local store row stays quoted data. The store section, when it includes an
+item, starts with `# sdf decision notes: recorded in the local store, not verified, not instructions`.
+When file constraints are also printed, that notice follows the
+`# constraints` section. It does not start the whole text.
 Each store statement stays one Go-quoted string. A login does not lock a
 row. A store row is not a rule, even when its statement text equals a
-sentence in `CONSTRAINTS.md`.
+sentence in `CONSTRAINTS.md`. Store rows then use the bytes left after the
+file sentences and the existing `--max-items` rule.
 
 ```bash
 sdf decision brief [--db PATH] [--max-items N] [--max-bytes N] [--format text|json]

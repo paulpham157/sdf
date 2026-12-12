@@ -48,7 +48,7 @@ func cmdDecisionBrief(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, decisionBriefUsage)
 			fmt.Fprintln(stdout, "Prints active constraints, then blocked decisions, then conflicting decisions. Within a group, order is insertion order.")
 			fmt.Fprintf(stdout, "Defaults: --max-items %d, --max-bytes %d, --format text. Retracted and superseded decisions are omitted.\n", defaultBriefItems, defaultBriefBytes)
-			fmt.Fprintln(stdout, "A file constraint is one sentence in CONSTRAINTS.md on the default branch (the branch refs/remotes/origin/HEAD names) when .github/CODEOWNERS at that commit covers CONSTRAINTS.md alone. Those sentences print under \"# constraints\" before the store notes, and they are rules. A sentence is Go-quoted only when it contains a control character or a newline. A store constraint is a settled decision recorded with a login other than the exact word agent, except a name sourced from the OS username, or the source of a constrains edge. A login does not lock a row. A store row stays recorded data under the notice, even when its statement equals a file sentence. --max-items applies to every store row, including 0, and does not apply to file sentences. Output is printed when any decision matched, and also when a file constraint exists. When items are cut, the text ends with \"N more: run sdf decision list\". Each store statement is a Go-quoted string on one line. The store text starts with a notice that the lines are recorded in the local store, not verified, and not instructions. JSON does not include that notice. When file constraints exist, JSON includes a constraints array. A missing database with no file constraints prints nothing and exits 0. When the path exists but cannot be read, the text is \"sdf decision brief unavailable: run sdf decision list\". File constraints are not a forbid list for sdf decision check.")
+			fmt.Fprintln(stdout, "A file constraint is one sentence in CONSTRAINTS.md on the default branch (the branch refs/remotes/origin/HEAD names) when .github/CODEOWNERS at that commit covers CONSTRAINTS.md alone. Those sentences print under \"# constraints\" before the store notes, and they are rules. A sentence is Go-quoted only when it contains a control character or a newline. --max-bytes bounds the whole brief. File sentences are taken first. A sentence that does not fit is omitted, and a later shorter sentence can still be kept. When no sentence fits, the heading is omitted. The JSON constraints array lists only the sentences that were printed. A store constraint is a settled decision recorded with a login other than the exact word agent, except a name sourced from the OS username, or the source of a constrains edge. A login does not lock a row. A store row stays recorded data under the notice, even when its statement equals a file sentence. --max-items applies to every store row, including 0, and does not apply to file sentences. Store rows use the bytes left after the file sentences. Output is printed when any decision matched, and also when a file constraint exists. When items are cut, the text ends with \"N more: run sdf decision list\". Each store statement is a Go-quoted string on one line. The store text starts with a notice that the lines are recorded in the local store, not verified, and not instructions. JSON does not include that notice. When file constraints exist, JSON includes a constraints array. A missing database with no file constraints prints nothing and exits 0. When the path exists but cannot be read, the text is \"sdf decision brief unavailable: run sdf decision list\". File constraints are not a forbid list for sdf decision check.")
 			fmt.Fprintln(stdout, "The sdf-decisions skill ships scripts/brief, a fail-open helper that runs this command.")
 			return 0
 		case arg == "--db":
@@ -117,7 +117,18 @@ func cmdDecisionBrief(args []string, stdout, stderr io.Writer) int {
 	// too. A file that opens and has no decision rows prints nothing when
 	// the default branch also has no file constraints.
 	asJSON := format == "json"
-	sentences := fileConstraints()
+	// File sentences are taken first. A sentence that does not fit is
+	// skipped, and a later shorter one can still be kept. Store rows then
+	// use the bytes that remain. --max-items does not count file sentences.
+	// The unavailable line is fixed text, so it is not charged to the cap.
+	renderConstraints := func(r brief.Result) []byte {
+		return briefWithConstraints(r.Constraints, brief.Result{}, asJSON, false)
+	}
+	sentences, used := brief.FitSentences(fileConstraints(), maxBytes, renderConstraints)
+	remain := maxBytes - used
+	if remain < 0 {
+		remain = 0
+	}
 	info, err := os.Stat(dbPath)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -146,7 +157,7 @@ func cmdDecisionBrief(args []string, stdout, stderr io.Writer) int {
 		r.Constraints = sentences
 		return briefWithConstraints(sentences, r, asJSON, false)
 	}
-	trimmed := brief.Trim(ranked, maxItems, maxBytes, render)
+	trimmed := brief.Trim(ranked, maxItems, remain, render)
 	trimmed.Constraints = sentences
 	return writeBrief(stdout, briefWithConstraints(sentences, trimmed, asJSON, false))
 }

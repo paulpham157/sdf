@@ -76,6 +76,30 @@ func TestCoversConstraintsFile(t *testing.T) {
 	}
 }
 
+func TestFitSentencesHonorsByteCap(t *testing.T) {
+	long := "Keep the store on this machine and do not copy it."
+	short := "Short."
+	render := func(r brief.Result) []byte {
+		return []byte(brief.FormatTextWithConstraints(r.Constraints, brief.Result{}))
+	}
+	limit := len("# constraints\n") + len(short) + 1
+	kept, used := brief.FitSentences([]string{long, short}, limit, render)
+	if len(kept) != 1 || kept[0] != short {
+		t.Fatalf("kept %#v", kept)
+	}
+	if used != limit {
+		t.Fatalf("used %d", used)
+	}
+	none, n := brief.FitSentences([]string{long}, len("# constraints\n"), render)
+	if none != nil || n != 0 {
+		t.Fatalf("none %#v %d", none, n)
+	}
+	all, _ := brief.FitSentences([]string{short, long}, -1, render)
+	if len(all) != 2 || all[0] != short || all[1] != long {
+		t.Fatalf("all %#v", all)
+	}
+}
+
 func TestFormatTextFileConstraints(t *testing.T) {
 	text := brief.FormatTextWithConstraints([]string{"Keep the store local."}, brief.Result{})
 	if text != "# constraints\nKeep the store local.\n" {
