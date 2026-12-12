@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 
@@ -25,10 +26,26 @@ func main() {
 	}
 	defer s.Close()
 
-	// Keys are in sorted order. The ledger stores these bytes as given.
-	const payload = `{"record":"job","source":"sdf-verify-action"}`
+	// Field order is alphabetical. encoding/json writes struct fields in
+	// that order, and the ledger stores these bytes as given.
+	canonical, err := json.Marshal(struct {
+		Repository string `json:"github_repository"`
+		RunID      string `json:"github_run_id"`
+		SHA        string `json:"github_sha"`
+		Record     string `json:"record"`
+		Source     string `json:"source"`
+	}{
+		Repository: os.Getenv("GITHUB_REPOSITORY"),
+		RunID:      os.Getenv("GITHUB_RUN_ID"),
+		SHA:        os.Getenv("GITHUB_SHA"),
+		Record:     "job",
+		Source:     "sdf-verify-action",
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "jobledger: %s\n", err)
+		os.Exit(1)
+	}
 	kind := ledger.Kind("sdf.evidence/v1")
-	canonical := []byte(payload)
 	entry, err := s.Append(context.Background(), kind, "github-action-job", canonical, ledger.PayloadHash(kind, canonical))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "jobledger: %s\n", err)

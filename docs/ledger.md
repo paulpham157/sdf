@@ -327,10 +327,14 @@ to stderr and nothing goes to stdout, `--json` included.
 
 The [`sdf verify` GitHub Action](action.md) lives in this repository
 (`.github/actions/sdf-verify`). With `ledger: true` it creates a job-local
-ledger, appends one evidence entry (this release's `sdf verify` does not
-append), prints `sdf audit head` to the workflow log and the job summary,
-and runs `sdf audit verify --expect-prefix` on that line. `ledger` defaults
-to `false`, and then the action does not open a ledger.
+ledger, appends one evidence entry that names `GITHUB_REPOSITORY`,
+`GITHUB_SHA`, and `GITHUB_RUN_ID` (this release's `sdf verify` does not
+append and exits 2, so the step's status is `ERROR`, not `PASS`), prints
+`sdf audit head` to the workflow log and the job summary, and runs
+`sdf audit verify --expect-prefix` on that line. `ledger` defaults
+to `false`, and then the action does not open a ledger. The pin is an
+anchor only when `uses:` is a full SHA on a trusted ref and no earlier
+step in that job runs pull request code.
 This is how a CI job can pin a checkpoint after a program appends to a ledger:
 
 Keep a checkpoint somewhere the agent cannot write. After the CI job appends,

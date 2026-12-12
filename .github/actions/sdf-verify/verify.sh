@@ -11,7 +11,9 @@
 # `sdf verify --ledger`, print `sdf audit head` to the log and the job
 # summary, then run `sdf audit verify --expect-prefix` on that head.
 # This release's `sdf verify` rejects --ledger and does not append. The
-# evidence entry is what gives the chain a head to pin. No secret is read.
+# evidence entry is what gives the chain a head to pin. A non-zero
+# `sdf verify --ledger` is not status PASS. The binary is always built
+# from this action's source. No secret is read.
 set -uo pipefail
 
 # md_code prints its argument as an inline code span for the job summary.
@@ -55,12 +57,10 @@ ledger="$ledger_dir/ledger.db"
 export SDF_LEDGER="$ledger"
 echo "ledger-path=$ledger" >>"$GITHUB_OUTPUT"
 
-if [ -n "${SDF_BIN:-}" ]; then
-  bin="$SDF_BIN"
-else
-  "$GITHUB_ACTION_PATH/build.sh" || finish ERROR "could not build sdf"
-  bin="$RUNNER_TEMP/sdf-verify-bin/sdf"
-fi
+# Always build from the action source. An SDF_BIN value, including one a
+# previous step wrote to $GITHUB_ENV, is ignored.
+"$GITHUB_ACTION_PATH/build.sh" || finish ERROR "could not build sdf"
+bin="$RUNNER_TEMP/sdf-verify-bin/sdf"
 if [ ! -x "$bin" ]; then
   finish ERROR "sdf binary is missing"
 fi
@@ -73,6 +73,7 @@ fi
 
 # Run the command the input asks for. Capture the exit; do not stop before
 # the head is pinned. On this release the flag is rejected (exit 2).
+# A non-zero exit is reported after the pin, and is not status PASS.
 verify_code=0
 "$bin" verify --ledger || verify_code=$?
 echo "sdf verify --ledger exited $verify_code"
@@ -93,4 +94,16 @@ if ! "$bin" audit verify --ledger "$ledger" --expect-prefix "$head_out"; then
 fi
 
 echo "head=$head_out" >>"$GITHUB_OUTPUT"
-finish PASS
+# 0 is PASS. 1 is the historical FAIL verdict. Any other exit, including
+# 2 from this release's rejected --ledger flag, is ERROR.
+case "$verify_code" in
+  0) finish PASS ;;
+  1)
+    echo "::warning title=sdf verify::sdf verify --ledger exited 1; status is not PASS"
+    finish FAIL "sdf verify --ledger exited 1"
+    ;;
+  *)
+    echo "::warning title=sdf verify::sdf verify --ledger exited ${verify_code}; status is not PASS"
+    finish ERROR "sdf verify --ledger exited ${verify_code}"
+    ;;
+esac

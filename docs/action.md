@@ -34,15 +34,24 @@ To migrate off it, delete that job from the workflow and run `sdf verify --decis
 
 `ledger` defaults to `false`. `false`, an empty value, and omitting the input all take the deprecated path above. The verdict text on that path does not change.
 
-`ledger: true` does not restore the task exam and does not check out the pull request. It does not run `runner-setup.sh`. It reads no secret. The step builds `sdf` from the action's own source (the commit the workflow pins), not from the pull request.
+`ledger: true` does not restore the task exam and does not check out the pull request. It does not run `runner-setup.sh`. It reads no secret. The step builds `sdf` from the action's own source every time. `SDF_BIN` is ignored, including a value an earlier step wrote to `$GITHUB_ENV`.
 
 What the step does, in order:
 
 1. Creates a ledger at `$RUNNER_TEMP/sdf-ledger/ledger.db` (directory mode `0700`). It does not open `$SDF_LEDGER` from the job environment, so it does not append to a ledger the agent already has.
-2. Appends one `sdf.evidence/v1` entry, id `github-action-job`, payload `{"record":"job","source":"sdf-verify-action"}`. This release's `sdf verify` rejects `--ledger` and does not append. The evidence entry is what gives the chain a head.
-3. Runs `sdf verify --ledger`. On this release that exits 2 and prints that the command checks the working tree. The exit code is written to the log and the job summary. It does not by itself fail the step.
-4. Runs `sdf audit head` and prints that line to the workflow log and to the job summary (`GITHUB_STEP_SUMMARY`). The line looks like `seq 1 entry_hash sha256:…`. The job summary is the anchor: the pull request's code does not run in this step and cannot edit that line afterwards.
-5. Runs `sdf audit verify --ledger <that file> --expect-prefix` with the same line. The step exits 0 and sets output `status=PASS` only when that command exits 0. A broken or rewritten ledger fails the step (exit 3, `status=ERROR`).
+2. Appends one `sdf.evidence/v1` entry, id `github-action-job`. The payload is JSON with `github_repository`, `github_run_id`, and `github_sha` taken from `GITHUB_REPOSITORY`, `GITHUB_RUN_ID`, and `GITHUB_SHA` (an unset variable is an empty string), plus `record` `job` and `source` `sdf-verify-action`. This release's `sdf verify` rejects `--ledger` and does not append. The evidence entry is what gives the chain a head.
+3. Runs `sdf verify --ledger`. On this release that exits 2 and prints that the command checks the working tree.
+4. Runs `sdf audit head` and prints that line to the workflow log and to the job summary (`GITHUB_STEP_SUMMARY`). The line looks like `seq 1 entry_hash sha256:…`.
+5. Runs `sdf audit verify --ledger <that file> --expect-prefix` with the same line. If that command exits non-zero, the step sets `status=ERROR` and exits 3.
+
+On this release the pinned status is `ERROR`, not a passing verify. `sdf verify --ledger` exits 2, so the step writes a `::warning`, sets output `status=ERROR`, and exits 3. It does not write `status=PASS` and it does not exit 0. The head line is still the pin: it records that this job appended that evidence entry. It does not mean the working tree passed. Exit 0 from `sdf verify --ledger` would set `status=PASS`. Exit 1 would set `status=FAIL`. Any other exit, including 2, sets `status=ERROR`. The following step in the action fails the job unless `status` is `PASS`, so a `ledger: true` job fails on this release.
+
+### What the pin trusts
+
+The head line is an anchor only when both of these are true:
+
+1. `uses:` is pinned to a full commit SHA on a trusted ref (the default branch or a release you already trust), for example `paulpham157/sdf/.github/actions/sdf-verify@<full commit sha>`. A relative path such as `./.github/actions/sdf-verify` after checking out the pull request runs the pull request's copy of this action. That copy can print any head it likes.
+2. No earlier step in the same job runs untrusted pull request code. That includes checking out the pull request head, `run:` of a file from that checkout, and any action taken from the pull request. An earlier step runs as the same user and can change the job before this step starts.
 
 ```yaml
 jobs:

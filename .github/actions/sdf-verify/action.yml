@@ -61,7 +61,8 @@ inputs:
     description: >-
       When true, create a job-local ledger, run sdf verify --ledger, print
       sdf audit head to the workflow log and the job summary, and run
-      sdf audit verify --expect-prefix on that head. false (the default)
+      sdf audit verify --expect-prefix on that head. A non-zero
+      sdf verify --ledger exit is not status PASS. false (the default)
       keeps the deprecated verdict. Reads no secret.
     required: false
     default: "false"

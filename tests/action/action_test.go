@@ -5,6 +5,9 @@
 package action
 
 import (
+	"context"
+	"database/sql"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +15,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/paulpham157/sdf/internal/ledger"
+	_ "modernc.org/sqlite"
 )
 
 func actionDir(t *testing.T) string {
@@ -150,6 +156,9 @@ func scriptEnv(outFile, summary string, extra ...string) []string {
 		"GITHUB_STEP_SUMMARY": true,
 		"RUNNER_TEMP":         true,
 		"GITHUB_ACTION_PATH":  true,
+		"GITHUB_REPOSITORY":   true,
+		"GITHUB_SHA":          true,
+		"GITHUB_RUN_ID":       true,
 	}
 	env := make([]string, 0, len(os.Environ())+len(extra)+2)
 	for _, e := range os.Environ() {
@@ -210,58 +219,163 @@ func outputValue(text, key string) string {
 	return ""
 }
 
-// ledger true prints sdf audit head to the log and the job summary, and
-// sdf audit verify --expect-prefix accepts that pin. A tampered file does not.
+// ledger true prints sdf audit head to the log and the job summary.
+// This release's sdf verify --ledger exits 2, so the step is ERROR, not PASS.
+// The printed pin matches. A rewritten payload, a deleted seq 1, and a wrong
+// prefix hash each make sdf audit verify --expect-prefix exit 1.
 func TestLedgerTruePinsHead(t *testing.T) {
 	need(t, "bash", "go")
 	action := actionDir(t)
 	runner := t.TempDir()
+	canary := filepath.Join(t.TempDir(), "not-sdf")
+	if err := os.WriteFile(canary, []byte("#!/bin/sh\necho PWNED\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		repo  = "paulpham157/sdf"
+		sha   = "0123456789abcdef0123456789abcdef01234567"
+		runID = "410"
+	)
 	stdout, output, summary, code := runVerify(t,
 		"SDF_ACTION_LEDGER=true",
 		"GITHUB_ACTION_PATH="+action,
 		"RUNNER_TEMP="+runner,
+		"GITHUB_REPOSITORY="+repo,
+		"GITHUB_SHA="+sha,
+		"GITHUB_RUN_ID="+runID,
+		"SDF_BIN="+canary,
 	)
-	if code != 0 {
+	if code != 3 {
 		t.Fatalf("exit %d\nlog %s\noutput %s\nsummary %s", code, stdout, output, summary)
 	}
-	if !strings.Contains(output, "status=PASS") {
+	if strings.Contains(stdout, "PWNED") {
+		t.Fatal("SDF_BIN was executed")
+	}
+	if !strings.Contains(output, "status=ERROR") || strings.Contains(output, "status=PASS") {
 		t.Fatalf("output %q", output)
+	}
+	if !strings.Contains(stdout, "::warning title=sdf verify::sdf verify --ledger exited 2; status is not PASS") {
+		t.Fatalf("log %s", stdout)
 	}
 	pin := headLine.FindString(stdout)
 	if pin == "" || headLine.FindString(summary) != pin {
 		t.Fatalf("log pin %q summary %q\nlog %s\nsummary %s", pin, headLine.FindString(summary), stdout, summary)
 	}
-	if !strings.Contains(stdout, "sdf verify --ledger") || !strings.Contains(stdout, "prefix matches") {
+	if !strings.Contains(stdout, "sdf verify --ledger exited 2") || !strings.Contains(stdout, "prefix matches") {
 		t.Fatalf("log %s", stdout)
 	}
-	ledger := outputValue(output, "ledger-path")
-	if ledger == "" {
+	ledgerPath := outputValue(output, "ledger-path")
+	if ledgerPath == "" {
 		t.Fatalf("output %q", output)
 	}
+	assertJobPayload(t, ledgerPath, repo, sha, runID)
 	bin := filepath.Join(runner, "sdf-verify-bin", "sdf")
-	verify := exec.Command(bin, "audit", "verify", "--ledger", ledger, "--expect-prefix", pin)
-	if out, err := verify.CombinedOutput(); err != nil {
-		t.Fatalf("expect-prefix: %v\n%s", err, out)
+	if got := auditPrefix(t, bin, ledgerPath, pin); got != 0 {
+		t.Fatalf("expect-prefix exit %d", got)
 	}
 
-	f, err := os.OpenFile(ledger, os.O_RDWR, 0)
+	rewritten := copyLedger(t, ledgerPath)
+	execSQL(t, rewritten, `UPDATE ledger_entries SET payload = '{"record":"rewritten"}' WHERE seq = 1`)
+	if got := auditPrefix(t, bin, rewritten, pin); got != 1 {
+		t.Fatalf("rewritten payload exit %d, want 1", got)
+	}
+
+	deleted := copyLedger(t, ledgerPath)
+	execSQL(t, deleted, `DELETE FROM ledger_entries WHERE seq = 1`)
+	if got := auditPrefix(t, bin, deleted, pin); got != 1 {
+		t.Fatalf("deleted seq 1 exit %d, want 1", got)
+	}
+
+	wrong := wrongHashPin(t, pin)
+	if got := auditPrefix(t, bin, ledgerPath, wrong); got != 1 {
+		t.Fatalf("wrong prefix %q exit %d, want 1", wrong, got)
+	}
+}
+
+func assertJobPayload(t *testing.T, path, repo, sha, runID string) {
+	t.Helper()
+	s, err := ledger.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.WriteAt([]byte("X"), 0); err != nil {
+	defer s.Close()
+	raw, _, err := s.Get(context.Background(), "sdf.evidence/v1", "github-action-job")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Close(); err != nil {
+	var doc struct {
+		Repository string `json:"github_repository"`
+		RunID      string `json:"github_run_id"`
+		SHA        string `json:"github_sha"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	tampered := exec.Command(bin, "audit", "verify", "--ledger", ledger, "--expect-prefix", pin)
-	out, err := tampered.CombinedOutput()
+	if doc.Repository != repo || doc.SHA != sha || doc.RunID != runID {
+		t.Fatalf("payload %s", raw)
+	}
+}
+
+func copyLedger(t *testing.T, src string) string {
+	t.Helper()
+	dst := filepath.Join(t.TempDir(), "ledger.db")
+	for _, suf := range []string{"", "-wal", "-shm"} {
+		b, err := os.ReadFile(src + suf)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst+suf, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dst
+}
+
+func execSQL(t *testing.T, path, stmt string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(stmt); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func auditPrefix(t *testing.T, bin, ledgerPath, pin string) int {
+	t.Helper()
+	cmd := exec.Command(bin, "audit", "verify", "--ledger", ledgerPath, "--expect-prefix", pin)
+	out, err := cmd.CombinedOutput()
 	if err == nil {
-		t.Fatalf("tampered ledger exited 0\n%s", out)
+		return 0
 	}
-	if x, ok := err.(*exec.ExitError); !ok || x.ExitCode() == 0 {
-		t.Fatalf("tampered ledger: %v\n%s", err, out)
+	x, ok := err.(*exec.ExitError)
+	if !ok {
+		t.Fatalf("%v\n%s", err, out)
 	}
+	if x.ExitCode() == 0 {
+		t.Fatalf("exit 0\n%s", out)
+	}
+	return x.ExitCode()
+}
+
+func wrongHashPin(t *testing.T, pin string) string {
+	t.Helper()
+	fields := strings.Fields(pin)
+	if len(fields) != 4 || fields[0] != "seq" || fields[2] != "entry_hash" {
+		t.Fatalf("pin %q", pin)
+	}
+	hash := fields[3]
+	last := hash[len(hash)-1]
+	flip := byte('0')
+	if last == '0' {
+		flip = '1'
+	}
+	return fields[1] + ":" + hash[:len(hash)-1] + string(flip)
 }
 
 func TestActionYmlLedgerInputReadsNoSecret(t *testing.T) {
