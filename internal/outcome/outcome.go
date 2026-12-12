@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/paulpham157/sdf/internal/accept"
 	"github.com/paulpham157/sdf/internal/pricing"
 	"github.com/paulpham157/sdf/internal/record"
 	"github.com/paulpham157/sdf/internal/summary"
@@ -29,6 +30,10 @@ type Options struct {
 	Lookup Lookup
 	// GitHubNote is recorded when the user asked for GitHub and Lookup is nil.
 	GitHubNote string
+	// Acceptance is the merged pull requests and verdicts CPAO reads.
+	// Nil means that evidence was not supplied. A supplied set that
+	// matches nothing is a different result. It does not change MergedSessionCost.
+	Acceptance *accept.Evidence
 }
 
 // Summarize is the report sdf serve's JSON routes and sdf decision graph
@@ -70,6 +75,8 @@ func Attach(report *summary.Report, opt Options) {
 	}
 	rolled := MergedSessionCost(report.Sessions)
 	report.MergedSessionCost = &rolled
+	cpao := accept.ForSessions(report.Sessions, opt.Acceptance)
+	report.CPAO = &cpao
 }
 
 func offlineReason(opt Options) string {

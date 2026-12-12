@@ -16,6 +16,7 @@ func cloneReport(r summary.Report) summary.Report {
 	out.Sessions = cloneSlice(r.Sessions, cloneSession)
 	out.Unattributed = cloneSlice(r.Unattributed, cloneUnattributed)
 	out.MergedSessionCost = cloneVal(r.MergedSessionCost)
+	out.CPAO = cloneVal(r.CPAO)
 	out.Budget = cloneVal(r.Budget)
 	return out
 }

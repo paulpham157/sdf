@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/paulpham157/sdf/internal/accept"
 	"github.com/paulpham157/sdf/internal/outcome"
 	"github.com/paulpham157/sdf/internal/pricing"
 	"github.com/paulpham157/sdf/internal/summary"
@@ -32,6 +33,7 @@ type Snapshot struct {
 	Sessions          []SessionView             `json:"sessions"`
 	Unattributed      []summary.Unattributed    `json:"unattributed"`
 	MergedSessionCost summary.MergedSessionCost `json:"merged_session_cost"`
+	CPAO              summary.CPAO              `json:"cpao"`
 	Budget            *summary.BudgetStatus     `json:"budget,omitempty"`
 	Totals            Totals                    `json:"totals"`
 	Agents            []AgentRollup             `json:"agents"`
@@ -145,8 +147,11 @@ type ToolCount struct {
 }
 
 // BuildSnapshot projects a summary report. It does not price tokens again.
-// The report's merged session cost is copied. Each agent calls
-// outcome.MergedSessionCost on its own sessions.
+// The report's merged session cost is copied. CPAO is copied the same way.
+// When the report has none, it is computed with no acceptance evidence,
+// so the reason says the evidence was not supplied. Each agent calls
+// outcome.MergedSessionCost on its own sessions. CPAO stays on the report:
+// splitting it per agent would count one outcome twice.
 func BuildSnapshot(report summary.Report, meta SnapshotMeta) Snapshot {
 	sessions := append([]summary.SessionSummary(nil), report.Sessions...)
 	slices.SortStableFunc(sessions, newer)
@@ -159,6 +164,11 @@ func BuildSnapshot(report summary.Report, meta SnapshotMeta) Snapshot {
 		rolled := outcome.MergedSessionCost(report.Sessions)
 		cost = &rolled
 	}
+	cpao := report.CPAO
+	if cpao == nil {
+		rolled := accept.ForSessions(report.Sessions, nil)
+		cpao = &rolled
+	}
 	unattributed := report.Unattributed
 	if unattributed == nil {
 		unattributed = []summary.Unattributed{}
@@ -169,6 +179,7 @@ func BuildSnapshot(report summary.Report, meta SnapshotMeta) Snapshot {
 		Sessions:          views,
 		Unattributed:      unattributed,
 		MergedSessionCost: *cost,
+		CPAO:              *cpao,
 		Budget:            report.Budget,
 		Totals:            totals(report.Sessions),
 		Agents:            agents,

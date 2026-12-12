@@ -297,6 +297,9 @@ func TestNoMergedSessionsIsNoneAndThePageSaysChuaCo(t *testing.T) {
 	if snap.MergedSessionCost.Status != "none" || snap.MergedSessionCost.USD != "" {
 		t.Fatalf("%+v", snap.MergedSessionCost)
 	}
+	if snap.CPAO.Status != "none" || snap.CPAO.USD != "" || snap.CPAO.Reason != "no acceptance evidence supplied" || snap.CPAO.Policy != "github_merge_tree" || snap.CPAO.Outcomes != 0 {
+		t.Fatalf("%+v", snap.CPAO)
+	}
 	if len(snap.Agents) != 1 || snap.Agents[0].MergedSessionCost.Status != "none" {
 		t.Fatalf("%+v", snap.Agents)
 	}
@@ -309,10 +312,22 @@ func TestNoMergedSessionsIsNoneAndThePageSaysChuaCo(t *testing.T) {
 		"policy: ",
 		"without a price",
 		"not yet checked against a verdict",
+		"cpao",
+		"github_merge_tree",
+		"cpaoCost",
+		"no accepted outcomes",
+		"no acceptance evidence supplied",
+		"not computed in this view",
+		"partial sum $",
+		", not CPAO",
+		`lang: "vi"`,
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("app.js missing %q", want)
 		}
+	}
+	if !strings.Contains(script, `h("span", { lang: "vi" }, ["chưa có"])`) {
+		t.Fatal("app.js should mark chưa có as Vietnamese")
 	}
 	if strings.Contains(script, "Cost per accepted") || strings.Contains(script, "cost_per_accepted") {
 		t.Fatal("app.js still names cost per accepted")
@@ -329,6 +344,90 @@ func TestNoMergedSessionsIsNoneAndThePageSaysChuaCo(t *testing.T) {
 	}
 	if !strings.Contains(script, "known zero, not a missing price") || !strings.Contains(script, `else if (!cost.merged_cost_usd) note += " USD"`) {
 		t.Fatal("app.js should keep the known-zero note and append USD only when there is no merged cost")
+	}
+}
+
+func TestSnapshotKeepsACPAO(t *testing.T) {
+	report := summary.Report{
+		Sessions: []summary.SessionSummary{{
+			SessionID: "s", Tool: "pi",
+			ComputedCost: &pricing.Cost{Status: "known", USD: "5"},
+		}},
+		CPAO: &summary.CPAO{Status: "known", USD: "5", Policy: "github_merge_tree", Outcomes: 1, CostUSD: "5", Sessions: 2},
+	}
+	snap := ui.BuildSnapshot(report, ui.SnapshotMeta{})
+	if snap.CPAO.Status != "known" || snap.CPAO.USD != "5" || snap.CPAO.Outcomes != 1 || snap.CPAO.Policy != "github_merge_tree" || snap.CPAO.CostUSD != "5" {
+		t.Fatalf("%+v", snap.CPAO)
+	}
+	if snap.MergedSessionCost.Status != "unknown" || snap.MergedSessionCost.Policy != "merged_pr" {
+		t.Fatalf("%+v", snap.MergedSessionCost)
+	}
+}
+
+func TestSnapshotCPAOJSONFields(t *testing.T) {
+	cases := []struct {
+		name string
+		in   summary.CPAO
+		want map[string]any
+		gone []string
+	}{
+		{
+			name: "none",
+			in:   summary.CPAO{Status: "none", Reason: "no acceptance evidence supplied", Policy: "github_merge_tree", Sessions: 1},
+			want: map[string]any{"status": "none", "reason": "no acceptance evidence supplied", "policy": "github_merge_tree", "unknown_count": float64(0), "sessions": float64(1)},
+			gone: []string{"usd", "partial_usd", "cost_usd", "outcomes"},
+		},
+		{
+			name: "partial",
+			in:   summary.CPAO{Status: "partial", PartialUSD: "3", Policy: "github_merge_tree", Outcomes: 1, UnknownCount: 1, Sessions: 2, Reason: "1 accepted session has unknown computed cost; partial total only"},
+			want: map[string]any{"status": "partial", "partial_usd": "3", "policy": "github_merge_tree", "outcomes": float64(1), "unknown_count": float64(1), "sessions": float64(2)},
+			gone: []string{"usd"},
+		},
+		{
+			name: "known",
+			in:   summary.CPAO{Status: "known", USD: "5", Policy: "github_merge_tree", Outcomes: 1, CostUSD: "5", Sessions: 2},
+			want: map[string]any{"status": "known", "usd": "5", "policy": "github_merge_tree", "outcomes": float64(1), "cost_usd": "5", "unknown_count": float64(0), "sessions": float64(2)},
+			gone: []string{"partial_usd"},
+		},
+	}
+	for _, tc := range cases {
+		report := summary.Report{
+			Sessions: []summary.SessionSummary{{SessionID: "s", Tool: "pi"}},
+			CPAO:     &tc.in,
+		}
+		snap := ui.BuildSnapshot(report, ui.SnapshotMeta{})
+		raw, err := json.Marshal(snap)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Fatal(err)
+		}
+		cpao, ok := body["cpao"].(map[string]any)
+		if !ok {
+			t.Fatalf("%s cpao %#v", tc.name, body["cpao"])
+		}
+		for key, want := range tc.want {
+			if cpao[key] != want {
+				t.Fatalf("%s cpao[%s]=%#v want %#v in %s", tc.name, key, cpao[key], want, raw)
+			}
+		}
+		for _, key := range tc.gone {
+			if _, present := cpao[key]; present {
+				t.Fatalf("%s cpao should omit %s: %s", tc.name, key, raw)
+			}
+		}
+	}
+	script := readAsset(t, "app.js")
+	for _, want := range []string{
+		`"data-metric": "cpao"`,
+		`"data-status": status || ""`,
+		`h("span", { lang: "vi" }, ["chưa có"])`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("app.js missing %q", want)
+		}
 	}
 }
 
