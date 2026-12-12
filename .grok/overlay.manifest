@@ -45,6 +45,7 @@ domain-modeling
 [skills.local]
 verify-sdf
 verify-backup-journal
+verify-daemon-lifecycle
 
 [agents]
 poteto-agent.md
