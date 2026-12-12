@@ -11,7 +11,7 @@ What each tool exports:
 | --- | --- | --- | --- | --- |
 | Claude Code | Beta spans when `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1` and `OTEL_TRACES_EXPORTER=otlp` | Event catalog when `OTEL_LOGS_EXPORTER=otlp` | Counters, including tokens and cost, with `session.id` by default, when `OTEL_METRICS_EXPORTER=otlp` | Nothing is exported until `CLAUDE_CODE_ENABLE_TELEMETRY=1`. Traces also need both trace flags. HTTP is port 4318. gRPC is port 4317. |
 | Codex CLI | Process spans when `otel.trace_exporter` is an OTLP/HTTP URL | Session record (`codex.sse_event`, `codex.tool_result`, and the other `codex.*` events) | Large catalog. Turn metrics carry `conversation.id` only when every tag is valid | Does not read `OTEL_*`. `metrics_exporter` defaults to `statsig`. A model id containing `:` drops the turn metrics. |
-| Qwen Code (`@qwen-code/qwen-code`) | Built in. `qwen-code.interaction`, `qwen-code.llm_request`, `qwen-code.tool` (with `blocked_on_user` and `execution` children), `qwen-code.subagent`, and `qwen-code.hook` spans with `session.id` and `gen_ai.*` | `qwen-code.*` events (`api_response`, `tool_call`, `user_prompt`, ...) with `session.id`. Prompts and request/response text when `logPrompts` is on, which is the default. Every `tool_call` carries the full tool arguments and error text whatever `logPrompts` says. sdf stores none of that text unless `sdf serve --store-content` | `qwen-code.*` cumulative counters, including `qwen-code.token.usage`. No session id unless `telemetry.metrics.includeSessionId` | Off until `telemetry.enabled`. Default protocol is gRPC on port 4317. No cost metric. `sdf init qwen` sets `logPrompts: false`. Mapping is from the docs and source (v0.28.4), not a live capture. |
+| Qwen Code (`@qwen-code/qwen-code`) | Built in. `qwen-code.interaction`, `qwen-code.llm_request`, `qwen-code.tool` (with `blocked_on_user` and `execution` children), `qwen-code.subagent`, and `qwen-code.hook` spans with `session.id` and `gen_ai.*` | `qwen-code.*` events (`api_response`, `tool_call`, `user_prompt`, ...) with `session.id`. Prompts and request/response text when `logPrompts` is on, which is the default. Every `tool_call` carries the full tool arguments and error text whatever `logPrompts` says. sdf stores none of that text unless `sdf serve --store-content` | `qwen-code.*` cumulative counters, including `qwen-code.token.usage`. No session id unless `telemetry.metrics.includeSessionId` | Off until `telemetry.enabled`. Default protocol is gRPC on port 4317. No cost metric. A fresh `sdf init qwen` sets `logPrompts: false`. `sdf init qwen --content` sets it true, and a later init leaves a true value in place. Mapping is from the docs and source (v0.28.4), not a live capture. |
 | Grok Build (`grok`) | The external stream has no traces. Internal spans are a separate pipeline, mapped from a signed-in 1.0.92 run (`agent.prompt`, `tool.execution`, ...), when `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` points here and `GROK_INTERNAL_OTLP_HEADERS` replaces the xAI token. One custom-model run with no xAI login sent no traces. Also checked with 2.0.13 (Cursor login): no internal spans arrived. Also checked with 2.0.19 (Cursor login, public grok 1.0.110, 2026-12-11): logs and metrics still arrived, and the log said `Traces stays local under privacy mode 0` even with `GROK_TELEMETRY_ENABLED=session_metrics`, a stand-in `GROK_DEPLOYMENT_KEY`, and `GROK_INTERNAL_OTLP_*` set. The session hook cannot stand in for that span tree. Do not enable trace upload (`[telemetry] trace_upload` / `GROK_TELEMETRY_TRACE_UPLOAD`). That switch is product upload, not local OTLP | `grok_code.*` events (`user_prompt`, `api_request`, `tool_result`, `session_end`, ...) with `session.id`, when `GROK_EXTERNAL_OTEL=1` and `OTEL_LOGS_EXPORTER=otlp`. Prompt text and tool bodies are off by default | `grok_code.*` delta counters, including `grok_code.token.usage` and `grok_code.cost.usage` (USD), with `session.id` by default. Startup metrics have none. A 2.0.13 Cursor login had no `grok_code.cost.usage` or `cost_usd_micros`, so sdf computes cost | Off until `GROK_EXTERNAL_OTEL=1` and an exporter are both set. HTTP protobuf uses port 4318; gRPC uses port 4317. No working directory on the events; the session hook from `sdf init grok --write` supplies it, and `--repo` is the fallback. A literal space in the token header always works; 1.0.92 was also seen live to accept `%20`. Mapped from a live 1.0.92 session; `sdf init grok --write`, its session hook (with the working directory), and the git-hook session id were also checked live with 1.0.92. Also checked with 2.0.13 (Cursor login). |
 | Pi (`@earendil-works/pi-coding-agent`) plus `pi-otel` | Extension spans (`invoke_agent`, `pi.turn`, `chat`, `execute_tool`) with `session.id` | `pi.session.start` and `pi.session.end` only, and only with `PI_OTEL_LOGS=1`. The id is `pi.session.id` | Counters and one duration histogram, only with `PI_OTEL_METRICS=1`. No session id | Not built in. Metrics and logs default off. Default protocol is gRPC on port 4317, which this receiver accepts. |
 
@@ -222,11 +222,15 @@ current builds is the dotted name):
 `output_tokens`, `cache_read_tokens`, and `cache_creation_tokens`.
 `tool_result` carries `tool_name`, `tool_use_id`, `success`, and `duration_ms`.
 Prompt text, tool arguments, and tool output stay redacted unless you set
-`OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS`, or `OTEL_LOG_TOOL_CONTENT`.
-The setup below does not set those, and if you do, sdf still drops that
-text (`prompt`, `tool_parameters`, `tool_input`, ...) before storing it
-unless `sdf serve --store-content` is on; see [content storage](receiver.md#content-storage). A
-commit SHA inside `tool_parameters` is kept as `sdf.git_commit_id`.
+`OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS`, or `OTEL_LOG_TOOL_CONTENT`
+to `1` (the value in Claude Code's monitoring doc). The setup below does not
+set those. `sdf init claude-code --content` writes the three into `env` in
+`~/.claude/settings.json`. A later `sdf init claude-code --write` without
+`--content` leaves them. A fresh init omits them. If you set them, sdf still
+drops that text (`prompt`, `tool_parameters`, `tool_input`, ...) before storing
+it unless `sdf serve --store-content` is on; see [content storage](receiver.md#content-storage). `--content`
+does not edit `serve.json` and does not restart the daemon. Restart `claude`
+after the write. A commit SHA inside `tool_parameters` is kept as `sdf.git_commit_id`.
 
 Beta trace spans, when tracing is on:
 
@@ -272,7 +276,10 @@ for its own export. Put an `[otel]` table in the user config
 (`$CODEX_HOME/config.toml`, `~/.codex/config.toml` by default). A project-local
 `.codex/config.toml` cannot set `otel`; Codex ignores it there. `sdf init codex
 --write` also merges a `SessionStart` and `SessionEnd` hook into `hooks.json`,
-even when `config.toml` already has an `[otel]` table (which it leaves as is).
+even when `config.toml` already has an `[otel]` table (which it leaves as is,
+except `sdf init codex --content`, which sets `log_user_prompt = true` in that
+table and leaves the other keys). A later init without `--content` does not
+set `log_user_prompt` back to false. A fresh init still writes it false.
 The hook posts only when the session id equals the thread id, so a descendant
 thread reports nothing. Codex skips every sdf hook until it is trusted in
 `/hooks`. That includes the session open, the session close, and the decision
@@ -518,8 +525,11 @@ need it for Grok: the session hook supplies the working directory.
 `sdf init grok --write` appends that table to `$GROK_HOME/config.toml`
 (default `~/.grok/config.toml`) when the file has no `[telemetry]` table;
 an existing `[telemetry]` table, in any TOML form (`[ telemetry ]`,
-inline `telemetry = {...}`, dotted `telemetry.x` keys), is left unchanged,
-and a `config.toml` that is not valid TOML is refused. A project
+inline `telemetry = {...}`, dotted `telemetry.x` keys), is left unchanged.
+`sdf init grok --content` sets the four gates to `true`, including inside
+an existing table, and leaves the other keys and comments. A later
+`sdf init grok --write` without `--content` does not set them back to false.
+A `config.toml` that is not valid TOML is refused. A project
 `.grok/config.toml` cannot set `otel_*`. Environment variables win over the
 file. It also installs `hooks/sdf-session.json` beside it, a session hook
 that posts the session's open and close to `POST /v1/sessions`. Grok sets
@@ -635,8 +645,10 @@ OTLP export off.
 
 `logPrompts` defaults to **true**: prompts, API request text (which includes
 files Qwen read and its memory extractor's reads of `~/.qwen/memories/`),
-and response text go into the logs. `sdf init qwen` sets it to `false`,
-also when the file already says `true`. `includeSensitiveSpanAttributes`
+and response text go into the logs. A fresh `sdf init qwen` sets it to
+`false`. When the file already says `true`, a later init leaves it on.
+`sdf init qwen --content` sets it to `true`, including when the `telemetry`
+object already exists. `includeSensitiveSpanAttributes`
 (default false) copies messages and tool data into spans; `sdf init qwen`
 sets it back to false when it finds it on. Those settings decide what Qwen
 Code sends; they do not decide what sdf stores. A workspace or system
