@@ -13,11 +13,17 @@ import (
 
 // commitExistsTimeout bounds one git invocation. A checkout whose
 // .git/HEAD is a FIFO would otherwise leave cat-file running. WaitDelay
-// bounds the pipes after that kill, so Wait returns.
+// bounds the pipes after that kill, so Wait returns. When the caller has
+// a deadline, both stay inside the time still left: the command is
+// shortened and WaitDelay is reserved, not added after the deadline.
+// errExistsNotRun means git was not asked, or was killed before it
+// answered. That is not a report that the object is absent.
 const (
 	commitExistsTimeout   = 2 * time.Second
 	commitExistsWaitDelay = 500 * time.Millisecond
 )
+
+var errExistsNotRun = errors.New("commit exists check did not finish")
 
 // ErrCheckoutMissing, ErrCheckoutNotGit, and ErrCommitNotInCheckout are
 // the exists check on a manual commit link. Exists means the id is a
@@ -111,14 +117,14 @@ func commitExistsContext(ctx context.Context, checkout, sha string) error {
 }
 
 func mapExistsErr(runErr error, stderr, sha, checkout string) error {
-	if errors.Is(runErr, context.DeadlineExceeded) || errors.Is(runErr, exec.ErrWaitDelay) {
-		return fmt.Errorf("commit exists check timed out: %s (%s)", sha, checkout)
+	if errors.Is(runErr, errExistsNotRun) || errors.Is(runErr, context.DeadlineExceeded) || errors.Is(runErr, context.Canceled) || errors.Is(runErr, exec.ErrWaitDelay) {
+		return fmt.Errorf("%w: commit exists check timed out: %s (%s)", errExistsNotRun, sha, checkout)
 	}
 	// CommandContext kills the process on the deadline. Wait then prefers
 	// the signal exit over the context error, so a killed git is a timeout.
 	var exitErr *exec.ExitError
 	if errors.As(runErr, &exitErr) && !exitErr.Exited() {
-		return fmt.Errorf("commit exists check timed out: %s (%s)", sha, checkout)
+		return fmt.Errorf("%w: commit exists check timed out: %s (%s)", errExistsNotRun, sha, checkout)
 	}
 	var execErr *exec.Error
 	if errors.As(runErr, &execErr) {
@@ -136,6 +142,33 @@ func mapExistsErr(runErr error, stderr, sha, checkout string) error {
 	return fmt.Errorf("%w: %s (%s)", ErrCommitNotInCheckout, sha, checkout)
 }
 
+// gitInvocationLimits is the command timeout and WaitDelay for one git
+// process. With no caller deadline the command gets commitExistsTimeout
+// and the pipes get commitExistsWaitDelay. With a deadline, WaitDelay is
+// reserved inside the time still left and the command gets what remains,
+// capped at commitExistsTimeout. A deadline that cannot hold the pipe
+// wait plus a short command does not start git.
+func gitInvocationLimits(parent context.Context) (timeout, wait time.Duration, ok bool) {
+	timeout = commitExistsTimeout
+	wait = commitExistsWaitDelay
+	if parent == nil {
+		return timeout, wait, true
+	}
+	deadline, has := parent.Deadline()
+	if !has {
+		return timeout, wait, true
+	}
+	remain := time.Until(deadline)
+	const minRun = 20 * time.Millisecond
+	if remain < wait+minRun {
+		return 0, 0, false
+	}
+	if remain-wait < timeout {
+		timeout = remain - wait
+	}
+	return timeout, wait, true
+}
+
 func gitInCheckout(parent context.Context, checkout string, args ...string) (string, string, error) {
 	if parent == nil {
 		parent = context.Background()
@@ -143,10 +176,14 @@ func gitInCheckout(parent context.Context, checkout string, args ...string) (str
 	if err := parent.Err(); err != nil {
 		return "", "", err
 	}
-	ctx, cancel := context.WithTimeout(parent, commitExistsTimeout)
+	timeout, wait, ok := gitInvocationLimits(parent)
+	if !ok {
+		return "", "", errExistsNotRun
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", gitExistsArgs(checkout, args...)...)
-	cmd.WaitDelay = commitExistsWaitDelay
+	cmd.WaitDelay = wait
 	cmd.Env = commitExistsEnv()
 	cmd.Stdin = nil
 	var stdout, stderr bytes.Buffer

@@ -945,8 +945,10 @@ It reports four kinds of finding:
    edge whose stored `exists` flag is false. Git did not confirm that the
    full commit id is a commit object in the checkout the event named
    (`sdf.git.repo`): the checkout is missing, the id is abbreviated, the
-   object exists only in some other repository, or the check could not be
-   run. `exists` false is what the text calls unverified. It is not a
+   object exists only in some other repository, or git was not asked
+   because the batch was past its cap or its git budget. A cap or budget
+   skip is stored apart from a git miss. Both are reported here as
+   unverified. `exists` false is what the text calls unverified. It is not a
    claim about authenticity; a true flag only means the object is a commit
    in that checkout. A manual link, and a row written before the column,
    leave `exists` unset and are not listed here.

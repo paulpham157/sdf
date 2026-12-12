@@ -78,8 +78,10 @@ CREATE TABLE IF NOT EXISTS decision_edges (
     to_ref TEXT NOT NULL,
     recorded_at TEXT NOT NULL,
     -- exists is 1 when auto-link confirmed the commit object in the
-    -- event's checkout, 0 when that check failed closed, and NULL when
-    -- the edge did not record a check. It is not authenticity.
+    -- event's checkout, 0 when git was asked and the check failed closed,
+    -- 2 when this batch did not ask git (cap or budget), and NULL when
+    -- the edge did not record a check. 0 and 2 are unverified. 2 is not
+    -- a manual NULL. It is not authenticity.
     "exists" INTEGER
 );
 `
@@ -1060,19 +1062,28 @@ type Decision struct {
 // "commit". Relation is one of constrains, implements, supersedes,
 // validates, contradicts, blocks, conflicts_with, refines.
 //
+// decisionEdgeExistsUnchecked is the stored exists value when auto-link
+// did not ask git because the batch was past its cap or its git budget.
+// 0 is a git miss. 1 is confirmed. NULL is not a check. Readers that only
+// know the bool report 2 as unverified (false). A later confirmation
+// promotes 0 or 2 to 1. NULL stays NULL.
+const decisionEdgeExistsUnchecked int64 = 2
+
 // Exists is the auto-link commit-object check. Nil is SQL NULL: the edge
 // did not record one (a manual link, or a row written before the column).
-// False means the check failed closed. True means git reported that the
-// commit id is a commit object in the checkout the event named. True does
-// not mean the commit is authentic.
+// False means the check failed closed, or git was not asked.
+// ExistsUnchecked distinguishes those: true only for the not-asked value.
+// True means git reported that the commit id is a commit object in the
+// checkout the event named. True does not mean the commit is authentic.
 type DecisionEdge struct {
-	Relation   string
-	FromKind   string
-	FromRef    string
-	ToKind     string
-	ToRef      string
-	RecordedAt string
-	Exists     *bool
+	Relation        string
+	FromKind        string
+	FromRef         string
+	ToKind          string
+	ToRef           string
+	RecordedAt      string
+	Exists          *bool
+	ExistsUnchecked bool
 }
 
 // InsertDecision appends one decision. The caller has already checked the
@@ -1195,7 +1206,7 @@ func (s *Store) AppendDecisionEdge(e DecisionEdge, check func(DecisionGraph) err
 	if _, err := conn.ExecContext(ctx, `
 		INSERT INTO decision_edges (relation, from_kind, from_ref, to_kind, to_ref, recorded_at, "exists")
 		VALUES (?, ?, ?, ?, ?, ?, ?)
-	`, e.Relation, e.FromKind, e.FromRef, e.ToKind, e.ToRef, e.RecordedAt, existsArg(e.Exists)); err != nil {
+	`, e.Relation, e.FromKind, e.FromRef, e.ToKind, e.ToRef, e.RecordedAt, existsArg(e.Exists, e.ExistsUnchecked)); err != nil {
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
@@ -1260,8 +1271,20 @@ func loadDecisionEdges(ctx context.Context, q querier) ([]DecisionEdge, error) {
 			return nil, err
 		}
 		if exists.Valid {
-			on := exists.Int64 != 0
-			e.Exists = &on
+			switch exists.Int64 {
+			case 1:
+				on := true
+				e.Exists = &on
+			case decisionEdgeExistsUnchecked:
+				on := false
+				e.Exists = &on
+				e.ExistsUnchecked = true
+			default:
+				// 0, and any other stored integer, is a failed-closed
+				// check. Only 1 is confirmed.
+				on := false
+				e.Exists = &on
+			}
 		}
 		out = append(out, e)
 	}
@@ -1272,9 +1295,10 @@ func loadDecisionEdges(ctx context.Context, q querier) ([]DecisionEdge, error) {
 }
 
 // PromoteDecisionEdgeExists sets exists to 1 on the matching edge when
-// the stored value is 0. A stored 1 stays 1. NULL stays NULL. It reports
-// whether a row changed. Auto-link calls it when a later event confirms a
-// commit that an earlier event stored as unverified.
+// the stored value is 0 (git was asked and failed closed) or 2 (git was
+// not asked). A stored 1 stays 1. NULL stays NULL. It reports whether a
+// row changed. Auto-link calls it when a later event confirms a commit
+// that an earlier event stored as unverified.
 func (s *Store) PromoteDecisionEdgeExists(relation, fromKind, fromRef, toKind, toRef string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1282,7 +1306,31 @@ func (s *Store) PromoteDecisionEdgeExists(relation, fromKind, fromRef, toKind, t
 		UPDATE decision_edges
 		SET "exists" = 1
 		WHERE relation = ? AND from_kind = ? AND from_ref = ? AND to_kind = ? AND to_ref = ?
-		  AND "exists" = 0
+		  AND "exists" IN (0, 2)
+	`, relation, fromKind, fromRef, toKind, toRef)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+// RecordDecisionEdgeCheckedMiss sets exists to 0 when the stored value is
+// 2, the not-asked sentinel. A later event asked git and the object was
+// not a commit in that checkout. 0, 1, and NULL are left alone, so a git
+// miss stays a git miss, a confirmation stays confirmed, and a manual link
+// stays NULL.
+func (s *Store) RecordDecisionEdgeCheckedMiss(relation, fromKind, fromRef, toKind, toRef string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.Exec(`
+		UPDATE decision_edges
+		SET "exists" = 0
+		WHERE relation = ? AND from_kind = ? AND from_ref = ? AND to_kind = ? AND to_ref = ?
+		  AND "exists" = 2
 	`, relation, fromKind, fromRef, toKind, toRef)
 	if err != nil {
 		return false, err
@@ -1295,7 +1343,12 @@ func (s *Store) PromoteDecisionEdgeExists(relation, fromKind, fromRef, toKind, t
 }
 
 // existsArg is the SQL value of a recorded exists flag. Nil is NULL.
-func existsArg(v *bool) any {
+// unchecked stores 2, which readers report as unverified and which is not
+// NULL.
+func existsArg(v *bool, unchecked bool) any {
+	if unchecked {
+		return decisionEdgeExistsUnchecked
+	}
 	if v == nil {
 		return nil
 	}
