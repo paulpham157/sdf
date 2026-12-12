@@ -1,8 +1,14 @@
-# Deprecated composite action. It always ends ERROR before it checks out a
+# Deprecated composite action, unless input ledger is true.
+# With ledger false (the default) it ends ERROR before it checks out a
 # repository, builds sdf, or changes the runner. It does not stop Docker
 # or change sysctl. See docs/action.md.
 #
-# Inputs stay so existing workflows still parse. They are not read.
+# ledger true creates a job-local ledger, runs sdf verify --ledger, prints
+# sdf audit head to the log and the job summary, and checks that head with
+# sdf audit verify --expect-prefix. It still does not check out a repository
+# or change the runner. It reads no secret.
+#
+# Other inputs stay so existing workflows still parse. They are not read.
 name: sdf verify
 description: Deprecated. Always ends ERROR because sdf verify no longer runs the task exam.
 
@@ -51,6 +57,16 @@ inputs:
     description: Unused. Kept so an existing workflow still parses.
     required: false
     default: base
+  ledger:
+    description: >-
+      true or false, any letter case. Omitted is false. Any other value
+      is an error. true creates a job-local ledger, runs sdf verify --ledger,
+      prints sdf audit head to the workflow log and the job summary, and
+      runs sdf audit verify --expect-prefix on that head. The runner must
+      have go on PATH. A non-zero sdf verify --ledger exit is not status
+      PASS. false keeps the deprecated verdict. Reads no secret.
+    required: false
+    default: "false"
 
 outputs:
   status:
@@ -68,6 +84,8 @@ runs:
   steps:
     - id: verify
       shell: bash
+      env:
+        SDF_ACTION_LEDGER: ${{ inputs.ledger }}
       run: '"$GITHUB_ACTION_PATH/verify.sh"'
 
     # The verify step already exits non-zero. This repeats it so that a
