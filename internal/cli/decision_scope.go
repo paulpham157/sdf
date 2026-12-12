@@ -12,7 +12,7 @@ import (
 const decisionScopeUsage = "usage: sdf decision scope --id ID --path GLOB... [--db PATH]"
 
 func cmdDecisionScope(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	id := ""
 	idSet := false
 	var paths []string

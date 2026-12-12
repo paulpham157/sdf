@@ -52,7 +52,9 @@ CREATE TABLE IF NOT EXISTS records (
     span_id TEXT,
     parent_span_id TEXT,
     status_code TEXT,
-    status_message TEXT
+    status_message TEXT,
+    dedup_key TEXT,
+    event_time INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_records_session ON records(session_id);
 CREATE INDEX IF NOT EXISTS idx_records_signal_name ON records(signal, name);
@@ -778,6 +780,9 @@ func (s *Store) migrate() error {
 	if err := s.addMissingColumns("records", []string{"trace_id", "span_id", "parent_span_id", "status_code", "status_message"}); err != nil {
 		return err
 	}
+	if err := s.migrateRecordIdentity(); err != nil {
+		return err
+	}
 	if err := s.addMissingColumns("decisions", []string{"decided_by", "decided_by_source", "alternatives", "reason", "category"}); err != nil {
 		return err
 	}
@@ -961,13 +966,25 @@ const insertRecordSQL = `
 		metric_unit, metric_temporality, metric_kind,
 		attributes_json, resource_json, body,
 		trace_id, span_id, parent_span_id,
-		status_code, status_message
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		status_code, status_message,
+		dedup_key, event_time
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	ON CONFLICT(dedup_key) WHERE dedup_key IS NOT NULL DO NOTHING
 `
 
 // prepareInsert compiles the insert once on the writer connection. A
 // read-only file cannot prepare a write; Insert reports that when it runs.
 func (s *Store) prepareInsert() error {
+	// The upsert names the partial unique index. A file this process cannot
+	// write does not have that index yet, and preparing the statement would
+	// fail. Insert reports the read-only file when a write is attempted.
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_records_dedup_key'`).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return nil
+	}
 	stmt, err := s.db.Prepare(insertRecordSQL)
 	if err != nil {
 		if sqliteCode(err)&0xff == sqliteReadonly {
@@ -980,13 +997,27 @@ func (s *Store) prepareInsert() error {
 }
 
 // PreparedInsert is one export's rows after redaction and JSON encoding.
-// It holds no lock and does no I/O. CommitPrepared writes it.
+// It holds no lock and does no I/O. CommitPrepared writes it. link, when
+// set, runs inside that transaction after the rows and before commit.
 type PreparedInsert struct {
 	rows []insertRow
+	link func(*Tx) error
 }
 
-// Rows is how many records this prepare will insert, in order.
+// Rows is how many records this prepare will insert, in order. A row that
+// ON CONFLICT later skips still counts here. The count Insert returns is
+// the number of rows the commit actually stored.
 func (p PreparedInsert) Rows() int { return len(p.rows) }
+
+// WithLink returns a copy of p that runs link inside CommitPrepared's
+// transaction, after this batch's rows are inserted and before commit.
+// link must not call Store methods: the store mutex is held. It uses the
+// Tx it is given, which can see this batch's rows, including a row ON
+// CONFLICT did not store. A nil link leaves the callback unset.
+func (p PreparedInsert) WithLink(link func(*Tx) error) PreparedInsert {
+	p.link = link
+	return p
+}
 
 // PrepareInsert redacts records and marshals their attribute JSON. It does
 // not lock the store past the content-policy read and it does not write.
@@ -1012,17 +1043,26 @@ func (s *Store) PrepareInsert(records []record.Record) (PreparedInsert, error) {
 // shares one received_at. The lock is held only for that transaction.
 // An empty list, or batches that contain no rows, writes nothing.
 //
-// A statement error rolls the transaction back and is reported by
-// IsInsertExecError. Nothing from that call was stored, and there is no
-// savepoint: the caller retries each batch on its own. A commit error is
-// returned as-is. The transaction was not stored.
+// Each batch's link, if set, runs after every batch's rows are inserted
+// and before commit, on the same transaction. A link sees a row this
+// commit inserted and a row ON CONFLICT skipped.
+//
+// A statement error, including a link error, rolls the transaction back
+// and is reported by IsInsertExecError. Nothing from that call was stored,
+// and there is no savepoint: the caller retries each batch on its own. A
+// commit error is returned as-is. The transaction was not stored.
 func (s *Store) CommitPrepared(batches []PreparedInsert) error {
+	_, err := s.commitPrepared(batches)
+	return err
+}
+
+func (s *Store) commitPrepared(batches []PreparedInsert) (int, error) {
 	n := 0
 	for _, b := range batches {
 		n += len(b.rows)
 	}
 	if n == 0 {
-		return nil
+		return 0, nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1033,16 +1073,14 @@ func (s *Store) CommitPrepared(batches []PreparedInsert) error {
 // Insert appends records. An empty batch is a no-op. Every row in the batch
 // shares one received_at timestamp. It prepares and commits on the caller
 // goroutine, which is what CLI writers and tests use. The server queues
-// prepared batches and is the only group commit.
+// prepared batches and is the only group commit. The returned count is how
+// many rows were newly stored. A replay that conflicts on dedup_key returns 0.
 func (s *Store) Insert(records []record.Record) (int, error) {
 	prepared, err := s.PrepareInsert(records)
 	if err != nil {
 		return 0, err
 	}
-	if err := s.CommitPrepared([]PreparedInsert{prepared}); err != nil {
-		return 0, err
-	}
-	return prepared.Rows(), nil
+	return s.commitPrepared([]PreparedInsert{prepared})
 }
 
 // insertExecError is a statement failure inside CommitPrepared. The
@@ -1079,6 +1117,8 @@ type insertRow struct {
 	parent        any
 	statusCode    any
 	statusMessage any
+	dedup         any
+	eventTime     any
 }
 
 func rowsForInsert(records []record.Record) ([]insertRow, error) {
@@ -1112,32 +1152,35 @@ func rowsForInsert(records []record.Record) ([]insertRow, error) {
 			parent:        nullString(rec.ParentSpanID),
 			statusCode:    statusCodeValue(rec),
 			statusMessage: statusMessageValue(rec),
+			dedup:         nullText(DedupKey(rec)),
+			eventTime:     nullInt(rec.EventTime),
 		}
 	}
 	return rows, nil
 }
 
-func (s *Store) execPrepared(received string, batches []PreparedInsert) error {
+func (s *Store) execPrepared(received string, batches []PreparedInsert) (int, error) {
 	ctx := context.WithValue(context.Background(), immediateBeginKey{}, struct{}{})
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	stmt, err := s.boundInsert(tx)
 	if err != nil {
 		_ = tx.Rollback()
-		return &insertExecError{err: err}
+		return 0, &insertExecError{err: err}
 	}
 	defer stmt.Close()
+	inserted := 0
 	for _, batch := range batches {
 		for _, row := range batch.rows {
 			if s.insertStmtHook != nil {
 				if err := s.insertStmtHook(); err != nil {
 					_ = tx.Rollback()
-					return &insertExecError{err: err}
+					return 0, &insertExecError{err: err}
 				}
 			}
-			if _, err := stmt.Exec(
+			res, err := stmt.Exec(
 				received,
 				row.signal,
 				row.service,
@@ -1158,27 +1201,54 @@ func (s *Store) execPrepared(received string, batches []PreparedInsert) error {
 				row.parent,
 				row.statusCode,
 				row.statusMessage,
-			); err != nil {
+				row.dedup,
+				row.eventTime,
+			)
+			if err != nil {
 				_ = tx.Rollback()
-				return &insertExecError{err: err}
+				return 0, &insertExecError{err: err}
 			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				_ = tx.Rollback()
+				return 0, &insertExecError{err: err}
+			}
+			if n > 0 {
+				inserted += int(n)
+			}
+		}
+	}
+	// Links run after every batch's rows, so KnownCommit sees a commit
+	// event this transaction inserted. A link error rolls the rows back
+	// with it. The callback must not call Store methods.
+	for _, batch := range batches {
+		if batch.link == nil {
+			continue
+		}
+		if err := batch.link(&Tx{q: tx}); err != nil {
+			_ = tx.Rollback()
+			return 0, &insertExecError{err: err}
 		}
 	}
 	// Same transaction as the rows, so a reader never sees the new records
 	// under the old generation. One bump covers every batch in the commit.
-	if err := bumpRecordGeneration(tx); err != nil {
-		_ = tx.Rollback()
-		return &insertExecError{err: err}
+	// A commit that stored nothing, including a replay ON CONFLICT skipped,
+	// leaves the generation where it was.
+	if inserted > 0 {
+		if err := bumpRecordGeneration(ctx, tx); err != nil {
+			_ = tx.Rollback()
+			return 0, &insertExecError{err: err}
+		}
 	}
 	if err := tx.Commit(); err != nil {
-		return err
+		return 0, err
 	}
-	return nil
+	return inserted, nil
 }
 
 // boundInsert is the insert compiled at Open, attached to tx. A store that
-// could not prepare (a read-only file) compiles it on tx, which fails the
-// write there.
+// could not prepare (a read-only file, or a file that does not yet have the
+// dedup index) compiles it on tx, which fails the write there.
 func (s *Store) boundInsert(tx *sql.Tx) (*sql.Stmt, error) {
 	if s.insert != nil {
 		return tx.Stmt(s.insert), nil
@@ -1194,7 +1264,8 @@ SELECT id, signal, service_name, session_id, name,
        metric_unit, metric_temporality, metric_kind,
        attributes_json, resource_json, body,
        trace_id, span_id, parent_span_id,
-       status_code, status_message
+       status_code, status_message,
+       dedup_key, event_time
 FROM records
 ORDER BY id`
 
@@ -1216,8 +1287,8 @@ func scanRecords(rows *sql.Rows) ([]record.Record, error) {
 	for rows.Next() {
 		var rec record.Record
 		var service, session, name, unit, temp, kind, body, trace, span, parent sql.NullString
-		var statusCode, statusMessage sql.NullString
-		var start, end, when sql.NullInt64
+		var statusCode, statusMessage, dedup sql.NullString
+		var start, end, when, eventTime sql.NullInt64
 		var value sql.NullFloat64
 		var attrs, res string
 		if err := rows.Scan(
@@ -1227,6 +1298,7 @@ func scanRecords(rows *sql.Rows) ([]record.Record, error) {
 			&attrs, &res, &body,
 			&trace, &span, &parent,
 			&statusCode, &statusMessage,
+			&dedup, &eventTime,
 		); err != nil {
 			return nil, err
 		}
@@ -1244,6 +1316,8 @@ func scanRecords(rows *sql.Rows) ([]record.Record, error) {
 		rec.TraceID = fromNullString(trace)
 		rec.SpanID = fromNullString(span)
 		rec.ParentSpanID = fromNullString(parent)
+		rec.DedupKey = fromNullString(dedup)
+		rec.EventTime = fromNullInt(eventTime)
 		if rec.Signal == "traces" {
 			rec.StatusCode = "UNSET"
 			if statusCode.Valid && statusCode.String != "" {
@@ -1342,7 +1416,11 @@ func (s *Store) LoadDecisionsContext(ctx context.Context) ([]Decision, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.db.QueryContext(ctx, `
+	return loadDecisions(ctx, s.db)
+}
+
+func loadDecisions(ctx context.Context, q querier) ([]Decision, error) {
+	rows, err := q.QueryContext(ctx, `
 		SELECT id, statement, status, recorded_at, source, decided_by, decided_by_source, alternatives, reason, category
 		FROM decisions
 		ORDER BY rowid
@@ -1420,25 +1498,7 @@ func (s *Store) AppendDecisionEdge(e DecisionEdge, check func(DecisionGraph) err
 			_, _ = conn.ExecContext(ctx, `ROLLBACK`)
 		}
 	}()
-	ids, err := loadDecisionIDs(ctx, conn)
-	if err != nil {
-		return err
-	}
-	existing, err := loadDecisionEdges(ctx, conn)
-	if err != nil {
-		return err
-	}
-	retracted, err := loadDecisionRetractions(ctx, conn)
-	if err != nil {
-		return err
-	}
-	if err := check(DecisionGraph{DecisionIDs: ids, Edges: existing, Retractions: retracted}); err != nil {
-		return err
-	}
-	if _, err := conn.ExecContext(ctx, `
-		INSERT INTO decision_edges (relation, from_kind, from_ref, to_kind, to_ref, recorded_at, "exists", exists_source)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-	`, e.Relation, e.FromKind, e.FromRef, e.ToKind, e.ToRef, e.RecordedAt, existsArg(e.Exists, e.ExistsUnchecked), nullText(e.ExistsSource)); err != nil {
+	if err := appendDecisionEdge(ctx, conn, e, check); err != nil {
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
@@ -1446,6 +1506,38 @@ func (s *Store) AppendDecisionEdge(e DecisionEdge, check func(DecisionGraph) err
 	}
 	committed = true
 	return nil
+}
+
+// appendDecisionEdge checks e and inserts it when the check passes. The
+// insert is conflict-safe: a row with the same relation and endpoints is
+// not written again, even when check returns nil. The caller owns the
+// transaction.
+func appendDecisionEdge(ctx context.Context, q dbExec, e DecisionEdge, check func(DecisionGraph) error) error {
+	ids, err := loadDecisionIDs(ctx, q)
+	if err != nil {
+		return err
+	}
+	existing, err := loadDecisionEdges(ctx, q)
+	if err != nil {
+		return err
+	}
+	retracted, err := loadDecisionRetractions(ctx, q)
+	if err != nil {
+		return err
+	}
+	if err := check(DecisionGraph{DecisionIDs: ids, Edges: existing, Retractions: retracted}); err != nil {
+		return err
+	}
+	_, err = q.ExecContext(ctx, `
+		INSERT INTO decision_edges (relation, from_kind, from_ref, to_kind, to_ref, recorded_at, "exists", exists_source)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?
+		WHERE NOT EXISTS (
+			SELECT 1 FROM decision_edges
+			WHERE relation = ? AND from_kind = ? AND from_ref = ? AND to_kind = ? AND to_ref = ?
+		)
+	`, e.Relation, e.FromKind, e.FromRef, e.ToKind, e.ToRef, e.RecordedAt, existsArg(e.Exists, e.ExistsUnchecked), nullText(e.ExistsSource),
+		e.Relation, e.FromKind, e.FromRef, e.ToKind, e.ToRef)
+	return err
 }
 
 // loadDecisionIDs reads every stored decision id through q.
@@ -1538,7 +1630,13 @@ func loadDecisionEdges(ctx context.Context, q querier) ([]DecisionEdge, error) {
 func (s *Store) PromoteDecisionEdgeExists(relation, fromKind, fromRef, toKind, toRef string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.db.Exec(`
+	return promoteDecisionEdgeExists(context.Background(), s.db, relation, fromKind, fromRef, toKind, toRef)
+}
+
+func promoteDecisionEdgeExists(ctx context.Context, q interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, relation, fromKind, fromRef, toKind, toRef string) (bool, error) {
+	res, err := q.ExecContext(ctx, `
 		UPDATE decision_edges
 		SET "exists" = 1
 		WHERE relation = ? AND from_kind = ? AND from_ref = ? AND to_kind = ? AND to_ref = ?
@@ -1562,7 +1660,13 @@ func (s *Store) PromoteDecisionEdgeExists(relation, fromKind, fromRef, toKind, t
 func (s *Store) RecordDecisionEdgeCheckedMiss(relation, fromKind, fromRef, toKind, toRef string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.db.Exec(`
+	return recordDecisionEdgeCheckedMiss(context.Background(), s.db, relation, fromKind, fromRef, toKind, toRef)
+}
+
+func recordDecisionEdgeCheckedMiss(ctx context.Context, q interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, relation, fromKind, fromRef, toKind, toRef string) (bool, error) {
+	res, err := q.ExecContext(ctx, `
 		UPDATE decision_edges
 		SET "exists" = 0
 		WHERE relation = ? AND from_kind = ? AND from_ref = ? AND to_kind = ? AND to_ref = ?
@@ -1620,8 +1724,12 @@ func existsArg(v *bool, unchecked bool) any {
 func (s *Store) KnownSession(id string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return knownSession(context.Background(), s.db, id)
+}
+
+func knownSession(ctx context.Context, q rowQuerier, id string) (bool, error) {
 	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM records WHERE session_id = ?`, id).Scan(&n)
+	err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM records WHERE session_id = ?`, id).Scan(&n)
 	return n > 0, err
 }
 
@@ -1639,8 +1747,12 @@ func (s *Store) KnownSession(id string) (bool, error) {
 func (s *Store) KnownCommit(sha string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return knownCommit(context.Background(), s.db, sha)
+}
+
+func knownCommit(ctx context.Context, q rowQuerier, sha string) (bool, error) {
 	var n int
-	err := s.db.QueryRow(`
+	err := q.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM records
 		WHERE signal = 'logs' AND (
 			(name = 'sdf.git.commit' AND json_extract(attributes_json, '$."vcs.ref.head.revision"') = ? COLLATE NOCASE)

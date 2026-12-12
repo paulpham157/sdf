@@ -10,7 +10,6 @@ import (
 	"unicode"
 
 	"github.com/paulpham157/sdf/internal/decision"
-	"github.com/paulpham157/sdf/internal/store"
 )
 
 const decisionTouchesUsage = "usage: sdf decision touches [--db PATH] (--range A..B | --paths -)"
@@ -18,7 +17,7 @@ const decisionTouchesUsage = "usage: sdf decision touches [--db PATH] (--range A
 const exitTouchesMatch = 3
 
 func cmdDecisionTouches(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	rng := ""
 	rangeSet := false
 	pathsSet := false
@@ -89,7 +88,7 @@ func cmdDecisionTouches(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf decision touches: %s\n", displayErr(err))
 		return 1
 	}
-	db, err := store.OpenReadOnly(dbPath)
+	db, err := openReadOnly(dbPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf decision touches: %s\n", displayErr(err))
 		return 1

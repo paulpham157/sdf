@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/paulpham157/sdf/internal/decision"
-	"github.com/paulpham157/sdf/internal/store"
 )
 
 const decisionRecallUsage = "usage: sdf decision recall [--db PATH] [--json] [--since DURATION|RFC3339] [--until RFC3339]"
@@ -20,7 +19,7 @@ const decisionRecallUsage = "usage: sdf decision recall [--db PATH] [--json] [--
 // zero or a non-empty miss list. Exit 2 is a usage error. Exit 3 is a
 // store that could not be opened or read.
 func cmdDecisionRecall(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	asJSON := false
 	var since, until string
 	sinceSet, untilSet := false, false
@@ -83,7 +82,7 @@ func cmdDecisionRecall(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "sdf decision recall: --since must be before --until")
 		return 2
 	}
-	db, err := store.OpenReadOnly(dbPath)
+	db, err := openReadOnly(dbPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf decision recall: %s\n", displayErr(err))
 		return exitAuditError

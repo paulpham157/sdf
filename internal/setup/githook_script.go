@@ -205,13 +205,13 @@ sdf_post() {
 sdf_wget() {
   if [ -n "${2:-}" ]; then
     WGETRC=$2 http_proxy= https_proxy= HTTP_PROXY= HTTPS_PROXY= all_proxy= ALL_PROXY= \
-      wget -q -O /dev/null -T 1 --no-proxy \
+      wget -q -O /dev/null -T 1 --max-redirect=0 --no-proxy \
       --header='Content-Type: application/json' --post-data="$1" \
       "$SDF_HOOK_URL" || true
     return 0
   fi
   http_proxy= https_proxy= HTTP_PROXY= HTTPS_PROXY= all_proxy= ALL_PROXY= \
-    wget -q -O /dev/null -T 1 --no-proxy \
+    wget -q -O /dev/null -T 1 --max-redirect=0 --no-proxy \
     --header='Content-Type: application/json' --post-data="$1" \
     "$SDF_HOOK_URL" || true
 }

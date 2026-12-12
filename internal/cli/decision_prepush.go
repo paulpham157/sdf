@@ -209,7 +209,7 @@ func runPrePush(ctx context.Context, input, dbPath, remote string, block, trustT
 		}
 		return skip("%s.", displayErr(err))
 	}
-	db, err := store.OpenReadOnly(dbPath)
+	db, err := openReadOnly(dbPath)
 	if err != nil {
 		return skip("%s.", displayErr(err))
 	}

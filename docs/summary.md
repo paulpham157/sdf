@@ -16,14 +16,15 @@ Source: [15-summary-cost.tldr](diagrams/15-summary-cost.tldr) (open in [tldraw](
 ./sdf summary --budget PATH
 ```
 
-`sdf summary` reads `sdf-telemetry.sqlite` in the current directory, or
-`--db PATH`. It never creates the file: a missing file in an existing
-directory reads as an empty store (exit 0; see
-[docs/receiver.md](receiver.md)), and stderr names the absolute path it
-looked at. A missing directory exits 1. `sdf serve` and `sdf start` write
-`~/.sdf/data/sdf-telemetry.sqlite` by default and print that absolute path
-after `db=`. This command does not follow that default; pass the printed
-path to `--db`.
+`sdf summary` reads `~/.sdf/data/sdf-telemetry.sqlite` by default, the same
+file `sdf serve` and `sdf start` write (they print that absolute path after
+`db=`). `SDF_DB` or `--db PATH` selects another file. When
+`~/.sdf/config/serve.json` sets `db`, that path is the default. A
+`sdf-telemetry.sqlite` in the current directory is not used unless one of
+those names it.
+The command never creates the file: a missing file in an existing directory
+reads as an empty store (exit 0; see [docs/receiver.md](receiver.md)), and
+stderr names the absolute path it looked at. A missing directory exits 1.
 
 `--budget` reads one local ceiling and compares it with computed session cost.
 The report then has a `budget` with status `within`, `over`, or `unknown`.
