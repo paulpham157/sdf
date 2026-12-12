@@ -92,6 +92,18 @@ CREATE TABLE IF NOT EXISTS decision_edges (
     -- real session.
     exists_source TEXT
 );
+
+CREATE TABLE IF NOT EXISTS path_writes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    repo TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    path TEXT NOT NULL,
+    written_unix_nano INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_path_writes_once
+    ON path_writes(agent, session_id, repo, path, written_unix_nano);
 `
 
 // Store is one SQLite file. A mutex serializes use of the single connection,

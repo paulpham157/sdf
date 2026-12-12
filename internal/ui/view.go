@@ -49,6 +49,8 @@ type Snapshot struct {
 	// and not a day. A dated start before the window is omitted.
 	ActivityByDay   []ActivityDay `json:"activity_by_day"`
 	UndatedSessions int           `json:"undated_sessions"`
+	// PathWarnings is the summary's overlapping-write warning, when one exists.
+	PathWarnings []summary.PathWarning `json:"path_warnings,omitempty"`
 }
 
 // ActivityDay is one UTC calendar day of session counts and computed cost.
@@ -187,6 +189,7 @@ func BuildSnapshot(report summary.Report, meta SnapshotMeta) Snapshot {
 		PriceTable:        meta.PriceTable,
 		ActivityByDay:     activity,
 		UndatedSessions:   undated,
+		PathWarnings:      report.PathWarnings,
 	}
 	for _, session := range report.Sessions {
 		if session.ComputedCost == nil {

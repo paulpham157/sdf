@@ -1,7 +1,14 @@
 # File permissions
 
 sdf's SQLite files hold session ids, token and cost data, tool names and,
-with `sdf serve --store-content`, prompt, response and tool text. They are
+with `sdf serve --store-content`, prompt, response and tool text. With
+`sdf serve --read-sessions` they also hold the agent, repo, branch, path,
+and time of a local tool write (see
+[receiver.md](receiver.md#local-session-writes)). That flag does not store
+prompt text, response text, tool stdout, or diffs, and it does not turn on
+`--store-content`. A row whose agent, session id, repo, branch, or path
+matches a token or key shape is not stored. `sdf redact` deletes those
+rows. The files are
 kept readable by their owner only. This covers the telemetry store
 (`sdf-telemetry.sqlite`, or `--db`) and the ledger (see
 [ledger.md](ledger.md)).

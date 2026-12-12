@@ -29,6 +29,7 @@ type serveOpts struct {
 	OTLPToken     string `json:"otlp_token,omitempty"`
 	OTLPTokenFile string `json:"otlp_token_file,omitempty"`
 	StoreContent  string `json:"store_content,omitempty"`
+	ReadSessions  bool   `json:"read_sessions,omitempty"`
 
 	MaxConns          string `json:"max_conns,omitempty"`
 	MaxConnsPerIP     string `json:"max_conns_per_ip,omitempty"`
@@ -40,13 +41,14 @@ type serveOpts struct {
 	IdleTimeout       string `json:"idle_timeout,omitempty"`
 
 	// Parsing bookkeeping (not persisted).
-	dbSet        bool       `json:"-"`
-	dbFromFlag   bool       `json:"-"`
-	tokenSet     bool       `json:"-"`
-	tokenFileSet bool       `json:"-"`
-	contentSet   bool       `json:"-"`
-	writeConfig  bool       `json:"-"`
-	limits       limitFlags `json:"-"`
+	dbSet           bool       `json:"-"`
+	dbFromFlag      bool       `json:"-"`
+	tokenSet        bool       `json:"-"`
+	tokenFileSet    bool       `json:"-"`
+	contentSet      bool       `json:"-"`
+	readSessionsSet bool       `json:"-"`
+	writeConfig     bool       `json:"-"`
+	limits          limitFlags `json:"-"`
 }
 
 func defaultServeOpts(home string) (serveOpts, error) {
@@ -112,6 +114,14 @@ func loadServeConfig(path string, base serveOpts) (serveOpts, error) {
 		out.StoreContent = file.StoreContent
 		out.contentSet = true
 	}
+	on, present, err := decodeBoolField(body, "read_sessions")
+	if err != nil {
+		return serveOpts{}, fmt.Errorf("parse %s: %w", path, err)
+	}
+	if present {
+		out.ReadSessions = on
+		out.readSessionsSet = true
+	}
 	out.MaxConns = file.MaxConns
 	out.MaxConnsPerIP = file.MaxConnsPerIP
 	out.MaxConnsPerToken = file.MaxConnsPerToken
@@ -125,19 +135,30 @@ func loadServeConfig(path string, base serveOpts) (serveOpts, error) {
 }
 
 func decodeUIField(body []byte) (bool, error) {
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(body, &raw); err != nil {
+	on, present, err := decodeBoolField(body, "ui")
+	if err != nil {
 		return false, err
 	}
-	v, ok := raw["ui"]
-	if !ok {
+	if !present {
 		return false, fmt.Errorf("ui absent")
+	}
+	return on, nil
+}
+
+func decodeBoolField(body []byte, key string) (value, present bool, err error) {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return false, false, err
+	}
+	v, ok := raw[key]
+	if !ok {
+		return false, false, nil
 	}
 	var b bool
 	if err := json.Unmarshal(v, &b); err != nil {
-		return false, err
+		return false, true, fmt.Errorf("%s: %w", key, err)
 	}
-	return b, nil
+	return b, true, nil
 }
 
 func (o *serveOpts) applyLimitStrings() {
@@ -174,6 +195,7 @@ func (o serveOpts) persistable() serveOpts {
 	out.tokenSet = false
 	out.tokenFileSet = false
 	out.contentSet = false
+	out.readSessionsSet = false
 	out.writeConfig = false
 	out.limits = limitFlags{}
 	// Never persist a raw bearer token; keep a file path reference only.
@@ -387,6 +409,15 @@ func parseServeArgs(args []string, cmd string, stdout, stderr io.Writer, loadCon
 				fmt.Fprintf(stderr, "sdf %s: --store-content= needs all or a list of agents\n", cmd)
 				return serveOpts{}, 2
 			}
+		case arg == "--read-sessions":
+			opts.ReadSessions, opts.readSessionsSet = true, true
+		case strings.HasPrefix(arg, "--read-sessions="):
+			on, err := parseReadSessions(strings.TrimPrefix(arg, "--read-sessions="))
+			if err != nil {
+				fmt.Fprintf(stderr, "sdf %s: %s\n", cmd, err.Error())
+				return serveOpts{}, 2
+			}
+			opts.ReadSessions, opts.readSessionsSet = on, true
 		default:
 			unrecognizedArgs(stderr, arg)
 			return serveOpts{}, 2
@@ -397,10 +428,11 @@ func parseServeArgs(args []string, cmd string, stdout, stderr io.Writer, loadCon
 }
 
 func writeServeHelp(stdout io.Writer) {
-	fmt.Fprintln(stdout, "usage: sdf serve [--host HOST] [--port PORT] [--grpc-port PORT] [--db PATH] [--otlp-token TOKEN | --otlp-token-file PATH] [--no-ui] [--ui-addr HOST:PORT] [--prices bundled|PATH] [--repo PATH] [--github] [--budget PATH] [--store-content[=AGENTS]]")
+	fmt.Fprintln(stdout, "usage: sdf serve [--host HOST] [--port PORT] [--grpc-port PORT] [--db PATH] [--otlp-token TOKEN | --otlp-token-file PATH] [--no-ui] [--ui-addr HOST:PORT] [--prices bundled|PATH] [--repo PATH] [--github] [--budget PATH] [--store-content[=AGENTS]] [--read-sessions]")
 	fmt.Fprintln(stdout, "       sdf serve [--max-conns N] [--max-conns-per-ip N] [--max-conns-per-token N] [--max-body-bytes N] [--max-inflight-bytes N] [--read-header-timeout DUR] [--read-timeout DUR] [--idle-timeout DUR]")
 	fmt.Fprintln(stdout, "UI default: "+ui.DefaultAddr+" (localhost only; --host does not change it)")
 	fmt.Fprintln(stdout, "Prompt, response, tool, and error text is dropped before storing, for every agent. --store-content (or SDF_STORE_CONTENT=1) keeps it; --store-content=qwen,claude-code (or SDF_STORE_CONTENT=qwen,claude-code) keeps it for those agents only.")
+	fmt.Fprintln(stdout, "--read-sessions (or SDF_READ_SESSIONS=1) records the agent, repo, branch, path, and time of a local tool write. It does not store prompt text, and it does not turn on --store-content. Default off.")
 	fmt.Fprintln(stdout, "Optional OTLP token: --otlp-token TOKEN, --otlp-token-file PATH, SDF_OTLP_TOKEN, or SDF_OTLP_TOKEN_FILE. Unset leaves the receiver open.")
 	fmt.Fprintln(stdout, limitsHelp())
 	fmt.Fprintln(stdout, "")
@@ -417,7 +449,7 @@ func writeStartHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "Fails if a live daemon is already recorded in ~/.sdf/sdf.pid.")
 	fmt.Fprintln(stdout, "Windows: not supported.")
 	fmt.Fprintln(stdout, "")
-	fmt.Fprintln(stdout, "Serve flags match sdf serve (host, ports, db, token, UI, limits, prices, repo, github, budget, store-content).")
+	fmt.Fprintln(stdout, "Serve flags match sdf serve (host, ports, db, token, UI, limits, prices, repo, github, budget, store-content, read-sessions).")
 }
 
 // daemonChild is the argv and environment of the re-exec'd __daemon.
@@ -492,6 +524,13 @@ func (o serveOpts) argv() []string {
 			args = append(args, "--store-content")
 		} else {
 			args = append(args, "--store-content="+o.StoreContent)
+		}
+	}
+	if o.readSessionsSet {
+		if o.ReadSessions {
+			args = append(args, "--read-sessions")
+		} else {
+			args = append(args, "--read-sessions=0")
 		}
 	}
 	if o.limits.maxConnsSet {

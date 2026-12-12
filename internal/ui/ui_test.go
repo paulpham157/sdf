@@ -90,6 +90,36 @@ func TestHookAndTrailerCountAsLinked(t *testing.T) {
 	}
 }
 
+func TestOverviewShowsOnePathWarning(t *testing.T) {
+	db := openDB(t)
+	when := time.Date(2026, 12, 12, 14, 59, 0, 0, time.UTC)
+	later := when.Add(2 * time.Minute)
+	for _, row := range []store.PathWrite{
+		{Agent: "claude-code", SessionID: "session-claude-a", Repo: "/tmp/proj", Path: "receiver.go", Written: &when},
+		{Agent: "grok", SessionID: "session-grok-a", Repo: "/tmp/proj", Branch: "other", Path: "receiver.go", Written: &later},
+		{Agent: "claude-code", SessionID: "session-claude-a", Repo: "/tmp/proj", Branch: "main", Path: "other.go", Written: &when},
+	} {
+		if err := db.PutPathWrite(row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := startUI(t, db)
+	body := apiSnapshot(t, srv)
+	if strings.Count(body, "receiver.go") < 1 || !strings.Contains(body, "session-claude-a") || !strings.Contains(body, "session-grok-a") {
+		t.Fatalf("snapshot missing the warning: %s", body)
+	}
+	if strings.Contains(body, "other.go") || strings.Contains(body, "secret prompt") {
+		t.Fatalf("snapshot names a quiet path or prompt text: %s", body)
+	}
+	page := renderPage(t, srv, "#/", "")
+	if strings.Count(page.Text, "warning:") != 1 || !strings.Contains(page.Text, "receiver.go") || !strings.Contains(page.Text, "/tmp/proj") {
+		t.Fatalf("overview:\n%s", page.Text)
+	}
+	if strings.Contains(page.Text, "other.go") {
+		t.Fatalf("overview names other.go:\n%s", page.Text)
+	}
+}
+
 func TestEmptyDatabaseMatchesSummaryAndPointsAtInit(t *testing.T) {
 	db := openDB(t)
 	srv := startUI(t, db)
@@ -1379,6 +1409,16 @@ func summaryJSON(t *testing.T, db *store.Store) string {
 	}
 	report := summary.SummarizeWith(records, false, pricing.Bundled())
 	outcome.Attach(&report, outcome.Options{})
+	warns, err := db.PathWriteWarnings(time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warns) > 0 {
+		report.PathWarnings = make([]summary.PathWarning, len(warns))
+		for i, row := range warns {
+			report.PathWarnings[i] = summary.PathWarning{Repo: row.Repo, Path: row.Path, SessionIDs: append([]string(nil), row.SessionIDs...)}
+		}
+	}
 	var buf bytes.Buffer
 	if err := summary.WriteJSON(&buf, report); err != nil {
 		t.Fatal(err)
