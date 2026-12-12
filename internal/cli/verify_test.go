@@ -812,6 +812,92 @@ func TestVerifyPlusPlusLines(t *testing.T) {
 	}
 }
 
+// otherGOOS is a GOOS this process does not build, so a file constrained
+// to it is outside the package build on every CI platform.
+func otherGOOS() string {
+	if runtime.GOOS == "windows" {
+		return "linux"
+	}
+	return "windows"
+}
+
+// TestVerifyBuildConstraintExcluded scores a production Go file the current
+// platform does not compile as unscored. A file the platform does compile
+// stays red when a test catches the change.
+func TestVerifyBuildConstraintExcluded(t *testing.T) {
+	other := otherGOOS()
+	t.Run("build line", func(t *testing.T) {
+		repo, db := trustModule(t, 0)
+		name := "p/extra.go"
+		body := "//go:build " + other + "\n\npackage p\n\nfunc extra() int { return 1 }\n"
+		path := filepath.Join(repo, "p", "extra.go")
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, repo, "add", "-A")
+		gitIn(t, repo, "commit", "-q", "-m", "extra")
+		if err := os.WriteFile(path, []byte(body+"func extra2() int { return 2 }\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := fileHash(t, path)
+		t.Chdir(repo)
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 0 || got.stdout != "decision: active\ntrust: "+name+": unscored\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+		}
+		if fileHash(t, path) != before {
+			t.Fatal("extra.go was rewritten")
+		}
+	})
+	t.Run("filename suffix", func(t *testing.T) {
+		repo, db := trustModule(t, 0)
+		name := "p/extra_" + other + ".go"
+		body := "package p\n\nfunc extra() int { return 1 }\n"
+		path := filepath.Join(repo, "p", "extra_"+other+".go")
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, repo, "add", "-A")
+		gitIn(t, repo, "commit", "-q", "-m", "extra")
+		if err := os.WriteFile(path, []byte(body+"func extra2() int { return 2 }\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := fileHash(t, path)
+		t.Chdir(repo)
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 0 || got.stdout != "decision: active\ntrust: "+name+": unscored\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+		}
+		if fileHash(t, path) != before {
+			t.Fatal("constrained file was rewritten")
+		}
+	})
+	t.Run("included constraint stays red", func(t *testing.T) {
+		repo, db := trustModule(t, 1)
+		name := "p/answer_" + runtime.GOOS + ".go"
+		body := "package p\n\nfunc Answer() int {\n\tn := 0\n\treturn n\n}\n"
+		path := filepath.Join(repo, "p", "answer_"+runtime.GOOS+".go")
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(repo, "p", "answer.go")); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, repo, "add", "-A")
+		gitIn(t, repo, "commit", "-q", "-m", "move answer")
+		insertLine(t, path, "\treturn n\n", "\tn = 1")
+		before := fileHash(t, path)
+		t.Chdir(repo)
+		got := run(t, "verify", "--decision", "live", "--db", db)
+		if got.code != 0 || got.stdout != "decision: active\ntrust: "+name+": red\n" {
+			t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
+		}
+		if fileHash(t, path) != before {
+			t.Fatal("answer file was rewritten")
+		}
+	})
+}
+
 func TestVerifyDeletionOnly(t *testing.T) {
 	repo, db := trustModule(t, 0)
 	answer := filepath.Join(repo, "p", "answer.go")
