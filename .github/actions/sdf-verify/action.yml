@@ -59,11 +59,12 @@ inputs:
     default: base
   ledger:
     description: >-
-      When true, create a job-local ledger, run sdf verify --ledger, print
-      sdf audit head to the workflow log and the job summary, and run
-      sdf audit verify --expect-prefix on that head. A non-zero
-      sdf verify --ledger exit is not status PASS. false (the default)
-      keeps the deprecated verdict. Reads no secret.
+      true or false, any letter case. Omitted is false. Any other value
+      is an error. true creates a job-local ledger, runs sdf verify --ledger,
+      prints sdf audit head to the workflow log and the job summary, and
+      runs sdf audit verify --expect-prefix on that head. The runner must
+      have go on PATH. A non-zero sdf verify --ledger exit is not status
+      PASS. false keeps the deprecated verdict. Reads no secret.
     required: false
     default: "false"
 

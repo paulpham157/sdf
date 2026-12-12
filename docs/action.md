@@ -14,9 +14,9 @@ Source: [07-github-action-verify.excalidraw](diagrams/07-github-action-verify.ex
 
 **Instead.** Run `sdf verify --decision ID` locally. See [verify.md](verify.md).
 
-Unless `ledger` is `true`, the script does not call `sdf verify`. The other inputs remain so an existing workflow still parses. `go-mod-cache` is unused.
+Unless `ledger` is `true` in any letter case, the script does not call `sdf verify`. The other inputs remain so an existing workflow still parses. `go-mod-cache` is unused.
 
-A workflow that still references the action parses, and its job fails immediately with the sentence above when `ledger` is not `true`. The old label was `sdf-task:`.
+A workflow that still references the action parses. With `ledger` omitted or `false`, the job fails immediately with the sentence above. The old label was `sdf-task:`.
 
 ```yaml
 jobs:
@@ -32,9 +32,9 @@ To migrate off it, delete that job from the workflow and run `sdf verify --decis
 
 ## Input `ledger`
 
-`ledger` defaults to `false`. `false`, an empty value, and omitting the input all take the deprecated path above. The verdict text on that path does not change.
+`ledger` accepts `true` and `false` in any letter case. Omitting it, leaving it empty, or setting `false` takes the deprecated path above. The verdict text on that path does not change. Any other value, such as `1` or `yes`, ends ERROR with `ledger must be true or false` and does not build `sdf`.
 
-`ledger: true` does not restore the task exam and does not check out the pull request. It does not run `runner-setup.sh`. It reads no secret. The step builds `sdf` from the action's own source every time. `SDF_BIN` is ignored, including a value an earlier step wrote to `$GITHUB_ENV`.
+`ledger: true` does not restore the task exam and does not check out the pull request. It does not run `runner-setup.sh`. It reads no secret. The step builds `sdf` from the action's own source every time (`go build` and `go run`), so `go` must be on the runner `PATH`. A GitHub-hosted runner does not have `go` until a step installs it. `SDF_BIN` is ignored, including a value an earlier step wrote to `$GITHUB_ENV`.
 
 What the step does, in order:
 

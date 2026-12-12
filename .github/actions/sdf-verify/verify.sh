@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Deprecated unless SDF_ACTION_LEDGER=true.
+# Deprecated unless ledger is true (any letter case).
 #
-# Default (unset or any value other than the exact string true): exit ERROR
-# before any checkout, build, or runner change. sdf verify no longer runs
-# the task exam; this path does not call it (see docs/action.md). The exit
-# code is 3 (ERROR). That path's stdout, GITHUB_OUTPUT, and job summary are
-# fixed bytes.
+# Unset, empty, and false (any letter case): exit ERROR before any checkout,
+# build, or runner change. sdf verify no longer runs the task exam; this
+# path does not call it (see docs/action.md). The exit code is 3 (ERROR).
+# That path's stdout, GITHUB_OUTPUT, and job summary are fixed bytes.
+# Any other value is also ERROR, with a different sentence.
 #
 # ledger true: create a job-local ledger, append one evidence entry, run
 # `sdf verify --ledger`, print `sdf audit head` to the log and the job
@@ -33,11 +33,22 @@ finish() { # status, message
   case "$1" in PASS) exit 0 ;; FAIL) exit 1 ;; *) exit 3 ;; esac
 }
 
-# Only the exact string true opts in. false, empty, and unset stay on the
-# deprecated path, byte for byte.
-if [ "${SDF_ACTION_LEDGER:-}" != "true" ]; then
+# Unset, empty, and false (any letter case) stay on the deprecated path,
+# byte for byte. true (any letter case) continues. Anything else is an error.
+if [ -z "${SDF_ACTION_LEDGER+x}" ] || [ -z "$SDF_ACTION_LEDGER" ]; then
   finish ERROR "sdf verify no longer runs the task exam; this action is deprecated (see docs/action.md)"
 fi
+ledger_norm=$(printf '%s' "$SDF_ACTION_LEDGER" | tr '[:upper:]' '[:lower:]')
+case "$ledger_norm" in
+  false)
+    finish ERROR "sdf verify no longer runs the task exam; this action is deprecated (see docs/action.md)"
+    ;;
+  true)
+    ;;
+  *)
+    finish ERROR "ledger must be true or false"
+    ;;
+esac
 
 : "${RUNNER_TEMP:?RUNNER_TEMP is required}"
 : "${GITHUB_ACTION_PATH:?GITHUB_ACTION_PATH is required}"
@@ -67,7 +78,7 @@ fi
 
 # Append before verify so the chain has a head even though this release's
 # sdf verify does not write a ledger.
-if ! (cd "$src" && CGO_ENABLED=0 GOFLAGS=-mod=readonly go run "$GITHUB_ACTION_PATH/jobledger.go"); then
+if ! (cd "$src" && CGO_ENABLED=0 GOFLAGS=-mod=readonly go run ./cmd/sdf-jobledger); then
   finish ERROR "could not append the job ledger entry"
 fi
 

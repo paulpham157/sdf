@@ -1,12 +1,17 @@
-# Deprecated. The sdf-verify action always ends ERROR before it checks out
-# a repository or changes the runner. It does not stop Docker. sdf verify
-# no longer runs the task exam. Copying this file to
+# This example does not set ledger, so the action ends ERROR before it
+# checks out the pull request or changes the runner. It does not stop
+# Docker. sdf verify no longer runs the task exam. Copying this file to
 # .github/workflows/sdf-verify.yml does not restore that exam. The
 # repository workflow is removed. See docs/action.md. Locally, run
 # `sdf verify --decision ID` (docs/verify.md).
 #
-# The old label was sdf-task:. The action is deprecated and the verify
-# step is ERROR.
+# ledger: true (any letter case; false is the default) builds sdf from the
+# action source, so the runner must have go on PATH, then pins a ledger
+# head. On this release sdf verify --ledger exits 2, so that job still
+# ends ERROR and the summary holds the head. See docs/action.md.
+#
+# The old label was sdf-task:. Without ledger: true the verify step is
+# the deprecation ERROR.
 name: sdf verify
 
 on:

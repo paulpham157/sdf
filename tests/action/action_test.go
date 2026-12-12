@@ -149,27 +149,43 @@ const (
 
 func scriptEnv(outFile, summary string, extra ...string) []string {
 	drop := map[string]bool{
-		"SDF_ACTION_LEDGER":   true,
-		"SDF_BIN":             true,
-		"SDF_LEDGER":          true,
-		"GITHUB_OUTPUT":       true,
-		"GITHUB_STEP_SUMMARY": true,
-		"RUNNER_TEMP":         true,
-		"GITHUB_ACTION_PATH":  true,
-		"GITHUB_REPOSITORY":   true,
-		"GITHUB_SHA":          true,
-		"GITHUB_RUN_ID":       true,
+		"SDF_ACTION_LEDGER":    true,
+		"SDF_BIN":              true,
+		"SDF_LEDGER":           true,
+		"GITHUB_OUTPUT":        true,
+		"GITHUB_STEP_SUMMARY":  true,
+		"RUNNER_TEMP":          true,
+		"GITHUB_ACTION_PATH":   true,
+		"GITHUB_REPOSITORY":    true,
+		"GITHUB_SHA":           true,
+		"GITHUB_RUN_ID":        true,
+		"SDF_TEST_VERIFY_EXIT": true,
+		"REAL_SDF":             true,
+		"REAL_GO":              true,
 	}
-	env := make([]string, 0, len(os.Environ())+len(extra)+2)
+	override := map[string]string{
+		"GITHUB_OUTPUT":       outFile,
+		"GITHUB_STEP_SUMMARY": summary,
+	}
+	for _, e := range extra {
+		k, v, _ := strings.Cut(e, "=")
+		override[k] = v
+	}
+	env := make([]string, 0, len(os.Environ())+len(override))
 	for _, e := range os.Environ() {
 		k, _, _ := strings.Cut(e, "=")
 		if drop[k] {
 			continue
 		}
+		if _, ok := override[k]; ok {
+			continue
+		}
 		env = append(env, e)
 	}
-	env = append(env, "GITHUB_OUTPUT="+outFile, "GITHUB_STEP_SUMMARY="+summary)
-	return append(env, extra...)
+	for k, v := range override {
+		env = append(env, k+"="+v)
+	}
+	return env
 }
 
 func runVerify(t *testing.T, extra ...string) (stdout, output, summary string, code int) {
@@ -199,13 +215,123 @@ func runVerify(t *testing.T, extra ...string) (stdout, output, summary string, c
 // ledger false, and omitting the input, keep the deprecated verdict bytes.
 func TestLedgerFalseKeepsDeprecatedVerdict(t *testing.T) {
 	need(t, "bash")
-	for _, extra := range [][]string{nil, {"SDF_ACTION_LEDGER=false"}, {"SDF_ACTION_LEDGER="}, {"SDF_ACTION_LEDGER=true "}} {
+	for _, extra := range [][]string{nil, {"SDF_ACTION_LEDGER=false"}, {"SDF_ACTION_LEDGER=False"}, {"SDF_ACTION_LEDGER=FALSE"}, {"SDF_ACTION_LEDGER="}} {
 		stdout, output, summary, code := runVerify(t, extra...)
 		if code != 3 || stdout != deprecatedStdout || output != deprecatedOutput || summary != deprecatedSummary {
 			t.Fatalf("extra %v:\nexit %d\nstdout %q\noutput %q\nsummary %q", extra, code, stdout, output, summary)
 		}
 	}
 }
+
+func TestLedgerRejectsUnrecognizedValue(t *testing.T) {
+	need(t, "bash")
+	for _, v := range []string{"1", "yes", "YES", "true ", "no"} {
+		stdout, output, summary, code := runVerify(t, "SDF_ACTION_LEDGER="+v)
+		if code != 3 || !strings.Contains(output, "status=ERROR") || !strings.Contains(stdout, "ledger must be true or false") || strings.Contains(stdout, "no longer runs the task exam") {
+			t.Fatalf("value %q:\nexit %d\nstdout %q\noutput %q\nsummary %q", v, code, stdout, output, summary)
+		}
+	}
+}
+
+// Exit 0 from sdf verify --ledger is PASS. Exit 1 is FAIL. The built
+// binary is a test stand-in produced by a fake go on PATH. SDF_BIN stays
+// ignored.
+func TestLedgerVerifyExitMapsToPassAndFail(t *testing.T) {
+	need(t, "bash", "go")
+	realGo, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(actionDir(t), "..", "..", "..")
+	realSdf := filepath.Join(t.TempDir(), "sdf")
+	build := exec.Command(realGo, "build", "-o", realSdf, "./cmd/sdf")
+	build.Dir = root
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build sdf: %v\n%s", err, out)
+	}
+	canary := filepath.Join(t.TempDir(), "not-sdf")
+	if err := os.WriteFile(canary, []byte("#!/bin/sh\necho PWNED\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	action := actionDir(t)
+	for _, tc := range []struct {
+		exit   string
+		status string
+		code   int
+		ledger string
+	}{
+		{"0", "status=PASS", 0, "TRUE"},
+		{"1", "status=FAIL", 1, "True"},
+	} {
+		t.Run("exit-"+tc.exit, func(t *testing.T) {
+			fake := filepath.Join(t.TempDir(), "go")
+			if err := os.WriteFile(fake, []byte(fakeGo), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			runner := t.TempDir()
+			stdout, output, summary, code := runVerify(t,
+				"SDF_ACTION_LEDGER="+tc.ledger,
+				"GITHUB_ACTION_PATH="+action,
+				"RUNNER_TEMP="+runner,
+				"GITHUB_REPOSITORY=paulpham157/sdf",
+				"GITHUB_SHA=0123456789abcdef0123456789abcdef01234567",
+				"GITHUB_RUN_ID=410",
+				"SDF_BIN="+canary,
+				"SDF_TEST_VERIFY_EXIT="+tc.exit,
+				"REAL_SDF="+realSdf,
+				"REAL_GO="+realGo,
+				"PATH="+filepath.Dir(fake)+string(os.PathListSeparator)+os.Getenv("PATH"),
+			)
+			if strings.Contains(stdout, "PWNED") {
+				t.Fatal("SDF_BIN was executed")
+			}
+			if code != tc.code || !strings.Contains(output, tc.status) || strings.Contains(output, "status=ERROR") {
+				t.Fatalf("exit %d output %q\nlog %s\nsummary %s", code, output, stdout, summary)
+			}
+			if pin := headLine.FindString(stdout); pin == "" || headLine.FindString(summary) != pin {
+				t.Fatalf("pin log %q summary %q\nlog %s", pin, headLine.FindString(summary), stdout)
+			}
+			if !strings.Contains(stdout, "sdf verify --ledger exited "+tc.exit) || !strings.Contains(stdout, "prefix matches") {
+				t.Fatalf("log %s", stdout)
+			}
+			if tc.exit == "0" && strings.Contains(stdout, "::warning") {
+				t.Fatalf("PASS logged a warning\n%s", stdout)
+			}
+			if tc.exit == "1" && !strings.Contains(stdout, "::warning title=sdf verify::sdf verify --ledger exited 1; status is not PASS") {
+				t.Fatalf("log %s", stdout)
+			}
+		})
+	}
+}
+
+const fakeGo = `#!/bin/sh
+set -eu
+if [ "${1:-}" = "build" ]; then
+  out=""
+  prev=""
+  for arg in "$@"; do
+    if [ "$prev" = "-o" ]; then
+      out=$arg
+    fi
+    prev=$arg
+  done
+  if [ -z "$out" ]; then
+    echo "fake go: build without -o" >&2
+    exit 1
+  fi
+  cat > "$out" << 'END'
+#!/bin/sh
+if [ "${1:-}" = "verify" ]; then
+  exit "${SDF_TEST_VERIFY_EXIT:?}"
+fi
+exec "$REAL_SDF" "$@"
+END
+  chmod +x "$out"
+  exit 0
+fi
+exec "$REAL_GO" "$@"
+`
 
 var headLine = regexp.MustCompile(`seq [0-9]+ entry_hash sha256:[0-9a-f]{64}`)
 
