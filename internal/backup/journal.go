@@ -110,6 +110,9 @@ type manifest struct {
 	Dirs        []string     `json:"dirs,omitempty"`
 	RemovedDirs []removedDir `json:"removed_dirs,omitempty"`
 	Files       []fileEntry  `json:"files"`
+	// Uses lists files this command kept using and did not change. A later
+	// rollback does not delete them while this set is still in effect.
+	Uses []string `json:"uses,omitempty"`
 }
 
 type removedDir struct {
@@ -225,6 +228,10 @@ func (m manifest) withPaths(convert func(string) string) manifest {
 	m.Files = slices.Clone(m.Files)
 	for i := range m.Files {
 		m.Files[i].Path, m.Files[i].Target = convert(m.Files[i].Path), convert(m.Files[i].Target)
+	}
+	m.Uses = slices.Clone(m.Uses)
+	for i := range m.Uses {
+		m.Uses[i] = convert(m.Uses[i])
 	}
 	return m
 }
@@ -342,6 +349,9 @@ func (j Journal) Prune(ids []SetID) error {
 			return fmt.Errorf("no backup set %s in %s", id, j.dir)
 		}
 	}
+	if err := j.refuseInUse(ids); err != nil {
+		return err
+	}
 	j.sweepPruned()
 	for _, id := range ids {
 		if err := j.prune(id); err != nil {
@@ -359,12 +369,18 @@ func (j Journal) PruneBefore(t time.Time) ([]SetID, error) {
 		return nil, err
 	}
 	slices.SortFunc(ids, compareIDs)
+	var doomed []SetID
+	for _, id := range ids {
+		if id.time().Before(t) {
+			doomed = append(doomed, id)
+		}
+	}
+	if err := j.refuseInUse(doomed); err != nil {
+		return nil, err
+	}
 	j.sweepPruned()
 	var pruned []SetID
-	for _, id := range ids {
-		if !id.time().Before(t) {
-			continue
-		}
+	for _, id := range doomed {
 		if err := j.prune(id); err != nil {
 			return pruned, err
 		}

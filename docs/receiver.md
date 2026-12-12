@@ -735,8 +735,11 @@ sdf rollback --prune --before 30d
 `sdf rollback` with no flags prints each set's id, time, state, the size of
 its copies, and its command, then one line per file with what the command
 did to it. It never prints file contents. The state is `complete`, `open`,
-or `rolled-back`. A set is `open` when its command stopped before it
-finished, and you can still roll it back. `--json` prints the same list:
+or `rolled-back`. A set is `open` while its command has not finished.
+While that command is still running, `sdf rollback --last`,
+`sdf rollback <id>`, and `sdf rollback --prune` refuse the set and name
+the command. When the command has stopped, the open set can still be
+rolled back or pruned. `--json` prints the same list:
 
 ```json
 {"sets": [{
@@ -803,8 +806,9 @@ Limits:
 
 - Two sdf commands that run at the same time each get their own set, but
   nothing stops both from changing one file. Roll back the newer set first.
-- `--last` and `--prune` do not know whether the command of an `open` set
-  is still running. Wait for a running sdf command before you use them.
+- `--last`, a set id, and `--prune` refuse an `open` set while the command
+  that owns it is still running, and they name that command. The set of a
+  command that has stopped is rolled back or pruned as before.
 - When two commands write into a directory that the first one created, and
   you roll back the first one before the second, the empty directory stays.
 - A set stores absolute paths. It does not follow a file you move.
@@ -843,7 +847,9 @@ not rolled back, including one that changed only the `sdf-decisions` skill
 copy. For Pi, that is the newest `--write` in the current project, or with
 `--global` the newest global one. It rolls back the whole backup set of
 that command, the `sdf-decisions` skill copy and git hooks the same command
-installed included. A file that changed since the write refuses the
+installed included. A skill copy that another backup set still uses is left
+in place; rolling back the last such set removes it, and refuses like any
+other changed file when that copy changed since sdf wrote it. A file that changed since the write refuses the
 command, changes nothing, and prints the `sdf rollback <id> --force` line
 to use. The rollback is itself a backup set.
 
@@ -870,7 +876,11 @@ backup set is recorded when the write is refused, when the bytes would not
 change, or when `--write` is absent. A symlink is written through; a link to a file
 that does not exist yet creates it, but sdf creates missing directories for
 it only inside the agent's config directory or `$HOME` (a link to
-`/elsewhere/missing/config.toml` is refused). A symlink loop is refused
+`/elsewhere/missing/config.toml` is refused). A link whose text goes through
+a directory that does not exist and then `..` is refused: the kernel does
+not follow it, and sdf names the link and the missing directory and does
+not write. A file, or a link that does not lead to a directory, in place of
+that directory is refused the same way and named as such. A symlink loop is refused
 with a message saying so. Without `--write`, the JSON agents print only the
 keys sdf would set, not the rest of the file. A file that is not valid JSON is
 left untouched. An existing Codex `[otel]` table is left untouched.

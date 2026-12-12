@@ -40,6 +40,7 @@ func TestUnrecognizedArgumentsQuoteControlCharacters(t *testing.T) {
 		{"decision", "pre-push", typo},
 		{"verify", typo},
 		{"audit", typo},
+		{"report", typo},
 		{"audit", "verify", typo},
 		{"audit", "head", typo},
 		{"redact", typo},

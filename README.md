@@ -115,6 +115,7 @@ defaults, content storage, and the optional token are in
 | [docs/check.md](docs/check.md) | `sdf check` and its cases |
 | [docs/verify.md](docs/verify.md) | `sdf verify` |
 | [docs/ledger.md](docs/ledger.md) | The optional hash-chained ledger and `sdf audit` |
+| [docs/report.md](docs/report.md) | `sdf report`: a task, its criteria, its evidence, and verdict hashes from the ledger |
 | [docs/security.md](docs/security.md) | Permissions on the SQLite store and ledger files |
 | [docs/design/decision-category.md](docs/design/decision-category.md) | The `category` and `decided_by` fields of a decision |
 | [docs/adr/README.md](docs/adr/README.md) | Architecture decision records |

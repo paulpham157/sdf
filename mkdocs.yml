@@ -136,6 +136,7 @@ nav:
     - Verify: verify.md
     - GitHub Action: action.md
     - Ledger: ledger.md
+    - Report: report.md
   - Reference:
     - Decision categories: design/decision-category.md
     - Storage concurrency: design/storage-concurrency.md

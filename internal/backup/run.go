@@ -40,11 +40,14 @@ type Change struct {
 
 // Run records the changes of one sdf command in one backup set. The set is
 // opened by the first change, so a run that changes nothing leaves nothing
-// in the journal. A Run is used from one goroutine.
+// in the journal. While the set is open this process holds an advisory lock
+// in the set directory; the kernel releases it if the process dies. A Run
+// is used from one goroutine.
 type Run struct {
 	journal Journal
 	m       manifest
 	dir     string
+	hold    *holdFile
 	seq     int
 	ops     int
 	copies  int
@@ -502,6 +505,10 @@ func (r *Run) open() error {
 		return err
 	}
 	r.dir = dir
+	if err := r.takeHold(); err != nil {
+		r.discard()
+		return err
+	}
 	r.m.ID, r.m.Time, r.m.Version = string(id), at.Format(time.RFC3339), version.Get().Version
 	if err := mkdirPrivate(filepath.Join(dir, filesDir)); err != nil {
 		r.discard()
@@ -529,13 +536,37 @@ func (r *Run) discardIfEmpty() {
 }
 
 func (r *Run) discard() {
-	_ = os.RemoveAll(r.dir)
+	r.releaseHold()
+	if r.dir != "" {
+		_ = os.RemoveAll(r.dir)
+	}
 	r.reset()
 }
 
 func (r *Run) reset() {
+	r.releaseHold()
 	r.dir, r.copies = "", 0
 	r.m = manifest{Command: r.m.Command, Label: r.m.Label, RollbackOf: r.m.RollbackOf}
+}
+
+// Use records paths this command depends on and did not change, such as a
+// skill copy an earlier command created and this one kept. Close drops the
+// record when the command changed no file. Rollback of a set that created
+// those paths leaves them while a set that is not rolled back still uses
+// them, and removes them with the last such set.
+func (r *Run) Use(targets ...string) error {
+	added := false
+	for _, target := range targets {
+		if target == "" || slices.Contains(r.m.Uses, target) {
+			continue
+		}
+		r.m.Uses = append(r.m.Uses, target)
+		added = true
+	}
+	if !added || r.dir == "" {
+		return nil
+	}
+	return r.persist()
 }
 
 func (r *Run) copyPath(rel string) string {

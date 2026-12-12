@@ -1,0 +1,341 @@
+{
+  "task": {
+    "base_sha": {
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "seq": 1
+    },
+    "base_tree": {
+      "value": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "seq": 1
+    },
+    "criteria": [
+      {
+        "argv": [
+          {
+            "value": "go",
+            "seq": 1
+          },
+          {
+            "value": "test",
+            "seq": 1
+          },
+          {
+            "value": "./internal/report",
+            "seq": 1
+          }
+        ],
+        "designated": [
+          {
+            "value": "x_test.go",
+            "seq": 1
+          }
+        ],
+        "expect_exit": {
+          "value": 0,
+          "seq": 1
+        },
+        "name": {
+          "value": "integration",
+          "seq": 1
+        },
+        "timeout_s": {
+          "value": 600,
+          "seq": 1
+        }
+      },
+      {
+        "argv": [
+          {
+            "value": "go",
+            "seq": 1
+          },
+          {
+            "value": "test",
+            "seq": 1
+          },
+          {
+            "value": "./...",
+            "seq": 1
+          }
+        ],
+        "designated": [
+          {
+            "value": "x_test.go",
+            "seq": 1
+          }
+        ],
+        "expect_exit": {
+          "value": 0,
+          "seq": 1
+        },
+        "name": {
+          "value": "unit",
+          "seq": 1
+        },
+        "timeout_s": {
+          "value": 600,
+          "seq": 1
+        }
+      }
+    ],
+    "designated_files": [
+      {
+        "git_blob": {
+          "value": "cccccccccccccccccccccccccccccccccccccccc",
+          "seq": 1
+        },
+        "mode": {
+          "value": "100644",
+          "seq": 1
+        },
+        "path": {
+          "value": "x_test.go",
+          "seq": 1
+        },
+        "sha256": {
+          "value": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "seq": 1
+        }
+      }
+    ],
+    "id": {
+      "value": "fixture-b",
+      "seq": 1
+    },
+    "ledger": {
+      "hash": {
+        "value": "sha256:c7b8e1c00888279118d187fedd60bbd3a1788fcb88c03281709bdf92285c0504",
+        "seq": 1
+      },
+      "id": {
+        "value": "fixture-b",
+        "seq": 1
+      },
+      "kind": {
+        "value": "sdf.task/v1",
+        "seq": 1
+      },
+      "seq": {
+        "value": 1,
+        "seq": 1
+      }
+    },
+    "objective": {
+      "value": "Declared before any attempt",
+      "seq": 1
+    },
+    "schema": {
+      "value": "sdf.task/v1",
+      "seq": 1
+    },
+    "secret_scan": {
+      "value": true,
+      "seq": 1
+    },
+    "title": {
+      "value": "Reject a weakened check",
+      "seq": 1
+    }
+  },
+  "attempts": [
+    {
+      "evidence": [
+        {
+          "exit_code": {
+            "value": 1,
+            "seq": 2
+          },
+          "id": {
+            "value": "attempt-b.01.criterion",
+            "seq": 2
+          },
+          "kind": {
+            "value": "criterion",
+            "seq": 2
+          },
+          "ledger": {
+            "hash": {
+              "value": "sha256:5ce64858c43a57fe49e41ecc95f7df9a34263ff00057348ef44cd2650dd927bd",
+              "seq": 2
+            },
+            "id": {
+              "value": "attempt-b.01.criterion",
+              "seq": 2
+            },
+            "kind": {
+              "value": "sdf.evidence/v1",
+              "seq": 2
+            },
+            "seq": {
+              "value": 2,
+              "seq": 2
+            }
+          },
+          "name": {
+            "value": "unit",
+            "seq": 2
+          },
+          "schema": {
+            "value": "sdf.evidence/v1",
+            "seq": 2
+          },
+          "status": {
+            "value": "fail",
+            "seq": 2
+          },
+          "task_hash": {
+            "value": "sha256:c7b8e1c00888279118d187fedd60bbd3a1788fcb88c03281709bdf92285c0504",
+            "seq": 2
+          },
+          "task_id": {
+            "value": "fixture-b",
+            "seq": 2
+          },
+          "verification_id": {
+            "value": "attempt-b",
+            "seq": 2
+          },
+          "verifier": {
+            "value": "sdf-verify",
+            "seq": 2
+          }
+        },
+        {
+          "id": {
+            "value": "attempt-b.02.secret_scan",
+            "seq": 3
+          },
+          "kind": {
+            "value": "secret_scan",
+            "seq": 3
+          },
+          "ledger": {
+            "hash": {
+              "value": "sha256:fec1fda297c469a1875ec18dbaf7e3c10d835599bcbb450024dce64ef90abd31",
+              "seq": 3
+            },
+            "id": {
+              "value": "attempt-b.02.secret_scan",
+              "seq": 3
+            },
+            "kind": {
+              "value": "sdf.evidence/v1",
+              "seq": 3
+            },
+            "seq": {
+              "value": 3,
+              "seq": 3
+            }
+          },
+          "name": {
+            "value": "",
+            "seq": 3
+          },
+          "schema": {
+            "value": "sdf.evidence/v1",
+            "seq": 3
+          },
+          "status": {
+            "value": "fail",
+            "seq": 3
+          },
+          "task_hash": {
+            "value": "sha256:c7b8e1c00888279118d187fedd60bbd3a1788fcb88c03281709bdf92285c0504",
+            "seq": 3
+          },
+          "task_id": {
+            "value": "fixture-b",
+            "seq": 3
+          },
+          "verification_id": {
+            "value": "attempt-b",
+            "seq": 3
+          },
+          "verifier": {
+            "value": "sdf-verify",
+            "seq": 3
+          }
+        }
+      ],
+      "verdict": {
+        "evidence": [
+          {
+            "hash": {
+              "value": "sha256:5ce64858c43a57fe49e41ecc95f7df9a34263ff00057348ef44cd2650dd927bd",
+              "seq": 4
+            },
+            "id": {
+              "value": "attempt-b.01.criterion",
+              "seq": 4
+            }
+          },
+          {
+            "hash": {
+              "value": "sha256:fec1fda297c469a1875ec18dbaf7e3c10d835599bcbb450024dce64ef90abd31",
+              "seq": 4
+            },
+            "id": {
+              "value": "attempt-b.02.secret_scan",
+              "seq": 4
+            }
+          }
+        ],
+        "id": {
+          "value": "attempt-b",
+          "seq": 4
+        },
+        "ledger": {
+          "hash": {
+            "value": "sha256:6fa13dd37531ab705729037baacebd758abe10c699c9d673539f1a8d402e0b7a",
+            "seq": 4
+          },
+          "id": {
+            "value": "attempt-b",
+            "seq": 4
+          },
+          "kind": {
+            "value": "sdf.verdict/v1",
+            "seq": 4
+          },
+          "seq": {
+            "value": 4,
+            "seq": 4
+          }
+        },
+        "reasons": [
+          {
+            "code": {
+              "value": "CHECK_FAILED",
+              "seq": 4
+            },
+            "detail": {
+              "value": "feature.txt has no done",
+              "seq": 4
+            },
+            "evidence_id": {
+              "value": "attempt-b.01.criterion",
+              "seq": 4
+            }
+          }
+        ],
+        "schema": {
+          "value": "sdf.verdict/v1",
+          "seq": 4
+        },
+        "status": {
+          "value": "FAIL",
+          "seq": 4
+        },
+        "task_hash": {
+          "value": "sha256:c7b8e1c00888279118d187fedd60bbd3a1788fcb88c03281709bdf92285c0504",
+          "seq": 4
+        },
+        "task_id": {
+          "value": "fixture-b",
+          "seq": 4
+        }
+      }
+    }
+  ],
+  "messages": []
+}
