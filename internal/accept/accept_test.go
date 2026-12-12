@@ -341,6 +341,49 @@ func TestPullURLMatchesHostOwnerName(t *testing.T) {
 	}
 }
 
+func TestCanonicalRepoForms(t *testing.T) {
+	const want = "github.com/acme/one"
+	forms := []string{
+		"github.com/Acme/One",
+		"https://www.github.com/Acme/One/pull/12",
+		"http://www.github.com/Acme/One.git",
+		"github.com/acme/one/pull/12",
+		"api.github.com/repos/acme/one/pulls/12",
+		"https://api.github.com/repos/Acme/One/pulls/12",
+		"https://github.com/Acme/One.git",
+		"git@github.com:Acme/One.git",
+	}
+	for _, form := range forms {
+		if got := canonicalRepo(form); got != want {
+			t.Fatalf("%s -> %q, want %q", form, got, want)
+		}
+	}
+	for _, form := range []string{"owner/name.git", "Owner/Name.GIT"} {
+		if got := canonicalRepo(form); got != "owner/name" {
+			t.Fatalf("%s -> %q, want owner/name", form, got)
+		}
+	}
+	if got := canonicalRepo("owner/name"); got != "owner/name" {
+		t.Fatalf("owner/name -> %q", got)
+	}
+	if canonicalRepo("github.com/acme/one") == canonicalRepo("owner/name") {
+		t.Fatal("a hostless owner/name matched github.com/owner/name")
+	}
+}
+
+func TestRepoSpellingsOfOnePullMatch(t *testing.T) {
+	got := Cost(Input{
+		Pulls:    []Pull{pullRepo("github.com/Acme/One", 12, "task-a", treeA, sha1, true)},
+		Verdicts: []Verdict{pass("task-a", treeA, sha2)},
+		Sessions: []Session{{
+			ID: "s", Repo: "https://api.github.com/repos/acme/one/pulls/12", Pull: 12, CostUSD: "4",
+		}},
+	})
+	if got.Status != "known" || got.Outcomes != 1 || got.USD != "4" || got.CostUSD != "4" {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestFailAlongsidePassIsNotAccepted(t *testing.T) {
 	got := Cost(Input{
 		Pulls: []Pull{pull(1, "task-a", treeA, sha1, true)},

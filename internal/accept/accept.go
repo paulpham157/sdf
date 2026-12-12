@@ -304,10 +304,13 @@ func acceptedPulls(pulls []Pull, verdicts []Verdict) (map[pullID]string, pullID)
 	return byPull, pullID{}
 }
 
-// canonicalRepo folds a repository identity so a pull URL and
-// host/owner/name for the same repository compare equal. An owner/name
-// with no host stays owner/name. Empty stays empty. Anything else,
-// including a local checkout path, is compared as given after trimming.
+// canonicalRepo folds a repository identity so spellings of one repository
+// compare equal. The result is lowercase. A www. host prefix is dropped.
+// api.github.com/repos/owner/name is github.com/owner/name. A /pull/N or
+// /pulls/N suffix is dropped, with or without a scheme. A trailing .git is
+// dropped on owner/name and on a URL. An owner/name with no host stays
+// owner/name. Empty stays empty. A local checkout path is compared as
+// given after trimming.
 func canonicalRepo(s string) string {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -316,7 +319,7 @@ func canonicalRepo(s string) string {
 	if strings.Contains(s, "://") {
 		parsed, err := url.Parse(s)
 		if err != nil || parsed.Host == "" {
-			return s
+			return strings.ToLower(s)
 		}
 		return hostRepo(parsed.Host, parsed.EscapedPath())
 	}
@@ -326,24 +329,50 @@ func canonicalRepo(s string) string {
 			return hostRepo(host, path)
 		}
 	}
-	if strings.Count(s, "/") == 1 && !strings.ContainsAny(s, " \t") {
-		return strings.ToLower(s)
+	if strings.HasPrefix(s, "/") || strings.ContainsAny(s, " \t") {
+		return s
+	}
+	if strings.Count(s, "/") == 1 {
+		return strings.TrimSuffix(strings.ToLower(s), ".git")
+	}
+	host, path, ok := strings.Cut(s, "/")
+	if ok && strings.Contains(host, ".") {
+		return hostRepo(host, path)
 	}
 	return s
 }
 
 func hostRepo(host, path string) string {
-	host = strings.ToLower(host)
-	path = strings.Trim(path, "/")
-	path = strings.TrimSuffix(path, ".git")
-	parts := strings.Split(path, "/")
-	if len(parts) >= 4 && (parts[2] == "pull" || parts[2] == "pulls") {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if rest, ok := strings.CutPrefix(host, "www."); ok && strings.Contains(rest, ".") {
+		host = rest
+	}
+	path = strings.ToLower(strings.Trim(path, "/"))
+	var parts []string
+	for _, part := range strings.Split(path, "/") {
+		if part != "" {
+			parts = append(parts, part)
+		}
+	}
+	if host == "api.github.com" {
+		host = "github.com"
+		if len(parts) > 0 && parts[0] == "repos" {
+			parts = parts[1:]
+		}
+	}
+	if len(parts) >= 3 && (parts[2] == "pull" || parts[2] == "pulls") {
 		parts = parts[:2]
 	}
-	if len(parts) >= 2 && parts[0] != "" && parts[1] != "" {
-		return host + "/" + strings.ToLower(parts[0]) + "/" + strings.ToLower(parts[1])
+	if len(parts) >= 2 {
+		parts[1] = strings.TrimSuffix(parts[1], ".git")
+		if parts[0] != "" && parts[1] != "" {
+			return host + "/" + parts[0] + "/" + parts[1]
+		}
 	}
-	return host + "/" + strings.ToLower(path)
+	if len(parts) == 1 {
+		parts[0] = strings.TrimSuffix(parts[0], ".git")
+	}
+	return host + "/" + strings.Join(parts, "/")
 }
 
 func outcomeKey(task, tree string) string {

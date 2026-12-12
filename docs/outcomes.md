@@ -125,10 +125,14 @@ the trees differ, the pull request is not counted, including when the merge
 SHA equals `submitted_sha`.
 
 A pull request's identity is its repository plus its number. The repository
-is `host/owner/name` when the value is a GitHub URL (the `/pull/N` suffix
-is dropped), and `owner/name` when that is what was supplied. An empty
-repository is the single unnamed repository and matches only another empty
-one. Pull request 12 in `acme/one` is not pull request 12 in `acme/two`.
+is folded to lowercase `host/owner/name`. A `www.` host prefix is dropped.
+`api.github.com/repos/owner/name` is the same repository as
+`github.com/owner/name`. A `/pull/N` or `/pulls/N` suffix is dropped, with
+or without a scheme, and a trailing `.git` is dropped on `owner/name` and
+on a URL. `owner/name` with no host stays `owner/name` and does not match
+`github.com/owner/name`. An empty repository is the single unnamed
+repository and matches only another empty one. Pull request 12 in
+`acme/one` is not pull request 12 in `acme/two`.
 
 Matching is fail-closed. A missing tree, a tree that is not a 40- or
 64-character git object id, an empty `task_id`, or a verdict whose status
