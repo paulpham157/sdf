@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -235,9 +236,7 @@ func (s *Server) handleRequest(conn net.Conn, reader *bufio.Reader, writer *bufi
 			return true, nil
 		}
 		if err := s.insertRecords(records); err != nil {
-			s.reply(conn, writer, 500, "text/plain", []byte("store error"), true)
-			s.logRequest(method, path, 500)
-			return true, nil
+			return s.writeInsertResult(conn, writer, method, path, err)
 		}
 		if s.blockAfterInsert != nil {
 			s.blockAfterInsert(s.ctx)
@@ -289,6 +288,27 @@ func (s *Server) refuse(conn net.Conn, reader *bufio.Reader, writer *bufio.Write
 	}
 	_ = conn.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
 	_, _ = io.CopyN(io.Discard, reader, refuseDrain)
+	return true, nil
+}
+
+// writeInsertResult is the response for a commit that did not succeed.
+// A full queue is 429 with Retry-After and Connection: close. The
+// in-flight byte hold is released when the handler returns, which is
+// this function's caller. A committer that has already closed is the
+// same 503 as a shutdown that started before the commit.
+func (s *Server) writeInsertResult(conn net.Conn, writer *bufio.Writer, method, path string, err error) (bool, error) {
+	status := 500
+	msg := "store error"
+	switch {
+	case errors.Is(err, errQueueFull):
+		status = 429
+		msg = "write queue full"
+	case errors.Is(err, errStopping):
+		status = 503
+		msg = msgStopping
+	}
+	s.reply(conn, writer, status, "text/plain", []byte(msg), true)
+	s.logRequest(method, path, status)
 	return true, nil
 }
 

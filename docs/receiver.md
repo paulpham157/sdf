@@ -166,6 +166,12 @@ What is rejected, and with which status:
   (`inflight limit`) or **429** (`too many requests`), each with
   `Retry-After: 1`. On gRPC both are `RESOURCE_EXHAUSTED` with `RetryInfo`
   of one second, which is the retryable form of that code.
+- The write queue holds prepared exports for the single writer. When it
+  is full the export is not queued: HTTP **429** (`write queue full`) with
+  `Retry-After: 1` and `Connection: close`, and gRPC `RESOURCE_EXHAUSTED`
+  with `RetryInfo` and the message `write queue full`. The in-flight byte
+  reservation for that export is released with the refusal. An export that
+  was queued keeps its reservation until the commit finishes.
 - Headers that do not finish in time, or a connection that sends nothing,
   are closed with no response. OTLP says a client retries when the server
   disconnects. A body that stalls after the headers is HTTP **503** with
@@ -217,8 +223,14 @@ budget. That limit is recorded in `dev-docs/gaps.md`.
 
 None of these responses is a partial success. A stored export is answered
 only after the SQLite commit, with HTTP 200 and `partial_success` left
-unset (JSON `{}`, or an empty protobuf). A request that does not fit is
-not queued and is not acknowledged early. On shutdown, gRPC is given
+unset (JSON `{}`, or an empty protobuf). The caller goroutine redacts and
+marshals the rows, then waits on one writer. That writer groups exports
+already sitting on its queue into one `BEGIN IMMEDIATE` transaction. It
+does not wait an idle interval for more. A request that does not fit a
+cap is not queued and is not acknowledged early. On shutdown the listeners
+stop, handlers already committing are allowed to finish, and the writer
+then drains its queue before `Shutdown` returns, so the database is closed
+after those commits. On shutdown, gRPC is given
 about 6 seconds. Streams still reading after the first 2 seconds are
 cancelled, a commit already in progress gets another 2 seconds to write
 its status, and whatever is still open is then closed, so a header-only

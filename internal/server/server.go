@@ -24,8 +24,12 @@
 //
 // Limits bound connections, header and body time, and bytes buffered at
 // once. Zero fields use defaults. A request is acknowledged only after
-// the SQLite commit. A cap or a timeout is a failure response, not a
-// partial success, so the client retries it.
+// the SQLite commit. Exports are prepared on the caller's goroutine and
+// committed by one writer, which groups exports already waiting on its
+// queue into one transaction. The queue is bounded. When it is full the
+// receiver refuses the export instead of waiting. Shutdown drains that
+// queue before it returns. A cap or a timeout is a failure response, not
+// a partial success, so the client retries it.
 package server
 
 import (
@@ -87,6 +91,13 @@ type Server struct {
 	// Tests use it to prove Shutdown does not drop that response.
 	// It is not set in production.
 	blockAfterInsert func(context.Context)
+	// gatherWait and blockCommit are test hooks for the writer. gatherWait
+	// runs after the first queued export is taken and before the rest of
+	// the queue is drained. blockCommit runs after that drain and before
+	// the transaction. Neither is set in production.
+	gatherWait  func()
+	blockCommit func()
+	writer      *committer
 
 	commits *commitGate
 
@@ -171,6 +182,7 @@ func (s *Server) Start() error {
 	s.httpHost = httpHost
 	s.httpPort = httpPort
 	s.commits = newCommitGate()
+	s.startWriter()
 	// OTLP Export RPCs are unary. The stream interceptor is defense in depth
 	// if a streaming method is added later. admitRPC runs before the body
 	// is read.
@@ -281,6 +293,31 @@ func (s *Server) Shutdown() {
 		}
 		if s.grpcLn != nil {
 			_ = s.grpcLn.Close()
+		}
+		// Handlers have been asked to finish, including a commit they
+		// already queued. Drain what is left and wait until the writer
+		// has left the connection, so the caller can close the database
+		// after Shutdown returns.
+		if s.writer != nil {
+			s.writer.Close()
+		}
+	})
+}
+
+// startWriter launches the single OTLP committer. Start calls it. A
+// benchmark that does not bind listeners calls it too. A second call
+// does nothing.
+func (s *Server) startWriter() {
+	if s.writer != nil || s.Store == nil {
+		return
+	}
+	s.writer = newCommitter(s.Store, func() {
+		if s.gatherWait != nil {
+			s.gatherWait()
+		}
+	}, func() {
+		if s.blockCommit != nil {
+			s.blockCommit()
 		}
 	})
 }

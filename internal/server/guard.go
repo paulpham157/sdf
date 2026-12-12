@@ -53,7 +53,10 @@ const (
 	maxHeaderListSize uint32 = 1 << 20
 )
 
-var errStopping = errors.New("server stopping")
+var (
+	errStopping  = errors.New("server stopping")
+	errQueueFull = errors.New("write queue full")
+)
 
 func isTimeout(err error) bool {
 	if err == nil {

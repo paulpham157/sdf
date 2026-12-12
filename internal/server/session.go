@@ -59,10 +59,12 @@ func (s *Server) handleSession(conn net.Conn, reader *bufio.Reader, writer *bufi
 		s.logRequest(method, path, 503)
 		return true, nil
 	}
-	if _, err := s.Store.Insert([]record.Record{rec}); err != nil {
-		s.reply(conn, writer, 500, "text/plain", []byte("store error"), true)
-		s.logRequest(method, path, 500)
-		return true, nil
+	prepared, err := s.Store.PrepareInsert([]record.Record{rec})
+	if err != nil {
+		return s.writeInsertResult(conn, writer, method, path, err)
+	}
+	if err := s.submit(prepared); err != nil {
+		return s.writeInsertResult(conn, writer, method, path, err)
 	}
 	s.reply(conn, writer, 200, "application/json", []byte("{}"), closeAfter)
 	s.logRequest(method, path, 200)

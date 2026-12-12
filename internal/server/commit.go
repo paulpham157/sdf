@@ -1,0 +1,194 @@
+package server
+
+import (
+	"sync"
+
+	"github.com/paulpham157/sdf/internal/store"
+)
+
+const (
+	// defaultCommitQueueCap is how many prepared exports may wait for the
+	// single writer. Past that, Submit refuses and the caller does not
+	// block, so a stalled commit cannot pile up unbounded payloads.
+	defaultCommitQueueCap = 256
+	// maxCommitBatchRows is the most rows one transaction pulls off the
+	// queue after the first export. The first export is always included,
+	// even when it is larger, so a big export still commits. Further
+	// exports wait for the next transaction.
+	//
+	// 128 rows is 16 exports of the harness's 8-record payload. A cap of
+	// a few thousand rows held the write lock long enough that a mixed
+	// "sdf decision add" waited longer than one export per transaction.
+	// 128 kept that command at or under the one-export latency on the
+	// same host and still grouped exports that were already queued.
+	maxCommitBatchRows = 128
+)
+
+// commitItem is one prepared export waiting for the writer. done is
+// buffered so the writer can publish the result and keep committing
+// without waiting for the caller to receive it. The caller blocks on
+// done and does not select on its request context: a commit that has
+// been queued is finished, not abandoned.
+type commitItem struct {
+	prep store.PreparedInsert
+	rows int
+	done chan error
+}
+
+// committer is the single writer goroutine for OTLP inserts. It is owned
+// by Server. CLI writers call Store.Insert and do not use it.
+//
+// The gather loop blocks for the first item, then takes whatever is
+// already queued, up to maxCommitBatchRows. There is no idle timer. Under
+// synchronous=NORMAL a fixed 1–5 ms wait adds latency to a paced export
+// that arrived while the writer was idle.
+type committer struct {
+	store *store.Store
+	queue chan commitItem
+
+	mu     sync.Mutex
+	closed bool
+	exited chan struct{}
+
+	// afterFirst runs after the first item of a batch is received and
+	// before the non-blocking drain. beforeTx runs after the drain and
+	// before CommitPrepared. Neither holds the store lock or a SQLite
+	// transaction. Both are nil in production. Tests use afterFirst to
+	// let more exports queue into one batch, and beforeTx to stall the
+	// writer.
+	afterFirst func()
+	beforeTx   func()
+}
+
+func newCommitter(st *store.Store, afterFirst, beforeTx func()) *committer {
+	c := &committer{
+		store:      st,
+		queue:      make(chan commitItem, defaultCommitQueueCap),
+		exited:     make(chan struct{}),
+		afterFirst: afterFirst,
+		beforeTx:   beforeTx,
+	}
+	go c.loop()
+	return c
+}
+
+// Submit queues p and waits for its commit. A full queue or a committer
+// that has been closed returns immediately. The error is errQueueFull or
+// errStopping.
+func (c *committer) Submit(p store.PreparedInsert) error {
+	item := commitItem{prep: p, rows: p.Rows(), done: make(chan error, 1)}
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return errStopping
+	}
+	select {
+	case c.queue <- item:
+		c.mu.Unlock()
+	default:
+		c.mu.Unlock()
+		return errQueueFull
+	}
+	return <-item.done
+}
+
+// Close rejects new submits, commits anything still queued, and waits
+// until the writer goroutine has left the database connection.
+//
+// Shutdown calls it after HTTP handlers and gRPC have been asked to
+// finish, and it returns before the caller closes the database.
+//
+// The wait is bounded by SQLite's busy_timeout (5s) per transaction. A
+// batch whose statements fail is replayed one export at a time, so the
+// worst case is one timeout for each queued export (the queue cap).
+// Close does not abandon that wait: closing the database first would
+// drop a commit a caller is still blocked on.
+func (c *committer) Close() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	if !c.closed {
+		c.closed = true
+		close(c.queue)
+	}
+	c.mu.Unlock()
+	<-c.exited
+}
+
+func (c *committer) loop() {
+	defer close(c.exited)
+	for {
+		first, ok := <-c.queue
+		if !ok {
+			return
+		}
+		batch, closed := c.gather(first)
+		c.commit(batch)
+		if closed {
+			return
+		}
+	}
+}
+
+// gather does not hold the store lock and does not open a transaction.
+func (c *committer) gather(first commitItem) (batch []commitItem, closed bool) {
+	if c.afterFirst != nil {
+		c.afterFirst()
+	}
+	batch = []commitItem{first}
+	rows := first.rows
+	for rows < maxCommitBatchRows {
+		select {
+		case item, ok := <-c.queue:
+			if !ok {
+				return batch, true
+			}
+			batch = append(batch, item)
+			rows += item.rows
+		default:
+			return batch, false
+		}
+	}
+	return batch, false
+}
+
+func (c *committer) commit(items []commitItem) {
+	if len(items) == 0 {
+		return
+	}
+	if c.beforeTx != nil {
+		c.beforeTx()
+	}
+	batches := make([]store.PreparedInsert, len(items))
+	for i, it := range items {
+		batches[i] = it.prep
+	}
+	err := c.store.CommitPrepared(batches)
+	// A statement error rolls the whole batch back. Replay each export
+	// alone, in the same order, so one bad row does not drop the others
+	// and does not reorder them. A begin or commit error is returned to
+	// every caller. There is no savepoint.
+	if err != nil && len(items) > 1 && store.IsInsertExecError(err) {
+		for _, it := range items {
+			it.done <- c.store.CommitPrepared([]store.PreparedInsert{it.prep})
+		}
+		return
+	}
+	for _, it := range items {
+		it.done <- err
+	}
+}
+
+// submit commits p. With no writer (a direct ingest call, before Start)
+// it commits on this goroutine, which is one transaction and not a group.
+// An empty prepare writes nothing and does not take a queue slot.
+func (s *Server) submit(p store.PreparedInsert) error {
+	if p.Rows() == 0 {
+		return nil
+	}
+	if s.writer == nil {
+		return s.Store.CommitPrepared([]store.PreparedInsert{p})
+	}
+	return s.writer.Submit(p)
+}

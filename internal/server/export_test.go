@@ -16,6 +16,32 @@ func (s *Server) SetBlockAfterInsert(fn func(context.Context)) {
 	s.blockAfterInsert = fn
 }
 
+// SetGatherWait runs fn after the writer has taken the first export of a
+// batch and before it drains the rest of the queue. Tests use it to put
+// several exports in one transaction. It is not set in production, and a
+// fixed idle wait is not used there either.
+func (s *Server) SetGatherWait(fn func()) {
+	s.gatherWait = fn
+}
+
+// SetBlockCommit runs fn after the writer has gathered a batch and before
+// it opens the transaction. Tests use it to fill the queue. It is not set
+// in production.
+func (s *Server) SetBlockCommit(fn func()) {
+	s.blockCommit = fn
+}
+
+// CloseCommitter stops the writer the way Shutdown does at the end of a
+// drain. Tests use it to prove a submit after that close is refused.
+func (s *Server) CloseCommitter() {
+	if s.writer != nil {
+		s.writer.Close()
+	}
+}
+
+// CommitQueueCap is how many prepared exports the writer will queue.
+func (s *Server) CommitQueueCap() int { return defaultCommitQueueCap }
+
 // BudgetUsed is the in-flight byte reservation. Tests use it to prove a
 // stalled gRPC read still holds its reservation.
 func (s *Server) BudgetUsed() int64 {
