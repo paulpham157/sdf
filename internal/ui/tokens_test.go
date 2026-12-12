@@ -106,6 +106,23 @@ func TestChromeMarkAndRouteTitle(t *testing.T) {
 	if len(paths) != 7 {
 		t.Fatalf("logo.svg has %d paths, want 7", len(paths))
 	}
+	circles := regexp.MustCompile(`<circle\b[^>]*>`).FindAllString(logo, -1)
+	if len(circles) != 4 {
+		t.Fatalf("logo.svg has %d circles, want 4", len(circles))
+	}
+	// Order is the file order: charcoal node first, then the three rust nodes.
+	wantCircles := []struct{ cx, cy, r string }{
+		{"98.0", "206.0", "9"},
+		{"194.3", "85.7", "9"},
+		{"128.0", "152.0", "9"},
+		{"158.0", "206.0", "9"},
+	}
+	for i, want := range wantCircles {
+		got := circleAttr(t, circles[i])
+		if got != want {
+			t.Errorf("logo.svg circle %d is cx=%s cy=%s r=%s, want cx=%s cy=%s r=%s", i, got.cx, got.cy, got.r, want.cx, want.cy, want.r)
+		}
+	}
 	script := readAsset(t, "app.js")
 	if strings.Contains(script, "mark-badge") {
 		t.Error("header still uses the SDF letter-box")
@@ -115,11 +132,50 @@ func TestChromeMarkAndRouteTitle(t *testing.T) {
 			t.Errorf("app.js is missing logo path %q", m[1])
 		}
 	}
+	for _, want := range wantCircles {
+		for _, attr := range []string{`"` + want.cx + `"`, `"` + want.cy + `"`, `"` + want.r + `"`} {
+			if !strings.Contains(script, attr) {
+				t.Errorf("app.js is missing circle attribute %s", attr)
+			}
+		}
+	}
 	if strings.Contains(script, "http://") || strings.Contains(script, "https://") || strings.Contains(script, " style=") {
 		t.Error("app.js has a URL or an inline style")
 	}
+	css := readAsset(t, "app.css")
+	nodeCSS := []*regexp.Regexp{
+		regexp.MustCompile(`\.mark-node\s*\{[^}]*fill:\s*var\(--sdf-color-cream\)`),
+		regexp.MustCompile(`\.mark-node\s*\{[^}]*stroke-width:\s*6\s*;`),
+		regexp.MustCompile(`\.mark-node-not-taken\s*\{[^}]*stroke:\s*var\(--sdf-color-charcoal\)`),
+		regexp.MustCompile(`\.mark-node-chosen\s*\{[^}]*stroke:\s*var\(--sdf-color-rust\)`),
+	}
+	for _, re := range nodeCSS {
+		if !re.MatchString(css) {
+			t.Errorf("app.css is missing node rule %s", re)
+		}
+	}
+	favicon := string(readRepoFile(t, "internal/ui/assets/favicon.svg"))
+	favPaths := regexp.MustCompile(`<path\b[^>]*\bd="([^"]+)"`).FindAllStringSubmatch(favicon, -1)
+	if len(favPaths) != len(paths) {
+		t.Fatalf("favicon.svg has %d paths, want %d", len(favPaths), len(paths))
+	}
+	for i := range paths {
+		if favPaths[i][1] != paths[i][1] {
+			t.Errorf("favicon.svg path %d %q, want %q", i, favPaths[i][1], paths[i][1])
+		}
+	}
+	favCircles := regexp.MustCompile(`<circle\b[^>]*>`).FindAllString(favicon, -1)
+	if len(favCircles) != len(circles) {
+		t.Fatalf("favicon.svg has %d circles, want %d", len(favCircles), len(circles))
+	}
+	for i := range circles {
+		if circleAttr(t, favCircles[i]) != circleAttr(t, circles[i]) {
+			t.Errorf("favicon.svg circle %d %s, want %s", i, favCircles[i], circles[i])
+		}
+	}
 	db := openDB(t)
 	srv := startUI(t, db)
+	thread := paths[len(paths)-1][1]
 	cases := []struct {
 		hash  string
 		title string
@@ -134,13 +190,66 @@ func TestChromeMarkAndRouteTitle(t *testing.T) {
 		if res.Title != tc.title {
 			t.Errorf("hash %s title %q, want %q", tc.hash, res.Title, tc.title)
 		}
-		if !strings.Contains(res.Markup, `class="mark-logo"`) {
+		mark, ok := markLogoMarkup(res.Markup)
+		if !ok {
 			t.Errorf("hash %s header has no fabric mark", tc.hash)
+			continue
 		}
-		if !strings.Contains(res.Markup, paths[len(paths)-1][1]) {
+		threadAt := strings.Index(mark, thread)
+		if threadAt < 0 {
 			t.Errorf("hash %s mark does not draw the rust thread", tc.hash)
+			continue
+		}
+		headerCircles := regexp.MustCompile(`<circle\b[^>]*>`).FindAllStringIndex(mark, -1)
+		if len(headerCircles) != 4 {
+			t.Errorf("hash %s header has %d circles, want 4", tc.hash, len(headerCircles))
+			continue
+		}
+		for i, span := range headerCircles {
+			if span[0] < threadAt {
+				t.Errorf("hash %s circle %d is before the rust thread", tc.hash, i)
+			}
+			got := circleAttr(t, mark[span[0]:span[1]])
+			want := wantCircles[i]
+			if got != want {
+				t.Errorf("hash %s circle %d is cx=%s cy=%s r=%s, want cx=%s cy=%s r=%s", tc.hash, i, got.cx, got.cy, got.r, want.cx, want.cy, want.r)
+			}
 		}
 	}
+}
+
+// markLogoMarkup is the svg whose open tag carries class="mark-logo", through
+// its closing tag. The header mark is that element; later pages also draw
+// circles outside it.
+func markLogoMarkup(markup string) (string, bool) {
+	const classAttr = `class="mark-logo"`
+	at := strings.Index(markup, classAttr)
+	if at < 0 {
+		return "", false
+	}
+	open := strings.LastIndex(markup[:at], "<svg")
+	if open < 0 || strings.Contains(markup[open:at], ">") {
+		return "", false
+	}
+	end := strings.Index(markup[open:], "</svg>")
+	if end < 0 {
+		return "", false
+	}
+	return markup[open : open+end+len("</svg>")], true
+}
+
+// circleAttr reads cx, cy and r from one <circle> tag. A missing attribute is empty.
+func circleAttr(t *testing.T, tag string) struct{ cx, cy, r string } {
+	t.Helper()
+	attr := func(name string) string {
+		m := regexp.MustCompile(`\b` + name + `="([^"]*)"`).FindStringSubmatch(tag)
+		if m == nil {
+			t.Errorf("circle missing %s: %s", name, tag)
+			return ""
+		}
+		return m[1]
+	}
+	return struct{ cx, cy, r string }{attr("cx"), attr("cy"), attr("r")}
 }
 
 func TestAppCSSUsesSemanticTokens(t *testing.T) {

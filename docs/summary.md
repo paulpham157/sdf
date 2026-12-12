@@ -114,8 +114,11 @@ a full recompute (see [The UI](receiver.md#the-ui)). The snapshot also
 includes `activity_by_day`, used by the
 overview cost and session charts: sessions are grouped by the UTC date of
 their start, with known computed costs summed for that day (unknown if any
-session that day has an unknown cost). Sessions with no start time are
-`undated_sessions`, not a day. See [The UI](receiver.md#the-ui).
+session that day has an unknown cost). The series holds at most 366 rows,
+the latest dated day and the 365 days before it. A session that started
+earlier than that window is left out of the series. A session with no
+start time, or a start before 2020-01-01T00:00:00Z, is `undated_sessions`,
+not a day. A start at that instant is dated. See [The UI](receiver.md#the-ui).
 
 ## Precedence
 
