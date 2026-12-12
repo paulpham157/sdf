@@ -21,6 +21,7 @@ import (
 	"math/big"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/paulpham157/sdf/internal/decision"
 	"github.com/paulpham157/sdf/internal/store"
@@ -666,7 +667,7 @@ func (b *builder) chapter(ids []string) Chapter {
 	case len(ch.PullRequests) > 1:
 		ch.Title, ch.LabelSource = fmt.Sprintf("PR #%d → #%d", ch.PullRequests[0], ch.PullRequests[len(ch.PullRequests)-1]), "pr"
 	case len(sessionOrder) > 0:
-		ch.Title, ch.LabelSource = "session "+short(sessionOrder[0], 12), "session"
+		ch.Title, ch.LabelSource = "session "+sessionOrder[0], "session"
 	default:
 		ch.Title, ch.LabelSource = ids[0], "decision"
 	}
@@ -975,7 +976,11 @@ func (b *builder) challenger(id string) string {
 	if !ok || e.Relation != decision.RelContradicts {
 		return ""
 	}
-	return " (" + e.From.Kind + " " + short(e.From.Ref, 12) + ")"
+	ref := e.From.Ref
+	if e.From.Kind == decision.KindCommit {
+		ref = short(ref, 12)
+	}
+	return " (" + e.From.Kind + " " + ref + ")"
 }
 
 func (b *builder) links(id string) []Link {
@@ -1067,11 +1072,17 @@ func endingDetail(e *Ending) string {
 	}
 }
 
+// short returns s cut to n characters. It never splits a character.
 func short(s string, n int) string {
-	if len(s) <= n {
-		return s
+	i := 0
+	for range n {
+		if i >= len(s) {
+			return s
+		}
+		_, size := utf8.DecodeRuneInString(s[i:])
+		i += size
 	}
-	return s[:n]
+	return s[:i]
 }
 
 func appendOnce(list []string, v string) []string {

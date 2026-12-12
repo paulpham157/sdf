@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/paulpham157/sdf/internal/backup"
 	"github.com/paulpham157/sdf/internal/ledger"
 )
 
@@ -31,6 +32,9 @@ var hookNames = []string{"post-commit", "post-rewrite", "prepare-commit-msg", "p
 type HookOptions struct {
 	Bin string
 	DB  string
+	// Backup records every hook this changes. Nil begins a run on the
+	// backup journal under the user's home and closes it before returning.
+	Backup *backup.Run
 }
 
 // hookConfig is what is substituted into every hook script.
@@ -68,7 +72,7 @@ func InstallGitHooks(dir string, ep Endpoint) (Result, error) {
 // and pre-push into the hooks directory Git will run for this checkout. An
 // existing hook is chained, not overwritten. A symlink is left untouched. A
 // second run with the same endpoint and options changes nothing.
-func InstallGitHooksWith(dir string, ep Endpoint, opt HookOptions) (Result, error) {
+func InstallGitHooksWith(dir string, ep Endpoint, opt HookOptions) (res Result, err error) {
 	url, err := hookLogsURL(ep)
 	if err != nil {
 		return Result{}, err
@@ -81,6 +85,11 @@ func InstallGitHooksWith(dir string, ep Endpoint, opt HookOptions) (Result, erro
 	if err != nil {
 		return Result{}, err
 	}
+	run, done, err := beginUserRun(opt.Backup, "init --git-hooks")
+	if err != nil {
+		return Result{}, err
+	}
+	defer func() { err = done(err) }()
 	hooksDir, err := hooksDirectory(top)
 	if err != nil {
 		return Result{}, err
@@ -91,14 +100,14 @@ func InstallGitHooksWith(dir string, ep Endpoint, opt HookOptions) (Result, erro
 		b.WriteString(note)
 	}
 	if manager := hookManager(configPath, hooksDir); manager != "" {
-		chain, err := writeChainScripts(top, cfg)
+		chain, err := writeChainScripts(run, top, cfg)
 		if err != nil {
 			return Result{Text: b.String()}, err
 		}
 		b.WriteString(managerInstructions(manager, configPath, chain))
 		return Result{Text: b.String()}, ErrHooksNotActivated
 	}
-	changed, err := installHookFiles(hooksDir, cfg)
+	changed, err := installHookFiles(run, hooksDir, cfg)
 	if err != nil {
 		return Result{Text: b.String()}, err
 	}
@@ -120,12 +129,18 @@ func InstallGitHooksWith(dir string, ep Endpoint, opt HookOptions) (Result, erro
 
 // UninstallGitHooks removes sdf hooks and puts a chained previous hook back.
 // A hook this command did not write is left in place. It does not edit
-// husky, lefthook, or pre-commit files.
-func UninstallGitHooks(dir string) (Result, error) {
+// husky, lefthook, or pre-commit files. Every change goes through run; nil
+// begins a run on the backup journal under the user's home.
+func UninstallGitHooks(dir string, run *backup.Run) (res Result, err error) {
 	top, err := checkoutRoot(dir)
 	if err != nil {
 		return Result{}, err
 	}
+	run, done, err := beginUserRun(run, "init --uninstall-git-hooks")
+	if err != nil {
+		return Result{}, err
+	}
+	defer func() { err = done(err) }()
 	var b strings.Builder
 	hooksDir, err := hooksDirectory(top)
 	if err != nil {
@@ -133,14 +148,14 @@ func UninstallGitHooks(dir string) (Result, error) {
 	}
 	for _, dir := range []string{hooksDir, chainDir(top)} {
 		for _, name := range hookNames {
-			line, err := uninstallOne(filepath.Join(dir, name))
+			line, err := uninstallOne(run, filepath.Join(dir, name))
 			if err != nil {
 				return Result{Text: b.String()}, err
 			}
 			b.WriteString(line)
 		}
 	}
-	_ = os.Remove(chainDir(top))
+	_ = run.RemoveDir(chainDir(top))
 	if b.Len() == 0 {
 		b.WriteString("no sdf git hooks were installed\n")
 	}
@@ -176,10 +191,10 @@ func hookLogsURL(ep Endpoint) (string, error) {
 	return "http://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/v1/logs", nil
 }
 
-func installOne(path, body string) (bool, error) {
+func installOne(run *backup.Run, path, body string) (bool, error) {
 	info, err := os.Lstat(path)
 	if os.IsNotExist(err) {
-		return true, writeExec(path, body)
+		return true, writeExec(run, path, body)
 	}
 	if err != nil {
 		return false, err
@@ -198,7 +213,7 @@ func installOne(path, body string) (bool, error) {
 		return false, nil
 	}
 	if bytes.Contains(existing, []byte(hookMarker)) {
-		return true, writeExec(path, body)
+		return true, writeExec(run, path, body)
 	}
 	if info.Mode().Perm()&0o111 == 0 {
 		return false, fmt.Errorf("%s exists and is not executable; sdf did not change it", path)
@@ -209,17 +224,17 @@ func installOne(path, body string) (bool, error) {
 	} else if err != nil && !os.IsNotExist(err) {
 		return false, err
 	}
-	if err := os.Rename(path, prev); err != nil {
+	mark := run.Mark()
+	if _, err := run.Write(backup.Write{Path: prev, Body: existing, Mode: info.Mode().Perm()}); err != nil {
 		return false, err
 	}
-	if err := writeExec(path, body); err != nil {
-		_ = os.Rename(prev, path)
-		return false, err
+	if err := writeExec(run, path, body); err != nil {
+		return false, undoStep(run, mark, err)
 	}
 	return true, nil
 }
 
-func uninstallOne(path string) (string, error) {
+func uninstallOne(run *backup.Run, path string) (string, error) {
 	info, err := os.Lstat(path)
 	if os.IsNotExist(err) {
 		return "", nil
@@ -238,30 +253,35 @@ func uninstallOne(path string) (string, error) {
 		return path + " left in place (not an sdf hook)\n", nil
 	}
 	prev := path + ".sdf-previous"
-	if _, err := os.Lstat(prev); err == nil {
-		if err := os.Remove(path); err != nil {
+	if prevInfo, err := os.Lstat(prev); err == nil {
+		if !prevInfo.Mode().IsRegular() {
+			return "", fmt.Errorf("%s is not a regular file; sdf did not change %s", prev, path)
+		}
+		previous, err := os.ReadFile(prev)
+		if err != nil {
 			return "", err
 		}
-		if err := os.Rename(prev, path); err != nil {
+		mark := run.Mark()
+		if _, err := run.Write(backup.Write{Path: path, Body: previous, Mode: prevInfo.Mode().Perm(), Exact: true}); err != nil {
 			return "", err
+		}
+		if err := run.Remove(prev); err != nil {
+			return "", undoStep(run, mark, err)
 		}
 		return "restored " + path + "\n", nil
-	} else if err != nil && !os.IsNotExist(err) {
+	} else if !os.IsNotExist(err) {
 		return "", err
 	}
-	if err := os.Remove(path); err != nil {
+	if err := run.Remove(path); err != nil {
 		return "", err
 	}
 	return "removed " + path + "\n", nil
 }
 
-func installHookFiles(dir string, cfg hookConfig) (bool, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return false, err
-	}
+func installHookFiles(run *backup.Run, dir string, cfg hookConfig) (bool, error) {
 	changed := false
 	for _, name := range hookNames {
-		did, err := installOne(filepath.Join(dir, name), hookScript(cfg, name))
+		did, err := installOne(run, filepath.Join(dir, name), hookScript(cfg, name))
 		if err != nil {
 			return changed, err
 		}
@@ -272,13 +292,10 @@ func installHookFiles(dir string, cfg hookConfig) (bool, error) {
 	return changed, nil
 }
 
-func writeChainScripts(top string, cfg hookConfig) (string, error) {
+func writeChainScripts(run *backup.Run, top string, cfg hookConfig) (string, error) {
 	dir := chainDir(top)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
 	for _, name := range hookNames {
-		if err := writeExec(filepath.Join(dir, name), hookScript(cfg, name)); err != nil {
+		if err := writeExec(run, filepath.Join(dir, name), hookScript(cfg, name)); err != nil {
 			return "", err
 		}
 	}
@@ -293,23 +310,20 @@ func chainDir(top string) string {
 	return filepath.Join(absFrom(top, common), "sdf-hooks")
 }
 
-func writeExec(path, body string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+func writeExec(run *backup.Run, path, body string) error {
+	_, err := run.Write(backup.Write{Path: path, Body: []byte(body), Mode: 0o755, Exact: true, DirMode: 0o755})
+	return err
+}
+
+func beginUserRun(run *backup.Run, command string) (*backup.Run, func(error) error, error) {
+	if run != nil {
+		return beginRun(run, "", command)
 	}
-	tmp := path + ".sdf-tmp"
-	if err := os.WriteFile(tmp, []byte(body), 0o755); err != nil {
-		return err
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, nil, err
 	}
-	if err := os.Chmod(tmp, 0o755); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return beginRun(nil, home, command)
 }
 
 func managerInstructions(manager, configPath, chain string) string {

@@ -12,6 +12,14 @@ _Avoid_: XDG config alone, `/var/log` as the default process log location
 `sdf start` / `stop` / `status` / `restart` self-daemonize on macOS and Linux (setsid; no launchd/systemd requirement). Process logs go to `~/.sdf/log/sdf.log` and `~/.sdf/log/sdf-error.log`. Foreground collection stays `sdf serve`. Unsupported on Windows.
 _Avoid_: systemd service (as the required supervisor), `serve --daemon` as the primary API
 
+**Backup journal**:
+The directory `~/.sdf/backups` inside **SDF home** that holds every **Backup set**. sdf copies a user file there before it changes that file, and refuses to change the file when the copy cannot be made.
+_Avoid_: `.sdf-bak` sibling, backup folder, undo log
+
+**Backup set**:
+The record of one sdf command run that changed user files: the files it created, overwrote or removed, and a copy of each file as it was before. `sdf rollback` lists, reverts and prunes sets in the **Backup journal**, and a revert is itself a new set.
+_Avoid_: snapshot, restore point, checkpoint
+
 **Grok Build**:
 xAI's official terminal coding agent, invoked as `grok` (repository `xai-org/grok-build`). sdf's tool name is `grok`.
 _Avoid_: the community npm package `grok-dev` (repository superagent-ai/grok-cli)

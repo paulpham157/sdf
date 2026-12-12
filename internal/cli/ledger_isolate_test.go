@@ -71,6 +71,13 @@ func isolateCLILedger() {
 			exitCleanup(fmt.Errorf("set %s: %w", kv.key, err))
 		}
 	}
+	// These name a config location outside HOME, which a write test would
+	// otherwise change for real.
+	for _, key := range []string{"GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME", "CODEX_HOME", "GROK_HOME", "QWEN_HOME"} {
+		if err := os.Unsetenv(key); err != nil {
+			exitCleanup(fmt.Errorf("unset %s: %w", key, err))
+		}
+	}
 }
 
 // pinGoBuildEnv sets GOPATH, GOMODCACHE, GOCACHE, and GOENV to the paths

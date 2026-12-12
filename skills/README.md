@@ -67,12 +67,38 @@ You can also paste the same instructions into `QWEN.md` or `AGENTS.md` if you wa
 
 ### Grok Build
 
+Confirmed from the [Grok Build skills guide](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/08-skills.md) (checked 2026-12-12). Grok Build loads `SKILL.md` skills. It reads user skills from `~/.grok/skills/`, and project skills from `.grok/skills/` in the current directory and at the repository root. It also scans `.agents/skills/` at each of those levels. Project skills load only in a trusted folder. `GROK_HOME` overrides the config directory, which defaults to `~/.grok` ([configuration guide](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/05-configuration.md)).
+
+| Scope | Path |
+| --- | --- |
+| Personal (all projects on this machine) | `~/.grok/skills/sdf-decisions/SKILL.md`, or `$GROK_HOME/skills/sdf-decisions/SKILL.md` when `GROK_HOME` is set |
+| Project (this repository) | `.grok/skills/sdf-decisions/SKILL.md` (also `.agents/skills/sdf-decisions/SKILL.md`) |
+
 `sdf init grok --write` copies the skill to `~/.grok/skills/sdf-decisions`, or to `$GROK_HOME/skills/sdf-decisions` when `GROK_HOME` is set. That is the same home `sdf init grok` already uses for `config.toml`. If that directory already exists, init prints `kept` and leaves it unchanged. Init does not write a project skill directory.
+
+```bash
+# Project (run from the repository root). init does not write this path.
+mkdir -p .grok/skills
+cp -R skills/sdf-decisions .grok/skills/
+```
 
 ### Pi
 
-`sdf init pi --write` copies the skill to `~/.pi/agent/skills/sdf-decisions`. If that directory already exists, init prints `kept` and leaves it unchanged. Init does not write a project skill directory.
+Confirmed from the Pi docs, [Configuration](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/configuration.md) and [Skills](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/skills.md) (checked 2026-12-12). Pi loads `SKILL.md` skills. User skills are in `<agent-dir>/skills/`, where the agent directory defaults to `~/.pi/agent` and can be moved with `PI_CODING_AGENT_DIR`. Project skills are in `.pi/skills/` under the working directory, and load after project trust is granted. Pi also reads the shared `~/.agents/skills/` and `.agents/skills/` folders; project `.agents/skills/` folders are read from the working directory up through its parents, stopping at the repository root.
+
+| Scope | Path |
+| --- | --- |
+| Personal | `~/.pi/agent/skills/sdf-decisions/SKILL.md` (also `~/.agents/skills/sdf-decisions/SKILL.md`) |
+| Project | `.pi/skills/sdf-decisions/SKILL.md` (also `.agents/skills/sdf-decisions/SKILL.md`) |
+
+`sdf init pi --write` copies the skill to `~/.pi/agent/skills/sdf-decisions`. It does not use `PI_CODING_AGENT_DIR`. If that directory already exists, init prints `kept` and leaves it unchanged. Init does not write a project skill directory.
+
+```bash
+# Project (run from the repository root). init does not write this path.
+mkdir -p .pi/skills
+cp -R skills/sdf-decisions .pi/skills/
+```
 
 ### After installing
 
-`sdf` must be on `PATH`, and the agent should run the commands against the same store `sdf serve` is using (default `sdf-telemetry.sqlite` in the current directory, or `--db PATH`). The SessionStart hook installed by `sdf init --write` for Claude Code and Codex stays an inline `sdf decision brief` command. It does not call these skill scripts. Grok Build gets a PreToolUse hook that sets `hookSpecificOutput.additionalContext` to that same stdout, once per `GROK_SESSION_ID`, beside the first tool call. A Grok session that never calls a tool does not see the brief. Pi does not get a brief hook. For Pi, and for a Grok session with no tool call, the path to the brief is this skill, or running `sdf decision brief`.
+`sdf` must be on `PATH`, and the agent should run the commands against the same store `sdf serve` is using (default `sdf-telemetry.sqlite` in the current directory, or `--db PATH`). The SessionStart hook installed by `sdf init --write` for Claude Code and Codex stays an inline `sdf decision brief` command. It does not call these skill scripts. Grok Build gets a PreToolUse hook that sets `hookSpecificOutput.additionalContext` to that stdout after the first tool call finishes. The hook reads the session directory on the event. A denied or rejected call tries again, and compact delivers the brief again. Resume does not, because the resumed history still holds it. A Grok session that never calls a tool does not see the brief. Pi does not get a brief hook. For Pi, and for a Grok session with no tool call, the path to the brief is this skill, or running `sdf decision brief`.

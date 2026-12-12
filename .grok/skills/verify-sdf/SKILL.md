@@ -1,6 +1,6 @@
 ---
 name: verify-sdf
-description: "Drive the sdf CLI the way a user does and keep the proof. Use for sdf init grok internal spans, sdf verify on the working tree, or any time a change must be shown on the built binary rather than a unit test."
+description: "Drive the sdf CLI the way a user does and keep the proof. Use for sdf init grok internal spans, sdf verify on the working tree, the backup journal and sdf rollback, or any time a change must be shown on the built binary rather than a unit test."
 ---
 
 # Verify sdf
@@ -42,6 +42,13 @@ Before a working-tree trust drive, this also has to succeed:
 "$VERIFY_SDF_BIN" verify --help | grep -F -- --decision
 ```
 
+Before a rollback drive, these have to succeed:
+
+```bash
+"$VERIFY_SDF_BIN" --help | grep '^  rollback'
+command -v jq git
+```
+
 ## Drive
 
 The drive is `.grok/skills/verify-sdf/scripts/drive-init-grok.sh`. It is one shot per feature. Each shot uses its own temp directory for `HOME` and `GROK_HOME`, unsets `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` and `GROK_INTERNAL_OTLP_HEADERS`, and writes stdout, stderr, the sdf exit code, and `result.txt` under `$VERIFY_SDF_EVIDENCE/<feature>/`.
@@ -62,6 +69,14 @@ Working-tree trust uses a second helper. It builds nothing. It writes the same e
 
 Do not point the drive at the sdf checkout. Use the temp module the script builds.
 
+The backup journal and `sdf rollback` use a third helper. It runs several `sdf` commands per feature, each under `env -i` with a temp `HOME`, so it never opens the real `~/.sdf`, `~/.grok` or `~/.gitconfig`. It needs `jq` and `git`.
+
+```bash
+.grok/skills/verify-sdf/scripts/drive-rollback.sh <feature>
+```
+
+`<feature>` is one of `rollback-empty`, `rollback-restores-init`, `rollback-gitconfig`, `backup-refused`, `rollback-drift-force`, `rollback-chain-prune`. `command.txt` and `exit-code.txt` hold one line per `sdf` command, and `sets.json` is the last `sdf rollback --json` the drive read.
+
 Read `features/README.md` and the feature file before driving. Drive the feature the file names. Do not call a Go test and call that the proof.
 
 ## Evidence
@@ -79,7 +94,7 @@ Mocks are not used. The script builds nothing itself. Launch already produced th
 
 ## Cleanup
 
-`drive-init-grok.sh` deletes its temp directory when it exits, including on failure. Do not `kill` by process name. The drive does not leave a server.
+Each drive script deletes its temp directory when it exits, including on failure. Do not `kill` by process name. The drive does not leave a server.
 
 To drop a run's binary but keep the proof:
 
@@ -91,4 +106,4 @@ Leave `stdout.txt`, `stderr.txt`, `exit-code.txt`, `command.txt`, and `result.tx
 
 ## Helpers
 
-`.grok/skills/verify-sdf/scripts/drive-init-grok.sh` drives `sdf init grok`. `.grok/skills/verify-sdf/scripts/drive-verify-trust.sh` drives `sdf verify`. Invoke either with `VERIFY_SDF_BIN` and `VERIFY_SDF_EVIDENCE` set, as in Drive.
+`.grok/skills/verify-sdf/scripts/drive-init-grok.sh` drives `sdf init grok`. `.grok/skills/verify-sdf/scripts/drive-verify-trust.sh` drives `sdf verify`. `.grok/skills/verify-sdf/scripts/drive-rollback.sh` drives the backup journal and `sdf rollback`. Invoke each with `VERIFY_SDF_BIN` and `VERIFY_SDF_EVIDENCE` set, as in Drive.

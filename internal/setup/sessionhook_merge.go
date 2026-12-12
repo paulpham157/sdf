@@ -7,6 +7,8 @@ import (
 	"os"
 	"sort"
 	"strings"
+
+	"github.com/paulpham157/sdf/internal/backup"
 )
 
 // mergeSessionHooks adds sdf's session hook to each event array under
@@ -558,15 +560,15 @@ func codexHookCheck(path, url string) error {
 
 // codexHookFile writes a new hooks.json, or merges sdf's hooks into an
 // existing one so the user's own hooks and other keys stay.
-func codexHookFile(path, url string) (string, error) {
+func codexHookFile(run *backup.Run, path, url string) (string, error) {
 	var (
 		status string
 		err    error
 	)
 	if _, err = os.Stat(path); os.IsNotExist(err) {
-		status, err = writeBytes(path, []byte(codexHooks(url)), true)
+		status, err = writeBytes(run, path, []byte(codexHooks(url)), true)
 	} else {
-		status, err = mergeJSON(path, true, func(root map[string]any) (bool, error) {
+		status, err = mergeJSON(run, path, true, func(root map[string]any) (bool, error) {
 			return mergeInitHooks(root, "codex", codexHookCommands(url))
 		})
 	}
@@ -593,7 +595,7 @@ func codexHookPreview(path, url string) string {
 		return "hooks: " + path + " already has sdf's SessionStart and SessionEnd hooks, the decision brief hook, and the Stop hook\n"
 	default:
 		return "hooks: --write also merges sdf's SessionStart and SessionEnd hooks into " + path +
-			" (including the decision brief SessionStart hook and the Stop hook; your own hooks there are kept; an existing file is copied to a .sdf-bak sibling first)\n" +
+			" (including the decision brief SessionStart hook and the Stop hook; your own hooks there are kept; " + backupNote + ")\n" +
 			codexHooksTrustNote
 	}
 }
@@ -603,13 +605,14 @@ func codexHookPreview(path, url string) string {
 // hook hash, so an upgrade that changes the command needs a fresh trust.
 const codexHooksTrustNote = "Review and trust the new or changed sdf hooks in Codex's /hooks after this init, and again after any later upgrade that changes a hook. Codex skips new or changed hooks until they are trusted; trust is tied to the hook hash.\n"
 
-// decisionBriefStoreNote is appended to Claude, Codex, and Grok init output. There
-// is no canonical store path for the hook to pin: sdf serve, sdf summary, and
-// every sdf decision command default to sdf-telemetry.sqlite in the process
-// working directory, with no environment variable, and sdf init does not
-// record a path. The installed hooks are user-global, so baking in --db at
-// init time would point every session at whatever directory init happened to
-// run in.
+// decisionBriefStoreNote is appended to Claude and Codex init output. Grok
+// uses grokBriefNote. There is no canonical store path for the hook to pin:
+// sdf serve and sdf start default to ~/.sdf/data/sdf-telemetry.sqlite, while
+// sdf summary and every sdf decision command default to sdf-telemetry.sqlite
+// in the process working directory, with no environment variable, and sdf
+// init does not record a path. The installed hooks are user-global, so baking
+// in --db at init time would point every session at whatever directory init
+// happened to run in.
 func decisionBriefStoreNote() string {
-	return "The decision brief hook reads sdf-telemetry.sqlite in the session working directory, the same default as sdf serve and the other sdf decision commands (override only with --db; there is no env var). Start the session from the directory that holds the store, or the hook injects nothing.\n"
+	return "The decision brief hook reads sdf-telemetry.sqlite in the session working directory, the same default as the other sdf decision commands (override only with --db; there is no env var). sdf serve and sdf start write ~/.sdf/data/sdf-telemetry.sqlite by default, so when the daemon runs with its default store, the hook does not see that store and injects nothing. Start the session from the directory that holds the store, or the hook injects nothing.\n"
 }

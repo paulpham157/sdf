@@ -81,7 +81,7 @@ func TestGitHookInstallChainsAndUninstalls(t *testing.T) {
 	if _, ok := attrs["conversation.id"]; ok {
 		t.Fatal("claude payload set conversation.id")
 	}
-	off, err := UninstallGitHooks(dir)
+	off, err := UninstallGitHooks(dir, nil)
 	restoredHook := filepath.Join(hooks, "post-commit")
 	if real, e := filepath.EvalSymlinks(restoredHook); e == nil {
 		restoredHook = real

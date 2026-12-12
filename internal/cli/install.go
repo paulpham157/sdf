@@ -8,10 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/paulpham157/sdf/internal/backup"
 	"github.com/paulpham157/sdf/internal/sdfhome"
+	"github.com/paulpham157/sdf/internal/setup"
 )
 
-func cmdInstall(args []string, stdout, stderr io.Writer) int {
+func cmdInstall(args []string, stdout, stderr io.Writer) (code int) {
 	for _, arg := range args {
 		switch arg {
 		case "--help", "-h":
@@ -30,6 +32,12 @@ func cmdInstall(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf install: home directory: %s\n", err)
 		return 1
 	}
+	run, err := beginBackup(append([]string{"install"}, args...))
+	if err != nil {
+		fmt.Fprintf(stderr, "sdf install: %s\n", displayErr(err))
+		return 1
+	}
+	defer func() { code = closeBackup(run, "install", code, stdout, stderr) }()
 	if err := sdfhome.EnsureLayout(home); err != nil {
 		fmt.Fprintf(stderr, "sdf install: %s\n", displayErr(err))
 		return 1
@@ -38,7 +46,7 @@ func cmdInstall(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf install: migrate: %s\n", displayErr(err))
 		return 1
 	}
-	if err := rewriteTemplateDir(home, stdout); err != nil {
+	if err := rewriteTemplateDir(home, run, stdout); err != nil {
 		fmt.Fprintf(stderr, "sdf install: templateDir: %s\n", displayErr(err))
 		return 1
 	}
@@ -103,7 +111,7 @@ func copyBinary(src, dst string) error {
 	return os.Chmod(dst, 0o755)
 }
 
-func rewriteTemplateDir(home string, stdout io.Writer) error {
+func rewriteTemplateDir(home string, run *backup.Run, stdout io.Writer) error {
 	legacy := sdfhome.LegacyGitTemplate(home)
 	managed, err := sdfhome.ManagedGitTemplate(home)
 	if err != nil {
@@ -122,8 +130,7 @@ func rewriteTemplateDir(home string, stdout io.Writer) error {
 	if err != nil || !sameLegacy {
 		return nil
 	}
-	set := exec.Command("git", "config", "--global", "init.templateDir", managed)
-	if err := set.Run(); err != nil {
+	if err := setup.SetGlobalGitConfig(run, "init.templateDir", managed); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "updated init.templateDir %s -> %s\n", cur, managed)

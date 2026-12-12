@@ -101,6 +101,12 @@ input:focus-visible, select:focus-visible, .dg-jump:focus-visible {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.mark-node {
+  fill: var(--sdf-color-cream);
+  stroke-width: 6;
+}
+.mark-node-not-taken { stroke: var(--sdf-color-charcoal); }
+.mark-node-chosen { stroke: var(--sdf-color-rust); }
 
 .mark h1 {
   margin: 0;

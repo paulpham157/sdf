@@ -27,16 +27,15 @@ no API key or network connection.
 ## Quickstart
 
 You need a supported coding agent already installed, and Go 1.26 or
-newer. Install from the [v0.1.0 release](https://github.com/paulpham157/sdf/releases/tag/v0.1.0)
-or with:
+newer. Install the current `main` branch with:
 
 ```bash
-go install github.com/paulpham157/sdf/cmd/sdf@latest
+go install github.com/paulpham157/sdf/cmd/sdf@main
 sdf serve
 ```
 
 It listens for OTLP/HTTP on `127.0.0.1:4318` and OTLP/gRPC on
-`127.0.0.1:4317`, writes `sdf-telemetry.sqlite` in the current directory,
+`127.0.0.1:4317`, writes `~/.sdf/data/sdf-telemetry.sqlite`,
 and serves the UI at <http://127.0.0.1:4320/>. Leave it running. In
 another terminal:
 
@@ -46,7 +45,10 @@ sdf init --check
 ```
 
 Restart the agent so it reads the new settings, use it as usual, then
-open <http://127.0.0.1:4320/> or run `sdf summary`.
+open <http://127.0.0.1:4320/> or run
+`sdf summary --db ~/.sdf/data/sdf-telemetry.sqlite`. Without `--db`,
+`sdf summary` reads `sdf-telemetry.sqlite` in the current directory, not
+the file `sdf serve` writes.
 
 The full install notes, feature list, and command reference live in the
 [repository README](https://github.com/paulpham157/sdf#readme).
@@ -69,7 +71,7 @@ ledger sit beside collection, not in its path.
 | Document | What it covers |
 | --- | --- |
 | [Agents](agents.md) | What each tool exports, the settings that point it at the receiver, and how an agent gets the decision brief |
-| [Receiver](receiver.md) | The receiver, content storage, the UI, `sdf init`, and the git hooks |
+| [Receiver](receiver.md) | The receiver, content storage, the UI, `sdf init`, backups and `sdf rollback`, and the git hooks |
 | [Summary](summary.md) | How a session is summarized, and how cost is computed |
 | [Outcomes](outcomes.md) | Linking a session to a commit or pull request, decision records, and the local budget |
 | [File permissions](security.md) | Permissions on the SQLite store and ledger files |
