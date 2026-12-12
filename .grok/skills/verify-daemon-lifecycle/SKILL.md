@@ -19,7 +19,7 @@ description: "Model-check the sdf daemon slot (~/.sdf/sdf.pid) with TLA+: sdf st
 
 Run it when a diff touches a covered file, or adds a caller of `removePIDFile`, `writePIDFile`, `claimPIDFile`, `readDaemonState`, `stopDaemon`, `lockDaemonSlot`, `daemonLockPath`, `startDaemonLocked` or `sdfhome.PIDPath`.
 
-Covered code (sync commit SYNC_COMMIT, the #518 fix):
+Covered code (sync commit `f410aed`, the #518 fix):
 
 - `internal/cli/daemon.go`: `daemonLockPath`, `startDaemonFrom`, `startDaemonLocked`, `cmdStop`, `cmdRestart`, `readDaemonState`, `removePIDFile`, `writePIDFile`, `stagePIDFile`.
 - `internal/cli/daemon_unix.go`: `processAlive`, `processIsZombie`, `processIsOurDaemon`, `processLooksLikeSDF`, `processHoldsDaemonSlot`, `claimPIDFile`, `lockDaemonSlot`, `stopDaemon`, `startDaemon`, `cmdDaemon` (only its `writePIDFile` at line 343).
