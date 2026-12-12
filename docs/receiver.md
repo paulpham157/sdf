@@ -1054,10 +1054,11 @@ posts both edges and reads `GROK_SESSION_ID`, then `sessionId`.
 
 For Claude Code and Codex, `--write` also appends a SessionStart hook that
 runs `sdf decision brief` with no flags, a 2 second timeout, and fail-open
-exit. Claude Code and Codex inject the brief from stdout. The hook reads
-`sdf-telemetry.sqlite` in the session
-working directory (there is no environment variable); start the session
-from the directory that holds the store, or the hook injects nothing.
+exit. Claude Code and Codex inject the brief from stdout. The hook reads the same store as `sdf serve`:
+`~/.sdf/data/sdf-telemetry.sqlite` by default. `SDF_DB` or `--db` selects
+another file, and an existing `sdf-telemetry.sqlite` in the session working
+directory is still used when neither is set. Point the daemon at that same
+store, or the hook injects nothing.
 Grok Build does not get that SessionStart stdout hook. `sdf init grok
 --write` adds a PreToolUse hook that injects the same brief as
 `hookSpecificOutput.additionalContext` (2 second timeout, fail-open) after

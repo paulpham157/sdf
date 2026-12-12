@@ -20,16 +20,16 @@ import (
 	"time"
 
 	"github.com/paulpham157/sdf/internal/decision"
-	"github.com/paulpham157/sdf/internal/store"
 )
 
 const verifyUsage = `usage: sdf verify --decision ID [--db PATH]
 
 Checks the working tree. --decision is a decision id in the same store
-sdf decision reads. The default database is sdf-telemetry.sqlite in the
-current directory. Pass --db PATH for another file. That path is relative
-to the current directory. The read does not create the file and does not
-start the daemon.
+sdf decision reads. The default database is ~/.sdf/data/sdf-telemetry.sqlite,
+the same file sdf serve writes. SDF_DB or --db PATH selects another file.
+An existing sdf-telemetry.sqlite in the current directory is used when
+neither is set. The read does not create the file and does not start the
+daemon.
 
 Prints decision: active, decision: missing, or decision: inactive, then
 one trust line per changed path. Paths are relative to the repository
@@ -126,7 +126,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if !dbSet {
-		dbPath = "sdf-telemetry.sqlite"
+		dbPath = implicitStorePath()
 	}
 
 	// List the changed paths before the decision store is opened: opening it
@@ -381,7 +381,7 @@ func oldVerifyName(name string) bool {
 }
 
 func decisionLine(dbPath, id string) (string, error) {
-	db, err := store.OpenReadOnly(dbPath)
+	db, err := openReadOnly(dbPath)
 	if err != nil {
 		return "", err
 	}

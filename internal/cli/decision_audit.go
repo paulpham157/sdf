@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/paulpham157/sdf/internal/decision"
-	"github.com/paulpham157/sdf/internal/store"
 )
 
 const decisionAuditUsage = "usage: sdf decision audit [--db PATH] [--json] [--since RFC3339] [--until RFC3339]"
@@ -27,7 +26,7 @@ const (
 // writes, migrates, or creates the file: a missing file in an existing
 // directory audits as empty (exit 0), a missing directory exits 3.
 func cmdDecisionAudit(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	asJSON := false
 	var opt decision.AuditOptions
 	parseTime := func(flag, v string) (time.Time, bool) {
@@ -88,7 +87,7 @@ func cmdDecisionAudit(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "sdf decision audit: --since must be before --until")
 		return 2
 	}
-	db, err := store.OpenReadOnly(dbPath)
+	db, err := openReadOnly(dbPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf decision audit: %s\n", displayErr(err))
 		return exitAuditError

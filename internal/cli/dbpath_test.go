@@ -17,9 +17,12 @@ import (
 func TestSummaryOfAMissingDatabaseSaysWhereItLooked(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("SDF_DB", "")
 	out := run(t, "summary")
-	want := filepath.Join(dir, "sdf-telemetry.sqlite")
-	if out.code != 0 || out.stdout != "No telemetry sessions in the store.\n" || !strings.Contains(out.stderr, "no database at "+want+" yet") || !strings.Contains(out.stderr, "--db PATH") || !strings.Contains(out.stderr, "db=") || !strings.Contains(out.stderr, "~/.sdf/data/sdf-telemetry.sqlite") || !strings.Contains(out.stderr, "current directory") {
+	want := filepath.Join(home, ".sdf", "data", "sdf-telemetry.sqlite")
+	if out.code != 0 || out.stdout != "No telemetry sessions in the store.\n" || !strings.Contains(out.stderr, "no database at "+want+" yet") || !strings.Contains(out.stderr, "--db PATH") || !strings.Contains(out.stderr, "SDF_DB") || !strings.Contains(out.stderr, "db=") || !strings.Contains(out.stderr, "~/.sdf/data/sdf-telemetry.sqlite") || !strings.Contains(out.stderr, "current directory") {
 		t.Fatalf("%d %q %q", out.code, out.stdout, out.stderr)
 	}
 	if strings.Contains(out.stderr, "directory it was started from") {
@@ -70,6 +73,7 @@ func TestStoreErrorsNameTheAbsolutePath(t *testing.T) {
 	if out.code != 1 || !strings.Contains(out.stderr, "database "+want) || !strings.Contains(out.stderr, "writable") {
 		t.Fatalf("%d %q", out.code, out.stderr)
 	}
+	t.Setenv("SDF_DB", want)
 	out = run(t, "decision", "add", "--id", "d1", "--statement", "s", "--status", "hypothesis")
 	if out.code != 1 || !strings.Contains(out.stderr, "database "+want) {
 		t.Fatalf("%d %q", out.code, out.stderr)

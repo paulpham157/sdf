@@ -287,7 +287,7 @@ func parseUIAddr(v string) (string, error) {
 }
 
 func cmdSummary(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	dbPathSet := false
 	var session *string
 	asJSON := false
@@ -371,7 +371,7 @@ func cmdSummary(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf summary: %s\n", displayErr(err))
 		return 1
 	}
-	db, err := store.OpenReadOnly(dbPath)
+	db, err := openReadOnly(dbPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf summary: %s\n", displayErr(err))
 		return 1
@@ -495,7 +495,7 @@ func SetIdentityRunner(run decision.CommandRunner) func() {
 }
 
 func cmdDecisionAdd(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	id := ""
 	statement := ""
 	status := ""
@@ -653,7 +653,7 @@ func cmdDecisionAdd(args []string, stdout, stderr io.Writer) int {
 const decisionLinkUsage = "usage: sdf decision link --relation REL --from KIND:REF --to KIND:REF [--db PATH] [--repo PATH]"
 
 func cmdDecisionLink(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	relation := ""
 	from := ""
 	to := ""
@@ -828,7 +828,7 @@ const decisionListUsage = "usage: sdf decision list [--db PATH] [--json] [--sess
 // and an older file is read without being migrated (a file without
 // decision_retractions reads as having no retractions).
 func cmdDecisionList(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	asJSON := false
 	session := ""
 	sessionSet := false
@@ -886,7 +886,7 @@ func cmdDecisionList(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "sdf decision list: --category must be architecture, policy, product, implementation, operations, or none")
 		return 2
 	}
-	db, err := store.OpenReadOnly(dbPath)
+	db, err := openReadOnly(dbPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf decision list: %s\n", displayErr(err))
 		return 1
@@ -930,7 +930,7 @@ const decisionGraphUsage = "usage: sdf decision graph [--db PATH] [--json] [--pr
 // same --db, --prices, --repo, and --github; without it, one headline line
 // per chapter. It opens the store read-only.
 func cmdDecisionGraph(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	asJSON := false
 	pricesSpec := ""
 	repoPath := ""
@@ -975,7 +975,7 @@ func cmdDecisionGraph(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf decision graph: %s\n", displayErr(err))
 		return 1
 	}
-	db, err := store.OpenReadOnly(dbPath)
+	db, err := openReadOnly(dbPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf decision graph: %s\n", displayErr(err))
 		return 1
@@ -1020,7 +1020,7 @@ const decisionRetractUsage = "usage: sdf decision retract --id ID [--reason TEXT
 // nothing on success, exits 1 when the store refuses (unknown or already
 // retracted id), and 2 on a usage error.
 func cmdDecisionRetract(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	id, reason, by := "", "", ""
 	idSet := false
 	for i := 0; i < len(args); i++ {
@@ -1117,7 +1117,7 @@ command and keeps its exit code.`
 // push, merge, release, deploy, or any other text, which is an architecture
 // change. Matching is decision.CheckAction.
 func cmdDecisionCheck(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	asJSON := false
 	var action string
 	actionSet := false
@@ -1158,7 +1158,7 @@ func cmdDecisionCheck(args []string, stdout, stderr io.Writer) int {
 	// Same default path as sdf decision brief, and the same read: a 200ms
 	// busy timeout, then LoadContext. A missing file in an existing
 	// directory is an empty store and is not created.
-	db, err := store.OpenReadOnlyBusy(dbPath, int(briefBusyTimeout/time.Millisecond))
+	db, err := openReadOnlyBusy(dbPath, int(briefBusyTimeout/time.Millisecond))
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf decision check: %v\n", err)
 		return 3

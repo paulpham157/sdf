@@ -14,7 +14,7 @@
 
 ## How to get to it (user POV)
 
-- From a git working tree, run `sdf verify --decision <id>`. Pass `--db PATH` when the store is not `sdf-telemetry.sqlite` in the current directory.
+- From a git working tree, run `sdf verify --decision <id>`. The default store is `~/.sdf/data/sdf-telemetry.sqlite`. Pass `--db PATH` or set `SDF_DB` when the store is not that file and there is no `sdf-telemetry.sqlite` in the current directory.
 - An active id is a stored decision whose status is `decision` and whose effective status is `active`.
 - The command prints one `decision:` line, then one `trust:` line per changed path.
 

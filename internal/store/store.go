@@ -52,7 +52,9 @@ CREATE TABLE IF NOT EXISTS records (
     span_id TEXT,
     parent_span_id TEXT,
     status_code TEXT,
-    status_message TEXT
+    status_message TEXT,
+    dedup_key TEXT,
+    event_time INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_records_session ON records(session_id);
 CREATE INDEX IF NOT EXISTS idx_records_signal_name ON records(signal, name);
@@ -612,6 +614,9 @@ func (s *Store) migrate() error {
 	if err := s.addMissingColumns("records", []string{"trace_id", "span_id", "parent_span_id", "status_code", "status_message"}); err != nil {
 		return err
 	}
+	if err := s.migrateRecordIdentity(); err != nil {
+		return err
+	}
 	if err := s.addMissingColumns("decisions", []string{"decided_by", "decided_by_source", "alternatives", "reason", "category"}); err != nil {
 		return err
 	}
@@ -641,8 +646,26 @@ func (s *Store) migrate() error {
 // still reports "duplicate column name", that statement is success when a
 // fresh read on the pinned connection shows the column is present.
 func (s *Store) addMissingColumns(table string, cols []string) error {
+	typed := make([]column, len(cols))
+	for i, name := range cols {
+		typed[i] = column{name: name, typ: "TEXT"}
+	}
+	return s.addMissingTypedColumns(table, typed)
+}
+
+func (s *Store) addMissingTypedColumns(table string, cols []column) error {
+	names := make([]string, len(cols))
+	types := map[string]string{}
+	for i, col := range cols {
+		names[i] = col.name
+		typ := col.typ
+		if typ == "" {
+			typ = "TEXT"
+		}
+		types[col.name] = typ
+	}
 	ctx := context.Background()
-	missing, err := missingColumns(ctx, s.db, table, cols)
+	missing, err := missingColumns(ctx, s.db, table, names)
 	if err != nil {
 		return err
 	}
@@ -663,12 +686,12 @@ func (s *Store) addMissingColumns(table string, cols []string) error {
 			_, _ = conn.ExecContext(context.Background(), `ROLLBACK`)
 		}
 	}()
-	missing, err = missingColumns(ctx, conn, table, cols)
+	missing, err = missingColumns(ctx, conn, table, names)
 	if err != nil {
 		return err
 	}
-	for _, col := range missing {
-		if err := addColumn(ctx, conn, table, col); err != nil {
+	for _, name := range missing {
+		if err := addTypedColumn(ctx, conn, table, column{name: name, typ: types[name]}); err != nil {
 			return err
 		}
 	}
@@ -724,15 +747,22 @@ func readTableColumns(ctx context.Context, q querier, table string) (map[string]
 // When the column was added between the check and this statement, the
 // error names it and the column is already there; that is success.
 func addColumn(ctx context.Context, conn execQuerier, table, col string) error {
-	_, err := conn.ExecContext(ctx, "ALTER TABLE "+table+" ADD COLUMN "+col+" TEXT")
-	if err == nil || !duplicateColumn(err, col) {
+	return addTypedColumn(ctx, conn, table, column{name: col, typ: "TEXT"})
+}
+
+func addTypedColumn(ctx context.Context, conn execQuerier, table string, col column) error {
+	if col.typ == "" {
+		col.typ = "TEXT"
+	}
+	_, err := conn.ExecContext(ctx, "ALTER TABLE "+table+" ADD COLUMN "+col.name+" "+col.typ)
+	if err == nil || !duplicateColumn(err, col.name) {
 		return err
 	}
 	present, rerr := readTableColumns(ctx, conn, table)
 	if rerr != nil {
 		return rerr
 	}
-	if !present[col] {
+	if !present[col.name] {
 		return err
 	}
 	return nil
@@ -777,13 +807,25 @@ const insertRecordSQL = `
 		metric_unit, metric_temporality, metric_kind,
 		attributes_json, resource_json, body,
 		trace_id, span_id, parent_span_id,
-		status_code, status_message
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		status_code, status_message,
+		dedup_key, event_time
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	ON CONFLICT(dedup_key) WHERE dedup_key IS NOT NULL DO NOTHING
 `
 
 // prepareInsert compiles the insert once on the writer connection. A
 // read-only file cannot prepare a write; Insert reports that when it runs.
 func (s *Store) prepareInsert() error {
+	// The upsert names the partial unique index. A file this process cannot
+	// write does not have that index yet, and preparing the statement would
+	// fail. Insert reports the read-only file when a write is attempted.
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_records_dedup_key'`).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return nil
+	}
 	stmt, err := s.db.Prepare(insertRecordSQL)
 	if err != nil {
 		if sqliteCode(err)&0xff == sqliteReadonly {
@@ -796,25 +838,11 @@ func (s *Store) prepareInsert() error {
 }
 
 // Insert appends records. An empty batch is a no-op. Every row in the batch
-// shares one received_at timestamp.
+// shares one received_at timestamp. A row whose dedup_key is already stored
+// is ignored, so an at-least-once replay does not add a second copy. The
+// returned count is the number of rows actually inserted.
 func (s *Store) Insert(records []record.Record) (int, error) {
-	if len(records) == 0 {
-		return 0, nil
-	}
-	s.mu.Lock()
-	keep := s.keep
-	s.mu.Unlock()
-	records = record.RedactWith(records, keep)
-	// JSON encoding does not touch the database. Doing it before the lock
-	// keeps the writer mutex off the CPU path of a large export.
-	rows, err := rowsForInsert(records)
-	if err != nil {
-		return 0, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	received := time.Now().UTC().Format("2006-01-02T15:04:05.000000-07:00")
-	return s.execInsert(received, rows)
+	return s.insertBatch(records, nil)
 }
 
 type insertRow struct {
@@ -837,6 +865,8 @@ type insertRow struct {
 	parent        any
 	statusCode    any
 	statusMessage any
+	dedup         any
+	eventTime     any
 }
 
 func rowsForInsert(records []record.Record) ([]insertRow, error) {
@@ -870,69 +900,11 @@ func rowsForInsert(records []record.Record) ([]insertRow, error) {
 			parent:        nullString(rec.ParentSpanID),
 			statusCode:    statusCodeValue(rec),
 			statusMessage: statusMessageValue(rec),
+			dedup:         nullText(DedupKey(rec)),
+			eventTime:     nullInt(rec.EventTime),
 		}
 	}
 	return rows, nil
-}
-
-func (s *Store) execInsert(received string, rows []insertRow) (int, error) {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return 0, err
-	}
-	stmt, err := s.boundInsert(tx)
-	if err != nil {
-		_ = tx.Rollback()
-		return 0, err
-	}
-	defer stmt.Close()
-	for _, row := range rows {
-		if _, err := stmt.Exec(
-			received,
-			row.signal,
-			row.service,
-			row.session,
-			row.name,
-			row.start,
-			row.end,
-			row.when,
-			row.value,
-			row.unit,
-			row.temp,
-			row.kind,
-			row.attrs,
-			row.res,
-			row.body,
-			row.trace,
-			row.span,
-			row.parent,
-			row.statusCode,
-			row.statusMessage,
-		); err != nil {
-			_ = tx.Rollback()
-			return 0, err
-		}
-	}
-	// Same transaction as the rows, so a reader never sees the new records
-	// under the old generation.
-	if err := bumpRecordGeneration(tx); err != nil {
-		_ = tx.Rollback()
-		return 0, err
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, err
-	}
-	return len(rows), nil
-}
-
-// boundInsert is the insert compiled at Open, attached to tx. A store that
-// could not prepare (a read-only file) compiles it on tx, which fails the
-// write there.
-func (s *Store) boundInsert(tx *sql.Tx) (*sql.Stmt, error) {
-	if s.insert != nil {
-		return tx.Stmt(s.insert), nil
-	}
-	return tx.Prepare(insertRecordSQL)
 }
 
 // loadRecordsSQL is the column order scanRecords expects. id order is
@@ -943,7 +915,8 @@ SELECT id, signal, service_name, session_id, name,
        metric_unit, metric_temporality, metric_kind,
        attributes_json, resource_json, body,
        trace_id, span_id, parent_span_id,
-       status_code, status_message
+       status_code, status_message,
+       dedup_key, event_time
 FROM records
 ORDER BY id`
 
@@ -965,8 +938,8 @@ func scanRecords(rows *sql.Rows) ([]record.Record, error) {
 	for rows.Next() {
 		var rec record.Record
 		var service, session, name, unit, temp, kind, body, trace, span, parent sql.NullString
-		var statusCode, statusMessage sql.NullString
-		var start, end, when sql.NullInt64
+		var statusCode, statusMessage, dedup sql.NullString
+		var start, end, when, eventTime sql.NullInt64
 		var value sql.NullFloat64
 		var attrs, res string
 		if err := rows.Scan(
@@ -976,6 +949,7 @@ func scanRecords(rows *sql.Rows) ([]record.Record, error) {
 			&attrs, &res, &body,
 			&trace, &span, &parent,
 			&statusCode, &statusMessage,
+			&dedup, &eventTime,
 		); err != nil {
 			return nil, err
 		}
@@ -993,6 +967,8 @@ func scanRecords(rows *sql.Rows) ([]record.Record, error) {
 		rec.TraceID = fromNullString(trace)
 		rec.SpanID = fromNullString(span)
 		rec.ParentSpanID = fromNullString(parent)
+		rec.DedupKey = fromNullString(dedup)
+		rec.EventTime = fromNullInt(eventTime)
 		if rec.Signal == "traces" {
 			rec.StatusCode = "UNSET"
 			if statusCode.Valid && statusCode.String != "" {
@@ -1073,7 +1049,11 @@ func (s *Store) LoadDecisionsContext(ctx context.Context) ([]Decision, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.db.QueryContext(ctx, `
+	return loadDecisions(ctx, s.db)
+}
+
+func loadDecisions(ctx context.Context, q querier) ([]Decision, error) {
+	rows, err := q.QueryContext(ctx, `
 		SELECT id, statement, status, recorded_at, source, decided_by, decided_by_source, alternatives, reason, category
 		FROM decisions
 		ORDER BY rowid
@@ -1151,25 +1131,7 @@ func (s *Store) AppendDecisionEdge(e DecisionEdge, check func(DecisionGraph) err
 			_, _ = conn.ExecContext(ctx, `ROLLBACK`)
 		}
 	}()
-	ids, err := loadDecisionIDs(ctx, conn)
-	if err != nil {
-		return err
-	}
-	existing, err := loadDecisionEdges(ctx, conn)
-	if err != nil {
-		return err
-	}
-	retracted, err := loadDecisionRetractions(ctx, conn)
-	if err != nil {
-		return err
-	}
-	if err := check(DecisionGraph{DecisionIDs: ids, Edges: existing, Retractions: retracted}); err != nil {
-		return err
-	}
-	if _, err := conn.ExecContext(ctx, `
-		INSERT INTO decision_edges (relation, from_kind, from_ref, to_kind, to_ref, recorded_at)
-		VALUES (?, ?, ?, ?, ?, ?)
-	`, e.Relation, e.FromKind, e.FromRef, e.ToKind, e.ToRef, e.RecordedAt); err != nil {
+	if err := appendDecisionEdge(ctx, conn, e, check); err != nil {
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
@@ -1177,6 +1139,38 @@ func (s *Store) AppendDecisionEdge(e DecisionEdge, check func(DecisionGraph) err
 	}
 	committed = true
 	return nil
+}
+
+// appendDecisionEdge checks e and inserts it when the check passes. The
+// insert is conflict-safe: a row with the same relation and endpoints is
+// not written again, even when check returns nil. The caller owns the
+// transaction.
+func appendDecisionEdge(ctx context.Context, q dbExec, e DecisionEdge, check func(DecisionGraph) error) error {
+	ids, err := loadDecisionIDs(ctx, q)
+	if err != nil {
+		return err
+	}
+	existing, err := loadDecisionEdges(ctx, q)
+	if err != nil {
+		return err
+	}
+	retracted, err := loadDecisionRetractions(ctx, q)
+	if err != nil {
+		return err
+	}
+	if err := check(DecisionGraph{DecisionIDs: ids, Edges: existing, Retractions: retracted}); err != nil {
+		return err
+	}
+	_, err = q.ExecContext(ctx, `
+		INSERT INTO decision_edges (relation, from_kind, from_ref, to_kind, to_ref, recorded_at)
+		SELECT ?, ?, ?, ?, ?, ?
+		WHERE NOT EXISTS (
+			SELECT 1 FROM decision_edges
+			WHERE relation = ? AND from_kind = ? AND from_ref = ? AND to_kind = ? AND to_ref = ?
+		)
+	`, e.Relation, e.FromKind, e.FromRef, e.ToKind, e.ToRef, e.RecordedAt,
+		e.Relation, e.FromKind, e.FromRef, e.ToKind, e.ToRef)
+	return err
 }
 
 // loadDecisionIDs reads every stored decision id through q.
@@ -1244,8 +1238,12 @@ func loadDecisionEdges(ctx context.Context, q querier) ([]DecisionEdge, error) {
 func (s *Store) KnownSession(id string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return knownSession(context.Background(), s.db, id)
+}
+
+func knownSession(ctx context.Context, q rowQuerier, id string) (bool, error) {
 	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM records WHERE session_id = ?`, id).Scan(&n)
+	err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM records WHERE session_id = ?`, id).Scan(&n)
 	return n > 0, err
 }
 
@@ -1263,8 +1261,12 @@ func (s *Store) KnownSession(id string) (bool, error) {
 func (s *Store) KnownCommit(sha string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return knownCommit(context.Background(), s.db, sha)
+}
+
+func knownCommit(ctx context.Context, q rowQuerier, sha string) (bool, error) {
 	var n int
-	err := s.db.QueryRow(`
+	err := q.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM records
 		WHERE signal = 'logs' AND (
 			(name = 'sdf.git.commit' AND json_extract(attributes_json, '$."vcs.ref.head.revision"') = ? COLLATE NOCASE)

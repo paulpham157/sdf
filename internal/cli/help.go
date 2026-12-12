@@ -92,7 +92,10 @@ while an agent works; stop it with Ctrl-C.
   --host HOST            OTLP bind host (default 127.0.0.1; keep it on localhost)
   --port PORT            OTLP/HTTP port (default 4318)
   --grpc-port PORT       OTLP/gRPC port (default 4317)
-  --db PATH              SQLite file (default ~/.sdf/data/sdf-telemetry.sqlite)
+  --db PATH              SQLite file (default ~/.sdf/data/sdf-telemetry.sqlite;
+                         SDF_DB overrides it; an existing sdf-telemetry.sqlite
+                         in the current directory is used when --db, SDF_DB,
+                         and serve.json db are all unset)
   --ui-addr HOST:PORT    UI address (default 127.0.0.1:4320)
   --no-ui                OTLP ports only
   --otlp-token TOKEN     require Authorization: Bearer TOKEN on OTLP writes
@@ -127,9 +130,10 @@ func secondsLabel(d time.Duration) string {
 
 const summaryHelp = `Prints one block per stored session, then the unattributed records.
 
-  --db PATH              SQLite file to read (default sdf-telemetry.sqlite
-                         in the current directory; sdf serve and sdf start
-                         write ~/.sdf/data/sdf-telemetry.sqlite)
+  --db PATH              SQLite file to read (default ~/.sdf/data/sdf-telemetry.sqlite,
+                         the same file sdf serve writes; SDF_DB or --db selects
+                         another file; an existing sdf-telemetry.sqlite in the
+                         current directory is used when neither is set)
   --session ID           only that session
   --json                 machine-readable output
   --all-spans            also print the internal spans the tree hides

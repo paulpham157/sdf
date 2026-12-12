@@ -209,9 +209,9 @@ func startDaemon(home string, opts serveOpts) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	args := append([]string{"__daemon"}, opts.argv()...)
+	args, env := daemonChild(opts, os.Environ())
 	cmd := exec.Command(exe, args...)
-	cmd.Env = os.Environ()
+	cmd.Env = env
 	cmd.Dir = home
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Stdin = nil

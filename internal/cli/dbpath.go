@@ -23,5 +23,5 @@ func summaryMissingHint(path string, explicit bool, stderr io.Writer) {
 		fmt.Fprintf(stderr, "sdf summary: no database at %s yet (from --db); nothing was created. Pass the path sdf serve printed after db=.\n", displayPath(abs))
 		return
 	}
-	fmt.Fprintf(stderr, "sdf summary: no database at %s yet; nothing was created. sdf serve and sdf start write ~/.sdf/data/sdf-telemetry.sqlite by default and print the path after db=. This command still reads sdf-telemetry.sqlite in the current directory. Pass --db PATH for the daemon file.\n", displayPath(abs))
+	fmt.Fprintf(stderr, "sdf summary: no database at %s yet; nothing was created. The default is ~/.sdf/data/sdf-telemetry.sqlite, the same file sdf serve and sdf start write (they print the path after db=). SDF_DB or --db PATH selects another file. An existing sdf-telemetry.sqlite in the current directory is used when neither is set.\n", displayPath(abs))
 }

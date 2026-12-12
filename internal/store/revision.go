@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"strings"
@@ -146,8 +147,10 @@ func noSuchTable(err error) bool {
 
 // bumpRecordGeneration advances the counter once. The caller runs it in the
 // same transaction as the insert or scrub it belongs to.
-func bumpRecordGeneration(tx *sql.Tx) error {
-	res, err := tx.Exec(`UPDATE records_revision SET generation = generation + 1 WHERE id = 1`)
+func bumpRecordGeneration(ctx context.Context, tx interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}) error {
+	res, err := tx.ExecContext(ctx, `UPDATE records_revision SET generation = generation + 1 WHERE id = 1`)
 	if err != nil {
 		return err
 	}

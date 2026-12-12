@@ -1319,11 +1319,9 @@ func moduleRoot(t *testing.T) string {
 	}
 }
 
-// TestInitStoreNoteNamesDaemonDefault pins issue #495: sdf init must not say
-// the decision brief hook shares sdf serve's default store. serve and start
-// write ~/.sdf/data/sdf-telemetry.sqlite, while the hook runs
-// sdf decision brief with no --db and reads sdf-telemetry.sqlite in the
-// session working directory.
+// TestInitStoreNoteNamesDaemonDefault pins the store the brief hook reads:
+// the same default as sdf serve, with SDF_DB or --db, and a cwd file when
+// neither is set.
 func TestInitStoreNoteNamesDaemonDefault(t *testing.T) {
 	for _, agent := range []string{"claude-code", "codex"} {
 		for _, write := range []bool{false, true} {
@@ -1334,16 +1332,17 @@ func TestInitStoreNoteNamesDaemonDefault(t *testing.T) {
 				t.Fatalf("%s write=%v: %v", agent, write, err)
 			}
 			for _, want := range []string{
-				"The decision brief hook reads sdf-telemetry.sqlite in the session working directory, the same default as the other sdf decision commands",
-				"sdf serve and sdf start write ~/.sdf/data/sdf-telemetry.sqlite by default",
-				"when the daemon runs with its default store, the hook does not see that store and injects nothing",
+				"The decision brief hook reads the same store as sdf serve and the other sdf decision commands",
+				"The default is ~/.sdf/data/sdf-telemetry.sqlite",
+				"SDF_DB or --db selects another file",
+				"An existing sdf-telemetry.sqlite in the session working directory is still used when neither is set",
 			} {
 				if !strings.Contains(res.Text, want) {
 					t.Errorf("%s write=%v: output missing %q:\n%s", agent, write, want, res.Text)
 				}
 			}
-			if strings.Contains(res.Text, "same default as sdf serve") {
-				t.Errorf("%s write=%v: output still says the hook shares sdf serve's default store:\n%s", agent, write, res.Text)
+			if strings.Contains(res.Text, "does not see that store") {
+				t.Errorf("%s write=%v: output still says the hook misses the daemon store:\n%s", agent, write, res.Text)
 			}
 		}
 	}

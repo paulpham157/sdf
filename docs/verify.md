@@ -7,7 +7,7 @@ sdf verify --decision use-sqlite
 sdf verify --decision use-sqlite --db /path/to/sdf-telemetry.sqlite
 ```
 
-`--decision` is required for an active result. The store is the one `sdf decision` already uses: `sdf-telemetry.sqlite` in the current directory, or `--db PATH`. That path is relative to the directory you ran the command from. The read does not create the file and does not start the daemon.
+`--decision` is required for an active result. The store is the one `sdf decision` already uses: `~/.sdf/data/sdf-telemetry.sqlite` by default, the same file `sdf serve` writes. `SDF_DB` or `--db PATH` selects another file. An existing `sdf-telemetry.sqlite` in the current directory is used when neither is set. The read does not create the file and does not start the daemon.
 
 ## What it prints
 

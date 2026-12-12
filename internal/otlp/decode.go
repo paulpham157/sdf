@@ -12,6 +12,7 @@ package otlp
 import (
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -329,7 +330,7 @@ func makeRecord(p recordParts) record.Record {
 		// never read. The stored service.name stays whatever the export sent.
 		session = record.OTLPText(p.attributes[grokSpanSessionKey])
 	}
-	return record.Record{
+	rec := record.Record{
 		Signal:            p.signal,
 		ServiceName:       record.OTLPText(p.resource["service.name"]),
 		SessionID:         session,
@@ -337,6 +338,7 @@ func makeRecord(p recordParts) record.Record {
 		StartUnixNano:     p.start,
 		EndUnixNano:       p.end,
 		TimeUnixNano:      p.when,
+		EventTime:         clientEventTime(p),
 		Value:             p.value,
 		MetricUnit:        p.unit,
 		MetricTemporality: p.temporality,
@@ -350,6 +352,113 @@ func makeRecord(p recordParts) record.Record {
 		StatusCode:        p.statusCode,
 		StatusMessage:     p.statusMessage,
 	}
+	if stamped := unixNanoAttr(p.attributes, "event_time_unix_nano"); stamped != nil {
+		rec.EventTime = stamped
+	}
+	if p.signal == "logs" {
+		rec = normalizeSDFSession(rec)
+	}
+	return rec
+}
+
+// clientEventTime is the timestamp the exporter put on the record. A span
+// uses its start, then its end. A log or a metric uses its time, then its
+// start. Zero is already missing (nano returns nil).
+func clientEventTime(p recordParts) *int64 {
+	if p.signal == "traces" {
+		if p.start != nil {
+			return p.start
+		}
+		return p.end
+	}
+	if p.when != nil {
+		return p.when
+	}
+	return p.start
+}
+
+// normalizeSDFSession turns an sdf.session log into the open or close name
+// the summary already reads, and uses the client stamp as the window time
+// when the export carried event_time_unix_nano. A name that is already
+// sdf.session.open or sdf.session.close is left as that name. An sdf.session
+// log with no open or close edge stays sdf.session.
+func normalizeSDFSession(rec record.Record) record.Record {
+	if rec.Name == nil {
+		return rec
+	}
+	switch *rec.Name {
+	case "sdf.session", "sdf.session.open", "sdf.session.close":
+	default:
+		return rec
+	}
+	if *rec.Name == "sdf.session" {
+		switch sessionEdge(rec.Attributes) {
+		case "open":
+			rec.Name = record.Str("sdf.session.open")
+		case "close":
+			rec.Name = record.Str("sdf.session.close")
+		}
+	}
+	if stamped := unixNanoAttr(rec.Attributes, "event_time_unix_nano"); stamped != nil {
+		rec.EventTime = stamped
+		rec.TimeUnixNano = stamped
+	}
+	return rec
+}
+
+func sessionEdge(attrs map[string]any) string {
+	if attrs == nil {
+		return ""
+	}
+	for _, key := range []string{"sdf.session.edge", "edge"} {
+		if s := record.OTLPText(attrs[key]); s != nil {
+			switch strings.ToLower(strings.TrimSpace(*s)) {
+			case "open", "close":
+				return strings.ToLower(strings.TrimSpace(*s))
+			}
+		}
+	}
+	return ""
+}
+
+func unixNanoAttr(attrs map[string]any, key string) *int64 {
+	if attrs == nil {
+		return nil
+	}
+	v, ok := attrs[key]
+	if !ok || v == nil {
+		return nil
+	}
+	var n int64
+	switch t := v.(type) {
+	case int64:
+		n = t
+	case int:
+		n = int64(t)
+	case float64:
+		if t <= 0 || t > float64(math.MaxInt64) {
+			return nil
+		}
+		n = int64(t)
+	case json.Number:
+		parsed, err := t.Int64()
+		if err != nil {
+			return nil
+		}
+		n = parsed
+	case string:
+		parsed, err := strconv.ParseInt(strings.TrimSpace(t), 10, 64)
+		if err != nil || parsed <= 0 {
+			return nil
+		}
+		n = parsed
+	default:
+		return nil
+	}
+	if n <= 0 {
+		return nil
+	}
+	return &n
 }
 
 func spanStatus(span *tracepb.Span) (string, *string) {

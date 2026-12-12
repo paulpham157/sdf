@@ -512,14 +512,21 @@ func sdfHookHead(tool, edge string) string {
 	return command[:i+len(payloadEnd)]
 }
 
-// sdfHookPost is the post sdf hooks make since the receiver token (#206).
+// sdfHookPost is the post sdf hooks made since the receiver token (#206)
+// and before curl was told not to use a proxy.
 const sdfHookPost = `printf '%s\n' "$sdf_auth" | curl -sf -m 1 -X POST -H 'content-type: application/json' -H @- --data "$payload" `
+
+// sdfHookPostNoProxy is sdfHookPost with curl --noproxy '*', so a session
+// hook does not send the payload through an ambient proxy.
+const sdfHookPostNoProxy = `printf '%s\n' "$sdf_auth" | curl -sf -m 1 --noproxy '*' -X POST -H 'content-type: application/json' -H @- --data "$payload" `
 
 // sdfHookPosts is the text between the payload assignment and the URL, in
 // every form sdf has written, newest first.
 var sdfHookPosts = []string{
-	hookTokenSh + sdfHookPost,   // loopback receiver, current
-	`sdf_auth=; ` + sdfHookPost, // other receiver, since #206
+	hookTokenSh + sdfHookPostNoProxy,   // loopback receiver, current
+	`sdf_auth=; ` + sdfHookPostNoProxy, // other receiver, current
+	hookTokenSh + sdfHookPost,          // loopback receiver, #206
+	`sdf_auth=; ` + sdfHookPost,        // other receiver, since #206
 	`sdf_tok=$(printf '%s' "${SDF_OTLP_TOKEN:-}" | tr -d '[:space:]'); if [ -z "$sdf_tok" ] && [ -n "${SDF_OTLP_TOKEN_FILE:-}" ]; then sdf_tok=$(tr -d '[:space:]' < "${SDF_OTLP_TOKEN_FILE:-}" 2>/dev/null); fi; sdf_auth=; [ -z "$sdf_tok" ] || sdf_auth="Authorization: Bearer $sdf_tok"; ` + sdfHookPost, // loopback, #206
 	`curl -sf -m 1 -X POST -H 'content-type: application/json' --data "$payload" `, // #203
 	`curl -sf -m 2 -X POST -H 'content-type: application/json' --data "$payload" `, // the first hook
@@ -606,13 +613,12 @@ func codexHookPreview(path, url string) string {
 const codexHooksTrustNote = "Review and trust the new or changed sdf hooks in Codex's /hooks after this init, and again after any later upgrade that changes a hook. Codex skips new or changed hooks until they are trusted; trust is tied to the hook hash.\n"
 
 // decisionBriefStoreNote is appended to Claude and Codex init output. Grok
-// uses grokBriefNote. There is no canonical store path for the hook to pin:
-// sdf serve and sdf start default to ~/.sdf/data/sdf-telemetry.sqlite, while
-// sdf summary and every sdf decision command default to sdf-telemetry.sqlite
-// in the process working directory, with no environment variable, and sdf
-// init does not record a path. The installed hooks are user-global, so baking
-// in --db at init time would point every session at whatever directory init
-// happened to run in.
+// uses grokBriefNote. The hook and sdf serve share one default,
+// ~/.sdf/data/sdf-telemetry.sqlite. SDF_DB or --db selects another file, and
+// an existing sdf-telemetry.sqlite in the working directory is still used
+// when neither is set. sdf init does not record a path: the hooks are
+// user-global, so baking in --db at init time would point every session at
+// whatever directory init happened to run in.
 func decisionBriefStoreNote() string {
-	return "The decision brief hook reads sdf-telemetry.sqlite in the session working directory, the same default as the other sdf decision commands (override only with --db; there is no env var). sdf serve and sdf start write ~/.sdf/data/sdf-telemetry.sqlite by default, so when the daemon runs with its default store, the hook does not see that store and injects nothing. Start the session from the directory that holds the store, or the hook injects nothing.\n"
+	return "The decision brief hook reads the same store as sdf serve and the other sdf decision commands. The default is ~/.sdf/data/sdf-telemetry.sqlite. SDF_DB or --db selects another file. An existing sdf-telemetry.sqlite in the session working directory is still used when neither is set. Point the daemon at that same store, or the hook injects nothing.\n"
 }

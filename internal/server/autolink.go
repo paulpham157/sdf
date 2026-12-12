@@ -5,6 +5,7 @@ import (
 
 	"github.com/paulpham157/sdf/internal/decision"
 	"github.com/paulpham157/sdf/internal/record"
+	"github.com/paulpham157/sdf/internal/store"
 )
 
 // insertRecords stores records and, for each sdf.git.commit event, appends
@@ -14,12 +15,12 @@ import (
 // hook event are read for linking and are not stored on the row.
 func (s *Server) insertRecords(records []record.Record) error {
 	stored := decision.WithoutGitDecisionAttributes(records)
-	if _, err := s.Store.Insert(stored); err != nil {
-		return err
-	}
 	log := s.log
 	if log == nil {
 		log = io.Discard
 	}
-	return decision.AutoLinkGitCommits(s.Store, records, log)
+	_, err := s.Store.InsertLinked(stored, func(tx *store.Tx) error {
+		return decision.AutoLinkGitCommitsTx(tx, records, log)
+	})
+	return err
 }

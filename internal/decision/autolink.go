@@ -1,6 +1,7 @@
 package decision
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -67,6 +68,18 @@ func WithoutGitDecisionAttributes(records []record.Record) []record.Record {
 // idPattern is logged as "invalid id" with the SHA only; the raw value is
 // never written. A nil log is discarded.
 func AutoLinkGitCommits(s *store.Store, records []record.Record, log io.Writer) error {
+	return autoLink(s, records, log)
+}
+
+// AutoLinkGitCommitsTx is AutoLinkGitCommits on an open ingest transaction.
+// The commit events are already in that transaction, so KnownCommit sees
+// them before the transaction commits. A replay whose rows were ignored by
+// ON CONFLICT still runs this, and a duplicate edge is not written again.
+func AutoLinkGitCommitsTx(tx *store.Tx, records []record.Record, log io.Writer) error {
+	return autoLink(tx, records, log)
+}
+
+func autoLink(s graphStore, records []record.Record, log io.Writer) error {
 	if log == nil {
 		log = io.Discard
 	}
@@ -85,7 +98,7 @@ func AutoLinkGitCommits(s *store.Store, records []record.Record, log io.Writer) 
 	return nil
 }
 
-func autoLinkOne(s *store.Store, rec record.Record, sha string, ids []string, log io.Writer) error {
+func autoLinkOne(s graphStore, rec record.Record, sha string, ids []string, log io.Writer) error {
 	if len(ids) > 0 {
 		for _, id := range ids {
 			if !idPattern.MatchString(id) {
@@ -122,8 +135,8 @@ func autoLinkOne(s *store.Store, rec record.Record, sha string, ids []string, lo
 	}
 }
 
-func linkCommit(s *store.Store, sha, id string, log io.Writer) error {
-	_, err := Link(s, EdgeInput{
+func linkCommit(s graphStore, sha, id string, log io.Writer) error {
+	_, _, err := linkOn(s, EdgeInput{
 		Relation: RelImplements,
 		From:     Endpoint{Kind: KindCommit, Ref: sha},
 		To:       Endpoint{Kind: KindDecision, Ref: id},
@@ -138,8 +151,8 @@ func linkCommit(s *store.Store, sha, id string, log io.Writer) error {
 	return err
 }
 
-func sessionImplementTargets(s *store.Store, session string) ([]string, error) {
-	g, err := Load(s)
+func sessionImplementTargets(s graphStore, session string) ([]string, error) {
+	g, err := loadGraph(context.Background(), s)
 	if err != nil {
 		return nil, err
 	}
