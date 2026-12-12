@@ -92,6 +92,12 @@ type Store struct {
 	db     *sql.DB
 	insert *sql.Stmt
 	keep   func(record.Record) bool
+	// insertStmtHook, when set, runs before each insert statement while
+	// the write lock and the transaction are held. A non-nil error fails
+	// that statement and rolls the transaction back. Tests use it to force
+	// a grouped exec onto the per-export fallback. It must not call back
+	// into the store. Nil in production.
+	insertStmtHook func() error
 }
 
 // KeepContent sets which records Insert stores with their prompt, tool, and
@@ -101,6 +107,18 @@ func (s *Store) KeepContent(keep func(record.Record) bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.keep = keep
+}
+
+// SetInsertStmtHook is test-only. It installs fn, called before each
+// insert statement inside CommitPrepared. A non-nil error fails that
+// statement. Pass nil to clear. Production leaves it nil: the field is
+// how a test forces one statement error without a second connection.
+// Do not call it while a commit is running, and do not call back into
+// the store from fn: the write lock is held.
+func (s *Store) SetInsertStmtHook(fn func() error) {
+	s.mu.Lock()
+	s.insertStmtHook = fn
+	s.mu.Unlock()
 }
 
 // busyTimeoutMS is how long a connection waits for another connection's
@@ -245,6 +263,10 @@ const (
 	// primary code after the connection's busy handler has already waited.
 	sqliteBusy        = 5
 	sqliteLocked      = 6
+	sqliteNoMem       = 7
+	sqliteFull        = 13
+	sqliteIOErr       = 10
+	sqliteCorrupt     = 11
 	sqliteBusyTimeout = sqliteBusy | (3 << 8)
 )
 
@@ -438,6 +460,31 @@ func sqliteLock(err error) bool {
 	return c == 0 && strings.Contains(err.Error(), "database is locked")
 }
 
+// SQLiteLock reports SQLITE_BUSY, SQLITE_LOCKED, or SQLITE_BUSY_TIMEOUT.
+// A driver that does not expose a code still matches "database is locked".
+func SQLiteLock(err error) bool { return sqliteLock(err) }
+
+// GlobalWrite reports a failure that would hit every export the same way:
+// the write lock, a full database, an I/O error, or a database that is
+// read-only, corrupt, out of memory, or cannot be opened. Extended result
+// codes match on the primary code (code & 0xff). A group commit returns
+// that error to the whole batch. Replaying each export would wait it out
+// again.
+func GlobalWrite(err error) bool {
+	if err == nil {
+		return false
+	}
+	if sqliteLock(err) {
+		return true
+	}
+	switch sqliteCode(err) & 0xff {
+	case sqliteFull, sqliteIOErr, sqliteReadonly, sqliteCorrupt, sqliteNoMem, sqliteCantOpen:
+		return true
+	default:
+		return false
+	}
+}
+
 // retryLock reports whether err is a lock conflict worth trying again
 // before ctx ends. SQLITE_BUSY_TIMEOUT is not: the busy handler already
 // waited.
@@ -520,7 +567,114 @@ func (c *writerConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return c.drv.Open(c.dsn)
+	raw, err := c.drv.Open(c.dsn)
+	if err != nil {
+		return nil, err
+	}
+	return &writerConn{Conn: raw}, nil
+}
+
+// immediateBeginKey on a BeginTx context asks writerConn for BEGIN
+// IMMEDIATE. The DSN is not _txlock=immediate: that would take a reserved
+// lock for every transaction on this connection, including a snapshot read.
+type immediateBeginKey struct{}
+
+// writerConn forwards the writer connection and starts BEGIN IMMEDIATE
+// when the context carries immediateBeginKey. Other transactions stay
+// deferred, which is what database/sql's Begin uses.
+type writerConn struct {
+	driver.Conn
+}
+
+var (
+	_ driver.ConnBeginTx        = (*writerConn)(nil)
+	_ driver.ConnPrepareContext = (*writerConn)(nil)
+	_ driver.ExecerContext      = (*writerConn)(nil)
+	_ driver.QueryerContext     = (*writerConn)(nil)
+	_ driver.SessionResetter    = (*writerConn)(nil)
+	_ driver.Validator          = (*writerConn)(nil)
+	_ driver.Pinger             = (*writerConn)(nil)
+	_ driver.Tx                 = immediateTx{}
+)
+
+func (c *writerConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
+	if ctx != nil && ctx.Value(immediateBeginKey{}) != nil {
+		execer, ok := c.Conn.(driver.ExecerContext)
+		if !ok {
+			return nil, errors.New("store: writer connection cannot begin immediately")
+		}
+		if _, err := execer.ExecContext(ctx, "BEGIN IMMEDIATE", nil); err != nil {
+			return nil, err
+		}
+		return immediateTx{execer: execer}, nil
+	}
+	begin, ok := c.Conn.(driver.ConnBeginTx)
+	if !ok {
+		return nil, errors.New("store: writer connection cannot begin a transaction")
+	}
+	return begin.BeginTx(ctx, opts)
+}
+
+func (c *writerConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
+	if p, ok := c.Conn.(driver.ConnPrepareContext); ok {
+		return p.PrepareContext(ctx, query)
+	}
+	return c.Conn.Prepare(query)
+}
+
+func (c *writerConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	if e, ok := c.Conn.(driver.ExecerContext); ok {
+		return e.ExecContext(ctx, query, args)
+	}
+	return nil, driver.ErrSkip
+}
+
+func (c *writerConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	if q, ok := c.Conn.(driver.QueryerContext); ok {
+		return q.QueryContext(ctx, query, args)
+	}
+	return nil, driver.ErrSkip
+}
+
+func (c *writerConn) ResetSession(ctx context.Context) error {
+	if r, ok := c.Conn.(driver.SessionResetter); ok {
+		return r.ResetSession(ctx)
+	}
+	return nil
+}
+
+func (c *writerConn) IsValid() bool {
+	if v, ok := c.Conn.(driver.Validator); ok {
+		return v.IsValid()
+	}
+	return true
+}
+
+func (c *writerConn) Ping(ctx context.Context) error {
+	if p, ok := c.Conn.(driver.Pinger); ok {
+		return p.Ping(ctx)
+	}
+	return nil
+}
+
+// immediateTx is the driver transaction for a BEGIN IMMEDIATE this
+// package issued itself. Commit rolls back if the commit fails so the
+// pooled connection is not left inside a transaction.
+type immediateTx struct {
+	execer driver.ExecerContext
+}
+
+func (t immediateTx) Commit() error {
+	if _, err := t.execer.ExecContext(context.Background(), "COMMIT", nil); err != nil {
+		_, _ = t.execer.ExecContext(context.Background(), "ROLLBACK", nil)
+		return err
+	}
+	return nil
+}
+
+func (t immediateTx) Rollback() error {
+	_, err := t.execer.ExecContext(context.Background(), "ROLLBACK", nil)
+	return err
 }
 
 func (c *writerConnector) Driver() driver.Driver { return c.drv }
@@ -814,26 +968,84 @@ func (s *Store) prepareInsert() error {
 	return nil
 }
 
-// Insert appends records. An empty batch is a no-op. Every row in the batch
-// shares one received_at timestamp.
-func (s *Store) Insert(records []record.Record) (int, error) {
+// PreparedInsert is one export's rows after redaction and JSON encoding.
+// It holds no lock and does no I/O. CommitPrepared writes it.
+type PreparedInsert struct {
+	rows []insertRow
+}
+
+// Rows is how many records this prepare will insert, in order.
+func (p PreparedInsert) Rows() int { return len(p.rows) }
+
+// PrepareInsert redacts records and marshals their attribute JSON. It does
+// not lock the store past the content-policy read and it does not write.
+// An empty batch is a successful empty prepare. A value encoding/json
+// cannot marshal, such as a NaN attribute, is returned here so one bad
+// export cannot be queued beside exports that would commit.
+func (s *Store) PrepareInsert(records []record.Record) (PreparedInsert, error) {
 	if len(records) == 0 {
-		return 0, nil
+		return PreparedInsert{}, nil
 	}
 	s.mu.Lock()
 	keep := s.keep
 	s.mu.Unlock()
 	records = record.RedactWith(records, keep)
-	// JSON encoding does not touch the database. Doing it before the lock
-	// keeps the writer mutex off the CPU path of a large export.
 	rows, err := rowsForInsert(records)
 	if err != nil {
-		return 0, err
+		return PreparedInsert{}, err
+	}
+	return PreparedInsert{rows: rows}, nil
+}
+
+// CommitPrepared writes batches in order as one transaction. Every row
+// shares one received_at. The lock is held only for that transaction.
+// An empty list, or batches that contain no rows, writes nothing.
+//
+// A statement error rolls the transaction back and is reported by
+// IsInsertExecError. Nothing from that call was stored, and there is no
+// savepoint: the caller retries each batch on its own. A commit error is
+// returned as-is. The transaction was not stored.
+func (s *Store) CommitPrepared(batches []PreparedInsert) error {
+	n := 0
+	for _, b := range batches {
+		n += len(b.rows)
+	}
+	if n == 0 {
+		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	received := time.Now().UTC().Format("2006-01-02T15:04:05.000000-07:00")
-	return s.execInsert(received, rows)
+	return s.execPrepared(received, batches)
+}
+
+// Insert appends records. An empty batch is a no-op. Every row in the batch
+// shares one received_at timestamp. It prepares and commits on the caller
+// goroutine, which is what CLI writers and tests use. The server queues
+// prepared batches and is the only group commit.
+func (s *Store) Insert(records []record.Record) (int, error) {
+	prepared, err := s.PrepareInsert(records)
+	if err != nil {
+		return 0, err
+	}
+	if err := s.CommitPrepared([]PreparedInsert{prepared}); err != nil {
+		return 0, err
+	}
+	return prepared.Rows(), nil
+}
+
+// insertExecError is a statement failure inside CommitPrepared. The
+// transaction has been rolled back.
+type insertExecError struct{ err error }
+
+func (e *insertExecError) Error() string { return e.err.Error() }
+func (e *insertExecError) Unwrap() error { return e.err }
+
+// IsInsertExecError reports a statement failure from CommitPrepared, as
+// opposed to a failure of Begin or Commit. The transaction was rolled back.
+func IsInsertExecError(err error) bool {
+	var target *insertExecError
+	return errors.As(err, &target)
 }
 
 type insertRow struct {
@@ -894,54 +1106,63 @@ func rowsForInsert(records []record.Record) ([]insertRow, error) {
 	return rows, nil
 }
 
-func (s *Store) execInsert(received string, rows []insertRow) (int, error) {
-	tx, err := s.db.Begin()
+func (s *Store) execPrepared(received string, batches []PreparedInsert) error {
+	ctx := context.WithValue(context.Background(), immediateBeginKey{}, struct{}{})
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	stmt, err := s.boundInsert(tx)
 	if err != nil {
 		_ = tx.Rollback()
-		return 0, err
+		return &insertExecError{err: err}
 	}
 	defer stmt.Close()
-	for _, row := range rows {
-		if _, err := stmt.Exec(
-			received,
-			row.signal,
-			row.service,
-			row.session,
-			row.name,
-			row.start,
-			row.end,
-			row.when,
-			row.value,
-			row.unit,
-			row.temp,
-			row.kind,
-			row.attrs,
-			row.res,
-			row.body,
-			row.trace,
-			row.span,
-			row.parent,
-			row.statusCode,
-			row.statusMessage,
-		); err != nil {
-			_ = tx.Rollback()
-			return 0, err
+	for _, batch := range batches {
+		for _, row := range batch.rows {
+			if s.insertStmtHook != nil {
+				if err := s.insertStmtHook(); err != nil {
+					_ = tx.Rollback()
+					return &insertExecError{err: err}
+				}
+			}
+			if _, err := stmt.Exec(
+				received,
+				row.signal,
+				row.service,
+				row.session,
+				row.name,
+				row.start,
+				row.end,
+				row.when,
+				row.value,
+				row.unit,
+				row.temp,
+				row.kind,
+				row.attrs,
+				row.res,
+				row.body,
+				row.trace,
+				row.span,
+				row.parent,
+				row.statusCode,
+				row.statusMessage,
+			); err != nil {
+				_ = tx.Rollback()
+				return &insertExecError{err: err}
+			}
 		}
 	}
 	// Same transaction as the rows, so a reader never sees the new records
-	// under the old generation.
+	// under the old generation. One bump covers every batch in the commit.
 	if err := bumpRecordGeneration(tx); err != nil {
 		_ = tx.Rollback()
-		return 0, err
+		return &insertExecError{err: err}
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, err
+		return err
 	}
-	return len(rows), nil
+	return nil
 }
 
 // boundInsert is the insert compiled at Open, attached to tx. A store that

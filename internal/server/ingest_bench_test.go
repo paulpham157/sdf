@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"path/filepath"
+	"strconv"
+	"sync"
 	"testing"
 
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
@@ -14,23 +16,57 @@ import (
 )
 
 // BenchmarkIngest commits one gRPC-shaped logs export to a WAL file: the
-// same ingest path Export uses, including the store commit. -benchtime is a
-// count (for example 40x) so a faster run does not insert more rows than a
+// same ingest path Export uses, including the group-commit writer.
+// Sub-benchmarks run at 1, 16, and 64 goroutines. -benchtime is a count
+// (for example 40x) so a faster run does not insert more rows than a
 // slower one and grow the file further.
 func BenchmarkIngest(b *testing.B) {
-	db, err := store.Open(filepath.Join(b.TempDir(), "telemetry.sqlite"))
-	if err != nil {
-		b.Fatal(err)
-	}
-	b.Cleanup(func() { _ = db.Close() })
-	srv := &Server{Store: db, Quiet: true}
-	req := ingestBenchRequest()
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		if err := ingest(context.Background(), srv, "logs", req); err != nil {
-			b.Fatal(err)
-		}
+	for _, conc := range []int{1, 16, 64} {
+		b.Run(strconv.Itoa(conc), func(b *testing.B) {
+			db, err := store.Open(filepath.Join(b.TempDir(), "telemetry.sqlite"))
+			if err != nil {
+				b.Fatal(err)
+			}
+			srv := &Server{Store: db, Quiet: true}
+			srv.startWriter()
+			b.Cleanup(func() {
+				srv.writer.Close()
+				_ = db.Close()
+			})
+			req := ingestBenchRequest()
+			counts := make([]int, conc)
+			base := b.N / conc
+			rem := b.N % conc
+			for i := 0; i < conc; i++ {
+				counts[i] = base
+				if i < rem {
+					counts[i]++
+				}
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			var wg sync.WaitGroup
+			errc := make(chan error, conc)
+			wg.Add(conc)
+			for i := 0; i < conc; i++ {
+				n := counts[i]
+				go func() {
+					defer wg.Done()
+					for j := 0; j < n; j++ {
+						if err := ingest(context.Background(), srv, "logs", req); err != nil {
+							errc <- err
+							return
+						}
+					}
+				}()
+			}
+			wg.Wait()
+			b.StopTimer()
+			close(errc)
+			for err := range errc {
+				b.Fatal(err)
+			}
+		})
 	}
 }
 

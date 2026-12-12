@@ -177,6 +177,12 @@ What is rejected, and with which status:
   (`inflight limit`) or **429** (`too many requests`), each with
   `Retry-After: 1`. On gRPC both are `RESOURCE_EXHAUSTED` with `RetryInfo`
   of one second, which is the retryable form of that code.
+- The write queue holds prepared exports for the single writer. When it
+  is full the export is not queued: HTTP **429** (`write queue full`) with
+  `Retry-After: 1` and `Connection: close`, and gRPC `RESOURCE_EXHAUSTED`
+  with `RetryInfo` and the message `write queue full`. The in-flight byte
+  reservation for that export is released with the refusal. An export that
+  was queued keeps its reservation until the commit finishes.
 - Headers that do not finish in time, or a connection that sends nothing,
   are closed with no response. OTLP says a client retries when the server
   disconnects. A body that stalls after the headers is HTTP **503** with
@@ -228,8 +234,29 @@ budget. That limit is recorded in `dev-docs/gaps.md`.
 
 None of these responses is a partial success. A stored export is answered
 only after the SQLite commit, with HTTP 200 and `partial_success` left
-unset (JSON `{}`, or an empty protobuf). A request that does not fit is
-not queued and is not acknowledged early. On shutdown, gRPC is given
+unset (JSON `{}`, or an empty protobuf). The caller goroutine redacts and
+marshals the rows, then waits on one writer. That writer groups exports
+already sitting on its queue into one `BEGIN IMMEDIATE` transaction. It
+does not wait an idle interval for more. Every row in that transaction
+shares one `received_at`, the time the writer starts the commit. A
+request that does not fit a cap is not queued and is not acknowledged
+early. A commit that cannot take the write lock is HTTP **503** with
+`Retry-After: 1`, and gRPC `UNAVAILABLE` with `RetryInfo`. A lock, a full
+database, an I/O error, or a database that is read-only, corrupt, out of
+memory, or cannot be opened fails that batch once and is returned to every
+caller in it. It is not tried again for each export. SQLite's
+`busy_timeout` on that attempt is 5 seconds. A statement error that is
+one bad row is still retried per export, and those retries fail on the
+statement rather than waiting out another lock. On shutdown the listeners
+stop, handlers already committing are allowed to finish, and the writer
+then drains its queue before `Shutdown` returns, so the database is closed
+after those commits. The drain is those commits, one timeout each when
+the lock is held, not one timeout per export inside a batch. An in-flight
+gRPC handler that passed admission before the writer closes is in that
+drain when it is already queued. A handler that submits with no writer
+falls back to a direct commit on that goroutine. That direct commit is
+one transaction and, when the lock is held, can take one more
+`busy_timeout` (5 seconds) on its own. On shutdown, gRPC is given
 about 6 seconds. Streams still reading after the first 2 seconds are
 cancelled, a commit already in progress gets another 2 seconds to write
 its status, and whatever is still open is then closed, so a header-only

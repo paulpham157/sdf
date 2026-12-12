@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
@@ -11,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/paulpham157/sdf/internal/otlp"
+	"github.com/paulpham157/sdf/internal/store"
 )
 
 type traceService struct {
@@ -96,10 +98,31 @@ func ingest(ctx context.Context, srv *Server, signal string, msg proto.Message) 
 		return status.Error(codes.InvalidArgument, "could not parse OTLP payload")
 	}
 	if err := srv.insertRecords(records); err != nil {
-		return status.Error(codes.Internal, "store error")
+		return exportErr(err)
 	}
 	if srv.blockAfterInsert != nil {
 		srv.blockAfterInsert(ctx)
 	}
 	return nil
+}
+
+// exportErr is the gRPC status for a commit that did not succeed. A full
+// queue and a committer that has closed are both retryable. A prepare or
+// commit failure stays Internal: the same payload may be a NaN attribute
+// that passed the OTLP decoder, and this process still answers that as a
+// store error rather than InvalidArgument.
+func exportErr(err error) error {
+	switch {
+	case errors.Is(err, errQueueFull):
+		return retryExhausted("write queue full")
+	case errors.Is(err, errStopping):
+		return retryExhausted(msgStopping)
+	case store.SQLiteLock(err):
+		// BEGIN IMMEDIATE or COMMIT could not get the write lock.
+		// UNAVAILABLE is retryable. 500's Internal is not, and an
+		// exporter would drop the batch.
+		return retryUnavailable("database is locked")
+	default:
+		return status.Error(codes.Internal, "store error")
+	}
 }
