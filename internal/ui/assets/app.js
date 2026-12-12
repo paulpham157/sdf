@@ -2628,11 +2628,27 @@
     return ev.day;
   }
 
+  // dgReplayRef is the ref Replay prints. A session id and a decision id
+  // stay whole, so they can be pasted. A commit is its first 12 characters,
+  // the same cut as decisiongraph.short: one character at a time, so a
+  // multi-byte character is never split. A hex SHA is unchanged.
+  function dgReplayRef(kind, ref) {
+    ref = String(ref || "");
+    if (kind !== "commit") return ref;
+    let i = 0;
+    for (let n = 0; n < 12 && i < ref.length; n++) {
+      const cp = ref.codePointAt(i);
+      i += cp > 0xFFFF ? 2 : 1;
+    }
+    return ref.slice(0, i);
+  }
+
   function dgEndpointLabel(end) {
-    if (end.kind === "decision") return end.ref;
-    if (end.kind === "session") return "session " + (end.ref.length > 16 ? end.ref.slice(0, 12) + "…" : end.ref);
-    if (end.kind === "commit") return "commit " + end.ref.slice(0, 7);
-    return end.kind + " " + end.ref;
+    if (!end) return "";
+    const ref = dgReplayRef(end.kind, end.ref);
+    if (end.kind === "decision") return ref;
+    if (!end.kind) return ref;
+    return end.kind + " " + ref;
   }
 
   function dgEdgeKey(relation, from, to) {
@@ -2871,7 +2887,7 @@
         refined_by: refinedBy[id],
         challenged: isActive && !!ev && ev.relation === "contradicts",
       });
-      r.challenger = r.challenged ? " (" + ev.from.kind + " " + ev.from.ref.slice(0, 12) + ")" : "";
+      r.challenger = r.challenged ? " (" + ev.from.kind + " " + dgReplayRef(ev.from.kind, ev.from.ref) + ")" : "";
       asOf[id] = r;
     });
     function roleOf(id, final) {

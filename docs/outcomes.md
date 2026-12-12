@@ -650,10 +650,14 @@ sdf decision graph [--db PATH] [--json] [--prices bundled|PATH] [--repo PATH] [-
   hollow one stored as `agent`, accent one stored as a GitHub login, a
   square with a charcoal stroke for an empty `decided_by`, and a small
   dot an edge. The legend names each login. The mark follows the
-  stored label. sdf does not check that a person typed `user`. The label
+  stored label. sdf does not check that a person typed `user`.   The label
   at the playhead reads, for example,
   `Nov 22 · 09:14 GMT+7 · agent-status · 10 of 13`: the time is in
   the browser's time zone with its label, as every other time on the page.
+  A decision id in that label is the whole id, and a session id is the
+  whole id. A commit is its first 12 characters. The same rule names the
+  source on a challenged item the replay recomputes before the last event.
+  A long id wraps inside the readout and the attention row.
   The slider is `role="slider"` with `aria-valuemin`, `aria-valuemax`,
   `aria-valuenow`, and `aria-valuetext`: ←/→ or `[`/`]` step one event
   (`[`/`]` work anywhere on the tab outside a text field), PageUp/PageDown
