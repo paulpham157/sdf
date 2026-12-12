@@ -15,7 +15,9 @@
 // GET /api/summary is the sdf summary JSON document: summary.SummarizeWith
 // with the default span view, then outcome.Attach (outcome.Summarize). GET
 // /api/snapshot is that same report arranged for the page, including
-// activity_by_day (sessions and computed cost by UTC day). The summary is
+// activity_by_day (sessions and computed cost by UTC day, at most 366
+// days ending on the latest plausible start; a start before 2020-01-01
+// is undated). The summary is
 // cached for the current records snapshot and price catalog, so a repeat
 // request does not read every record again. An insert or a content scrub
 // advances that snapshot and the next request recomputes. Outcomes are

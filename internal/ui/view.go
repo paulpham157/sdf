@@ -40,10 +40,11 @@ type Snapshot struct {
 	PriceSource       string                    `json:"price_source,omitempty"`
 	PriceDate         string                    `json:"price_date,omitempty"`
 	// ActivityByDay is sessions and computed cost by UTC day of the
-	// session start. Quiet days between the first and last dated
-	// session are included with zero sessions and a known 0 cost.
-	// Sessions with no start time are counted in UndatedSessions, not
-	// on a day.
+	// session start. Quiet days inside the window are included with
+	// zero sessions and a known 0 cost. The window is at most
+	// ActivityByDayCap days, ending on the latest dated start. A start
+	// before ActivityMinStart, or no start time, is UndatedSessions
+	// and not a day. A dated start before the window is omitted.
 	ActivityByDay   []ActivityDay `json:"activity_by_day"`
 	UndatedSessions int           `json:"undated_sessions"`
 }
@@ -641,29 +642,51 @@ func formatRat(r *big.Rat) (string, bool) {
 	return text, true
 }
 
+// ActivityByDayCap is how many UTC days activity_by_day may hold: the
+// latest dated day and the 365 days before it. A dated session that
+// started earlier is left out of the series and is not undated.
+const ActivityByDayCap = 366
+
+// ActivityMinStart is the earliest start that still has a day. A session
+// whose start is before this instant, including zero and negative, is
+// undated. A start exactly at this instant is dated. One bad clock must
+// not fill activity_by_day back to 1970.
+var ActivityMinStart = time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+
 // activityByDay groups sessions by the UTC date of Repository.StartUnixNano.
-// The series is empty when no session has a start time. Quiet days between
-// the first and last dated session have Sessions 0 and a known 0 cost.
+// The series is empty when no session has a plausible start time. Quiet
+// days inside the window have Sessions 0 and a known 0 cost.
 func activityByDay(sessions []summary.SessionSummary) ([]ActivityDay, int) {
 	by := map[string][]summary.SessionSummary{}
 	undated := 0
-	var first, last string
+	var first, last time.Time
+	seen := false
 	for _, session := range sessions {
-		if session.Repository.StartUnixNano == nil {
+		start := session.Repository.StartUnixNano
+		if start == nil || *start < ActivityMinStart.UnixNano() {
 			undated++
 			continue
 		}
-		day := time.Unix(0, *session.Repository.StartUnixNano).UTC().Format("2006-01-02")
-		if first == "" || day < first {
+		when := time.Unix(0, *start).UTC()
+		day := time.Date(when.Year(), when.Month(), when.Day(), 0, 0, 0, 0, time.UTC)
+		if !seen || day.Before(first) {
 			first = day
 		}
-		if last == "" || day > last {
+		if !seen || day.After(last) {
 			last = day
 		}
-		by[day] = append(by[day], session)
+		seen = true
+		key := day.Format("2006-01-02")
+		by[key] = append(by[key], session)
 	}
-	if first == "" {
+	if !seen {
 		return []ActivityDay{}, undated
+	}
+	// The window ends on the latest dated day. Earlier dated sessions
+	// stay out of the series and stay out of undated.
+	windowStart := last.AddDate(0, 0, -(ActivityByDayCap - 1))
+	if first.Before(windowStart) {
+		first = windowStart
 	}
 	days := activityDaysInclusive(first, last)
 	out := make([]ActivityDay, 0, len(days))
@@ -680,16 +703,18 @@ func activityByDay(sessions []summary.SessionSummary) ([]ActivityDay, int) {
 	return out, undated
 }
 
-func activityDaysInclusive(from, to string) []string {
-	start, err1 := time.Parse("2006-01-02", from)
-	end, err2 := time.Parse("2006-01-02", to)
-	if err1 != nil || err2 != nil || start.After(end) {
+func activityDaysInclusive(from, to time.Time) []string {
+	if from.After(to) {
 		return nil
 	}
-	out := make([]string, 0, int(end.Sub(start).Hours()/24)+1)
-	for !start.After(end) {
-		out = append(out, start.Format("2006-01-02"))
-		start = start.AddDate(0, 0, 1)
+	span := int(to.Sub(from).Hours()/24) + 1
+	if span > ActivityByDayCap {
+		span = ActivityByDayCap
+	}
+	out := make([]string, 0, span)
+	for n := 0; !from.After(to) && n < span; n++ {
+		out = append(out, from.Format("2006-01-02"))
+		from = from.AddDate(0, 0, 1)
 	}
 	return out
 }
