@@ -11,31 +11,32 @@ WHO = {"s": "sdf start", "t": "sdf stop", "r": "sdf restart"}
 
 STEP = {
     "Begin": "runs",
-    "SRead": "reads sdf.pid (daemon.go:299 via :51)",
-    "SClassify": "classifies the pid (daemon.go:56-66)",
-    "SRmStale": "removes sdf.pid as stale (daemon.go:65)",
-    "CLink": "claimPIDFile: os.Link (daemon_unix.go:145)",
-    "CRead": "claimPIDFile: reads sdf.pid (daemon_unix.go:153)",
-    "CCheck": "claimPIDFile: is that pid alive? (daemon_unix.go:161)",
-    "CRm": "claimPIDFile: removes sdf.pid (daemon_unix.go:164)",
-    "Spawn": "spawns sdf __daemon (daemon_unix.go:220)",
-    "PWrite": "writes the child's pid (daemon_unix.go:225)",
-    "Wait": "waits 1.5 s for the child (daemon_unix.go:229-235)",
-    "FailRm": "child died: removes sdf.pid (daemon.go:80)",
-    "TRead": "reads sdf.pid (daemon.go:299 via :111)",
-    "TClassify": "classifies the pid (daemon.go:116-128)",
-    "TRmStale": "removes sdf.pid as stale (daemon.go:121)",
-    "TSignal": "stopDaemon: SIGTERM (daemon_unix.go:172-182)",
-    "TWait": "stopDaemon: waits until the pid is gone (daemon_unix.go:185-199)",
-    "TRm": "removes sdf.pid (daemon.go:133)",
-    "RRead": "reads sdf.pid (daemon.go:299 via :221)",
-    "RClassify": "classifies the pid (daemon.go:226-255)",
-    "RSignal": "stopDaemon: SIGTERM (daemon.go:245)",
-    "RWait": "stopDaemon: waits until the pid is gone (daemon_unix.go:185-199)",
-    "RRm": "removes sdf.pid (daemon.go:249)",
-    "RRmStale": "removes sdf.pid as stale (daemon.go:254)",
+    "SRead": "reads sdf.pid (daemon.go:355 via :87)",
+    "SClassify": "classifies the pid (daemon.go:92-102)",
+    "SRmStale": "removes sdf.pid as stale (daemon.go:101)",
+    "CLink": "claimPIDFile: os.Link (daemon_unix.go:146)",
+    "CRead": "claimPIDFile: reads sdf.pid (daemon_unix.go:154)",
+    "CCheck": "claimPIDFile: is that pid alive? (daemon_unix.go:162)",
+    "CRm": "claimPIDFile: removes sdf.pid (daemon_unix.go:165)",
+    "Spawn": "spawns sdf __daemon (daemon_unix.go:263)",
+    "PWrite": "writes the child's pid (daemon_unix.go:267)",
+    "Wait": "waits 1.5 s for the child (daemon_unix.go:275-281)",
+    "FailRm": "child died: removes sdf.pid (daemon.go:116)",
+    "TRead": "reads sdf.pid (daemon.go:355 via :158)",
+    "TClassify": "classifies the pid (daemon.go:163-175)",
+    "TRmStale": "removes sdf.pid as stale (daemon.go:168)",
+    "TSignal": "stopDaemon: SIGTERM (daemon_unix.go:215-225)",
+    "TWait": "stopDaemon: waits until the pid is gone (daemon_unix.go:228-242)",
+    "TRm": "removes sdf.pid (daemon.go:180)",
+    "RRead": "reads sdf.pid (daemon.go:355 via :277)",
+    "RClassify": "classifies the pid (daemon.go:282-311)",
+    "RSignal": "stopDaemon: SIGTERM (daemon.go:301)",
+    "RWait": "stopDaemon: waits until the pid is gone (daemon_unix.go:228-242)",
+    "RRm": "removes sdf.pid (daemon.go:305)",
+    "RRmStale": "removes sdf.pid as stale (daemon.go:310)",
+    "Unlock": "returns and releases the lock (daemon_unix.go:208-211)",
     "Exit": "exits",
-    "ChildWrite": "writes its own pid (daemon_unix.go:297)",
+    "ChildWrite": "writes its own pid (daemon_unix.go:343)",
     "DaemonExit": "exits",
 }
 
@@ -95,6 +96,8 @@ def main():
         if action == "ChildWrite":
             c = next((c for c in ch1 if ch1[c] != ch0.get(c)), "?")
             actor_txt = "daemon d_%s" % c
+        elif action == "Unlock":
+            actor_txt = who(pid(prev.get("lock")))
         elif action == "DaemonExit":
             gone = sorted(al0 - al1)
             actor_txt = "daemon %s" % (gone[0] if gone else "?")
@@ -111,7 +114,10 @@ def main():
         born = sorted(p for p in al1 - al0 if p.startswith("d"))
         if born:
             note.append("daemon %s alive" % born[0])
-        print("  %2d. %s %s%s" % (n, actor_txt, STEP.get(action, action),
+        text = STEP.get(action, action)
+        if action == "Begin" and prev.get("lock") != cur.get("lock"):
+            text += " and takes the lock on sdf.pid.lock (lockDaemonSlot, daemon_unix.go:178)"
+        print("  %2d. %s %s%s" % (n, actor_txt, text,
                                   (" [" + "; ".join(note) + "]") if note else ""))
         prev = cur
     live = sorted(p for p in fset(prev.get("alive")) if p.startswith("d"))

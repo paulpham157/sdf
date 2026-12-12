@@ -34,7 +34,18 @@ goes to `sdf.log` through the same writer. A request line such as
 log as well. Both files rotate in-process at about
 50 MiB and keep 10 backups. `sdf stop`, `sdf status`, and `sdf restart` manage
 that daemon. On Windows those commands fail with a clear error; use `sdf serve`
-in the foreground. Optional OS logrotate and newsyslog samples are in
+in the foreground.
+`sdf start`, `sdf stop`, and `sdf restart` each hold an exclusive `flock` on
+`~/.sdf/sdf.pid.lock` (mode `0600`, never removed) from their first read of
+`sdf.pid` until they return, and `sdf restart` holds it across its stop and
+its start. Two of them run one after the other, so one never removes a pid
+file that another has just written: concurrent starts spawn one daemon, and a
+stop racing a start cannot leave a running daemon without `sdf.pid`. A command
+waits up to 30 seconds for the lock and then exits 1 with `another sdf start,
+stop or restart is still running`. The daemon itself does not hold the lock,
+and the kernel drops it when a command exits, even when it is killed.
+`sdf status` reads without the lock. `sdf stop` with no `~/.sdf` reports that
+the daemon is not running and creates nothing. Optional OS logrotate and newsyslog samples are in
 [examples/sdf.logrotate](examples/sdf.logrotate) and
 [examples/sdf.newsyslog.conf](examples/sdf.newsyslog.conf).
 
@@ -739,7 +750,7 @@ These commands record a backup set:
   `sdf init <agent> --rollback`: the files the rollback puts back.
 
 The journal does not cover the telemetry database and its lock, `ledger.db`,
-the logs, the PID file, the stop-hook marker, temp files, `~/.sdf/bin/sdf`,
+the logs, the PID file and its lock, the stop-hook marker, temp files, `~/.sdf/bin/sdf`,
 the files `sdf install` moves from `~/.config/sdf`, and the recall cache and
 exports.
 
