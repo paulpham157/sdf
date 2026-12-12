@@ -83,7 +83,10 @@ sdf init --check
 ```
 
 Restart the agent so it reads the new settings, use it as usual, then
-open <http://127.0.0.1:4320/> or run `sdf summary`.
+open <http://127.0.0.1:4320/> or run
+`sdf summary --db ~/.sdf/data/sdf-telemetry.sqlite`. Without `--db`,
+`sdf summary` reads `sdf-telemetry.sqlite` in the current directory, not
+the file the daemon writes.
 
 `go install` puts `sdf` in `$(go env GOPATH)/bin` (usually `~/go/bin`);
 keep that directory on your `PATH`. If `sdf version` says `command not
