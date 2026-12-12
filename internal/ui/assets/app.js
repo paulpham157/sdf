@@ -457,8 +457,21 @@
     const undated = snapshot && snapshot.undated_sessions ? snapshot.undated_sessions : 0;
     let total = 0;
     series.forEach(function (row) { total += row.sessions || 0; });
-    let headline = String(total) + " dated session" + (total === 1 ? "" : "s") + " by UTC start day.";
-    if (undated) headline += " " + String(undated) + " session" + (undated === 1 ? "" : "s") + " had no start time and " + (undated === 1 ? "is" : "are") + " not plotted.";
+    const sessionsWord = total === 1 ? "session" : "sessions";
+    let headline = "No sessions to plot.";
+    if (series.length === 1) {
+      headline = String(total) + " " + sessionsWord + " started on " + series[0].day + " (UTC).";
+    } else if (series.length > 1) {
+      const first = series[0].day;
+      const last = series[series.length - 1].day;
+      headline = String(total) + " " + sessionsWord + " started from " + first + " to " + last + " (UTC).";
+    }
+    if (undated) {
+      const undatedWord = undated === 1 ? "session" : "sessions";
+      const undatedVerb = undated === 1 ? "has" : "have";
+      const undatedBe = undated === 1 ? "is" : "are";
+      headline += " " + String(undated) + " " + undatedWord + " " + undatedVerb + " no start time, or one before 2020-01-01, and " + undatedBe + " not plotted.";
+    }
     const table = h("table", { class: "chart-table", id: "chart-activity-table" }, [
       h("thead", null, [h("tr", null, [
         h("th", { scope: "col" }, ["Day (UTC)"]),
@@ -473,7 +486,7 @@
           h("td", null, [String(row.sessions)]),
           h("td", null, [costText]),
         ]);
-      }) : [h("tr", null, [h("td", { colspan: "3" }, ["No sessions with a start time."])])]),
+      }) : [h("tr", null, [h("td", { colspan: "3" }, ["No sessions to plot."])])]),
     ]);
     const days = series.map(function (row) { return row.day; });
     const sessions = series.map(function (row) { return row.sessions || 0; });
@@ -485,7 +498,7 @@
       label: "Session count and computed cost in USD by UTC day",
       describedBy: "chart-activity-table",
     });
-    return chartCard("Sessions and cost", headline, svg, table, "No sessions with a start time, so there is nothing to plot.");
+    return chartCard("Sessions and cost", headline, svg, table, "No session started on or after 2020-01-01, so there is nothing to plot.");
   }
 
   function chartCard(title, headline, svg, table, empty) {

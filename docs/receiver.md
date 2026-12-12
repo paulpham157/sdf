@@ -620,8 +620,11 @@ report is kept, and it is replaced when the snapshot or the catalog
 changes.
 `GET /api/snapshot` is that report newest-first, plus the per-agent totals
 and `activity_by_day` (session counts and computed cost by the UTC day
-the session started; sessions with no start time are `undated_sessions`,
-not a day). `GET /api/decisions` reads the decision records. It is empty when none have
+the session started). The series holds at most 366 rows: the latest dated
+day and the 365 days before it. A session that started earlier than that
+window is left out of the series. A session with no start time, or a start
+before 2020-01-01T00:00:00Z, is `undated_sessions`, not a day. A start at
+that instant is dated. `GET /api/decisions` reads the decision records. It is empty when none have
 been recorded, and recording one does not change the summary.
 `GET /api/overview-charts` is the decision-link recall and unlinked-gap
 series for the overview charts, reusing `sdf decision audit` on a
