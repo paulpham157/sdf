@@ -1,7 +1,17 @@
 #!/usr/bin/env bash
-# Deprecated. Exits ERROR before any checkout, build, or runner change.
-# sdf verify no longer runs the task exam; this action does not call it
-# (see docs/action.md). Inputs are not read. The exit code is 3 (ERROR).
+# Deprecated unless SDF_ACTION_LEDGER=true.
+#
+# Default (unset or any value other than the exact string true): exit ERROR
+# before any checkout, build, or runner change. sdf verify no longer runs
+# the task exam; this path does not call it (see docs/action.md). The exit
+# code is 3 (ERROR). That path's stdout, GITHUB_OUTPUT, and job summary are
+# fixed bytes.
+#
+# ledger true: create a job-local ledger, append one evidence entry, run
+# `sdf verify --ledger`, print `sdf audit head` to the log and the job
+# summary, then run `sdf audit verify --expect-prefix` on that head.
+# This release's `sdf verify` rejects --ledger and does not append. The
+# evidence entry is what gives the chain a head to pin. No secret is read.
 set -uo pipefail
 
 # md_code prints its argument as an inline code span for the job summary.
@@ -21,4 +31,66 @@ finish() { # status, message
   case "$1" in PASS) exit 0 ;; FAIL) exit 1 ;; *) exit 3 ;; esac
 }
 
-finish ERROR "sdf verify no longer runs the task exam; this action is deprecated (see docs/action.md)"
+# Only the exact string true opts in. false, empty, and unset stay on the
+# deprecated path, byte for byte.
+if [ "${SDF_ACTION_LEDGER:-}" != "true" ]; then
+  finish ERROR "sdf verify no longer runs the task exam; this action is deprecated (see docs/action.md)"
+fi
+
+: "${RUNNER_TEMP:?RUNNER_TEMP is required}"
+: "${GITHUB_ACTION_PATH:?GITHUB_ACTION_PATH is required}"
+: "${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
+: "${GITHUB_STEP_SUMMARY:?GITHUB_STEP_SUMMARY is required}"
+
+src="$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)"
+if ! grep -qx 'module github.com/paulpham157/sdf' "$src/go.mod"; then
+  finish ERROR "sdf verify: $src is not the sdf source"
+fi
+
+ledger_dir="$RUNNER_TEMP/sdf-ledger"
+mkdir -p -m 0700 "$ledger_dir"
+ledger="$ledger_dir/ledger.db"
+# Job-local file. Do not reuse an inherited SDF_LEDGER: that may be the
+# agent's own ledger, which this job must not extend.
+export SDF_LEDGER="$ledger"
+echo "ledger-path=$ledger" >>"$GITHUB_OUTPUT"
+
+if [ -n "${SDF_BIN:-}" ]; then
+  bin="$SDF_BIN"
+else
+  "$GITHUB_ACTION_PATH/build.sh" || finish ERROR "could not build sdf"
+  bin="$RUNNER_TEMP/sdf-verify-bin/sdf"
+fi
+if [ ! -x "$bin" ]; then
+  finish ERROR "sdf binary is missing"
+fi
+
+# Append before verify so the chain has a head even though this release's
+# sdf verify does not write a ledger.
+if ! (cd "$src" && CGO_ENABLED=0 GOFLAGS=-mod=readonly go run "$GITHUB_ACTION_PATH/jobledger.go"); then
+  finish ERROR "could not append the job ledger entry"
+fi
+
+# Run the command the input asks for. Capture the exit; do not stop before
+# the head is pinned. On this release the flag is rejected (exit 2).
+verify_code=0
+"$bin" verify --ledger || verify_code=$?
+echo "sdf verify --ledger exited $verify_code"
+
+head_out="$("$bin" audit head --ledger "$ledger")" || finish ERROR "sdf audit head failed"
+# Command substitution already drops trailing newlines.
+[ -n "$head_out" ] || finish ERROR "sdf audit head printed nothing"
+# The workflow log is stdout. The same line is the job-summary anchor.
+printf '%s\n' "$head_out"
+{
+  printf '## sdf verify: ledger head\n\n'
+  printf '%s\n\n' "$(md_code "$head_out")"
+  printf '%s\n' "$(md_code "sdf verify --ledger exited $verify_code")"
+} >>"$GITHUB_STEP_SUMMARY"
+
+if ! "$bin" audit verify --ledger "$ledger" --expect-prefix "$head_out"; then
+  finish ERROR "sdf audit verify --expect-prefix rejected the pinned head"
+fi
+
+echo "head=$head_out" >>"$GITHUB_OUTPUT"
+finish PASS

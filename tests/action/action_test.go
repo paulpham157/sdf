@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -130,5 +131,152 @@ func TestRunnerSetup(t *testing.T) {
 	}
 	if _, c, _ := run("SDF_CONFIGURE_RUNNER=true"); !strings.Contains(c, "systemctl stop docker.socket") {
 		t.Fatalf("true on any runner: %q", c)
+	}
+}
+
+// Verdict bytes the deprecated path wrote before the ledger input existed.
+const (
+	deprecatedStdout  = "::error title=sdf verify::sdf verify no longer runs the task exam; this action is deprecated (see docs/action.md)\n"
+	deprecatedOutput  = "status=ERROR\n"
+	deprecatedSummary = "## sdf verify: ERROR\n\n`sdf verify no longer runs the task exam; this action is deprecated (see docs/action.md)`\n"
+)
+
+func scriptEnv(outFile, summary string, extra ...string) []string {
+	drop := map[string]bool{
+		"SDF_ACTION_LEDGER":   true,
+		"SDF_BIN":             true,
+		"SDF_LEDGER":          true,
+		"GITHUB_OUTPUT":       true,
+		"GITHUB_STEP_SUMMARY": true,
+		"RUNNER_TEMP":         true,
+		"GITHUB_ACTION_PATH":  true,
+	}
+	env := make([]string, 0, len(os.Environ())+len(extra)+2)
+	for _, e := range os.Environ() {
+		k, _, _ := strings.Cut(e, "=")
+		if drop[k] {
+			continue
+		}
+		env = append(env, e)
+	}
+	env = append(env, "GITHUB_OUTPUT="+outFile, "GITHUB_STEP_SUMMARY="+summary)
+	return append(env, extra...)
+}
+
+func runVerify(t *testing.T, extra ...string) (stdout, output, summary string, code int) {
+	t.Helper()
+	dir := t.TempDir()
+	outFile, sumFile := filepath.Join(dir, "output"), filepath.Join(dir, "summary")
+	cmd := exec.Command("bash", filepath.Join(actionDir(t), "verify.sh"))
+	cmd.Env = scriptEnv(outFile, sumFile, extra...)
+	log, err := cmd.CombinedOutput()
+	code = 0
+	if x, ok := err.(*exec.ExitError); ok {
+		code = x.ExitCode()
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.ReadFile(outFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum, err := os.ReadFile(sumFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(log), string(out), string(sum), code
+}
+
+// ledger false, and omitting the input, keep the deprecated verdict bytes.
+func TestLedgerFalseKeepsDeprecatedVerdict(t *testing.T) {
+	need(t, "bash")
+	for _, extra := range [][]string{nil, {"SDF_ACTION_LEDGER=false"}, {"SDF_ACTION_LEDGER="}, {"SDF_ACTION_LEDGER=true "}} {
+		stdout, output, summary, code := runVerify(t, extra...)
+		if code != 3 || stdout != deprecatedStdout || output != deprecatedOutput || summary != deprecatedSummary {
+			t.Fatalf("extra %v:\nexit %d\nstdout %q\noutput %q\nsummary %q", extra, code, stdout, output, summary)
+		}
+	}
+}
+
+var headLine = regexp.MustCompile(`seq [0-9]+ entry_hash sha256:[0-9a-f]{64}`)
+
+func outputValue(text, key string) string {
+	prefix := key + "="
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(line, prefix) {
+			return strings.TrimPrefix(line, prefix)
+		}
+	}
+	return ""
+}
+
+// ledger true prints sdf audit head to the log and the job summary, and
+// sdf audit verify --expect-prefix accepts that pin. A tampered file does not.
+func TestLedgerTruePinsHead(t *testing.T) {
+	need(t, "bash", "go")
+	action := actionDir(t)
+	runner := t.TempDir()
+	stdout, output, summary, code := runVerify(t,
+		"SDF_ACTION_LEDGER=true",
+		"GITHUB_ACTION_PATH="+action,
+		"RUNNER_TEMP="+runner,
+	)
+	if code != 0 {
+		t.Fatalf("exit %d\nlog %s\noutput %s\nsummary %s", code, stdout, output, summary)
+	}
+	if !strings.Contains(output, "status=PASS") {
+		t.Fatalf("output %q", output)
+	}
+	pin := headLine.FindString(stdout)
+	if pin == "" || headLine.FindString(summary) != pin {
+		t.Fatalf("log pin %q summary %q\nlog %s\nsummary %s", pin, headLine.FindString(summary), stdout, summary)
+	}
+	if !strings.Contains(stdout, "sdf verify --ledger") || !strings.Contains(stdout, "prefix matches") {
+		t.Fatalf("log %s", stdout)
+	}
+	ledger := outputValue(output, "ledger-path")
+	if ledger == "" {
+		t.Fatalf("output %q", output)
+	}
+	bin := filepath.Join(runner, "sdf-verify-bin", "sdf")
+	verify := exec.Command(bin, "audit", "verify", "--ledger", ledger, "--expect-prefix", pin)
+	if out, err := verify.CombinedOutput(); err != nil {
+		t.Fatalf("expect-prefix: %v\n%s", err, out)
+	}
+
+	f, err := os.OpenFile(ledger, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt([]byte("X"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	tampered := exec.Command(bin, "audit", "verify", "--ledger", ledger, "--expect-prefix", pin)
+	out, err := tampered.CombinedOutput()
+	if err == nil {
+		t.Fatalf("tampered ledger exited 0\n%s", out)
+	}
+	if x, ok := err.(*exec.ExitError); !ok || x.ExitCode() == 0 {
+		t.Fatalf("tampered ledger: %v\n%s", err, out)
+	}
+}
+
+func TestActionYmlLedgerInputReadsNoSecret(t *testing.T) {
+	body, err := os.ReadFile(filepath.Join(actionDir(t), "action.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(body)
+	if strings.Contains(text, "secrets.") {
+		t.Fatal("action.yml contains secrets.")
+	}
+	if !strings.Contains(text, "SDF_ACTION_LEDGER: ${{ inputs.ledger }}") {
+		t.Fatal("verify step does not pass inputs.ledger")
+	}
+	if !strings.Contains(text, "default: \"false\"") {
+		t.Fatal("ledger default is not false")
 	}
 }

@@ -6,7 +6,7 @@ Source: [07-github-action-verify.excalidraw](diagrams/07-github-action-verify.ex
 
 ## Deprecated
 
-`.github/actions/sdf-verify` is deprecated. A job that runs it ends ERROR. Its first step writes this sentence to the job summary and exits 3. It does not check out a repository, build `sdf`, or run `runner-setup.sh`, so it does not stop Docker or change sysctl:
+`.github/actions/sdf-verify` is deprecated when `ledger` is omitted or `false`. A job that runs it that way ends ERROR. Its first step writes this sentence to the job summary and exits 3. It does not check out a repository, build `sdf`, or run `runner-setup.sh`, so it does not stop Docker or change sysctl:
 
 `sdf verify no longer runs the task exam; this action is deprecated (see docs/action.md)`
 
@@ -14,9 +14,9 @@ Source: [07-github-action-verify.excalidraw](diagrams/07-github-action-verify.ex
 
 **Instead.** Run `sdf verify --decision ID` locally. See [verify.md](verify.md).
 
-The script does not call `sdf verify`. Inputs remain so an existing workflow still parses. `go-mod-cache` is unused.
+Unless `ledger` is `true`, the script does not call `sdf verify`. The other inputs remain so an existing workflow still parses. `go-mod-cache` is unused.
 
-A workflow that still references the action parses, and its job fails immediately with the sentence above. The old label was `sdf-task:`.
+A workflow that still references the action parses, and its job fails immediately with the sentence above when `ledger` is not `true`. The old label was `sdf-task:`.
 
 ```yaml
 jobs:
@@ -29,3 +29,29 @@ jobs:
 To migrate off it, delete that job from the workflow and run `sdf verify --decision ID` locally before you push.
 
 `.github/workflows/sdf-verify.yml` is removed. Copying [examples/sdf-verify.yml](examples/sdf-verify.yml) into `.github/workflows/` does not restore the exam. A required status check still named `sdf verify` is a repository setting to drop, not the meaning of the command.
+
+## Input `ledger`
+
+`ledger` defaults to `false`. `false`, an empty value, and omitting the input all take the deprecated path above. The verdict text on that path does not change.
+
+`ledger: true` does not restore the task exam and does not check out the pull request. It does not run `runner-setup.sh`. It reads no secret. The step builds `sdf` from the action's own source (the commit the workflow pins), not from the pull request.
+
+What the step does, in order:
+
+1. Creates a ledger at `$RUNNER_TEMP/sdf-ledger/ledger.db` (directory mode `0700`). It does not open `$SDF_LEDGER` from the job environment, so it does not append to a ledger the agent already has.
+2. Appends one `sdf.evidence/v1` entry, id `github-action-job`, payload `{"record":"job","source":"sdf-verify-action"}`. This release's `sdf verify` rejects `--ledger` and does not append. The evidence entry is what gives the chain a head.
+3. Runs `sdf verify --ledger`. On this release that exits 2 and prints that the command checks the working tree. The exit code is written to the log and the job summary. It does not by itself fail the step.
+4. Runs `sdf audit head` and prints that line to the workflow log and to the job summary (`GITHUB_STEP_SUMMARY`). The line looks like `seq 1 entry_hash sha256:…`. The job summary is the anchor: the pull request's code does not run in this step and cannot edit that line afterwards.
+5. Runs `sdf audit verify --ledger <that file> --expect-prefix` with the same line. The step exits 0 and sets output `status=PASS` only when that command exits 0. A broken or rewritten ledger fails the step (exit 3, `status=ERROR`).
+
+```yaml
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: paulpham157/sdf/.github/actions/sdf-verify@<full commit sha>
+        with:
+          ledger: true
+```
+
+Anyone who copies the printed line can re-check the same file with `sdf audit verify --expect-prefix 'seq N entry_hash sha256:…'`. A later legitimate append still passes. A truncated or rewritten prefix does not. There is no signature. The anchor is the copy in the job log and the job summary, not the ledger file, which the job's own user can still rewrite after the line is printed.
