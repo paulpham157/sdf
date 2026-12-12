@@ -12,9 +12,9 @@ import (
 	"github.com/paulpham157/sdf/internal/summary"
 )
 
-// sessionPollInterval is how often a running serve re-reads grown transcripts.
-// The first pass runs immediately, so a file already on disk is stored before
-// the interval elapses.
+// sessionPollInterval is how often a running serve checks transcripts for
+// new bytes. The first pass runs immediately, so a file already on disk is
+// stored before the interval elapses. A file that did not grow is not opened.
 const sessionPollInterval = 2 * time.Second
 
 // parseReadSessions treats empty, 0, false, off, and no as off, and 1, true,
@@ -52,9 +52,10 @@ func startSessionReader(db *store.Store, log io.Writer) func() {
 	}
 	stop := make(chan struct{})
 	done := make(chan struct{})
+	var tail sessionread.Tail
 	go func() {
 		defer close(done)
-		pollSessions(db, home, log)
+		pollSessions(db, &tail, home, log, stop)
 		tick := time.NewTicker(sessionPollInterval)
 		defer tick.Stop()
 		for {
@@ -62,7 +63,7 @@ func startSessionReader(db *store.Store, log io.Writer) func() {
 			case <-stop:
 				return
 			case <-tick.C:
-				pollSessions(db, home, log)
+				pollSessions(db, &tail, home, log, stop)
 			}
 		}
 	}()
@@ -72,8 +73,8 @@ func startSessionReader(db *store.Store, log io.Writer) func() {
 	}
 }
 
-func pollSessions(db *store.Store, home string, log io.Writer) {
-	writes, err := sessionread.Scan(home)
+func pollSessions(db *store.Store, tail *sessionread.Tail, home string, log io.Writer, stop <-chan struct{}) {
+	writes, err := tail.Poll(home, stop)
 	if err != nil {
 		fmt.Fprintf(log, "sdf serve: session files: %s\n", displayErr(err))
 		return

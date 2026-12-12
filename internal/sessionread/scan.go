@@ -6,6 +6,7 @@ package sessionread
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -38,7 +39,14 @@ type Warning struct {
 const (
 	agentClaude = "claude-code"
 	agentGrok   = "grok"
+	// maxTranscriptLine matches the previous scanner cap. A longer line
+	// fails that file and the next poll tries it again from the same byte.
+	maxTranscriptLine = 8 * 1024 * 1024
 )
+
+// errStop ends a walk when serve is shutting down. The writes already
+// read are kept.
+var errStop = errors.New("sessionread: stop")
 
 // pathFields are structured input keys that already name a file.
 var pathFields = []string{"file_path", "path", "filePath", "target_file", "notebook_path"}
@@ -73,43 +81,191 @@ func Overlaps(a, b time.Time, window time.Duration) bool {
 	return d <= window
 }
 
+// fileCursor is how far Poll has read one transcript, and the Grok user
+// clock in effect at that byte. The clock has to cross polls: a later
+// StrReplace line has no timestamp of its own.
+type fileCursor struct {
+	offset int64
+	grok   *time.Time
+}
+
+// Tail is the cursor for a running serve. Poll reads only the bytes added
+// since the previous call. A file that did not grow is not opened.
+type Tail struct {
+	files map[string]fileCursor
+}
+
 // Scan reads Claude Code and Grok Build agent-host transcripts under home.
-// A missing root is an empty result.
+// A missing root is an empty result. Scan reads each file from the start,
+// including a last line that has no newline.
 func Scan(home string) ([]Write, error) {
-	var out []Write
-	claude, err := scanClaude(home)
+	return collect(home, nil, nil)
+}
+
+// Poll reads transcripts under home that grew since the last Poll. A closed
+// stop returns the writes already finished and leaves the rest of the file
+// unread. A missing root is an empty result. A line counts only once it
+// ends with a newline.
+func (t *Tail) Poll(home string, stop <-chan struct{}) ([]Write, error) {
+	if t.files == nil {
+		t.files = make(map[string]fileCursor)
+	}
+	return collect(home, t, stop)
+}
+
+// readCtx is one pass over the transcript roots. Cursor moves land in
+// staged and are copied onto the Tail only when the pass returns the
+// writes. A failed pass leaves the previous cursor in place, so the next
+// poll reads those bytes again.
+type readCtx struct {
+	tail    *Tail
+	staged  map[string]fileCursor
+	dropped map[string]struct{}
+	stop    <-chan struct{}
+	cache   map[string][]string
+}
+
+func collect(home string, tail *Tail, stop <-chan struct{}) ([]Write, error) {
+	ctx := &readCtx{tail: tail, stop: stop, cache: map[string][]string{}}
+	if tail != nil {
+		ctx.staged = map[string]fileCursor{}
+		ctx.dropped = map[string]struct{}{}
+	}
+	claude, err := scanClaude(home, ctx)
 	if err != nil {
 		return nil, err
 	}
-	out = append(out, claude...)
-	grok, err := scanGrok(home)
+	if stopped(stop) {
+		ctx.commit()
+		return claude, nil
+	}
+	grok, err := scanGrok(home, ctx)
 	if err != nil {
 		return nil, err
 	}
-	out = append(out, grok...)
-	return out, nil
+	ctx.commit()
+	return append(claude, grok...), nil
+}
+
+func (c *readCtx) commit() {
+	if c == nil || c.tail == nil {
+		return
+	}
+	for path := range c.dropped {
+		delete(c.tail.files, path)
+	}
+	for path, cur := range c.staged {
+		c.tail.files[path] = cur
+	}
 }
 
 // DecodeClaudeProject turns a Claude project directory name back into a
 // path. The directory replaces each / with -, and an absolute path keeps
-// the leading slash as a leading -.
+// the leading slash as a leading -. A directory that exists is kept whole,
+// so a name that contains a hyphen stays intact. When no directory matches
+// the next piece, the remaining hyphens are slashes.
 func DecodeClaudeProject(dir string) string {
-	if dir == "" {
-		return ""
-	}
-	return strings.ReplaceAll(dir, "-", "/")
+	return decodeProject(dir, "/", true, nil)
 }
 
 // DecodeGrokProject turns a Grok project slug back into a path. The slug
-// drops the leading slash, then replaces each / with -.
+// drops the leading slash, then replaces each / with -. A directory that
+// exists is kept whole, so a name that contains a hyphen stays intact.
+// When no directory matches the next piece, the remaining hyphens are slashes.
 func DecodeGrokProject(slug string) string {
-	if slug == "" {
-		return ""
-	}
-	return "/" + strings.ReplaceAll(slug, "-", "/")
+	return decodeProject(slug, "/", false, nil)
 }
 
-func scanClaude(home string) ([]Write, error) {
+// decodeProject walks encoded from root. claude is true when a leading -
+// stands for the leading slash. cache remembers directory names for this
+// walk so each parent is listed once.
+func decodeProject(encoded, root string, claude bool, cache map[string][]string) string {
+	if encoded == "" {
+		return ""
+	}
+	if cache == nil {
+		cache = map[string][]string{}
+	}
+	if claude {
+		if !strings.HasPrefix(encoded, "-") {
+			return strings.ReplaceAll(encoded, "-", "/")
+		}
+		rest := encoded[1:]
+		if rest == "" {
+			if root == "" {
+				return "/"
+			}
+			return root
+		}
+		return walkEncoded(root, rest, cache)
+	}
+	if root == "" {
+		root = "/"
+	}
+	return walkEncoded(root, encoded, cache)
+}
+
+func walkEncoded(dir, rest string, cache map[string][]string) string {
+	if dir == "" {
+		dir = "/"
+	}
+	for rest != "" {
+		name, ok := longestChild(dir, rest, cache)
+		if !ok {
+			return joinEncoded(dir, rest)
+		}
+		dir = filepath.Join(dir, name)
+		rest = rest[len(name):]
+		if rest == "" {
+			return dir
+		}
+		if rest[0] != '-' {
+			return joinEncoded(dir, rest)
+		}
+		rest = rest[1:]
+	}
+	return dir
+}
+
+// longestChild is the longest directory under dir whose name is rest or a
+// hyphen-bounded prefix of rest. os.Stat follows a symlink, so a linked
+// directory still counts. DirEntry.IsDir does not.
+func longestChild(dir, rest string, cache map[string][]string) (string, bool) {
+	names, ok := cache[dir]
+	if !ok {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			cache[dir] = nil
+			return "", false
+		}
+		for _, e := range entries {
+			st, err := os.Stat(filepath.Join(dir, e.Name()))
+			if err != nil || !st.IsDir() {
+				continue
+			}
+			names = append(names, e.Name())
+		}
+		cache[dir] = names
+	}
+	best := ""
+	for _, name := range names {
+		if name == "" {
+			continue
+		}
+		if rest == name || strings.HasPrefix(rest, name+"-") {
+			if len(name) > len(best) {
+				best = name
+			}
+		}
+	}
+	return best, best != ""
+}
+
+func joinEncoded(dir, rest string) string {
+	return filepath.Join(dir, filepath.FromSlash(strings.ReplaceAll(rest, "-", "/")))
+}
+
+func scanClaude(home string, ctx *readCtx) ([]Write, error) {
 	root := filepath.Join(home, ".claude", "projects")
 	return walkJSONL(root, func(path string) (string, string) {
 		rel, err := filepath.Rel(root, path)
@@ -117,11 +273,11 @@ func scanClaude(home string) ([]Write, error) {
 			return "", ""
 		}
 		dir := strings.Split(rel, string(filepath.Separator))[0]
-		return agentClaude, DecodeClaudeProject(dir)
-	}, claudeSession)
+		return agentClaude, decodeProject(dir, "/", true, ctx.cache)
+	}, claudeSession, ctx)
 }
 
-func scanGrok(home string) ([]Write, error) {
+func scanGrok(home string, ctx *readCtx) ([]Write, error) {
 	root := filepath.Join(home, ".grok", "agent-host", "projects")
 	return walkJSONL(root, func(path string) (string, string) {
 		if !underAgentTranscripts(path) {
@@ -132,8 +288,8 @@ func scanGrok(home string) ([]Write, error) {
 			return "", ""
 		}
 		slug := strings.Split(rel, string(filepath.Separator))[0]
-		return agentGrok, DecodeGrokProject(slug)
-	}, grokSession)
+		return agentGrok, decodeProject(slug, "/", false, ctx.cache)
+	}, grokSession, ctx)
 }
 
 func underAgentTranscripts(path string) bool {
@@ -165,7 +321,7 @@ func grokSession(path string, _ map[string]any) string {
 type sessionOf func(path string, rec map[string]any) string
 type locate func(path string) (agent, repo string)
 
-func walkJSONL(root string, where locate, session sessionOf) ([]Write, error) {
+func walkJSONL(root string, where locate, session sessionOf, ctx *readCtx) ([]Write, error) {
 	info, err := os.Stat(root)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -178,6 +334,9 @@ func walkJSONL(root string, where locate, session sessionOf) ([]Write, error) {
 	}
 	var out []Write
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if stopped(ctx.stop) {
+			return errStop
+		}
 		if err != nil {
 			if os.IsNotExist(err) {
 				return nil
@@ -191,7 +350,7 @@ func walkJSONL(root string, where locate, session sessionOf) ([]Write, error) {
 		if agent == "" {
 			return nil
 		}
-		writes, err := readFile(path, agent, repo, session)
+		writes, err := readOne(path, agent, repo, session, ctx)
 		if err != nil {
 			if os.IsNotExist(err) {
 				return nil
@@ -201,42 +360,131 @@ func walkJSONL(root string, where locate, session sessionOf) ([]Write, error) {
 		out = append(out, writes...)
 		return nil
 	})
+	if errors.Is(err, errStop) {
+		return out, nil
+	}
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
 	return out, nil
 }
 
-func readFile(path, agent, repo string, session sessionOf) ([]Write, error) {
-	f, err := os.Open(path)
+func readOne(path, agent, repo string, session sessionOf, ctx *readCtx) ([]Write, error) {
+	if ctx.tail == nil {
+		writes, _, _, err := readTranscript(path, agent, repo, session, 0, nil, true, nil)
+		return writes, err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			delete(ctx.staged, path)
+			ctx.dropped[path] = struct{}{}
+			return nil, nil
+		}
+		return nil, err
+	}
+	cur := ctx.tail.files[path]
+	if info.Size() < cur.offset {
+		// The file was replaced or truncated. A later growth past the old
+		// offset must not seek into the new bytes.
+		cur = fileCursor{}
+		ctx.staged[path] = cur
+	}
+	if info.Size() == cur.offset {
+		return nil, nil
+	}
+	writes, end, grok, err := readTranscript(path, agent, repo, session, cur.offset, cur.grok, false, ctx.stop)
 	if err != nil {
 		return nil, err
 	}
+	delete(ctx.dropped, path)
+	ctx.staged[path] = fileCursor{offset: end, grok: grok}
+	return writes, nil
+}
+
+// readTranscript reads one jsonl file from start. keepPartial includes a
+// last line that has no newline, which Scan needs. Poll leaves that line
+// unread so a torn line is not skipped once the rest of it arrives. The
+// returned offset is the first unread byte. grok is the user clock after
+// the last line that was consumed.
+func readTranscript(path, agent, repo string, session sessionOf, start int64, grokTime *time.Time, keepPartial bool, stop <-chan struct{}) ([]Write, int64, *time.Time, error) {
+	if stopped(stop) {
+		return nil, start, grokTime, nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, start, grokTime, err
+	}
 	defer f.Close()
+	if start > 0 {
+		if _, err := f.Seek(start, io.SeekStart); err != nil {
+			return nil, start, grokTime, err
+		}
+	}
+	br := bufio.NewReaderSize(f, 64*1024)
+	offset := start
+	var pending []byte
 	var out []Write
-	var grokTime *time.Time
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64*1024), 8*1024*1024)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
+	for {
+		if stopped(stop) {
+			return out, offset, grokTime, nil
+		}
+		chunk, err := br.ReadSlice('\n')
+		if len(chunk) > 0 {
+			// ReadSlice reuses its buffer on the next read.
+			pending = append(pending, chunk...)
+		}
+		if len(pending) > maxTranscriptLine {
+			return nil, start, grokTime, bufio.ErrTooLong
+		}
+		if err == bufio.ErrBufferFull {
 			continue
 		}
-		var rec map[string]any
-		if err := json.Unmarshal([]byte(line), &rec); err != nil {
-			continue
-		}
-		out = append(out, writesFrom(path, agent, repo, rec, session, grokTime)...)
-		if agent == agentGrok {
-			if when, ok := grokUserTime(rec); ok {
-				grokTime = when
+		if err == io.EOF {
+			if keepPartial && len(pending) > 0 {
+				out, grokTime = appendLine(out, pending, path, agent, repo, session, grokTime)
+				offset += int64(len(pending))
 			}
+			return out, offset, grokTime, nil
+		}
+		if err != nil {
+			return nil, start, grokTime, err
+		}
+		line := pending
+		pending = nil
+		offset += int64(len(line))
+		out, grokTime = appendLine(out, line, path, agent, repo, session, grokTime)
+	}
+}
+
+func appendLine(out []Write, line []byte, path, agent, repo string, session sessionOf, grokTime *time.Time) ([]Write, *time.Time) {
+	text := strings.TrimSpace(string(line))
+	if text == "" {
+		return out, grokTime
+	}
+	var rec map[string]any
+	if err := json.Unmarshal([]byte(text), &rec); err != nil {
+		return out, grokTime
+	}
+	out = append(out, writesFrom(path, agent, repo, rec, session, grokTime)...)
+	if agent == agentGrok {
+		if when, ok := grokUserTime(rec); ok {
+			grokTime = when
 		}
 	}
-	if err := sc.Err(); err != nil && err != io.EOF {
-		return nil, err
+	return out, grokTime
+}
+
+func stopped(stop <-chan struct{}) bool {
+	if stop == nil {
+		return false
 	}
-	return out, nil
+	select {
+	case <-stop:
+		return true
+	default:
+		return false
+	}
 }
 
 func writesFrom(path, agent, repo string, rec map[string]any, session sessionOf, grokTime *time.Time) []Write {

@@ -485,23 +485,33 @@ An explicit flag wins over `SDF_READ_SESSIONS`. Empty, `0`, `false`, `off`,
 and `no` are off. `sdf start` also reads `read_sessions` in
 `~/.sdf/config/serve.json`. Foreground `sdf serve` does not read that file.
 The default stays off. While serve is running, a transcript that appears or
-grows is read on a short poll, so a restart is not required. A missing
-transcript directory stores nothing and is not an error.
+grows is read on a short poll, so a restart is not required. A later poll
+reads only the new bytes. A file that did not grow is not opened. A file
+that shrank is read from the start. A line counts once it ends with a
+newline, so a line that is still being written waits until the next poll.
+Stopping serve returns without reading the rest of the current file. A
+missing transcript directory stores nothing and is not an error.
 
 Claude Code is `~/.claude/projects/**/*.jsonl`. The project directory is the
 working directory with each `/` replaced by `-`, including the leading `/`.
-That directory is the repo. The session id is the record's `sessionId` when
-it is a string, otherwise the file name without `.jsonl`.
+sdf walks that name from `/` and keeps the longest directory that exists,
+so a directory named `sdf-core` stays `sdf-core`. When the next piece
+matches no directory, the remaining `-` characters are `/`. That directory
+is the repo. The session id is the record's `sessionId` when it is a
+string, otherwise the file name without `.jsonl`.
 
 Grok Build is `~/.grok/agent-host/projects/**/agent-transcripts/**/*.jsonl`.
-The project slug drops the leading `/` and replaces each `/` with `-`. That
-directory is the repo. The session id is the session directory name. sdf
+The project slug drops the leading `/` and replaces each `/` with `-`. sdf
+walks that name the same way, so a hyphen in a directory name stays a
+hyphen when that directory exists. That directory is the repo. The session
+id is the session directory name. sdf
 does not read `session.sqlite`, `prompt_history.jsonl`,
 `chat_history.jsonl`, or `~/.grok/agent-host/sessions/`. A Grok line has no
 JSON timestamp. The write time is the nearest preceding user `<timestamp>`
 in that file, a wall clock such as `Saturday, Dec 12, 2026, 10:00 PM (UTC+7)`,
-parsed to an absolute time. The user text is not stored. A missing or
-unparsed stamp stores the write with no time. Claude Code keeps the JSON
+parsed to an absolute time. The user text is not stored. The clock is kept
+for the next poll, so a line added later in that file still uses it. A
+missing or unparsed stamp stores the write with no time. Claude Code keeps the JSON
 `timestamp` field on its own record.
 
 A path counts when an assistant `tool_use` input already carries it as a

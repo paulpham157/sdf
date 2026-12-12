@@ -232,6 +232,220 @@ func TestDecodeRepos(t *testing.T) {
 	}
 }
 
+func TestDecodeKeepsHyphenatedDirectory(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "work", "sdf-core", "internal"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "work", "sdf", "core"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := decodeProject("work-sdf-core", root, false, nil), filepath.Join(root, "work", "sdf-core"); got != want {
+		t.Fatalf("longest %s, want %s", got, want)
+	}
+	if got, want := decodeProject("-work-sdf-core", root, true, nil), filepath.Join(root, "work", "sdf-core"); got != want {
+		t.Fatalf("claude %s, want %s", got, want)
+	}
+	if got, want := decodeProject("work-sdf-core-internal", root, false, nil), filepath.Join(root, "work", "sdf-core", "internal"); got != want {
+		t.Fatalf("child %s, want %s", got, want)
+	}
+	onlySlash := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(onlySlash, "work", "sdf", "core"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := decodeProject("work-sdf-core", onlySlash, false, nil), filepath.Join(onlySlash, "work", "sdf", "core"); got != want {
+		t.Fatalf("slash %s, want %s", got, want)
+	}
+	linked := t.TempDir()
+	if err := os.Mkdir(filepath.Join(linked, "realdir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("realdir", filepath.Join(linked, "sdf-core")); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := decodeProject("sdf-core", linked, false, nil), filepath.Join(linked, "sdf-core"); got != want {
+		t.Fatalf("symlink %s, want %s", got, want)
+	}
+}
+
+func TestTailPollReadsGrowthOnce(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, ".claude", "projects", "-tmp-proj", "sess.jsonl")
+	writeFile(t, path, claudeLines(
+		assistant("session-claude-a", "2026-12-12T14:59:00Z", "Write", map[string]any{"file_path": "a.go"}),
+	))
+	var tail Tail
+	got, err := tail.Poll(home, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Path != "a.go" {
+		t.Fatalf("first %+v", got)
+	}
+	got, err = tail.Poll(home, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("second poll re-read %+v", got)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(assistant("session-claude-a", "2026-12-12T14:59:01Z", "Write", map[string]any{"file_path": "b.go"}) + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err = tail.Poll(home, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Path != "b.go" {
+		t.Fatalf("append %+v", got)
+	}
+}
+
+func TestTailLeavesPartialLine(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, ".claude", "projects", "-tmp-proj", "sess.jsonl")
+	line := assistant("session-claude-a", "2026-12-12T14:59:00Z", "Write", map[string]any{"file_path": "a.go"})
+	writeFile(t, path, line)
+	var tail Tail
+	got, err := tail.Poll(home, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("partial line stored %+v", got)
+	}
+	if err := os.WriteFile(path, []byte(line+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err = tail.Poll(home, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Path != "a.go" {
+		t.Fatalf("completed %+v", got)
+	}
+}
+
+func TestTailKeepsGrokClockAcrossPolls(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, ".grok", "agent-host", "projects", "tmp-proj", "agent-transcripts", "session-grok-a", "session-grok-a.jsonl")
+	user := `{"role":"user","message":{"content":[{"type":"text","text":"<timestamp>Saturday, Dec 12, 2026, 10:00 PM (UTC+7)</timestamp>\n<user_query>\nPlease edit receiver.go. Do not store this query.\n</user_query>"}]}}`
+	writeFile(t, path, grokLines(user))
+	var tail Tail
+	got, err := tail.Poll(home, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("user line stored %+v", got)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := grokAssistant("", "StrReplace", map[string]any{"path": "receiver.go", "old_string": "before", "new_string": "after"})
+	if _, err := f.WriteString(edit + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err = tail.Poll(home, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Path != "receiver.go" || got[0].SessionID != "session-grok-a" {
+		t.Fatalf("%+v", got)
+	}
+	want := time.Date(2026, 12, 12, 15, 0, 0, 0, time.UTC)
+	if got[0].Written == nil || !got[0].Written.Equal(want) {
+		t.Fatalf("written %+v, want %s", got[0].Written, want)
+	}
+	if containsText(got[0], "Please edit", "Saturday", "old_string", "before") {
+		t.Fatalf("stored transcript text %+v", got[0])
+	}
+}
+
+func TestTailRereadsWhenFileShrinks(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, ".claude", "projects", "-tmp-proj", "sess.jsonl")
+	first := assistant("session-claude-a", "2026-12-12T14:59:00Z", "Write", map[string]any{"file_path": "a.go"})
+	second := assistant("session-claude-a", "2026-12-12T14:59:01Z", "Write", map[string]any{"file_path": "b.go"})
+	writeFile(t, path, claudeLines(first, second))
+	var tail Tail
+	got, err := tail.Poll(home, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("first %+v", got)
+	}
+	if err := os.WriteFile(path, []byte{}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err = tail.Poll(home, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("empty %+v", got)
+	}
+	if err := os.WriteFile(path, []byte(first+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err = tail.Poll(home, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Path != "a.go" {
+		t.Fatalf("regrown %+v", got)
+	}
+}
+
+func TestScanKeepsLastLineWithoutNewline(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude", "projects", "-tmp-proj", "sess.jsonl"),
+		assistant("session-claude-a", "2026-12-12T14:59:00Z", "Write", map[string]any{"file_path": "a.go"}))
+	got, err := Scan(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Path != "a.go" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestTailStopReadsNothing(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude", "projects", "-tmp-proj", "sess.jsonl"), claudeLines(
+		assistant("session-claude-a", "2026-12-12T14:59:00Z", "Write", map[string]any{"file_path": "a.go"}),
+	))
+	stop := make(chan struct{})
+	close(stop)
+	var tail Tail
+	got, err := tail.Poll(home, stop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("stop still read %+v", got)
+	}
+	got, err = tail.Poll(home, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Path != "a.go" {
+		t.Fatalf("after stop %+v", got)
+	}
+}
+
 func looksSecret(v string) bool {
 	for _, needle := range []string{"sk-", "ghp_", "github_pat_", "AKIA"} {
 		if len(v) >= len(needle) && contains(v, needle) {
