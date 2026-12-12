@@ -435,14 +435,11 @@ func TestGrokInitInstallsAPreToolUseDecisionBriefHook(t *testing.T) {
 		t.Fatalf("substitution form:\n%s", hook.Command)
 	}
 	start := root.Hooks["SessionStart"]
-	if len(start) != 1 || len(start[0].Hooks) != 2 {
-		t.Fatalf("SessionStart hooks: %+v", start)
+	if len(start) != 1 {
+		t.Fatalf("SessionStart groups: %d", len(start))
 	}
-	if start[0].Hooks[1].Type != "command" || start[0].Hooks[1].Command != grokBriefForgetCommand(true) {
-		t.Fatalf("resume clear:\n%s", start[0].Hooks[1].Command)
-	}
-	if !strings.Contains(start[0].Hooks[1].Command, "${GROK_SESSION_ID:-}") || !strings.Contains(start[0].Hooks[1].Command, "${PATH:-}") {
-		t.Fatalf("resume substitution:\n%s", start[0].Hooks[1].Command)
+	if len(start[0].Hooks) != 1 || start[0].Hooks[0].Command != grokSessionHookCommand("open", "http://127.0.0.1:4318/v1/sessions") {
+		t.Fatalf("SessionStart has %d hooks; want only the open post", len(start[0].Hooks))
 	}
 	post := root.Hooks["PostToolUse"]
 	if len(post) != 1 || len(post[0].Hooks) != 1 || post[0].Hooks[0].Type != "command" || post[0].Hooks[0].Command != grokBriefSettleCommand() {
@@ -454,6 +451,9 @@ func TestGrokInitInstallsAPreToolUseDecisionBriefHook(t *testing.T) {
 	}
 	if strings.Contains(compact[0].Hooks[0].Command, `= "load"`) {
 		t.Fatal("compact clear is limited to resume")
+	}
+	if !strings.Contains(compact[0].Hooks[0].Command, "${GROK_SESSION_ID:-}") || !strings.Contains(compact[0].Hooks[0].Command, "${PATH:-}") {
+		t.Fatalf("compact substitution:\n%s", compact[0].Hooks[0].Command)
 	}
 	if !strings.Contains(res.Text, "session directory on the hook event") {
 		t.Fatal(res.Text)
@@ -540,6 +540,27 @@ func TestGrokDecisionBriefHookFailOpen(t *testing.T) {
 		out, err := runHook(grokBriefForgetCommand(onlyLoad), extra, stdin)
 		if err != nil || out != "" {
 			t.Fatalf("forget load=%v: err=%v out=%q", onlyLoad, err, out)
+		}
+	}
+	sink, _ := authServer(t)
+	sessionStart := func(extra []string, stdin string) {
+		t.Helper()
+		var root struct {
+			Hooks map[string][]struct {
+				Hooks []struct {
+					Command string `json:"command"`
+				} `json:"hooks"`
+			} `json:"hooks"`
+		}
+		if err := json.Unmarshal([]byte(grokHooks(sink.URL+"/v1/sessions")), &root); err != nil {
+			t.Fatal(err)
+		}
+		for _, group := range root.Hooks["SessionStart"] {
+			for _, hook := range group.Hooks {
+				if out, err := runHook(hook.Command, extra, stdin); err != nil || out != "" {
+					t.Fatalf("SessionStart: err=%v out=%q", err, out)
+				}
+			}
 		}
 	}
 	decode := func(stdout string) string {
@@ -948,34 +969,12 @@ func TestGrokDecisionBriefHookFailOpen(t *testing.T) {
 	if got := decode(out); got != "again\n" {
 		t.Fatalf("resume setup: %q", got)
 	}
-	forget(true, []string{"GROK_SESSION_ID=ses-resume"}, "")
-	if _, err := os.Stat(waitName("ses-resume")); err != nil {
-		t.Fatal("a resume clear with no source removed the pending file", err)
-	}
-	forget(true, []string{"GROK_SESSION_ID=ses-resume"}, `{"source":"new"}`)
-	if _, err := os.Stat(waitName("ses-resume")); err != nil {
-		t.Fatal("source new cleared the pending file", err)
-	}
 	settle([]string{"GROK_SESSION_ID=ses-resume"}, "")
-	forget(true, []string{"GROK_SESSION_ID=ses-resume"}, `{"source":"new"}`)
-	if _, err := os.Stat(markerName("ses-resume")); err != nil {
-		t.Fatal("source new cleared the done marker", err)
-	}
-	forget(true, []string{"GROK_SESSION_ID=ses-resume"}, `{"source":"load"}`)
-	if _, err := os.Stat(markerName("ses-resume")); !os.IsNotExist(err) {
-		t.Fatal("resume left the done marker", err)
-	}
-	if _, err := os.Stat(waitName("ses-resume")); !os.IsNotExist(err) {
-		t.Fatal("resume left the pending file", err)
-	}
+	sessionStart([]string{"GROK_SESSION_ID=ses-resume"}, `{"sessionId":"ses-resume","source":"load"}`)
 	out, err = run([]string{"GROK_SESSION_ID=ses-resume"})
-	if err != nil {
-		t.Fatal(err, out)
+	if err != nil || out != "" {
+		t.Fatalf("resume delivered the brief again: err=%v out=%q", err, out)
 	}
-	if got := decode(out); got != "again\n" {
-		t.Fatalf("after resume: %q", got)
-	}
-	settle([]string{"GROK_SESSION_ID=ses-resume"}, "")
 	forget(false, []string{"GROK_SESSION_ID=ses-resume"}, `{"trigger":"auto"}`)
 	if _, err := os.Stat(markerName("ses-resume")); !os.IsNotExist(err) {
 		t.Fatal("compact left the marker", err)
