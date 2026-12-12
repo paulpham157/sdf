@@ -16,8 +16,8 @@ import (
 // the real git hooks from `sdf init --git-hooks` into a running sdf serve,
 // once inside a Grok CLI session and once outside any, then checks that
 // sdf decision audit reports the session's commit (exit 1) until the session
-// is linked to a decision (exit 0), and never reports the commit with no
-// session.
+// is linked to a decision (exit 0). The commit with no session is counted
+// in commits_total and is not an unlinked-session finding.
 func TestDecisionAuditFindsAHookCommitUntilItsSessionIsLinked(t *testing.T) {
 	const session = "grok-audit-e2e-41c7"
 	dir := t.TempDir()
@@ -74,7 +74,7 @@ func TestDecisionAuditFindsAHookCommitUntilItsSessionIsLinked(t *testing.T) {
 		t.Fatalf("exit %d, want 1\n%v", code, doc)
 	}
 	totals := doc["totals"].(map[string]any)
-	if totals["commits_total"] != 1.0 || totals["commits_with_session"] != 1.0 || totals["commits_linked"] != 0.0 {
+	if totals["commits_total"] != 2.0 || totals["commits_with_session"] != 1.0 || totals["commits_linked"] != 0.0 {
 		t.Fatalf("totals %v", totals)
 	}
 	commits := doc["findings"].(map[string]any)["unlinked_session_commits"].([]any)

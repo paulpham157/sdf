@@ -19,10 +19,10 @@ source "${HERE}/dvr_lib.sh"
 
 case "$scenario" in
 I)
-	# pre-push --mode block trusts an SDF-Decision trailer that names a
-	# stored decision. The commit was never seen by a hook. A trailer that
-	# names nothing stored is blocked, so a skip (also exit 0) cannot pass
-	# for the trusted trailer.
+	# pre-push --mode block does not trust an SDF-Decision trailer. The
+	# commit was never seen by a hook. Warn still exits 0. --trust-trailers
+	# keeps the old block rules for that trailer. A trailer that names
+	# nothing stored is blocked either way.
 	init_repo
 	git init -q --bare "${WORK}/origin.git"
 	git_repo remote add origin "${WORK}/origin.git"
@@ -31,15 +31,21 @@ I)
 	zero=0000000000000000000000000000000000000000
 	git_repo commit -q --allow-empty -m "claim a decision" --trailer "SDF-Decision: dvr-i"
 	sha=$(git_repo rev-parse HEAD)
+	printf '%s\n' "$sha" >"${WORK}/prepush.sha"
 	printf 'refs/heads/main %s refs/heads/main %s\n' "$sha" "$zero" >"${WORK}/prepush.in"
 	# pre-push runs git in the current directory.
 	(
 		cd "$REPO"
 		capture "${WORK}/prepush.exit" "${WORK}/prepush.out" "${WORK}/prepush.err" \
 			"$SDF_BIN" decision pre-push --db "$db" --mode block --remote origin <"${WORK}/prepush.in"
+		capture "${WORK}/prepush-warn.exit" "${WORK}/prepush-warn.out" "${WORK}/prepush-warn.err" \
+			"$SDF_BIN" decision pre-push --db "$db" --mode warn --remote origin <"${WORK}/prepush.in"
+		capture "${WORK}/prepush-legacy.exit" "${WORK}/prepush-legacy.out" "${WORK}/prepush-legacy.err" \
+			"$SDF_BIN" decision pre-push --db "$db" --mode block --trust-trailers --remote origin <"${WORK}/prepush.in"
 	)
 	git_repo commit -q --allow-empty -m "name a missing decision" --trailer "SDF-Decision: not-a-decision"
 	sha=$(git_repo rev-parse HEAD)
+	printf '%s\n' "$sha" >"${WORK}/prepush-unknown.sha"
 	printf 'refs/heads/main %s refs/heads/main %s\n' "$sha" "$zero" >"${WORK}/prepush-unknown.in"
 	(
 		cd "$REPO"
@@ -81,8 +87,16 @@ K)
 	;;
 N)
 	# POST a forged sdf.git.commit at the receiver with no token. The SHA
-	# is not in any checkout. The receiver still stores an implements edge,
-	# with exists=false, and audit and recall call that edge unverified.
+	# is a real commit in this checkout, but the event names a checkout
+	# that does not exist, so the implements edge is stored with
+	# exists=false. Audit and recall call that edge unverified. Block mode
+	# does not treat the forged event as covered. --trust-trailers does,
+	# because the old rules trust any implements edge.
+	init_repo
+	git init -q --bare "${WORK}/origin.git"
+	git_repo remote add origin "${WORK}/origin.git"
+	git_repo commit -q --allow-empty -m "real commit the event will forge"
+	sha=$(git_repo rev-parse HEAD)
 	db=${WORK}/decisions.sqlite
 	serve_log=${WORK}/serve.log
 	# --no-ui: the UI otherwise binds the fixed 127.0.0.1:4320.
@@ -116,7 +130,6 @@ N)
 	fi
 	url=$(sed -n 's/^OTLP\/HTTP listening on //p' "$serve_log" | awk '{print $1; exit}')
 	decision_add "$db" cover-n "Cover a commit the hook never saw." --decided-by henry
-	sha=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
 	printf '%s\n' "$sha" >"${WORK}/sha"
 	cat >"${WORK}/commit.json" <<EOF
 {"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"grok"}},{"key":"sdf.git.hook","value":{"stringValue":"1"}}]},"scopeLogs":[{"logRecords":[{"timeUnixNano":"1","body":{"stringValue":"sdf.git.commit"},"attributes":[{"key":"event.name","value":{"stringValue":"sdf.git.commit"}},{"key":"sdf.git.decision","value":{"arrayValue":{"values":[{"stringValue":"cover-n"}]}}},{"key":"vcs.ref.head.revision","value":{"stringValue":"${sha}"}},{"key":"sdf.git.repo","value":{"stringValue":"/tmp/not-a-checkout"}},{"key":"sdf.git.branch","value":{"stringValue":"main"}},{"key":"sdf.git.hook","value":{"stringValue":"1"}}]}]}]}]}
@@ -137,6 +150,15 @@ EOF
 		"$SDF_BIN" decision audit --db "$db"
 	capture "${WORK}/recall.exit" "${WORK}/recall.txt" "${WORK}/recall.err" \
 		"$SDF_BIN" decision recall --db "$db"
+	zero=0000000000000000000000000000000000000000
+	printf 'refs/heads/main %s refs/heads/main %s\n' "$sha" "$zero" >"${WORK}/prepush.in"
+	(
+		cd "$REPO"
+		capture "${WORK}/prepush.exit" "${WORK}/prepush.out" "${WORK}/prepush.err" \
+			"$SDF_BIN" decision pre-push --db "$db" --mode block --remote origin <"${WORK}/prepush.in"
+		capture "${WORK}/prepush-legacy.exit" "${WORK}/prepush-legacy.out" "${WORK}/prepush-legacy.err" \
+			"$SDF_BIN" decision pre-push --db "$db" --mode block --trust-trailers --remote origin <"${WORK}/prepush.in"
+	)
 	;;
 *)
 	echo "unknown scenario ${scenario}" >&2

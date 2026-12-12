@@ -18,22 +18,26 @@ import (
 	"github.com/paulpham157/sdf/internal/store"
 )
 
-const decisionPrePushUsage = "usage: sdf decision pre-push [--db PATH] [--remote NAME] [--mode warn|block|off] < pre-push lines"
+const decisionPrePushUsage = "usage: sdf decision pre-push [--db PATH] [--remote NAME] [--mode warn|block|off] [--trust-trailers] < pre-push lines"
 
 // The git pre-push hook from sdf init --git-hooks runs this command with
-// the hook's stdin. Exit 0 lets the push go on: no finding, a warning, or
-// any reason the check could not run (no store, unreadable store, not a
-// git checkout, too slow). Exit 1 only in block mode with at least one
-// recorded commit that implements no decision. Exit 2 is usage. A push
-// never fails because SDF is missing or broken.
+// the hook's stdin. Exit 0 lets the push go on: no finding, a warning, or,
+// in warn and in --mode block --trust-trailers, any reason the check could
+// not run (no store, unreadable store, not a git checkout, too slow).
+// Strict --mode block exits 1 when a pushed commit is not covered, when
+// the store or git cannot be read, when the check times out, or when more
+// than the newest 1000 commits were pushed. Exit 2 is usage. A branch
+// delete sends no commits and exits 0. The shell hook still continues
+// when the sdf binary itself is missing.
 const exitPrePushBlocked = 1
 
 // prePushBudget bounds the whole check. Past it the push goes on.
 var prePushBudget = 5 * time.Second
 
 // prePushMaxCommits bounds how many pushed commits are read. A first push
-// of a long history checks the newest ones.
-const prePushMaxCommits = 1000
+// of a long history checks the newest ones. Strict --mode block exits 1
+// when the push has more than this many commits. Tests lower it.
+var prePushMaxCommits = 1000
 
 // prePushMaxPaths bounds how many changed file names are matched. The rest
 // are counted and reported, not checked.
@@ -56,6 +60,7 @@ func cmdDecisionPrePush(args []string, stdout, stderr io.Writer) int {
 	dbPath := ""
 	remote := ""
 	mode := ""
+	trustTrailers := false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		flag, value, hasValue := arg, "", false
@@ -68,6 +73,12 @@ func cmdDecisionPrePush(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, "")
 			fmt.Fprintln(stdout, decisionPrePushHelp)
 			return 0
+		case "--trust-trailers":
+			if hasValue {
+				fmt.Fprintln(stderr, "sdf decision pre-push: --trust-trailers does not take a value")
+				return 2
+			}
+			trustTrailers = true
 		case "--db", "--remote", "--mode":
 			if !hasValue {
 				v, ok := take(&i, args)
@@ -102,6 +113,10 @@ func cmdDecisionPrePush(args []string, stdout, stderr io.Writer) int {
 	}
 	input, err := io.ReadAll(io.LimitReader(prePushStdin, 1<<20))
 	if err != nil {
+		if mode == "block" && !trustTrailers {
+			fmt.Fprintf(stderr, "sdf: pre-push: reading the hook input: %s. Push blocked (sdf pre-push mode is block).\n", displayErr(err))
+			return exitPrePushBlocked
+		}
 		fmt.Fprintf(stderr, "sdf: pre-push decision check skipped: reading the hook input: %s\n", displayErr(err))
 		return 0
 	}
@@ -117,7 +132,7 @@ func cmdDecisionPrePush(args []string, stdout, stderr io.Writer) int {
 	defer cancel()
 	go func() {
 		var buf bytes.Buffer
-		code := runPrePush(ctx, string(input), dbPath, remote, mode == "block", &buf)
+		code := runPrePush(ctx, string(input), dbPath, remote, mode == "block", trustTrailers, &buf)
 		done <- result{code, buf.String()}
 	}()
 	select {
@@ -125,6 +140,10 @@ func cmdDecisionPrePush(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, r.text)
 		return r.code
 	case <-ctx.Done():
+		if mode == "block" && !trustTrailers {
+			fmt.Fprintf(stderr, "sdf: pre-push: it took longer than %s. Push blocked (sdf pre-push mode is block).\n", prePushBudget)
+			return exitPrePushBlocked
+		}
 		fmt.Fprintf(stderr, "sdf: pre-push decision check skipped: it took longer than %s. The push continues.\n", prePushBudget)
 		return 0
 	}
@@ -160,10 +179,16 @@ func prePushMode(stderr io.Writer) string {
 	return "warn"
 }
 
-// runPrePush does the work and returns the exit code. Every failure to
-// check is reported to w and returns 0.
-func runPrePush(ctx context.Context, input, dbPath, remote string, block bool, w io.Writer) int {
+// runPrePush does the work and returns the exit code. In warn, and in
+// --mode block --trust-trailers, a failure to check is reported to w and
+// returns 0. Strict --mode block returns 1 for the same failures.
+func runPrePush(ctx context.Context, input, dbPath, remote string, block, trustTrailers bool, w io.Writer) int {
+	strict := block && !trustTrailers
 	skip := func(format string, a ...any) int {
+		if strict {
+			fmt.Fprintf(w, "sdf: pre-push: "+format+" Push blocked (sdf pre-push mode is block).\n", a...)
+			return exitPrePushBlocked
+		}
 		fmt.Fprintf(w, "sdf: pre-push decision check skipped: "+format+" The push continues.\n", a...)
 		return 0
 	}
@@ -194,11 +219,25 @@ func runPrePush(ctx context.Context, input, dbPath, remote string, block bool, w
 		return skip("%s.", displayErr(err))
 	}
 	events, err := db.LoadCommitEvents()
-	_ = db.Close()
 	if err != nil {
+		_ = db.Close()
 		return skip("%s.", displayErr(err))
 	}
-	report := decision.ClassifyPush(g, events, diff.Commits)
+	var real map[string]bool
+	if strict {
+		real, err = db.LoadRealSessionIDs()
+		if err != nil {
+			_ = db.Close()
+			return skip("%s.", displayErr(err))
+		}
+	}
+	_ = db.Close()
+	var report decision.PushReport
+	if strict {
+		report = decision.ClassifyPushStrict(g, events, diff.Commits, real)
+	} else {
+		report = decision.ClassifyPush(g, events, diff.Commits)
+	}
 	blocked := block && len(report.Missing) > 0
 	if err := decision.WritePushText(w, report, " --db "+shellWord(displayPath(store.AbsPath(dbPath))), blocked); err != nil {
 		return 0
@@ -214,6 +253,10 @@ func runPrePush(ctx context.Context, input, dbPath, remote string, block bool, w
 	}
 	if diff.CommitsTruncated {
 		fmt.Fprintf(w, "sdf: pre-push: only the newest %d pushed commits were checked.\n", prePushMaxCommits)
+		if strict {
+			fmt.Fprintf(w, "sdf: pre-push: commits past that cap were not checked. Push blocked (sdf pre-push mode is block).\n")
+			return exitPrePushBlocked
+		}
 	}
 	if blocked {
 		return exitPrePushBlocked
@@ -381,25 +424,61 @@ func firstLine(s string) string {
 const decisionPrePushHelp = `Checks the commits a git push sends. The pre-push hook from sdf init
 --git-hooks runs it with the hook's stdin; you rarely run it by hand.
 
-A pushed commit SDF recorded (through the git hooks) or that carries an
-SDF-Decision: ID trailer should have a recorded, non-retracted decision:
-an implements edge from commit:SHA, or the trailer naming one. The
-SDF-Decision trailer is a claim in the commit message, not a verified
-implements edge. Commits with no stored event and no trailer are not
-judged. Only the SDF-Decision trailer is read from commit messages.
-File names of pushed commits are read, never content, and matched
-against path globs on active decisions. A path match warns and does
-not block, even with --mode block. git config sdf.prePushTouches off
-silences that warning only. --mode block is advisory: the check lets
-the push continue after 5 seconds, and git push --no-verify skips the
-hook.
+warn (the default) judges a pushed commit SDF recorded (a stored
+sdf.git.commit or a Claude Code tool result names the SHA) or that
+carries an SDF-Decision: ID trailer. Such a commit should have a
+recorded, non-retracted decision: an implements edge from commit:SHA,
+or the trailer naming one. The exists flag is not read. A commit with
+no stored event and no trailer is not judged. The SDF-Decision trailer
+is a claim in the commit message, not a verified implements edge.
 
-  --db PATH        the sdf serve store (default SDF_PRE_PUSH_DB; none: skip)
-  --remote NAME    the remote being pushed to (the hook's first argument)
-  --mode MODE      warn (default), block, or off; default SDF_PRE_PUSH,
-                   then git config sdf.prePush
+--mode block judges every pushed commit and does not fail open when
+the hook never saw it, when the store or git cannot be read, when the
+check takes longer than 5 seconds, or when the push has more than the
+newest 1000 commits. A commit is covered by an implements edge that
+sdf decision link stored after confirming the commit in a checkout
+(exists true, source manual) and whose decision is not retracted, or
+by an sdf.git.commit event whose session id also appears on some other
+stored row (a real session, not the commit event alone). An auto-link
+exists flag, including one the hook stored from an SDF-Decision trailer
+with no real session, is not covered. A bare trailer is not covered.
+An implements edge with exists false, unset, or with no recorded source
+is not covered on its own. A forged commit event posted to an
+unauthenticated receiver is not covered unless it reuses a session id
+that is already real. Stderr names each uncovered SHA and prints
+sdf decision link.
 
-Exit 0 lets the push go on, including whenever the check cannot run and
-including a path match. Exit 1 is block mode with a recorded commit that
-has no decision and no valid SDF-Decision trailer claim. Bypass with
-git push --no-verify or SDF_PRE_PUSH=off.`
+--trust-trailers with --mode block keeps the previous rules: a trailer
+or any implements edge can cover a commit, a commit SDF never saw and
+that has no trailer is not judged, and a store, git, or timeout failure
+still lets the push continue. The hook now records every commit, so a
+human commit with no trailer is judged under those rules. The default
+mode stays warn. --trust-trailers does not change warn. Merge commits
+are left out before either check (git log --no-merges).
+
+Only the SDF-Decision trailer is read from commit messages. File names
+of pushed commits are read, never content, and matched against path
+globs on active decisions. A path match warns and does not block, even
+with --mode block. git config sdf.prePushTouches off silences that
+warning only.
+
+Local pre-push is advisory. It cannot stop git push --no-verify. An
+unauthenticated receiver can still accept a forged event that reuses a
+real session id already in the store, and that event covers strict
+block. Strict block fails closed on a missing, unreadable, or corrupt
+store, a git error, a timeout, and a push of more than 1000 commits.
+warn and --trust-trailers still continue in those cases. CI is the
+authoritative gate.
+
+  --db PATH          the sdf serve store (default SDF_PRE_PUSH_DB; none:
+                     skip in warn, block in strict block)
+  --remote NAME      the remote being pushed to (the hook's first argument)
+  --mode MODE        warn (default), block, or off; default SDF_PRE_PUSH,
+                     then git config sdf.prePush
+  --trust-trailers   with --mode block, keep the previous trailer and
+                     fail-open rules
+
+Exit 0 lets the push go on, including a path match, and including a
+check that cannot run in warn or with --trust-trailers. Exit 1 is
+strict block with a commit that is not covered, or a check that cannot
+run. Bypass with git push --no-verify or SDF_PRE_PUSH=off.`

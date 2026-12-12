@@ -302,8 +302,8 @@ func TestPrePushTouchModes(t *testing.T) {
 	gitAt(t, dir, "config", "sdf.prePush", "block")
 	withPrePushStdin(t, pushLine(head, parent))
 	code, _, stderr := runSDF("decision", "pre-push", "--db", db, "--remote", "origin")
-	if code != 0 || !strings.Contains(stderr, "The push continues.") || strings.Contains(stderr, "Push blocked") {
-		t.Fatalf("block+touch exit %d\n%s", code, stderr)
+	if code != 1 || !strings.Contains(stderr, "Push blocked") || !strings.Contains(stderr, "commit:"+head) || strings.Contains(stderr, "The push continues.") {
+		t.Fatalf("block+unseen exit %d\n%s", code, stderr)
 	}
 	recordCommit(t, db, head)
 	withPrePushStdin(t, pushLine(head, parent))
@@ -576,6 +576,11 @@ func TestPrePushGitOutputCapFailsOpen(t *testing.T) {
 	if code != 0 || !strings.Contains(stderr, "output exceeded 64 bytes") || !strings.Contains(stderr, "The push continues.") {
 		t.Fatalf("%d %q", code, stderr)
 	}
+	withPrePushStdin(t, pushLine(strings.Repeat("ab", 20), zeroSHA()))
+	code, _, stderr = runSDF("decision", "pre-push", "--db", filepath.Join(t.TempDir(), "db.sqlite"), "--remote", "origin", "--mode", "block")
+	if code != 1 || !strings.Contains(stderr, "output exceeded 64 bytes") || !strings.Contains(stderr, "Push blocked") || strings.Contains(stderr, "The push continues.") {
+		t.Fatalf("block %d %q", code, stderr)
+	}
 }
 
 func TestPrePushTimeoutFailsOpen(t *testing.T) {
@@ -594,7 +599,12 @@ func TestPrePushTimeoutFailsOpen(t *testing.T) {
 	if time.Since(start) > 3*time.Second {
 		t.Fatalf("took %s", time.Since(start))
 	}
+	if code != 1 || !strings.Contains(stderr, "Push blocked") || strings.Contains(stderr, "The push continues.") {
+		t.Fatalf("block %d %q", code, stderr)
+	}
+	withPrePushStdin(t, pushLine(strings.Repeat("ab", 20), zeroSHA()))
+	code, _, stderr = runSDF("decision", "pre-push", "--db", filepath.Join(t.TempDir(), "missing.sqlite"), "--remote", "origin", "--mode", "block", "--trust-trailers")
 	if code != 0 || !strings.Contains(stderr, "pre-push decision check skipped:") || !strings.Contains(stderr, "The push continues.") {
-		t.Fatalf("%d %q", code, stderr)
+		t.Fatalf("trust-trailers %d %q", code, stderr)
 	}
 }

@@ -32,6 +32,9 @@ func TestDecisionLinkCommitExists(t *testing.T) {
 		if !commitImplements(t, dbPath, shaA) {
 			t.Fatal("edge was not stored")
 		}
+		if !commitExistsManual(t, dbPath, shaA) {
+			t.Fatal("verified link did not store exists=true from a manual check")
+		}
 	})
 
 	t.Run("current directory", func(t *testing.T) {
@@ -469,6 +472,20 @@ func gitCmd(t *testing.T, dir string) func(args ...string) string {
 		}
 		return out
 	}
+}
+
+func commitExistsManual(t *testing.T, dbPath, sha string) bool {
+	t.Helper()
+	got, err := decision.Load(openStore(t, dbPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range got.Edges {
+		if e.Relation == decision.RelImplements && e.From.Kind == decision.KindCommit && e.From.Ref == sha && e.Exists != nil && *e.Exists && e.ExistsSource == decision.ExistsSourceManual {
+			return true
+		}
+	}
+	return false
 }
 
 func commitImplements(t *testing.T, dbPath, sha string) bool {
