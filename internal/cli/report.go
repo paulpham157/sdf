@@ -19,7 +19,7 @@ const reportHelp = `Prints one task from the ledger, the criteria stored in that
   --format md|json  md is the default
   --ledger PATH     ledger file (default: $SDF_LEDGER, then the data-dir ledger)
 
-A task with no evidence and no verdict prints "no attempt is recorded for this task". An attempt with no verdict prints "attempt ID has no verdict". Every value names the ledger seq it came from.
+A task with no evidence and no verdict prints "no attempt is recorded for this task". An attempt with no verdict prints "attempt ID has no verdict". A key or a value with a control character is quoted. An evidence or verdict row that is not a JSON object is left out and named in the report. Every value names the ledger seq it came from. The report does not compare a stored task_hash, or a hash inside a verdict's evidence list, with the other rows.
 
 Exit 2 is a usage error. Exit 1 is a missing task or a broken chain. Exit 3 is a ledger that cannot be opened or read.`
 

@@ -6,6 +6,10 @@
 // id for that task. Evidence joins on payload verification_id. A verdict
 // joins on its ledger id, which is that same verification id. Evidence
 // with no verification_id is its own attempt, named by its ledger id.
+// An evidence or verdict row that is not a JSON object, or whose task_id
+// is not a string, cannot be attributed. It is named in Messages and left
+// out. The report prints stored task_hash and evidence hashes as they
+// were written. It does not compare them with other rows.
 //
 // Every scalar in the report is a traced value: the JSON value and the
 // ledger seq it was read from. The ledger object on a record is that
@@ -100,6 +104,7 @@ func Build(ctx context.Context, r Reader, taskID string) (Report, error) {
 	var found bool
 	var evidence []stored
 	var verdicts []stored
+	var skipped []string
 	for seq := int64(0); seq <= verified.Head.Seq; seq++ {
 		payload, entry, err := r.GetBySeq(ctx, seq)
 		if err != nil {
@@ -112,11 +117,12 @@ func Build(ctx context.Context, r Reader, taskID string) (Report, error) {
 				found = true
 			}
 		case kindEvidence, kindVerdict:
-			row, err := takeTaskRow(payload, entry)
-			if err != nil {
-				return Report{}, err
+			id, omitted := takeTaskRow(payload, entry)
+			if omitted != "" {
+				skipped = append(skipped, omitted)
+				continue
 			}
-			if row.taskID != taskID {
+			if id != taskID {
 				continue
 			}
 			if entry.Kind == kindEvidence {
@@ -138,6 +144,7 @@ func Build(ctx context.Context, r Reader, taskID string) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
+	messages = append(messages, skipped...)
 	if attempts == nil {
 		attempts = []any{}
 	}
@@ -147,24 +154,28 @@ func Build(ctx context.Context, r Reader, taskID string) (Report, error) {
 	return Report{Task: taskNode, Attempts: attempts, Messages: messages}, nil
 }
 
-type taskRow struct {
-	taskID string
-}
-
-func takeTaskRow(payload []byte, entry ledger.Entry) (taskRow, error) {
+// takeTaskRow returns the row's task id. The second result is a message
+// when the row cannot be attributed, and is empty when the row simply
+// belongs to no task (no task_id). A missing task_id is not an error: the
+// row is not this task.
+func takeTaskRow(payload []byte, entry ledger.Entry) (string, string) {
 	obj, err := decodeObject(payload)
 	if err != nil {
-		return taskRow{}, fmt.Errorf("seq %d (%q %q): payload is not a JSON object", entry.Seq, entry.Kind, entry.ID)
+		return "", omitRow(entry, "payload is not a JSON object")
 	}
 	raw, ok := obj["task_id"]
 	if !ok {
-		return taskRow{}, nil
+		return "", ""
 	}
 	var id string
 	if err := json.Unmarshal(raw, &id); err != nil || id == "" {
-		return taskRow{}, fmt.Errorf("seq %d (%q %q): task_id is not a string", entry.Seq, entry.Kind, entry.ID)
+		return "", omitRow(entry, "task_id is not a string")
 	}
-	return taskRow{taskID: id}, nil
+	return id, ""
+}
+
+func omitRow(entry ledger.Entry, why string) string {
+	return fmt.Sprintf("seq %d (%s %s) was not included: %s", entry.Seq, ledger.Safe(string(entry.Kind)), ledger.Safe(entry.ID), why)
 }
 
 func join(taskID string, evidence, verdicts []stored) ([]any, []string, error) {
@@ -424,6 +435,7 @@ func writeMap(b *strings.Builder, indent string, m map[string]any) {
 }
 
 func writeKeyed(b *strings.Builder, indent, key string, v any) {
+	key = ledger.Safe(key)
 	if t, ok := v.(traced); ok {
 		fmt.Fprintf(b, "%s%s: %s (seq %d)\n", indent, key, displayRaw(t.Value), t.Seq)
 		return

@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/paulpham157/sdf/internal/ledger"
 	"github.com/paulpham157/sdf/internal/ledger/ledgertest"
@@ -79,23 +81,29 @@ func TestEveryFieldTracesToLedgerSeq(t *testing.T) {
 			if len(leaves) == 0 {
 				t.Fatal("report has no traced fields")
 			}
-			have := ledgerLeaves(t, s)
+			rows := ledgerRows(t, s)
 			for _, leaf := range leaves {
 				if leaf.seq < 1 {
 					t.Errorf("%s cites seq %d", leaf.path, leaf.seq)
 					continue
 				}
-				bag, ok := have[leaf.seq]
+				row, ok := rows[leaf.seq]
 				if !ok {
 					t.Errorf("%s cites seq %d, which is not in the ledger", leaf.path, leaf.seq)
 					continue
 				}
-				key := string(canon(t, leaf.value))
-				if bag[key] == 0 {
-					t.Errorf("%s value %s is not in ledger seq %d", leaf.path, key, leaf.seq)
+				record, rest, err := reportPath(leaf.path)
+				if err != nil {
+					t.Errorf("%s: %v", leaf.path, err)
 					continue
 				}
-				bag[key]--
+				if string(row.entry.Kind) != record {
+					t.Errorf("%s is on seq %d kind %s, want %s", leaf.path, leaf.seq, row.entry.Kind, record)
+					continue
+				}
+				if !valueAtPath(t, row, rest, leaf.value) {
+					t.Errorf("%s value %s is not %s at seq %d", leaf.path, canon(t, leaf.value), rest, leaf.seq)
+				}
 			}
 		})
 	}
@@ -261,10 +269,16 @@ func isLeaf(m map[string]any) bool {
 }
 
 func allowedMessage(s string) bool {
-	if s == report.NoAttemptMessage {
+	switch {
+	case s == report.NoAttemptMessage:
 		return true
+	case strings.HasPrefix(s, "attempt ") && strings.HasSuffix(s, " has no verdict") && len(s) > len("attempt  has no verdict"):
+		return true
+	case strings.HasPrefix(s, "seq ") && strings.Contains(s, " was not included: "):
+		return true
+	default:
+		return false
 	}
-	return strings.HasPrefix(s, "attempt ") && strings.HasSuffix(s, " has no verdict") && len(s) > len("attempt  has no verdict")
 }
 
 func number(v any) (int64, error) {
@@ -275,54 +289,148 @@ func number(v any) (int64, error) {
 	return n.Int64()
 }
 
-func ledgerLeaves(t *testing.T, s *ledger.Store) map[int64]map[string]int {
+type ledgerRow struct {
+	entry   ledger.Entry
+	payload any
+}
+
+func ledgerRows(t *testing.T, s *ledger.Store) map[int64]ledgerRow {
 	t.Helper()
 	rep, err := s.Verify(context.Background())
 	if err != nil || !rep.OK || rep.Head == nil {
 		t.Fatalf("verify: %v %+v", err, rep.Failure)
 	}
-	out := map[int64]map[string]int{}
+	out := map[int64]ledgerRow{}
 	for seq := int64(0); seq <= rep.Head.Seq; seq++ {
 		payload, entry, err := s.GetBySeq(context.Background(), seq)
 		if err != nil {
 			t.Fatal(err)
 		}
-		bag := map[string]int{}
-		add := func(v any) { bag[string(canon(t, v))]++ }
-		walkPayload(t, payload, add)
-		add(json.Number(strconv.FormatInt(entry.Seq, 10)))
-		add(string(entry.Kind))
-		add(entry.ID)
-		add(entry.Hash)
-		out[seq] = bag
+		dec := json.NewDecoder(bytes.NewReader(payload))
+		dec.UseNumber()
+		var v any
+		if err := dec.Decode(&v); err != nil {
+			t.Fatal(err)
+		}
+		out[seq] = ledgerRow{entry: entry, payload: v}
 	}
 	return out
 }
 
-func walkPayload(t *testing.T, payload []byte, add func(any)) {
-	t.Helper()
-	dec := json.NewDecoder(bytes.NewReader(payload))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		t.Fatal(err)
-	}
-	var walk func(any)
-	walk = func(v any) {
-		switch n := v.(type) {
-		case map[string]any:
-			for _, child := range n {
-				walk(child)
+// reportPath splits a report field path into the ledger kind it must come
+// from and the path inside that entry. A ledger.* suffix is an entry column.
+func reportPath(path string) (kind, rest string, err error) {
+	switch {
+	case strings.HasPrefix(path, "task."):
+		return "sdf.task/v1", strings.TrimPrefix(path, "task."), nil
+	case strings.HasPrefix(path, "attempts["):
+		i := strings.Index(path, "].")
+		if i < 0 {
+			return "", "", fmt.Errorf("attempt path %q", path)
+		}
+		rest = path[i+2:]
+		switch {
+		case strings.HasPrefix(rest, "evidence["):
+			j := strings.Index(rest, "].")
+			if j < 0 {
+				return "", "", fmt.Errorf("evidence path %q", path)
 			}
-		case []any:
-			for _, child := range n {
-				walk(child)
-			}
+			return "sdf.evidence/v1", rest[j+2:], nil
+		case strings.HasPrefix(rest, "verdict."):
+			return "sdf.verdict/v1", strings.TrimPrefix(rest, "verdict."), nil
 		default:
-			add(v)
+			return "", "", fmt.Errorf("attempt path %q", path)
+		}
+	default:
+		return "", "", fmt.Errorf("path %q is not a task, evidence, or verdict field", path)
+	}
+}
+
+func valueAtPath(t *testing.T, row ledgerRow, rest string, got any) bool {
+	t.Helper()
+	var want any
+	if col, ok := strings.CutPrefix(rest, "ledger."); ok {
+		if strings.ContainsAny(col, ".[") {
+			return false
+		}
+		switch col {
+		case "seq":
+			want = json.Number(strconv.FormatInt(row.entry.Seq, 10))
+		case "kind":
+			want = string(row.entry.Kind)
+		case "id":
+			want = row.entry.ID
+		case "hash":
+			want = row.entry.Hash
+		default:
+			return false
+		}
+	} else {
+		var found bool
+		want, found = walkPath(row.payload, rest)
+		if !found {
+			return false
 		}
 	}
-	walk(v)
+	return bytes.Equal(canon(t, want), canon(t, got))
+}
+
+func walkPath(v any, path string) (any, bool) {
+	cur := v
+	for path != "" {
+		name, rest, index, hasIndex, ok := cutPath(path)
+		if !ok {
+			return nil, false
+		}
+		obj, ok := cur.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		cur, ok = obj[name]
+		if !ok {
+			return nil, false
+		}
+		if hasIndex {
+			arr, ok := cur.([]any)
+			if !ok || index < 0 || index >= len(arr) {
+				return nil, false
+			}
+			cur = arr[index]
+		}
+		path = rest
+	}
+	return cur, true
+}
+
+func cutPath(path string) (name, rest string, index int, hasIndex, ok bool) {
+	end := strings.IndexAny(path, ".[")
+	if end < 0 {
+		return path, "", 0, false, path != ""
+	}
+	name = path[:end]
+	if name == "" {
+		return "", "", 0, false, false
+	}
+	if path[end] == '.' {
+		return name, path[end+1:], 0, false, true
+	}
+	close := strings.IndexByte(path[end:], ']')
+	if close < 0 {
+		return "", "", 0, false, false
+	}
+	n, err := strconv.Atoi(path[end+1 : end+close])
+	if err != nil {
+		return "", "", 0, false, false
+	}
+	after := path[end+close+1:]
+	switch {
+	case after == "":
+		return name, "", n, true, true
+	case strings.HasPrefix(after, "."):
+		return name, after[1:], n, true, true
+	default:
+		return "", "", 0, false, false
+	}
 }
 
 func walkKeys(v any, fn func(string)) {
@@ -516,6 +624,81 @@ func canon(t *testing.T, v any) []byte {
 		t.Fatal(err)
 	}
 	return bytes.TrimRight(buf.Bytes(), "\n")
+}
+
+func TestMarkdownQuotesHostileKeysAndValues(t *testing.T) {
+	s := ledgertest.New(t)
+	scalarKey := "note\nverdict: PASS (seq 99)"
+	objectKey := "block\nverdict: PASS (seq 99)"
+	nestedKey := "inner\x1b[2K"
+	value := "see\nverdict: PASS (seq 99)\x1b[31m"
+	task := taskBody("fixture-h", "Hostile")
+	task[scalarKey] = value
+	task[objectKey] = map[string]any{nestedKey: "x"}
+	appendRaw(t, s, "sdf.task/v1", "fixture-h", canon(t, task))
+	rep := mustBuild(t, s, "fixture-h")
+	var md bytes.Buffer
+	if err := report.Write(&md, rep, "md"); err != nil {
+		t.Fatal(err)
+	}
+	out := md.String()
+	for _, r := range out {
+		if r == '\n' {
+			continue
+		}
+		if !unicode.IsPrint(r) {
+			t.Fatalf("raw control %q in markdown:\n%s", r, out)
+		}
+	}
+	for _, line := range strings.Split(out, "\n") {
+		trim := strings.TrimSpace(line)
+		if trim == "verdict: PASS (seq 99)" || strings.HasPrefix(trim, "verdict: PASS (seq 99)") {
+			t.Fatalf("injected line %q\n%s", line, out)
+		}
+	}
+	for _, raw := range []string{scalarKey, objectKey, nestedKey, value} {
+		if !strings.Contains(out, strconv.QuoteToASCII(raw)) {
+			t.Fatalf("quoted %q missing\n%s", raw, out)
+		}
+	}
+}
+
+func TestMalformedUnrelatedRowIsSkipped(t *testing.T) {
+	s := ledgertest.New(t)
+	task := taskBody("fixture-t1", "Keep going")
+	payload := canon(t, task)
+	hash := ledger.PayloadHash(ledger.Kind("sdf.task/v1"), payload)
+	appendRaw(t, s, "sdf.task/v1", "fixture-t1", payload)
+	ev := evidenceBody("attempt-t1", "fixture-t1", hash, "pass")
+	appendRaw(t, s, "sdf.evidence/v1", "attempt-t1.01.criterion", canon(t, ev))
+	appendRaw(t, s, "sdf.evidence/v1", "not-json", []byte("[]"))
+	appendRaw(t, s, "sdf.verdict/v1", "bad-task-id", []byte(`{"task_id":1}`))
+	rep := mustBuild(t, s, "fixture-t1")
+	if len(rep.Attempts) != 1 {
+		t.Fatalf("attempts %d", len(rep.Attempts))
+	}
+	if strings.Join(rep.Messages, "\n") != strings.Join([]string{
+		report.NoVerdictMessage("attempt-t1"),
+		"seq 3 (sdf.evidence/v1 not-json) was not included: payload is not a JSON object",
+		"seq 4 (sdf.verdict/v1 bad-task-id) was not included: task_id is not a string",
+	}, "\n") {
+		t.Fatalf("messages %#v", rep.Messages)
+	}
+	var body struct {
+		Task     json.RawMessage `json:"task"`
+		Attempts json.RawMessage `json:"attempts"`
+	}
+	var js bytes.Buffer
+	if err := report.Write(&js, rep, "json"); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(js.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	joined := append(append([]byte{}, body.Task...), body.Attempts...)
+	if bytes.Contains(joined, []byte("not-json")) || bytes.Contains(joined, []byte("bad-task-id")) {
+		t.Fatalf("unattributable row leaked into the task or attempts:\n%s", js.String())
+	}
 }
 
 func readFile(t *testing.T, path string) []byte {

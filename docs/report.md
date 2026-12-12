@@ -22,13 +22,17 @@ An attempt with no verdict prints:
 attempt ID has no verdict
 ```
 
-`ID` is the verification id. A value that is not safe to print raw is quoted.
+`ID` is the verification id. A key or a value that is not safe to print raw is quoted, so a newline or a terminal escape in a payload key cannot forge another line.
+
+An evidence or verdict row that is not a JSON object, or whose `task_id` is not a string, cannot be tied to a task. The report names that seq in `messages` and leaves the row out. The task that was asked for is still printed.
+
+The report prints a stored `task_hash`, and each hash inside a verdict's `evidence` array, as the ledger stored them. It does not compare `task_hash` with the task entry's payload hash, and it does not compare an evidence hash in the verdict with that evidence entry's payload hash. `sdf audit verify` checks each row's own hash. It does not check these cross-references either.
 
 ## What each value cites
 
 Every scalar is the JSON value and the ledger seq it was read from. In JSON that is an object with `value` and `seq`. In markdown the line is `key: value (seq N)`. Object keys are sorted A to Z. The `ledger` object on a record is that entry's `seq`, `kind`, `id`, and payload `hash`. The verdict hash is `ledger.hash` on the verdict.
 
-`messages` is the status text above. It is not a ledger field. An empty list means every attempt has a verdict.
+`messages` is status text, not a ledger field. It names a task with no attempt, an attempt with no verdict, and a row that could not be attributed. An empty list means every attempt has a verdict and every evidence and verdict row could be read.
 
 Payload keys `cost`, `acceptance`, `agent_reported`, and `computed` are omitted, including when a stored row has them.
 
@@ -37,6 +41,6 @@ Payload keys `cost`, `acceptance`, `agent_reported`, and `computed` are omitted,
 | Code | Meaning |
 | --- | --- |
 | 0 | The report was printed, including a task that has no attempt and an attempt that has no verdict |
-| 1 | The task is not in the ledger, the chain is broken, or a task, evidence, or verdict payload is not a JSON object |
+| 1 | The task is not in the ledger, the chain is broken, or the task payload is not a JSON object |
 | 2 | Usage: `--task` is missing, the id is not one the ledger accepts, or `--format` is not `md` or `json` |
 | 3 | The ledger cannot be opened or read |

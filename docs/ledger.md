@@ -251,7 +251,10 @@ HASH`), or `sdf audit head --json` output. `sdf audit verify
 task, the criteria in its ledger record, the evidence for it, and each
 verdict's payload hash. The format and the messages for a task with no
 attempt, and an attempt with no verdict, are in [report.md](report.md).
-The command does not include cost or acceptance.
+The command does not include cost or acceptance. It prints a stored
+`task_hash`, and the hashes inside a verdict's evidence list, without
+comparing them to the other rows. Markdown quotes a key or a value that
+contains a control character.
 
 ## sdf audit
 
