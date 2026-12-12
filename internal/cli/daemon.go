@@ -40,36 +40,25 @@ func startAs(recordAs string, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if opts.writeConfig {
-		cfgPath, err := sdfhome.ServeConfigPath(home)
-		if err != nil {
-			fmt.Fprintf(stderr, "sdf start: %s\n", err)
-			return 1
-		}
-		run, err := beginBackup(append([]string{recordAs}, args...))
-		if err != nil {
-			fmt.Fprintf(stderr, "sdf start: write config: %s\n", displayErr(err))
-			return 1
-		}
-		if err := writeServeConfig(run, cfgPath, opts); err != nil {
-			fmt.Fprintf(stderr, "sdf start: write config: %s\n", displayErr(err))
-			return closeBackup(run, "start", 1, stdout, stderr)
-		}
-		fmt.Fprintf(stdout, "wrote %s\n", cfgPath)
-		if code := closeBackup(run, "start", 0, stdout, stderr); code != 0 {
+		if code := writeServeConfigBackedUp(recordAs, args, home, opts, stdout, stderr); code != 0 {
 			return code
 		}
 	}
+	return startDaemonFrom(recordAs, home, opts, stdout, stderr)
+}
+
+func startDaemonFrom(recordAs string, home string, opts serveOpts, stdout, stderr io.Writer) int {
 	st, err := readDaemonState(home)
 	if err != nil {
-		fmt.Fprintf(stderr, "sdf start: pid file: %s\n", displayErr(err))
+		fmt.Fprintf(stderr, "sdf %s: pid file: %s\n", recordAs, displayErr(err))
 		return 1
 	}
 	if st.occupied {
 		if st.foreign {
-			fmt.Fprintf(stderr, "sdf start: pid file names live pid %d which is not an sdf daemon; remove ~/.sdf/sdf.pid if it is stale\n", st.pid)
+			fmt.Fprintf(stderr, "sdf %s: pid file names live pid %d which is not an sdf daemon; remove ~/.sdf/sdf.pid if it is stale\n", recordAs, st.pid)
 			return 1
 		}
-		fmt.Fprintf(stderr, "sdf start: daemon already running (pid %d)\n", st.pid)
+		fmt.Fprintf(stderr, "sdf %s: daemon already running (pid %d)\n", recordAs, st.pid)
 		return 1
 	}
 	if st.stale {
@@ -80,16 +69,16 @@ func startAs(recordAs string, args []string, stdout, stderr io.Writer) int {
 	// once the pid is already written.
 	if err := claimPIDFile(home); err != nil {
 		if errors.Is(err, errDaemonRunning) {
-			fmt.Fprintf(stderr, "sdf start: %s\n", err)
+			fmt.Fprintf(stderr, "sdf %s: %s\n", recordAs, err)
 			return 1
 		}
-		fmt.Fprintf(stderr, "sdf start: claim pid: %s\n", displayErr(err))
+		fmt.Fprintf(stderr, "sdf %s: claim pid: %s\n", recordAs, displayErr(err))
 		return 1
 	}
 	pid, err := startDaemon(home, opts)
 	if err != nil {
 		_ = removePIDFile(home)
-		fmt.Fprintf(stderr, "sdf start: %s\n", displayErr(err))
+		fmt.Fprintf(stderr, "sdf %s: %s\n", recordAs, displayErr(err))
 		return 1
 	}
 	db := opts.DBPath
@@ -208,14 +197,30 @@ func cmdRestart(args []string, stdout, stderr io.Writer) int {
 		if arg == "--help" || arg == "-h" {
 			fmt.Fprintln(stdout, "usage: sdf restart [serve flags...] [--write-config]")
 			fmt.Fprintln(stdout, "Stop the daemon if it is running, then start it with the given flags.")
+			fmt.Fprintln(stdout, "--write-config writes serve.json before the stop. A backup that cannot")
+			fmt.Fprintln(stdout, "be made leaves the running daemon alone.")
 			return 0
 		}
 		_ = i
+	}
+	opts, code := parseServeArgs(args, "restart", stdout, stderr, true)
+	if code == -1 {
+		return 0
+	}
+	if code != 0 {
+		return code
 	}
 	home, err := sdfhome.UserHome()
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf restart: home directory: %s\n", err)
 		return 1
+	}
+	if opts.writeConfig {
+		// The backup has to succeed before the stop. A journal that cannot
+		// be written then leaves the running daemon and serve.json as they were.
+		if code := writeServeConfigBackedUp("restart", args, home, opts, stdout, stderr); code != 0 {
+			return code
+		}
 	}
 	st, err := readDaemonState(home)
 	if err != nil {
@@ -238,7 +243,33 @@ func cmdRestart(args []string, stdout, stderr io.Writer) int {
 	} else if st.stale {
 		_ = removePIDFile(home)
 	}
-	return startAs("restart", args, stdout, stderr)
+	return startDaemonFrom("restart", home, opts, stdout, stderr)
+}
+
+// writeServeConfigBackedUp replaces ~/.sdf/config/serve.json through one
+// backup run. A file that already has these bytes records no set. The
+// caller has parsed args; this does not read the daemon pid file.
+func writeServeConfigBackedUp(recordAs string, args []string, home string, opts serveOpts, stdout, stderr io.Writer) int {
+	if err := sdfhome.EnsureLayout(home); err != nil {
+		fmt.Fprintf(stderr, "sdf %s: %s\n", recordAs, displayErr(err))
+		return 1
+	}
+	cfgPath, err := sdfhome.ServeConfigPath(home)
+	if err != nil {
+		fmt.Fprintf(stderr, "sdf %s: %s\n", recordAs, err)
+		return 1
+	}
+	run, err := beginBackup(append([]string{recordAs}, args...))
+	if err != nil {
+		fmt.Fprintf(stderr, "sdf %s: write config: %s\n", recordAs, displayErr(err))
+		return 1
+	}
+	if err := writeServeConfig(run, cfgPath, opts); err != nil {
+		fmt.Fprintf(stderr, "sdf %s: write config: %s\n", recordAs, displayErr(err))
+		return closeBackup(run, recordAs, 1, stdout, stderr)
+	}
+	fmt.Fprintf(stdout, "wrote %s\n", cfgPath)
+	return closeBackup(run, recordAs, 0, stdout, stderr)
 }
 
 // daemonState is the interpreted contents of ~/.sdf/sdf.pid.

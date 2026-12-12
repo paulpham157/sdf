@@ -706,7 +706,8 @@ These commands record a backup set:
 - `sdf install`: the global git config file, when install rewrites
   `init.templateDir`.
 - `sdf start --write-config` and `sdf restart --write-config`:
-  `~/.sdf/config/serve.json`.
+  `~/.sdf/config/serve.json`. `sdf restart` writes that file before it
+  stops the daemon. A backup that cannot be made leaves the daemon running.
 - `sdf prices refresh`: the price cache, or the `--out` file.
 - `sdf rollback <id>`, `sdf rollback --last`, and
   `sdf init <agent> --rollback`: the files the rollback puts back.
