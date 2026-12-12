@@ -62,6 +62,16 @@ func FullCommitSHA(ref string) (string, bool) {
 // exec fields, with --end-of-options before the id, so a checkout path or
 // an id cannot become a git flag. The peeled id has to equal sha.
 func CommitExists(checkout, sha string) error {
+	return commitExistsContext(context.Background(), checkout, sha)
+}
+
+func commitExistsContext(ctx context.Context, checkout, sha string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if checkout == "" || strings.HasPrefix(checkout, "-") {
 		return fmt.Errorf("refusing checkout %q", checkout)
 	}
@@ -80,7 +90,7 @@ func CommitExists(checkout, sha string) error {
 	if !info.IsDir() {
 		return fmt.Errorf("checkout is not a directory: %s", checkout)
 	}
-	kind, stderr, err := gitInCheckout(checkout, "cat-file", "-t", "--end-of-options", sha)
+	kind, stderr, err := gitInCheckout(ctx, checkout, "cat-file", "-t", "--end-of-options", sha)
 	if err != nil {
 		return mapExistsErr(err, stderr, sha, checkout)
 	}
@@ -90,7 +100,7 @@ func CommitExists(checkout, sha string) error {
 	// cat-file -t expands a unique prefix, so a 40-hex slice of a sha256
 	// id still prints "commit". The peeled id has to be the text the
 	// caller passed, which is only true for the full id.
-	id, stderr, err := gitInCheckout(checkout, "rev-parse", "--verify", "--end-of-options", sha+"^{commit}")
+	id, stderr, err := gitInCheckout(ctx, checkout, "rev-parse", "--verify", "--end-of-options", sha+"^{commit}")
 	if err != nil {
 		return mapExistsErr(err, stderr, sha, checkout)
 	}
@@ -126,8 +136,14 @@ func mapExistsErr(runErr error, stderr, sha, checkout string) error {
 	return fmt.Errorf("%w: %s (%s)", ErrCommitNotInCheckout, sha, checkout)
 }
 
-func gitInCheckout(checkout string, args ...string) (string, string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), commitExistsTimeout)
+func gitInCheckout(parent context.Context, checkout string, args ...string) (string, string, error) {
+	if parent == nil {
+		parent = context.Background()
+	}
+	if err := parent.Err(); err != nil {
+		return "", "", err
+	}
+	ctx, cancel := context.WithTimeout(parent, commitExistsTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", gitExistsArgs(checkout, args...)...)
 	cmd.WaitDelay = commitExistsWaitDelay

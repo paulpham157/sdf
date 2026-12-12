@@ -1266,7 +1266,9 @@ decision, for that decision. Unknown or retracted ids are rejected and
 logged (SHA and id only) and never become ghost edges. The id is not stored
 as a trailer record: only the implements edge is persisted. Each of those
 edges records `exists`. The check runs only when that edge will be
-written. It is `git cat-file -t` and `git rev-parse --verify <sha>^{commit}`
+written or a stored false can be upgraded. An unknown or retracted id is
+rejected first and does not start git. One ingest spends at most 5 seconds
+in git. It is `git cat-file -t` and `git rev-parse --verify <sha>^{commit}`
 in the checkout `sdf.git.repo` names, with the id and the path as separate
 arguments, each limited to 2 seconds. That checkout has to be on the same
 machine as `sdf serve`. `sdf.git.repo` is a path the client chose, and

@@ -1,11 +1,13 @@
 package decision
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/paulpham157/sdf/internal/record"
 	"github.com/paulpham157/sdf/internal/store"
@@ -285,6 +287,111 @@ func edgeExists(t *testing.T, db *store.Store, sha, id string) *bool {
 	}
 	t.Fatalf("no implements edge for %s -> %s", sha, id)
 	return nil
+}
+
+func TestAutoLinkSkipsGitForUnknownAndRetracted(t *testing.T) {
+	prevCap := maxCommitExistsChecks
+	maxCommitExistsChecks = 1
+	prev := runCommitExists
+	calls := 0
+	runCommitExists = func(context.Context, string, string) error {
+		calls++
+		return nil
+	}
+	t.Cleanup(func() {
+		maxCommitExistsChecks = prevCap
+		runCommitExists = prev
+	})
+
+	db := openDecisionDB(t)
+	for _, id := range []string{"keep", "gone"} {
+		if _, err := Add(db, RecordInput{ID: id, Statement: "Keep " + id + ".", Status: StatusDecision}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Retract(db, RetractInput{ID: "gone", Reason: "withdrawn"}); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		unknownSHA = "1111111111111111111111111111111111111111"
+		retractSHA = "2222222222222222222222222222222222222222"
+		keepSHA    = "3333333333333333333333333333333333333333"
+		stall      = "/tmp/stall-408"
+	)
+	postCommits(t, db, []commitEvent{
+		{unknownSHA, stall, "no-such"},
+		{retractSHA, stall, "gone"},
+		{keepSHA, stall, "keep"},
+	})
+	if calls != 1 {
+		t.Fatalf("git calls %d, want 1 for the live decision only", calls)
+	}
+	if flag := edgeExists(t, db, keepSHA, "keep"); flag == nil || !*flag {
+		t.Fatalf("live decision exists=%s", boolText(flag))
+	}
+	if hasImplements(t, db, unknownSHA) || hasImplements(t, db, retractSHA) {
+		t.Fatal("unknown or retracted id stored an edge")
+	}
+}
+
+func TestAutoLinkGitBudgetBoundsTheBatch(t *testing.T) {
+	prev := runCommitExists
+	calls := 0
+	runCommitExists = func(ctx context.Context, _, _ string) error {
+		calls++
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(3 * time.Second):
+			return nil
+		}
+	}
+	t.Cleanup(func() { runCommitExists = prev })
+
+	db := openDecisionDB(t)
+	var events []commitEvent
+	for i := 0; i < 4; i++ {
+		id := "d" + string(rune('0'+i))
+		if _, err := Add(db, RecordInput{ID: id, Statement: "Keep " + id + ".", Status: StatusDecision}); err != nil {
+			t.Fatal(err)
+		}
+		events = append(events, commitEvent{
+			sha:  strings.Repeat(string(rune('1'+i)), 40),
+			repo: "/tmp/stall-408",
+			id:   id,
+		})
+	}
+	start := time.Now()
+	postCommits(t, db, events)
+	elapsed := time.Since(start)
+	if elapsed < 4*time.Second || elapsed > 7*time.Second {
+		t.Fatalf("batch git time %s, calls %d", elapsed, calls)
+	}
+	if calls < 1 || calls > 2 {
+		t.Fatalf("git calls %d", calls)
+	}
+	if flag := edgeExists(t, db, events[0].sha, events[0].id); flag == nil || !*flag {
+		t.Fatalf("first check exists=%s", boolText(flag))
+	}
+	for _, ev := range events[1:] {
+		if flag := edgeExists(t, db, ev.sha, ev.id); flag == nil || *flag {
+			t.Fatalf("%s exists=%s", ev.id, boolText(flag))
+		}
+	}
+}
+
+func hasImplements(t *testing.T, db *store.Store, sha string) bool {
+	t.Helper()
+	g, err := Load(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range g.Edges {
+		if e.Relation == RelImplements && e.From.Kind == KindCommit && e.From.Ref == sha {
+			return true
+		}
+	}
+	return false
 }
 
 func testRepo(t *testing.T) (string, func(args ...string) string) {
