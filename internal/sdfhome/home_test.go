@@ -37,6 +37,26 @@ func TestEnsureLayoutAndPaths(t *testing.T) {
 	}
 }
 
+func TestBackupsDirIsUnderTheSDFHomeAndNotCreatedByLayout(t *testing.T) {
+	home := t.TempDir()
+	if err := sdfhome.EnsureLayout(home); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := sdfhome.BackupsDir(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(home, ".sdf", "backups"); dir != want {
+		t.Fatalf("BackupsDir = %q, want %q", dir, want)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("EnsureLayout created %s (err %v)", dir, err)
+	}
+	if _, err := sdfhome.BackupsDir(""); err == nil {
+		t.Fatal("BackupsDir accepted an unknown home")
+	}
+}
+
 func TestMigrateLegacyMovesArtifacts(t *testing.T) {
 	home := t.TempDir()
 	legacy := filepath.Join(home, ".config", "sdf")

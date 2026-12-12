@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/paulpham157/sdf/internal/backup"
 	"github.com/paulpham157/sdf/internal/sdfhome"
 	"github.com/paulpham157/sdf/internal/ui"
 )
@@ -203,17 +203,15 @@ func (o serveOpts) persistable() serveOpts {
 	return out
 }
 
-func writeServeConfig(path string, o serveOpts) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
+func writeServeConfig(run *backup.Run, path string, o serveOpts) error {
 	body, err := json.MarshalIndent(o.persistable(), "", "  ")
 	if err != nil {
 		return err
 	}
 	body = append(body, '\n')
 	// 0o600: serve.json may retain otlp_token_file and other local paths.
-	return os.WriteFile(path, body, 0o600)
+	_, err = run.Write(backup.Write{Path: path, Body: body, Mode: 0o600, DirMode: 0o755})
+	return err
 }
 
 // parseServeArgs fills opts from argv. cmd is the command name for errors
@@ -410,7 +408,8 @@ func writeStartHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "usage: sdf start [serve flags...] [--write-config]")
 	fmt.Fprintln(stdout, "Detach and run the OTLP receiver in daemon mode on macOS and Linux.")
 	fmt.Fprintln(stdout, "Reads ~/.sdf/config/serve.json when present. Flags override the file.")
-	fmt.Fprintln(stdout, "--write-config writes the effective settings back to serve.json.")
+	fmt.Fprintln(stdout, "--write-config writes the effective settings back to serve.json. The file it")
+	fmt.Fprintln(stdout, "replaces is backed up first; sdf rollback puts it back.")
 	fmt.Fprintln(stdout, "Logs go to ~/.sdf/log/sdf.log and ~/.sdf/log/sdf-error.log.")
 	fmt.Fprintln(stdout, "Fails if a live daemon is already recorded in ~/.sdf/sdf.pid.")
 	fmt.Fprintln(stdout, "Windows: not supported.")

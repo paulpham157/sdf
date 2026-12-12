@@ -46,6 +46,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/paulpham157/sdf/internal/backup"
 	"github.com/paulpham157/sdf/skills"
 
 	"github.com/BurntSushi/toml"
@@ -74,6 +75,9 @@ type Request struct {
 	Global bool
 	// RunInstall replaces `pi install` in tests. Nil runs pi on PATH.
 	RunInstall func(ctx context.Context) (string, error)
+	// Backup records every file this request changes. Nil begins a run on
+	// the backup journal under Home and closes it before returning.
+	Backup *backup.Run
 }
 
 // Result is the text to print. Wrote is true when a file changed.
@@ -82,54 +86,65 @@ type Result struct {
 	Wrote bool
 }
 
+// initLabel names what one init request configures: the agent and the
+// absolute path of the first file it is asked to write. Run labels its
+// backup set with it, and Rollback takes the newest set with the same label,
+// whichever files that set turned out to change.
+func initLabel(req Request) (string, error) {
+	files, err := rollbackFiles(req)
+	if err != nil {
+		return "", err
+	}
+	path, err := filepath.Abs(files[0].path)
+	if err != nil {
+		return "", err
+	}
+	agent := req.Agent
+	if agent == "qwen-code" {
+		agent = "qwen"
+	}
+	return "init:" + agent + ":" + path, nil
+}
+
 // Run prints the agent setup. It writes files only when Request.Write is set,
-// and it copies an existing file to a sibling .sdf-bak before replacing bytes.
-func Run(req Request) (Result, error) {
+// and every file it changes is backed up in Request.Backup first.
+func Run(req Request) (res Result, err error) {
 	if err := normalize(&req); err != nil {
 		return Result{}, err
 	}
 	if msg, ok := RemovedSupportError(req.Agent); ok {
 		return Result{}, errors.New(msg)
 	}
-	// One ledger for this --write. A later file that fails before the agent
-	// returns any text is undone (runWasUndone) and nothing is recorded.
-	// An error returned with text (pi --install after both files are
-	// written) is a finished write: those files stay, and a file this run
-	// created is recorded so a later --rollback can prove it.
-	beginInitWrites()
-	res, err := runAgent(req)
-	undone := runWasUndone(err, res)
-	if undone {
-		err = undoInitWrites(err)
+	run, done, err := beginRun(req.Backup, req.Home, "init "+req.Agent+" --write")
+	if err != nil {
+		return Result{}, err
+	}
+	defer func() { err = done(err) }()
+	req.Backup = run
+	if req.Write {
+		label, err := initLabel(req)
+		if err != nil {
+			return Result{}, err
+		}
+		run.SetLabel(label)
+	}
+	mark := run.Mark()
+	res, err = runAgent(req)
+	finishedWrite := res.Text != ""
+	if err != nil && !finishedWrite {
+		err = undoStep(run, mark, err)
 	}
 	if res.Text != "" && !strings.HasSuffix(res.Text, "\n") {
 		res.Text += "\n"
 	}
-	// The skill copy runs only after the agent's own write returned text.
-	// A failure there already undid those files, and print mode must not
-	// create the skill directory.
-	if err == nil && !undone {
+	if err == nil {
 		skill, skillErr := installDecisionSkill(req)
 		res.Text += skill
 		if skillErr != nil {
 			err = skillErr
 		}
 	}
-	// Record created files even when a later step failed with text, such as
-	// pi install or the skill copy. Rollback uses this ledger. A run that
-	// undid its own files has nothing to record.
-	if !undone {
-		noteCreatedLedger(req.Home, &res)
-	}
 	return res, err
-}
-
-// runWasUndone reports a --write that failed before the agent returned any
-// text. Run undoes those files and does not record them. An error returned
-// with text is a finished write: the files stay. The empty-text check is
-// the whole rule; pi --install is the case that returns both text and an error.
-func runWasUndone(err error, res Result) bool {
-	return err != nil && res.Text == "" && len(initWrites) > 0
 }
 
 // decisionSkill is the directory name copied from the embedded skill.
@@ -177,9 +192,9 @@ func installDecisionSkill(req Request) (string, error) {
 	if !os.IsNotExist(err) {
 		return "", err
 	}
-	if err := copyEmbeddedSkill(dest); err != nil {
-		_ = os.RemoveAll(dest)
-		return "", err
+	mark := req.Backup.Mark()
+	if err := copyEmbeddedSkill(req.Backup, dest); err != nil {
+		return "", undoStep(req.Backup, mark, err)
 	}
 	return "wrote " + dest + "\n", nil
 }
@@ -187,21 +202,14 @@ func installDecisionSkill(req Request) (string, error) {
 // copyEmbeddedSkill writes the embedded sdf-decisions tree onto dest, which
 // must not exist. Every file is a regular file. scripts/brief and
 // scripts/check are executable. go:embed does not keep that bit.
-func copyEmbeddedSkill(dest string) error {
+func copyEmbeddedSkill(run *backup.Run, dest string) error {
 	sub, err := fs.Sub(skills.Decisions, decisionSkill)
 	if err != nil {
 		return err
 	}
 	return fs.WalkDir(sub, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
+		if err != nil || d.IsDir() {
 			return err
-		}
-		target := dest
-		if path != "." {
-			target = filepath.Join(dest, filepath.FromSlash(path))
-		}
-		if d.IsDir() {
-			return os.MkdirAll(target, 0o700)
 		}
 		mode := os.FileMode(0o600)
 		if decisionSkillExecutable(path) {
@@ -211,19 +219,8 @@ func copyEmbeddedSkill(dest string) error {
 		if err != nil {
 			return err
 		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-			return err
-		}
-		out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
-		if err != nil {
-			return err
-		}
-		_, writeErr := out.Write(data)
-		closeErr := out.Close()
-		if writeErr != nil {
-			return writeErr
-		}
-		return closeErr
+		_, err = run.Write(backup.Write{Path: filepath.Join(dest, filepath.FromSlash(path)), Body: data, Mode: mode})
+		return err
 	})
 }
 
@@ -325,7 +322,7 @@ func claude(req Request) (Result, error) {
 		}
 		return envChanged || hooksChanged, nil
 	}
-	status, err := mergeJSON(path, req.Write, merge)
+	status, err := mergeJSON(req.Backup, path, req.Write, merge)
 	if err != nil {
 		return Result{}, err
 	}
@@ -393,9 +390,6 @@ func codex(req Request) (Result, error) {
 		b.WriteString(decisionBriefStoreNote())
 		return Result{Text: b.String()}, nil
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return Result{}, err
-	}
 	existing, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return Result{}, readErr(path, err)
@@ -407,7 +401,7 @@ func codex(req Request) (Result, error) {
 			return Result{}, err
 		}
 		b.WriteString("\nnot written: " + path + " already has an [otel] table; it was not changed\n")
-		hookStatus, err := codexHookFile(hooks, hookURL)
+		hookStatus, err := codexHookFile(req.Backup, hooks, hookURL)
 		if err != nil {
 			return Result{}, err
 		}
@@ -442,16 +436,14 @@ func codex(req Request) (Result, error) {
 	if err := codexHookCheck(hooks, hookURL); err != nil {
 		return Result{}, err
 	}
-	status, err := replaceFile(path, body, 0o600)
+	status, err := replaceFile(req.Backup, path, body, 0o600)
 	if err != nil {
 		return Result{}, err
 	}
 	b.WriteString("\n")
 	b.WriteString(status)
-	hookStatus, err := codexHookFile(hooks, hookURL)
+	hookStatus, err := codexHookFile(req.Backup, hooks, hookURL)
 	if err != nil {
-		// config.toml was written; the hook was not. Undo the config this
-		// run wrote. replaceFile already cleaned up only the hook.
 		return Result{}, err
 	}
 	b.WriteString(hookStatus)
@@ -522,7 +514,7 @@ func pi(req Request) (Result, error) {
 	merge := func(root map[string]any) (bool, error) {
 		return mergeAnyMap(root, "otel", otel)
 	}
-	status, err := mergeJSON(target, req.Write, merge)
+	status, err := mergeJSON(req.Backup, target, req.Write, merge)
 	if err != nil {
 		return Result{}, err
 	}
@@ -530,7 +522,7 @@ func pi(req Request) (Result, error) {
 		status = previewJSON(target, merge, map[string]any{"otel": piOtel(req.Endpoint)})
 	}
 	b.WriteString(status)
-	extStatus, err := writeBytes(extension, []byte(piExtension(req.Endpoint.base()+"/v1/sessions")), req.Write)
+	extStatus, err := writeBytes(req.Backup, extension, []byte(piExtension(req.Endpoint.base()+"/v1/sessions")), req.Write)
 	if err != nil {
 		// settings.json was written; the extension was not. Run undoes the
 		// settings file this run wrote.
@@ -589,7 +581,7 @@ func grok(req Request) (Result, error) {
 		b.WriteString(decisionBriefStoreNote())
 		return Result{Text: b.String()}, nil
 	}
-	configStatus, configWrote, err := writeGrokConfig(path, hookPath, block)
+	configStatus, configWrote, err := writeGrokConfig(req.Backup, path, hookPath, block)
 	if err != nil {
 		return Result{}, err
 	}
@@ -597,11 +589,8 @@ func grok(req Request) (Result, error) {
 	// writeBytes replaces sdf-session.json, including a file an older sdf
 	// wrote. The new file has one SessionStart, one SessionEnd, one Stop,
 	// and one PreToolUse that injects the decision brief once per session.
-	hookStatus, err := writeBytes(hookPath, []byte(grokHooks(req.Endpoint.base()+"/v1/sessions")), true)
+	hookStatus, err := writeBytes(req.Backup, hookPath, []byte(grokHooks(req.Endpoint.base()+"/v1/sessions")), true)
 	if err != nil {
-		// config.toml was written; the hook was not. Run undoes the config
-		// this run wrote (removed if created, restored from this run's
-		// .sdf-bak if overwritten). An older backup is left alone.
 		return Result{}, err
 	}
 	b.WriteString(hookStatus)
@@ -702,7 +691,7 @@ otel_log_tool_content = false
 // checked first with checkAllWritable, so a read-only config, a refused
 // symlink as root, or an unwritable hooks/ directory fails before anything
 // changes; config.toml is then replaced atomically with replaceFile.
-func writeGrokConfig(path, hookPath, block string) (string, bool, error) {
+func writeGrokConfig(run *backup.Run, path, hookPath, block string) (string, bool, error) {
 	existing, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return "", false, readErr(path, err)
@@ -736,7 +725,7 @@ func writeGrokConfig(path, hookPath, block string) (string, bool, error) {
 	if _, err := grokHasTelemetry(body); err != nil {
 		return "", false, fmt.Errorf("%s: appending the [telemetry] table would not be valid TOML (%v); add the printed keys by hand; it was not changed", path, err)
 	}
-	status, err := replaceFile(path, body, 0o600)
+	status, err := replaceFile(run, path, body, 0o600)
 	if err != nil {
 		return "", false, err
 	}
@@ -1054,7 +1043,7 @@ func mergeInto(dst, src map[string]any) bool {
 	return changed
 }
 
-func writeBytes(path string, body []byte, write bool) (string, error) {
+func writeBytes(run *backup.Run, path string, body []byte, write bool) (string, error) {
 	if !write {
 		return "not written (pass --write)\n", nil
 	}
@@ -1063,12 +1052,5 @@ func writeBytes(path string, body []byte, write bool) (string, error) {
 	} else if err != nil && !os.IsNotExist(err) {
 		return "", readErr(path, err)
 	}
-	return replaceFile(path, body, 0o600)
-}
-
-func wrote(path, backup string) string {
-	if backup == "" {
-		return "wrote " + path + "\n"
-	}
-	return "wrote " + path + "\nbackup " + backup + "\n"
+	return replaceFile(run, path, body, 0o600)
 }

@@ -11,85 +11,33 @@ import (
 	"reflect"
 	"sort"
 	"strings"
-	"time"
+
+	"github.com/paulpham157/sdf/internal/backup"
+	"github.com/paulpham157/sdf/internal/sdfhome"
 )
 
-// initWrites is the set of files one init --write has replaced so far.
-// When a later file in that same run fails, undoInitWrites removes a file
-// this run created and restores a file this run overwrote from the .sdf-bak
-// this run made. Older backups stay. replaceFile still cleans up only the
-// file it is writing. Git hooks do not use this; installOne restores its
-// own file.
-//
-// Tests that fail a write replace renameFile or qwenRename. They must start
-// a fresh run with beginInitWrites, which Run does, or a file recorded by
-// an earlier test is undone too.
-var initWrites []initWrite
-
-type initWrite struct {
-	path    string // the path the caller passed (the symlink, when there is one)
-	target  string // the file that received the bytes
-	created bool   // the target did not exist before this run
-	backup  string // the .sdf-bak this run created, when it overwrote a file
-}
-
-func beginInitWrites() {
-	initWrites = nil
-}
-
-func noteInitWrite(path, target, backup string, created bool) {
-	initWrites = append(initWrites, initWrite{path: path, target: target, created: created, backup: backup})
-}
-
-// undoInitWrites rolls back every file this init --write changed, newest
-// first. A file this run created is removed. A file this run overwrote is
-// put back from the .sdf-bak this run made, and that backup is removed. An
-// older backup is left where it is. A restore that fails is remembered and
-// the walk continues; that error is returned with the original write error.
-func undoInitWrites(cause error) error {
-	var undoErr error
-	for i := len(initWrites) - 1; i >= 0; i-- {
-		if err := undoOneInitWrite(initWrites[i]); err != nil && undoErr == nil {
-			undoErr = err
-		}
+func beginRun(run *backup.Run, home, command string) (*backup.Run, func(error) error, error) {
+	if run != nil {
+		return run, func(err error) error { return err }, nil
 	}
-	initWrites = nil
-	if undoErr == nil {
-		return cause
-	}
-	return fmt.Errorf("%w; undoing this init's files also failed: %v", cause, undoErr)
-}
-
-func undoOneInitWrite(w initWrite) error {
-	if w.created {
-		if err := os.Remove(w.target); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		return nil
-	}
-	if w.backup == "" {
-		return nil
-	}
-	return restoreFromBackup(w.path, w.backup)
-}
-
-// restoreFromBackup writes the bytes of backup back to path, using the
-// backup's mode, then removes backup. path may be a symlink; the bytes are
-// written through it. Undo and rollback both use this, so a restored file
-// keeps the mode the backup was given (the mode the file had before the write).
-func restoreFromBackup(path, backup string) error {
-	body, err := os.ReadFile(backup)
+	dir, err := sdfhome.BackupsDir(home)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	mode := fileMode(backup, 0o600)
-	if err := writeAtomicKeepMode(path, body, mode); err != nil {
+	run = backup.Open(dir).Begin(command)
+	return run, func(err error) error {
+		if _, cerr := run.Close(); cerr != nil && err == nil {
+			return cerr
+		}
 		return err
+	}, nil
+}
+
+func undoStep(run *backup.Run, mark backup.Mark, cause error) error {
+	if err := run.UndoSince(mark); err != nil {
+		return fmt.Errorf("%w; undoing this init's files also failed: %v", cause, err)
 	}
-	if err := os.Remove(backup); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return nil
+	return cause
 }
 
 // A settings file is decoded with UseNumber, so integers wider than a float64
@@ -361,8 +309,10 @@ func previewJSON(path string, merge func(map[string]any) (bool, error), shape ma
 	if others > 0 {
 		note = fmt.Sprintf("%d other top-level key(s), and keys sdf does not manage inside these objects, are kept as they are and not shown.", others)
 	}
-	return fmt.Sprintf("not written (pass --write to update %s; an existing file is copied to a .sdf-bak sibling first).\nsdf would set:\n%s%s\n", path, encoded, note)
+	return fmt.Sprintf("not written (pass --write to update %s; %s).\nsdf would set:\n%s%s\n", path, backupNote, encoded, note)
 }
+
+const backupNote = "an existing file is first backed up to ~/.sdf/backups, and sdf rollback undoes the write"
 
 // restrictTo returns the parts of merged named by shape: an object in shape
 // recurses, any other value takes merged's value whole.
@@ -384,9 +334,9 @@ func restrictTo(merged, shape map[string]any) map[string]any {
 	return out
 }
 
-func mergeJSON(path string, write bool, merge func(map[string]any) (bool, error)) (string, error) {
+func mergeJSON(run *backup.Run, path string, write bool, merge func(map[string]any) (bool, error)) (string, error) {
 	if !write {
-		return "not written (pass --write to update " + path + "; an existing file is copied to a .sdf-bak sibling first)\n", nil
+		return "not written (pass --write to update " + path + "; " + backupNote + ")\n", nil
 	}
 	encoded, changed, err := planJSON(path, merge)
 	if err != nil {
@@ -399,35 +349,7 @@ func mergeJSON(path string, write bool, merge func(map[string]any) (bool, error)
 	if strings.Contains(path, string(filepath.Separator)+".pi"+string(filepath.Separator)) {
 		fallback = 0o644
 	}
-	return replaceFile(path, encoded, fallback)
-}
-
-// resolveTarget follows path's symlinks by hand, so a link to a file that
-// does not exist yet (a stow-style dotfile) resolves to the file to create.
-// A relative link is read relative to the link's directory.
-func resolveTarget(path string) (string, error) {
-	current := path
-	for range 40 {
-		info, err := os.Lstat(current)
-		if os.IsNotExist(err) {
-			return current, nil
-		}
-		if err != nil {
-			return "", err
-		}
-		if info.Mode()&fs.ModeSymlink == 0 {
-			return current, nil
-		}
-		link, err := os.Readlink(current)
-		if err != nil {
-			return "", err
-		}
-		if !filepath.IsAbs(link) {
-			link = filepath.Join(filepath.Dir(current), link)
-		}
-		current = link
-	}
-	return "", loopErr(path)
+	return replaceFile(run, path, encoded, fallback)
 }
 
 // checkWritable refuses a target that exists and that we may not write. It
@@ -440,7 +362,7 @@ func resolveTarget(path string) (string, error) {
 // and $HOME is refused (replaceFile only warns about it otherwise), so root
 // is not steered into writing an arbitrary file.
 func checkWritable(path string) error {
-	target, err := resolveTarget(path)
+	target, err := backup.ResolveTarget(path)
 	if err != nil {
 		return err
 	}
@@ -489,10 +411,7 @@ func trimPathErr(err error) error {
 //
 // This is a precheck, not a transaction. Between it and the rename another
 // process can change a mode, a directory, or a link (TOCTOU). The write
-// still fails safely then (temp file and that file's backup removed, target
-// unchanged). A file this same init already wrote is undone by
-// undoInitWrites: one this run created is removed, and one this run
-// overwrote is restored from the .sdf-bak this run made.
+// still fails safely then (temp file removed, target unchanged).
 func checkAllWritable(paths ...string) error {
 	for _, path := range paths {
 		if err := checkWritable(path); err != nil {
@@ -502,27 +421,13 @@ func checkAllWritable(paths ...string) error {
 	return nil
 }
 
-// replaceFile backs up an existing path, then writes body atomically. A
-// symlinked path is written through: the link stays and its target gets the
-// new bytes; a link to a missing file creates that file. The target's
-// permission bits are kept, and its owner and group when the process may set
-// them; a new file gets fallback. A read-only target is refused before
-// anything is written. If the write fails, the temp file and the backup made
-// for this file are removed and path is left as it was. That cleanup is only
-// this file. A file an earlier step of the same init wrote is undone by the
-// caller through undoInitWrites, from the record noteInitWrite leaves here
-// on success.
-//
 // The rename gives the target a new inode, so other hard links to the old
 // file keep the old bytes, and extended attributes and ACLs are not copied.
-func replaceFile(path string, body []byte, fallback os.FileMode) (string, error) {
+func replaceFile(run *backup.Run, path string, body []byte, fallback os.FileMode) (string, error) {
 	if err := checkWritable(path); err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return "", err
-	}
-	target, err := resolveTarget(path)
+	target, err := backup.ResolveTarget(path)
 	if err != nil {
 		return "", err
 	}
@@ -530,155 +435,15 @@ func replaceFile(path string, body []byte, fallback os.FileMode) (string, error)
 	if msg := linkEscape(path, target); msg != "" {
 		warning = "warning: " + msg + "; sdf wrote through it\n"
 	}
-	existed, err := targetExists(target)
-	if err != nil {
-		return "", err
-	}
 	links := hardLinks(path)
-	backup, err := copyAside(path)
-	if err != nil {
+	if _, err := run.Write(backup.Write{Path: path, Body: body, Mode: fallback}); err != nil {
 		return "", err
 	}
-	if err := writeAtomic(path, body, fallback); err != nil {
-		if backup != "" {
-			_ = os.Remove(backup)
-		}
-		return "", err
-	}
-	noteInitWrite(path, target, backup, !existed)
-	text := wrote(path, backup) + warning
+	text := "wrote " + path + "\n" + warning
 	if links > 1 {
 		text += fmt.Sprintf("note: %s had %d hard links; the other links still hold the old contents\n", path, links)
 	}
 	return text, nil
-}
-
-// targetExists reports whether target is already on disk. Only a missing
-// path is a create; any other stat error is returned so the write stops
-// before a backup, and undo never treats an unreadable file as one this
-// run created.
-func targetExists(target string) (bool, error) {
-	_, err := os.Stat(target)
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-// renameFile is os.Rename; tests replace it to make a write fail.
-var renameFile = os.Rename
-
-func writeAtomic(path string, body []byte, fallback os.FileMode) error {
-	return writeAtomicMode(path, body, fallback, false)
-}
-
-// writeAtomicKeepMode writes body and sets the temp file to fallback instead
-// of copying the mode of the file being replaced. Undo uses it so a restored
-// file gets the mode of this run's .sdf-bak, which is the mode the file had
-// before this run, rather than the mode of the bytes just written.
-func writeAtomicKeepMode(path string, body []byte, mode os.FileMode) error {
-	return writeAtomicMode(path, body, mode, true)
-}
-
-func writeAtomicMode(path string, body []byte, fallback os.FileMode, keepFallback bool) error {
-	target, err := resolveTarget(path)
-	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	mode := fallback
-	if !keepFallback {
-		mode = fileMode(target, fallback)
-	}
-	dir := filepath.Dir(target)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(target)+".sdf-tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	fail := func(err error) error {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if _, err := tmp.Write(body); err != nil {
-		return fail(err)
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		return fail(err)
-	}
-	keepOwner(tmp, target)
-	if err := tmp.Sync(); err != nil {
-		return fail(err)
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if err := renameFile(tmpName, target); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if d, err := os.Open(dir); err == nil {
-		_ = d.Sync()
-		_ = d.Close()
-	}
-	return nil
-}
-
-// copyAside copies an existing path (through a symlink) to path.sdf-bak.
-// The backup is then chmod'd to the source mode, so the process umask
-// cannot narrow it. An existing backup is never overwritten: the next free
-// name is path.sdf-bak.<UTC timestamp>, then that name with -2, -3, and so on.
-func copyAside(path string) (string, error) {
-	body, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	mode := fileMode(path, 0o600)
-	stamp := path + ".sdf-bak." + time.Now().UTC().Format("20060102T150405Z")
-	candidates := []string{path + ".sdf-bak", stamp}
-	for n := 2; n < 100; n++ {
-		candidates = append(candidates, fmt.Sprintf("%s-%d", stamp, n))
-	}
-	for _, dest := range candidates {
-		f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
-		if errors.Is(err, fs.ErrExist) {
-			continue
-		}
-		if err != nil {
-			return "", err
-		}
-		if err := f.Chmod(mode); err != nil {
-			_ = f.Close()
-			_ = os.Remove(dest)
-			return "", err
-		}
-		if _, err := f.Write(body); err != nil {
-			_ = f.Close()
-			_ = os.Remove(dest)
-			return "", err
-		}
-		if err := f.Sync(); err != nil {
-			_ = f.Close()
-			_ = os.Remove(dest)
-			return "", err
-		}
-		if err := f.Close(); err != nil {
-			_ = os.Remove(dest)
-			return "", err
-		}
-		return dest, nil
-	}
-	return "", fmt.Errorf("%s: no free .sdf-bak name; remove old backups", path)
 }
 
 func fileMode(path string, fallback os.FileMode) os.FileMode {

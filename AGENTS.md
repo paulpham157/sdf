@@ -34,6 +34,12 @@ Details are in `CONTRIBUTING.md`.
 `tests/samples/` is hand-written OTLP marked `sdf.fixture=sample`. Do not
 replace it with a capture from a live agent.
 
+Code that creates, overwrites, or removes a user file goes through
+`internal/backup` (`Run.Write`, `Run.Remove`, `Run.External`), which copies
+the file into the backup journal `~/.sdf/backups` first.
+`TestWritesGoThroughBackup` fails on a direct `os` write. The rule and its
+allowlist are in `CONTRIBUTING.md` under "Code that writes a user file".
+
 Docs: `README.md` is the short overview. `docs/` is what the public site
 publishes (what each agent exports, the receiver, content storage and
 `sdf redact`, the summary and computed cost, outcomes, decision records

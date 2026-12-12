@@ -130,9 +130,7 @@ func TestGrokWriteKeepsModeAndBacksUp(t *testing.T) {
 	if info, _ := os.Stat(config); info.Mode().Perm() != 0o640 {
 		t.Fatalf("mode %v", info.Mode())
 	}
-	if mustReadString(t, config+".sdf-bak") != "model = \"grok-4\"\n" {
-		t.Fatal("backup")
-	}
+	assertBackedUp(t, home, config, "model = \"grok-4\"\n")
 }
 
 func TestQwenReadOnlyTargetIsRefusedForRootToo(t *testing.T) {

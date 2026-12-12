@@ -10,12 +10,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/paulpham157/sdf/internal/backup"
 	"github.com/paulpham157/sdf/internal/check"
 	"github.com/paulpham157/sdf/internal/decision"
 	"github.com/paulpham157/sdf/internal/decisiongraph"
@@ -61,6 +61,8 @@ func mainWith(args []string, stdout, stderr io.Writer) int {
 		return cmdSummary(args[1:], stdout, stderr)
 	case "prices":
 		return cmdPrices(args[1:], stdout, stderr)
+	case "rollback":
+		return cmdRollback(args[1:], stdout, stderr)
 	case "init":
 		return cmdInit(args[1:], stdout, stderr)
 	case "check":
@@ -88,7 +90,7 @@ func mainWith(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-const usageLine = "usage: sdf <serve|install|start|stop|status|restart|summary|check|init|prices|decision|audit|verify|redact|hook|version> [flags]"
+const usageLine = "usage: sdf <serve|install|start|stop|status|restart|summary|check|init|prices|rollback|decision|audit|verify|redact|hook|version> [flags]"
 
 func cmdVersion(args []string, stdout, stderr io.Writer) int {
 	for _, arg := range args {
@@ -1308,21 +1310,22 @@ func cmdPrices(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf prices refresh: %s\n", displayErr(err))
 		return 1
 	}
-	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+	run, err := beginBackup(append([]string{"prices"}, args...))
+	if err != nil {
 		fmt.Fprintf(stderr, "sdf prices refresh: %s\n", displayErr(err))
 		return 1
 	}
-	if err := os.WriteFile(outPath, snap.Body, 0o644); err != nil {
+	if _, err := run.Write(backup.Write{Path: outPath, Body: snap.Body, Mode: 0o644, Umask: true, DirMode: 0o755}); err != nil {
 		fmt.Fprintf(stderr, "sdf prices refresh: %s\n", displayErr(err))
-		return 1
+		return closeBackup(run, "prices refresh", 1, stdout, stderr)
 	}
 	fmt.Fprintf(stdout, "wrote %d models from %s retrieved %s to %s\n", len(snap.Catalog.Models), snap.Catalog.Source, snap.Catalog.RetrievedAtRaw, outPath)
-	return 0
+	return closeBackup(run, "prices refresh", 0, stdout, stderr)
 }
 
 const initUsage = "usage: sdf init [--check] [--host HOST] [--port PORT] [--grpc-port PORT] [--git-hooks | --uninstall-git-hooks] [--db PATH] [--git-template [--set-template-dir] | --uninstall-git-template [--unset-template-dir]] [claude-code|codex|pi|qwen|grok] [--write | --rollback] [--global] [--install]"
 
-func cmdInit(args []string, stdout, stderr io.Writer) int {
+func cmdInit(args []string, stdout, stderr io.Writer) (code int) {
 	host := "127.0.0.1"
 	port := 4318
 	grpcPort := 4317
@@ -1499,7 +1502,15 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf init: %v\n", err)
 		return 2
 	}
-	code := 0
+	var run *backup.Run
+	if write || rollback || gitHooks || uninstallHooks || gitTemplate || uninstallTemplate {
+		var err error
+		if run, err = beginBackup(append([]string{"init"}, args...)); err != nil {
+			fmt.Fprintf(stderr, "sdf init: %v\n", err)
+			return 1
+		}
+		defer func() { code = closeBackup(run, "init", code, stdout, stderr) }()
+	}
 	if check {
 		probed := setup.Probe(ep)
 		fmt.Fprint(stdout, probed.Text)
@@ -1526,7 +1537,7 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if agent != "" && rollback {
-		res, err := setup.Rollback(setup.Request{Agent: agent, Endpoint: ep, Global: global})
+		res, err := setup.Rollback(setup.Request{Agent: agent, Endpoint: ep, Global: global, Backup: run})
 		if res.Text != "" {
 			fmt.Fprint(stdout, res.Text)
 		}
@@ -1535,7 +1546,7 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 	} else if agent != "" {
-		res, err := setup.Run(setup.Request{Agent: agent, Endpoint: ep, Write: write, Install: install, Global: global})
+		res, err := setup.Run(setup.Request{Agent: agent, Endpoint: ep, Write: write, Install: install, Global: global, Backup: run})
 		if res.Text != "" {
 			fmt.Fprint(stdout, res.Text)
 		}
@@ -1557,7 +1568,7 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if uninstallHooks {
-		res, err := setup.UninstallGitHooks("")
+		res, err := setup.UninstallGitHooks("", run)
 		if res.Text != "" {
 			fmt.Fprint(stdout, res.Text)
 		}
@@ -1567,7 +1578,7 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if gitHooks {
-		res, err := setup.InstallGitHooksWith("", ep, hookOptions(hookDB))
+		res, err := setup.InstallGitHooksWith("", ep, hookOptions(hookDB, run))
 		if res.Text != "" {
 			fmt.Fprint(stdout, res.Text)
 		}
@@ -1577,7 +1588,7 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if uninstallTemplate {
-		res, err := setup.UninstallGitTemplate(setup.TemplateOptions{UnsetConfig: unsetTemplateDir})
+		res, err := setup.UninstallGitTemplate(setup.TemplateOptions{UnsetConfig: unsetTemplateDir, Hook: setup.HookOptions{Backup: run}})
 		if res.Text != "" {
 			fmt.Fprint(stdout, res.Text)
 		}
@@ -1587,7 +1598,7 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if gitTemplate {
-		res, err := setup.InstallGitTemplate(setup.TemplateOptions{SetConfig: setTemplateDir, Hook: hookOptions(hookDB)}, ep)
+		res, err := setup.InstallGitTemplate(setup.TemplateOptions{SetConfig: setTemplateDir, Hook: hookOptions(hookDB, run)}, ep)
 		if res.Text != "" {
 			fmt.Fprint(stdout, res.Text)
 		}
@@ -1602,8 +1613,8 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 // hookOptions names this sdf binary for the pre-push hook, so it does not
 // depend on PATH, and the store it reads. A binary path that cannot be
 // found is left empty and the hook uses sdf from PATH.
-func hookOptions(db string) setup.HookOptions {
-	opt := setup.HookOptions{DB: db}
+func hookOptions(db string, run *backup.Run) setup.HookOptions {
+	opt := setup.HookOptions{DB: db, Backup: run}
 	if exe, err := os.Executable(); err == nil {
 		opt.Bin = exe
 	}

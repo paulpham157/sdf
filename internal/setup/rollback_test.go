@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/paulpham157/sdf/internal/backup"
 )
 
 func TestRollbackGrokRemovesCreatedFilesAndRestoresAnOverwrite(t *testing.T) {
@@ -41,13 +43,70 @@ func TestRollbackGrokRemovesCreatedFilesAndRestoresAnOverwrite(t *testing.T) {
 	}
 }
 
+func TestRollbackGrokRemovesTheDirectoriesTheWriteCreated(t *testing.T) {
+	clearGrokEnv(t)
+	home := t.TempDir()
+	grokHome := filepath.Join(home, ".grok")
+	original := "model = \"keep\"\n"
+	writeFileMode(t, filepath.Join(grokHome, "config.toml"), original, 0o600)
+	if _, err := Run(homeReq("grok", home, true)); err != nil {
+		t.Fatal(err)
+	}
+	for _, made := range []string{filepath.Join(grokHome, "hooks", "sdf-session.json"), filepath.Join(grokHome, "skills", decisionSkill)} {
+		if _, err := os.Stat(made); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if res, err := Rollback(homeReq("grok", home, false)); err != nil {
+		t.Fatal(err, res.Text)
+	}
+	entries, err := os.ReadDir(grokHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "config.toml" {
+		t.Fatalf("%s holds %v", grokHome, entries)
+	}
+	if got := mustReadString(t, filepath.Join(grokHome, "config.toml")); got != original {
+		t.Fatalf("config: %q", got)
+	}
+}
+
+func TestRollbackStepsBackThroughEachWrite(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, ".claude", "settings.json")
+	original := "{\"theme\":\"keep\"}\n"
+	writeFileMode(t, path, original, 0o600)
+	if _, err := Run(homeReq("claude-code", home, true)); err != nil {
+		t.Fatal(err)
+	}
+	first := mustReadString(t, path)
+	moved := homeReq("claude-code", home, true)
+	moved.Endpoint = Endpoint{Host: "127.0.0.1", HTTPPort: 5318, GRPCPort: 5317}
+	if res, err := Run(moved); err != nil || !res.Wrote {
+		t.Fatal(err, res.Text)
+	}
+	if mustReadString(t, path) == first {
+		t.Fatal("the second write did not change settings.json")
+	}
+	for _, want := range []string{first, original} {
+		if res, err := Rollback(homeReq("claude-code", home, false)); err != nil {
+			t.Fatal(err, res.Text)
+		}
+		if got := mustReadString(t, path); got != want {
+			t.Fatalf("settings.json %q, want %q", got, want)
+		}
+	}
+}
+
 func TestRollbackRefusesEveryFileWhenOneCannotBeIdentified(t *testing.T) {
 	clearGrokEnv(t)
 	home := t.TempDir()
 	grokHome := filepath.Join(home, "grok")
 	config := filepath.Join(grokHome, "config.toml")
 	hook := filepath.Join(grokHome, "hooks", "sdf-session.json")
-	writeFileMode(t, config, "model = \"keep\"\n", 0o600)
+	original := "model = \"keep\"\n"
+	writeFileMode(t, config, original, 0o600)
 	req := Request{Agent: "grok", Home: home, GrokHome: grokHome, Write: true, Endpoint: endpoint()}
 	if _, err := Run(req); err != nil {
 		t.Fatal(err)
@@ -56,7 +115,6 @@ func TestRollbackRefusesEveryFileWhenOneCannotBeIdentified(t *testing.T) {
 		t.Fatal(err)
 	}
 	configBefore := mustReadString(t, config)
-	bakBefore := mustReadString(t, config+".sdf-bak")
 
 	res, err := Rollback(Request{Agent: "grok", Home: home, GrokHome: grokHome, Endpoint: endpoint()})
 	if err == nil || !strings.Contains(err.Error(), hook) {
@@ -65,9 +123,10 @@ func TestRollbackRefusesEveryFileWhenOneCannotBeIdentified(t *testing.T) {
 	if got := mustReadString(t, config); got != configBefore {
 		t.Fatal("config changed on a refused rollback")
 	}
-	if got := mustReadString(t, config+".sdf-bak"); got != bakBefore {
-		t.Fatal("backup removed on a refused rollback")
+	if set, _ := setFile(t, home, config); set.State != backup.StateComplete {
+		t.Fatalf("backup set %s is %s after a refused rollback", set.ID, set.State)
 	}
+	assertBackedUp(t, home, config, original)
 	if got := mustReadString(t, hook); got != "{}\n" {
 		t.Fatal("edited hook changed")
 	}
@@ -85,10 +144,7 @@ func TestRollbackLeavesATableBesideAnOlderBackup(t *testing.T) {
 	if err := os.WriteFile(older, []byte("model = \"older\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	req := Request{Agent: "grok", Home: home, GrokHome: grokHome, Write: true, Endpoint: endpoint()}
-	if _, err := Run(req); err != nil {
-		t.Fatal(err)
-	}
+	legacyWrite(t, Request{Agent: "grok", Home: home, GrokHome: grokHome, Write: true, Endpoint: endpoint()})
 	res, err := Rollback(Request{Agent: "grok", Home: home, GrokHome: grokHome, Endpoint: endpoint()})
 	if err != nil || !strings.Contains(res.Text, "removed "+hook) || strings.Contains(res.Text, config) {
 		t.Fatal(err, res.Text)
@@ -135,10 +191,7 @@ func TestRollbackRefusesWhenATimestampedBackupExists(t *testing.T) {
 	config := filepath.Join(grokHome, "config.toml")
 	hook := filepath.Join(grokHome, "hooks", "sdf-session.json")
 	writeFileMode(t, config, "model = \"keep\"\n", 0o600)
-	req := Request{Agent: "grok", Home: home, GrokHome: grokHome, Write: true, Endpoint: endpoint()}
-	if _, err := Run(req); err != nil {
-		t.Fatal(err)
-	}
+	legacyWrite(t, Request{Agent: "grok", Home: home, GrokHome: grokHome, Write: true, Endpoint: endpoint()})
 	if err := os.WriteFile(config+".sdf-bak.20060102T150405Z", []byte("model = \"older\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -163,10 +216,7 @@ func TestRollbackNamesEveryFileThatBlocks(t *testing.T) {
 	config := filepath.Join(grokHome, "config.toml")
 	hook := filepath.Join(grokHome, "hooks", "sdf-session.json")
 	writeFileMode(t, config, "model = \"keep\"\n", 0o600)
-	req := Request{Agent: "grok", Home: home, GrokHome: grokHome, Write: true, Endpoint: endpoint()}
-	if _, err := Run(req); err != nil {
-		t.Fatal(err)
-	}
+	legacyWrite(t, Request{Agent: "grok", Home: home, GrokHome: grokHome, Write: true, Endpoint: endpoint()})
 	if err := os.WriteFile(config+".sdf-bak.20060102T150405Z", []byte("model = \"older\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -218,6 +268,162 @@ func TestRollbackCodexRestoresTheWholeHooksFile(t *testing.T) {
 	}
 	if got := mustReadString(t, hooks); got != originalHooks {
 		t.Fatalf("hooks:\n%s", got)
+	}
+}
+
+func TestRollbackPiTakesTheSetOfThisProject(t *testing.T) {
+	home := t.TempDir()
+	projA, projB := filepath.Join(home, "projA"), filepath.Join(home, "projB")
+	settingsA := filepath.Join(projA, ".pi", "settings.json")
+	global := filepath.Join(home, ".pi", "agent", "settings.json")
+	for _, req := range []Request{
+		{Agent: "pi", Home: home, ProjectDir: projA, Write: true, Endpoint: endpoint()},
+		{Agent: "pi", Home: home, ProjectDir: projA, Global: true, Write: true, Endpoint: endpoint()},
+	} {
+		if _, err := Run(req); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	res, err := Rollback(Request{Agent: "pi", Home: home, ProjectDir: projB, Endpoint: endpoint()})
+	if err != nil || res.Text != "nothing to roll back\n" {
+		t.Fatalf("rollback in a project with no write: %q, %v", res.Text, err)
+	}
+	for _, path := range []string{settingsA, global} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("a rollback in another project changed %s: %v", path, err)
+		}
+	}
+
+	if _, err := Rollback(Request{Agent: "pi", Home: home, ProjectDir: projA, Endpoint: endpoint()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(settingsA); !os.IsNotExist(err) {
+		t.Fatalf("the project settings are still there: %v", err)
+	}
+	if _, err := os.Stat(global); err != nil {
+		t.Fatalf("the project rollback took the newer --global set: %v", err)
+	}
+
+	if _, err := Rollback(Request{Agent: "pi", Home: home, ProjectDir: projA, Global: true, Endpoint: endpoint()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(global); !os.IsNotExist(err) {
+		t.Fatalf("the global settings are still there: %v", err)
+	}
+}
+
+func TestRollbackTakesANewerWriteThatOnlyCopiedTheSkill(t *testing.T) {
+	clearGrokEnv(t)
+	home := t.TempDir()
+	config := filepath.Join(home, ".grok", "config.toml")
+	skill := filepath.Join(home, ".grok", "skills", decisionSkill)
+	original := "model = \"keep\"\n"
+	writeFileMode(t, config, original, 0o600)
+	if _, err := Run(homeReq("grok", home, true)); err != nil {
+		t.Fatal(err)
+	}
+	written := mustReadString(t, config)
+	if err := os.RemoveAll(skill); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(homeReq("grok", home, true)); err != nil {
+		t.Fatal(err)
+	}
+
+	if res, err := Rollback(homeReq("grok", home, false)); err != nil {
+		t.Fatal(err, res.Text)
+	}
+	if _, err := os.Stat(skill); !os.IsNotExist(err) {
+		t.Fatalf("the skill copy of the newest write is still there: %v", err)
+	}
+	if got := mustReadString(t, config); got != written {
+		t.Fatalf("the rollback took the older write: config %q", got)
+	}
+
+	if res, err := Rollback(homeReq("grok", home, false)); err != nil {
+		t.Fatal(err, res.Text)
+	}
+	if got := mustReadString(t, config); got != original {
+		t.Fatalf("config %q, want %q", got, original)
+	}
+}
+
+func TestRollbackTakesASkillOnlyWriteBeforeTheLegacySdfBak(t *testing.T) {
+	clearGrokEnv(t)
+	home := t.TempDir()
+	config := filepath.Join(home, ".grok", "config.toml")
+	hook := filepath.Join(home, ".grok", "hooks", "sdf-session.json")
+	skill := filepath.Join(home, ".grok", "skills", decisionSkill)
+	original := "model = \"keep\"\n"
+	writeFileMode(t, config, original, 0o600)
+	legacyWrite(t, homeReq("grok", home, true))
+	if err := os.RemoveAll(skill); err != nil {
+		t.Fatal(err)
+	}
+	written := mustReadString(t, config)
+	if _, err := Run(homeReq("grok", home, true)); err != nil {
+		t.Fatal(err)
+	}
+
+	if res, err := Rollback(homeReq("grok", home, false)); err != nil {
+		t.Fatal(err, res.Text)
+	}
+	if _, err := os.Stat(skill); !os.IsNotExist(err) {
+		t.Fatalf("the skill copy of the newest write is still there: %v", err)
+	}
+	if got := mustReadString(t, config); got != written {
+		t.Fatalf("the rollback applied the older .sdf-bak: config %q", got)
+	}
+	if got := mustReadString(t, config+".sdf-bak"); got != original {
+		t.Fatalf(".sdf-bak: %q", got)
+	}
+	if _, err := os.Stat(hook); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Rollback(homeReq("grok", home, false))
+	if err != nil || !strings.Contains(res.Text, "restored "+config+" from "+config+".sdf-bak") {
+		t.Fatal(err, res.Text)
+	}
+	if got := mustReadString(t, config); got != original {
+		t.Fatalf("config %q, want %q", got, original)
+	}
+}
+
+func TestRollbackPiTakesASkillOnlyWriteOnlyInItsProject(t *testing.T) {
+	home := t.TempDir()
+	projA, projB := filepath.Join(home, "projA"), filepath.Join(home, "projB")
+	settingsA := filepath.Join(projA, ".pi", "settings.json")
+	skill := filepath.Join(home, ".pi", "agent", "skills", decisionSkill)
+	writeA := Request{Agent: "pi", Home: home, ProjectDir: projA, Write: true, Endpoint: endpoint()}
+	if _, err := Run(writeA); err != nil {
+		t.Fatal(err)
+	}
+	settings := mustReadString(t, settingsA)
+	if err := os.RemoveAll(skill); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(writeA); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Rollback(Request{Agent: "pi", Home: home, ProjectDir: projB, Endpoint: endpoint()})
+	if err != nil || res.Text != "nothing to roll back\n" {
+		t.Fatalf("rollback in a project with no write: %q, %v", res.Text, err)
+	}
+	if _, err := os.Stat(skill); err != nil {
+		t.Fatalf("a rollback in another project took the skill copy: %v", err)
+	}
+
+	if res, err := Rollback(Request{Agent: "pi", Home: home, ProjectDir: projA, Endpoint: endpoint()}); err != nil {
+		t.Fatal(err, res.Text)
+	}
+	if _, err := os.Stat(skill); !os.IsNotExist(err) {
+		t.Fatalf("the skill copy of the newest write is still there: %v", err)
+	}
+	if got := mustReadString(t, settingsA); got != settings {
+		t.Fatalf("the rollback took the older write: settings %q", got)
 	}
 }
 
@@ -330,12 +536,7 @@ func TestRollbackKeepsAStowSymlink(t *testing.T) {
 				}
 				for _, f := range files {
 					assertSymlink(t, f.link, f.rel)
-					if _, err := os.Stat(f.link + ".sdf-bak"); err != nil {
-						t.Fatalf("backup beside the link %s: %v", f.link, err)
-					}
-					if _, err := os.Stat(f.target + ".sdf-bak"); !os.IsNotExist(err) {
-						t.Fatalf("backup is beside the target %s: %v", f.target, err)
-					}
+					assertBackedUp(t, home, f.link, f.body)
 					if got := mustReadString(t, f.target); got == f.body {
 						t.Fatalf("init did not overwrite %s", f.target)
 					}
@@ -375,10 +576,9 @@ func TestRollbackRefusesAMatchingFileWithNoProof(t *testing.T) {
 		hooksBody := codexHooks(url)
 		writeFileMode(t, config, configBody, 0o600)
 		writeFileMode(t, hooks, hooksBody, 0o600)
-		req := homeReq("codex", home, true)
-		res, err := Run(req)
-		if err != nil || res.Wrote || !strings.Contains(res.Text, "already has these values") {
-			t.Fatal(err, res.Wrote, res.Text)
+		res := legacyWrite(t, homeReq("codex", home, true))
+		if res.Wrote || !strings.Contains(res.Text, "already has these values") {
+			t.Fatal(res.Wrote, res.Text)
 		}
 		if backups, _ := filepath.Glob(hooks + ".sdf-bak*"); len(backups) != 0 {
 			t.Fatal(backups)
@@ -402,9 +602,9 @@ func TestRollbackRefusesAMatchingFileWithNoProof(t *testing.T) {
 		hookBody := grokHooks(url)
 		writeFileMode(t, config, configBody, 0o600)
 		writeFileMode(t, hook, hookBody, 0o600)
-		res, err := Run(homeReq("grok", home, true))
-		if err != nil || res.Wrote || !strings.Contains(res.Text, "already has these values") {
-			t.Fatal(err, res.Wrote, res.Text)
+		res := legacyWrite(t, homeReq("grok", home, true))
+		if res.Wrote || !strings.Contains(res.Text, "already has these values") {
+			t.Fatal(res.Wrote, res.Text)
 		}
 		if backups, _ := filepath.Glob(hook + ".sdf-bak*"); len(backups) != 0 {
 			t.Fatal(backups)
@@ -420,9 +620,9 @@ func TestRollbackRefusesAMatchingFileWithNoProof(t *testing.T) {
 		extBody := piExtension(url)
 		writeFileMode(t, settings, settingsBody, 0o644)
 		writeFileMode(t, ext, extBody, 0o600)
-		res, err := Run(homeReq("pi", home, true))
-		if err != nil || res.Wrote {
-			t.Fatal(err, res.Wrote, res.Text)
+		res := legacyWrite(t, homeReq("pi", home, true))
+		if res.Wrote {
+			t.Fatal(res.Wrote, res.Text)
 		}
 		if got := mustReadString(t, ext); got != extBody {
 			t.Fatal("init rewrote the extension")
@@ -444,9 +644,9 @@ func TestRollbackRefusesAMatchingFileWithNoProof(t *testing.T) {
 		hook := filepath.Join(grokHome, "hooks", "sdf-session.json")
 		block := grokBlock(endpoint())
 		writeFileMode(t, config, block, 0o600)
-		res, err := Run(homeReq("grok", home, true))
-		if err != nil || !strings.Contains(res.Text, "already has a [telemetry] table") {
-			t.Fatal(err, res.Text)
+		res := legacyWrite(t, homeReq("grok", home, true))
+		if !strings.Contains(res.Text, "already has a [telemetry] table") {
+			t.Fatal(res.Text)
 		}
 		if got := mustReadString(t, config); got != block {
 			t.Fatal("init rewrote the hand-written block")
@@ -465,9 +665,9 @@ func TestRollbackRefusesAMatchingFileWithNoProof(t *testing.T) {
 		path := filepath.Join(home, ".claude", "settings.json")
 		body := claudeFresh(t)
 		writeFileMode(t, path, body, 0o600)
-		res, err := Run(homeReq("claude-code", home, true))
-		if err != nil || res.Wrote || !strings.Contains(res.Text, "already has these values") {
-			t.Fatal(err, res.Wrote, res.Text)
+		res := legacyWrite(t, homeReq("claude-code", home, true))
+		if res.Wrote || !strings.Contains(res.Text, "already has these values") {
+			t.Fatal(res.Wrote, res.Text)
 		}
 		if backups, _ := filepath.Glob(path + ".sdf-bak*"); len(backups) != 0 {
 			t.Fatal(backups)
@@ -482,9 +682,7 @@ func TestRollbackRefusesAMatchingFileWithNoProof(t *testing.T) {
 		config := filepath.Join(grokHome, "config.toml")
 		hook := filepath.Join(grokHome, "hooks", "sdf-session.json")
 		writeFileMode(t, config, "model = \"keep\"\n", 0o600)
-		if _, err := Run(homeReq("grok", home, true)); err != nil {
-			t.Fatal(err)
-		}
+		legacyWrite(t, homeReq("grok", home, true))
 		bak := config + ".sdf-bak"
 		if _, err := os.Stat(bak); err != nil {
 			t.Fatal("init did not back up the overwrite", err)
@@ -494,6 +692,85 @@ func TestRollbackRefusesAMatchingFileWithNoProof(t *testing.T) {
 		}
 		assertRollbackRefuses(t, homeReq("grok", home, false), config, hook)
 	})
+}
+
+func TestBackupSetLegacySdfBakRollsBackAWriteNoSetRecorded(t *testing.T) {
+	clearGrokEnv(t)
+	home := t.TempDir()
+	config := filepath.Join(home, ".grok", "config.toml")
+	hook := filepath.Join(home, ".grok", "hooks", "sdf-session.json")
+	original := "model = \"keep\"\n"
+	writeFileMode(t, config, original, 0o640)
+	legacyWrite(t, homeReq("grok", home, true))
+	written := mustReadString(t, config)
+	assertNoSets(t, home)
+
+	res, err := Rollback(homeReq("grok", home, false))
+	if err != nil || !res.Wrote || !strings.Contains(res.Text, "restored "+config+" from "+config+".sdf-bak") || !strings.Contains(res.Text, "removed "+hook) {
+		t.Fatal(err, res.Text)
+	}
+	if got := mustReadString(t, config); got != original {
+		t.Fatalf("config: %q", got)
+	}
+	if info, err := os.Stat(config); err != nil || info.Mode().Perm() != 0o640 {
+		t.Fatalf("mode %v %v", info, err)
+	}
+	for _, gone := range []string{config + ".sdf-bak", hook} {
+		if _, err := os.Stat(gone); !os.IsNotExist(err) {
+			t.Fatalf("%s still exists: %v", gone, err)
+		}
+	}
+	led, err := loadCreatedLedger(home)
+	if err != nil || led.Created[hook] != "" {
+		t.Fatal(err, led.Created)
+	}
+
+	sets := journalSets(t, home)
+	if len(sets) != 1 || sets[0].Command != "init grok --rollback" {
+		t.Fatalf("sets %+v", sets)
+	}
+	if _, err := journalOf(t, home).Rollback(sets[0].ID, backup.RollbackOptions{Command: "rollback " + string(sets[0].ID)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustReadString(t, config); got != written {
+		t.Fatalf("config after undoing the rollback: %q", got)
+	}
+	if got := mustReadString(t, config+".sdf-bak"); got != original {
+		t.Fatalf(".sdf-bak after undoing the rollback: %q", got)
+	}
+	if _, err := os.Stat(hook); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBackupSetLegacySdfBakIsLeftAloneWhenASetRecordedTheWrite(t *testing.T) {
+	clearGrokEnv(t)
+	home := t.TempDir()
+	config := filepath.Join(home, ".grok", "config.toml")
+	hook := filepath.Join(home, ".grok", "hooks", "sdf-session.json")
+	original := "model = \"keep\"\n"
+	older := "model = \"older\"\n"
+	writeFileMode(t, config, original, 0o600)
+	writeFileMode(t, config+".sdf-bak", older, 0o600)
+	if _, err := Run(homeReq("grok", home, true)); err != nil {
+		t.Fatal(err)
+	}
+	if backups, _ := filepath.Glob(config + ".sdf-bak*"); len(backups) != 1 {
+		t.Fatal(backups)
+	}
+	res, err := Rollback(homeReq("grok", home, false))
+	if err != nil || !strings.Contains(res.Text, "restored "+config) || !strings.Contains(res.Text, "removed "+hook) {
+		t.Fatal(err, res.Text)
+	}
+	if got := mustReadString(t, config); got != original {
+		t.Fatalf("config: %q", got)
+	}
+	if got := mustReadString(t, config+".sdf-bak"); got != older {
+		t.Fatalf(".sdf-bak: %q", got)
+	}
+	if _, err := os.Stat(hook); !os.IsNotExist(err) {
+		t.Fatal("hook still exists", err)
+	}
 }
 
 func TestRollbackRemovesFilesACleanInitCreated(t *testing.T) {
