@@ -39,6 +39,7 @@ func TestGitCommitAutoLinksWhenTheSessionAlreadyImplementsOneDecision(t *testing
 		t.Fatalf("status %d %s", resp.status, resp.body)
 	}
 	assertImplements(t, db, autoLinkSHA1, "use-sqlite")
+	assertCommitExists(t, db, autoLinkSHA1, false)
 	assertDecisionAttrNotStored(t, db, autoLinkSHA1)
 	if strings.Contains(logs.String(), "subject-secret") || strings.Contains(logs.String(), "commit message") {
 		t.Fatalf("logs mentioned a commit message: %s", logs.String())
@@ -255,6 +256,61 @@ func gitCommitPayload(session, sha string, decisionIDs []string) []byte {
 		dec = `{"key":"sdf.git.decision","value":{"arrayValue":{"values":[` + strings.Join(items, ",") + `]}}},`
 	}
 	return []byte(`{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"grok-cli"}},{"key":"sdf.git.hook","value":{"stringValue":"1"}}]},"scopeLogs":[{"logRecords":[{"timeUnixNano":"1","body":{"stringValue":"sdf.git.commit"},"attributes":[{"key":"event.name","value":{"stringValue":"sdf.git.commit"}},` + sess + dec + `{"key":"vcs.ref.head.revision","value":{"stringValue":"` + sha + `"}},{"key":"sdf.git.repo","value":{"stringValue":"/tmp/repo"}},{"key":"sdf.git.branch","value":{"stringValue":"main"}},{"key":"sdf.git.hook","value":{"stringValue":"1"}}]}]}]}]}`)
+}
+
+func TestForgedCommitOnTheOpenReceiverIsUnverified(t *testing.T) {
+	// startAutoLink leaves Server.Token empty, so POST /v1/logs is the
+	// unauthenticated receiver (internal/server/auth.go).
+	base, db, logs := startAutoLink(t)
+	addDecision(t, db, "cover-n", "Cover a commit the hook never saw.")
+	const sha = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+	resp := postBytes(t, base+"/v1/logs", "application/json", gitCommitPayload("", sha, []string{"cover-n"}))
+	if resp.status != 200 {
+		t.Fatalf("status %d %s", resp.status, resp.body)
+	}
+	assertImplements(t, db, sha, "cover-n")
+	assertCommitExists(t, db, sha, false)
+	if strings.Contains(logs.String(), "fatal:") || strings.Contains(logs.String(), "not a git repository") {
+		t.Fatalf("git diagnostic leaked: %s", logs.String())
+	}
+	report, err := decision.Audit(db, decision.AuditOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Findings.UnverifiedEdges) != 1 || report.Findings.UnverifiedEdges[0].Exists || report.Findings.UnverifiedEdges[0].From.Ref != sha {
+		t.Fatalf("audit %+v", report.Findings.UnverifiedEdges)
+	}
+	var text bytes.Buffer
+	if err := decision.WriteAuditText(&text, report); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text.String(), "unverified") || !strings.Contains(text.String(), "exists=false") || !strings.Contains(text.String(), sha) {
+		t.Fatalf("audit text:\n%s", text.String())
+	}
+	var recall bytes.Buffer
+	if err := decision.WriteProxyText(&recall, decision.LinkRecallByProxy(report)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(recall.String(), "Unverified edges: 1") || !strings.Contains(recall.String(), "unverified (exists=false)") || !strings.Contains(recall.String(), sha) {
+		t.Fatalf("recall text:\n%s", recall.String())
+	}
+}
+
+func assertCommitExists(t *testing.T, db *store.Store, sha string, want bool) {
+	t.Helper()
+	g, err := decision.Load(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range g.Edges {
+		if e.Relation == decision.RelImplements && e.From.Kind == decision.KindCommit && e.From.Ref == sha {
+			if e.Exists == nil || *e.Exists != want {
+				t.Fatalf("commit %s exists=%v, want %v", sha, e.Exists, want)
+			}
+			return
+		}
+	}
+	t.Fatalf("no implements edge for %s", sha)
 }
 
 func assertImplements(t *testing.T, db *store.Store, sha, id string) {

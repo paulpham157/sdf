@@ -29,6 +29,7 @@ type fileScenario struct {
 	MissedLinks     []string   `json:"missed_links"`
 	FalseDecisions  []string   `json:"false_decisions"`
 	FalseLinks      []string   `json:"false_links"`
+	UnverifiedLinks []string   `json:"unverified_links"`
 }
 
 type fileMetric struct {
@@ -91,6 +92,7 @@ func ParseReport(body []byte) (Report, error) {
 			MissedLinks:     nonNil(sc.MissedLinks),
 			FalseDecisions:  nonNil(sc.FalseDecisions),
 			FalseLinks:      nonNil(sc.FalseLinks),
+			UnverifiedLinks: nonNil(sc.UnverifiedLinks),
 		})
 	}
 	decM, err := metricFromFile(f.Decisions)
@@ -124,6 +126,17 @@ func (r Report) Markdown() string {
 		}
 		b.WriteString("\n")
 	}
+	n := 0
+	for _, sc := range r.Scenarios {
+		n += len(sc.UnverifiedLinks)
+	}
+	fmt.Fprintf(&b, "Unverified commit links: %d\n", n)
+	for _, sc := range r.Scenarios {
+		for _, link := range sc.UnverifiedLinks {
+			fmt.Fprintf(&b, "- %s (%s)\n", link, sc.Name)
+		}
+	}
+	b.WriteString("\n")
 	return b.String()
 }
 
@@ -159,6 +172,7 @@ func fileFrom(r Report) fileReport {
 			MissedLinks:     nonNil(sc.MissedLinks),
 			FalseDecisions:  nonNil(sc.FalseDecisions),
 			FalseLinks:      nonNil(sc.FalseLinks),
+			UnverifiedLinks: nonNil(sc.UnverifiedLinks),
 		})
 	}
 	return f

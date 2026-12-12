@@ -182,7 +182,11 @@ The store is opened read-only and is not created. A missing file in an
 existing directory is an empty store and exits 0. JSON uses schema
 `sdf.decision.recall/v1`. `link_recall_by_proxy` and `wilson95` are null
 when no commit in the window sits in a session that has a decision.
-`missed_commits` lists those misses. A session-only `implements` edge
+`missed_commits` lists those misses. `unverified_edges` lists auto-linked
+edges whose `exists` flag is false. The text line is `unverified
+(exists=false)`. `exists` means the commit object was in the checkout the
+event named; it does not mean the commit is authentic. Those rows do not
+change the ratio. A session-only `implements` edge
 does not count the commit as linked; only `implements` from the commit
 itself does. `--since 24h` is the last 24 hours before the command runs.
 Exit 0 means the report was written, including when there are misses

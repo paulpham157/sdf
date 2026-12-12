@@ -5,7 +5,10 @@
 // may name a session id or a commit SHA. A session is accepted only when the
 // store already has it. A commit is accepted when the store has telemetry for
 // it, or when EdgeInput.Exists names a full commit id the caller confirmed
-// in the checkout. The reference is not a copy of the telemetry.
+// in the checkout. The reference is not a copy of the telemetry. Auto-link
+// still accepts a commit from telemetry, and records Edge.Exists from a
+// separate git check of the event's checkout. Exists means the object is a
+// commit there. It does not mean the commit is authentic.
 package decision
 
 import (
@@ -195,11 +198,20 @@ type Endpoint struct {
 // Edge connects two endpoints. Relation is one of constrains, implements,
 // supersedes, validates, contradicts, blocks, conflicts_with, refines. An
 // alias is never stored.
+//
+// Exists is set on an implements edge auto-link recorded. True means git
+// reported that the commit id is a commit object in the checkout the event
+// named. False means that check failed closed (missing checkout, abbreviated
+// id, object only in another repository, or git could not be asked). Nil
+// means the edge did not record a check: a manual link, or a row written
+// before the column. False is what audit and recall call unverified. True
+// does not mean the commit is authentic.
 type Edge struct {
 	Relation   string   `json:"relation"`
 	From       Endpoint `json:"from"`
 	To         Endpoint `json:"to"`
 	RecordedAt string   `json:"recorded_at"`
+	Exists     *bool    `json:"exists,omitempty"`
 }
 
 // Graph is every decision and edge, in insertion order.
@@ -235,6 +247,11 @@ type EdgeInput struct {
 	// object is a commit in the checkout the caller named. It does not
 	// mean the commit is authentic.
 	Exists []string
+	// CommitExists, when set, is stored on the edge as exists. Auto-link
+	// sets it from the checkout check. Nil leaves the column NULL, which
+	// is a manual link and every edge that did not run that check.
+	// False is unverified. The name of the stored flag is exists.
+	CommitExists *bool
 }
 
 // ValidateRecord checks in the way Add does, without opening the store.
@@ -420,6 +437,7 @@ func LinkWithWarnings(s *store.Store, in EdgeInput) (Edge, []string, error) {
 		ToKind:     edge.To.Kind,
 		ToRef:      edge.To.Ref,
 		RecordedAt: edge.RecordedAt,
+		Exists:     in.CommitExists,
 	}, func(g store.DecisionGraph) error {
 		for _, r := range g.Retractions {
 			for _, end := range []Endpoint{edge.From, edge.To} {
@@ -699,6 +717,7 @@ func LoadContext(ctx context.Context, s *store.Store) (Graph, error) {
 			From:       Endpoint{Kind: e.FromKind, Ref: e.FromRef},
 			To:         Endpoint{Kind: e.ToKind, Ref: e.ToRef},
 			RecordedAt: e.RecordedAt,
+			Exists:     e.Exists,
 		})
 	}
 	byID := make(map[string]*Retraction, len(retractions))

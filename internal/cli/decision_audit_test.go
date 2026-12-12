@@ -240,7 +240,7 @@ func TestDecisionAuditReportsEveryFindingKind(t *testing.T) {
 	if got := keysOf(top); !reflect.DeepEqual(got, []string{"commits", "finding_count", "findings", "schema", "totals", "window"}) {
 		t.Fatalf("top-level keys %v", got)
 	}
-	if got := keysOf(top["findings"].(map[string]any)); !reflect.DeepEqual(got, []string{"active_without_implements", "stale_edges", "unlinked_session_commits"}) {
+	if got := keysOf(top["findings"].(map[string]any)); !reflect.DeepEqual(got, []string{"active_without_implements", "stale_edges", "unlinked_session_commits", "unverified_edges"}) {
 		t.Fatalf("findings keys %v", got)
 	}
 	wantTotals := map[string]int{
@@ -354,7 +354,7 @@ func TestDecisionAuditCleanStoreExitsZero(t *testing.T) {
 	}
 	if doc.Findings.ActiveWithoutImplements == nil || doc.Findings.UnlinkedSessionCommits == nil || doc.Findings.StaleEdges == nil ||
 		!strings.Contains(out.stdout, `"active_without_implements": []`) || !strings.Contains(out.stdout, `"unlinked_session_commits": []`) ||
-		!strings.Contains(out.stdout, `"stale_edges": []`) {
+		!strings.Contains(out.stdout, `"stale_edges": []`) || !strings.Contains(out.stdout, `"unverified_edges": []`) {
 		t.Fatalf("empty finding lists must be [] not null:\n%s", out.stdout)
 	}
 	if !strings.Contains(out.stdout, `"window": {}`) {

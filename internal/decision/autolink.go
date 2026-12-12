@@ -1,10 +1,12 @@
 package decision
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/paulpham157/sdf/internal/record"
 	"github.com/paulpham157/sdf/internal/store"
@@ -66,10 +68,26 @@ func WithoutGitDecisionAttributes(records []record.Record) []record.Record {
 // id is a valid decision id, that id or a session id. An id that fails
 // idPattern is logged as "invalid id" with the SHA only; the raw value is
 // never written. A nil log is discarded.
+//
+// Each stored edge records exists. The git check runs only after the
+// target decision is known to exist and is not retracted, and only when
+// an edge will be written or a stored false can be upgraded. True means
+// CommitExists confirmed the full id in the event's sdf.git.repo checkout,
+// a directory on this machine. False (unverified) is a missing checkout, a
+// short id, an object that is not a commit in that checkout, a check that
+// could not be run, or a check this call did not start because it was past
+// the per-request cap or the batch's git budget. The check's error is not
+// returned and is not logged. One call caches each (checkout, sha) pair
+// and spends at most commitExistsBudget in git. A later event that
+// confirms the object upgrades a stored false to true. A stored true is
+// left true.
 func AutoLinkGitCommits(s *store.Store, records []record.Record, log io.Writer) error {
 	if log == nil {
 		log = io.Discard
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), commitExistsBudget)
+	defer cancel()
+	cache := &commitExistsCache{ctx: ctx}
 	for _, rec := range records {
 		if !isGitHookCommit(rec) {
 			continue
@@ -78,14 +96,67 @@ func AutoLinkGitCommits(s *store.Store, records []record.Record, log io.Writer) 
 		if sha == "" {
 			continue
 		}
-		if err := autoLinkOne(s, rec, sha, decisionIDsFrom(rec), log); err != nil {
+		if err := autoLinkOne(s, rec, sha, decisionIDsFrom(rec), cache, log); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func autoLinkOne(s *store.Store, rec record.Record, sha string, ids []string, log io.Writer) error {
+// maxCommitExistsChecks is how many distinct (checkout, sha) pairs one
+// AutoLinkGitCommits call will ask git about. A batch of events that name
+// no decision, or only an unknown or retracted one, never asks. Pairs past
+// the cap are stored unverified and do not start git.
+var maxCommitExistsChecks = 32
+
+// commitExistsBudget is the total time one AutoLinkGitCommits call may
+// spend inside git. Each command still has its own shorter deadline, and
+// that deadline is the time remaining in this budget when it is shorter.
+const commitExistsBudget = 5 * time.Second
+
+// runCommitExists is CommitExists bound to the batch context. Tests replace
+// it. A canceled context must return before git runs.
+var runCommitExists = commitExistsContext
+
+// commitExistsCache remembers CommitExists results for one ingest.
+type commitExistsCache struct {
+	ctx  context.Context
+	done map[string]bool
+	n    int
+}
+
+func (c *commitExistsCache) confirmed(rec record.Record, sha string) bool {
+	if _, ok := FullCommitSHA(sha); !ok {
+		return false
+	}
+	checkout := eventCheckout(rec)
+	if checkout == "" {
+		return false
+	}
+	if c.done == nil {
+		c.done = map[string]bool{}
+	}
+	key := checkout + "\x00" + sha
+	if v, ok := c.done[key]; ok {
+		return v
+	}
+	if c.ctx != nil && c.ctx.Err() != nil {
+		return false
+	}
+	if c.n >= maxCommitExistsChecks {
+		return false
+	}
+	c.n++
+	ctx := c.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	v := runCommitExists(ctx, checkout, sha) == nil
+	c.done[key] = v
+	return v
+}
+
+func autoLinkOne(s *store.Store, rec record.Record, sha string, ids []string, cache *commitExistsCache, log io.Writer) error {
 	if len(ids) > 0 {
 		for _, id := range ids {
 			if !idPattern.MatchString(id) {
@@ -94,7 +165,7 @@ func autoLinkOne(s *store.Store, rec record.Record, sha string, ids []string, lo
 				fmt.Fprintf(log, "sdf: git.commit: rejected auto-link of commit:%s: invalid id\n", sha)
 				continue
 			}
-			if err := linkCommit(s, sha, id, log); err != nil {
+			if err := linkCommit(s, rec, sha, id, cache, log); err != nil {
 				return err
 			}
 		}
@@ -115,27 +186,104 @@ func autoLinkOne(s *store.Store, rec record.Record, sha string, ids []string, lo
 	case 0:
 		return nil
 	case 1:
-		return linkCommit(s, sha, targets[0], log)
+		return linkCommit(s, rec, sha, targets[0], cache, log)
 	default:
 		fmt.Fprintf(log, "sdf: git.commit: skipped auto-link of commit:%s: session %s implements more than one decision (%s)\n", sha, session, strings.Join(targets, ", "))
 		return nil
 	}
 }
 
-func linkCommit(s *store.Store, sha, id string, log io.Writer) error {
-	_, err := Link(s, EdgeInput{
-		Relation: RelImplements,
-		From:     Endpoint{Kind: KindCommit, Ref: sha},
-		To:       Endpoint{Kind: KindDecision, Ref: id},
+func linkCommit(s *store.Store, rec record.Record, sha, id string, cache *commitExistsCache, log io.Writer) error {
+	flag, present, err := prepareImplements(s, sha, id)
+	if err != nil {
+		if errors.Is(err, ErrUnknownRef) || errors.Is(err, ErrRetracted) {
+			fmt.Fprintf(log, "sdf: git.commit: rejected auto-link of commit:%s to decision:%s: %v\n", sha, id, err)
+			return nil
+		}
+		return err
+	}
+	// A stored true stays true. NULL was not a git check (a manual link)
+	// and is not upgraded. Neither case starts git.
+	if present && (flag == nil || *flag) {
+		fmt.Fprintf(log, "sdf: git.commit: rejected auto-link of commit:%s to decision:%s: %v\n", sha, id, duplicateImplements(sha, id))
+		return nil
+	}
+	exists := cache.confirmed(rec, sha)
+	if present {
+		if exists {
+			updated, upErr := s.PromoteDecisionEdgeExists(RelImplements, KindCommit, sha, KindDecision, id)
+			if upErr != nil {
+				return upErr
+			}
+			if updated {
+				return nil
+			}
+		}
+		fmt.Fprintf(log, "sdf: git.commit: rejected auto-link of commit:%s to decision:%s: %v\n", sha, id, duplicateImplements(sha, id))
+		return nil
+	}
+	_, err = Link(s, EdgeInput{
+		Relation:     RelImplements,
+		From:         Endpoint{Kind: KindCommit, Ref: sha},
+		To:           Endpoint{Kind: KindDecision, Ref: id},
+		CommitExists: &exists,
 	})
 	if err == nil {
 		return nil
+	}
+	if errors.Is(err, ErrDuplicateEdge) && exists {
+		updated, upErr := s.PromoteDecisionEdgeExists(RelImplements, KindCommit, sha, KindDecision, id)
+		if upErr != nil {
+			return upErr
+		}
+		if updated {
+			return nil
+		}
 	}
 	if errors.Is(err, ErrUnknownRef) || errors.Is(err, ErrRetracted) || errors.Is(err, ErrDuplicateEdge) {
 		fmt.Fprintf(log, "sdf: git.commit: rejected auto-link of commit:%s to decision:%s: %v\n", sha, id, err)
 		return nil
 	}
 	return err
+}
+
+func duplicateImplements(sha, id string) error {
+	return fmt.Errorf("%w: %s %s %s", ErrDuplicateEdge,
+		endpointText(Endpoint{Kind: KindCommit, Ref: sha}),
+		RelImplements,
+		endpointText(Endpoint{Kind: KindDecision, Ref: id}))
+}
+
+// prepareImplements reports whether an implements edge from sha to id may
+// be written. An unknown or retracted decision is an error and does not
+// start git. present is true when that edge is already stored; flag is its
+// exists value, nil when the edge did not record a check.
+func prepareImplements(s *store.Store, sha, id string) (flag *bool, present bool, err error) {
+	g, err := Load(s)
+	if err != nil {
+		return nil, false, err
+	}
+	found := false
+	for _, d := range g.Decisions {
+		if d.ID != id {
+			continue
+		}
+		found = true
+		if d.Retraction != nil || d.EffectiveStatus == EffectiveRetracted {
+			return nil, false, fmt.Errorf("%w: %s takes no new edges", ErrRetracted, endpointText(Endpoint{Kind: KindDecision, Ref: id}))
+		}
+		break
+	}
+	if !found {
+		return nil, false, fmt.Errorf("%w: decision %s", ErrUnknownRef, id)
+	}
+	for _, e := range g.Edges {
+		if e.Relation != RelImplements || e.From.Kind != KindCommit || e.From.Ref != sha || e.To.Kind != KindDecision || e.To.Ref != id {
+			continue
+		}
+		return e.Exists, true, nil
+	}
+	return nil, false, nil
 }
 
 func sessionImplementTargets(s *store.Store, session string) ([]string, error) {
@@ -168,6 +316,17 @@ func isGitHookCommit(rec record.Record) bool {
 		return false
 	}
 	return true
+}
+
+func eventCheckout(rec record.Record) string {
+	if rec.Attributes == nil {
+		return ""
+	}
+	checkout, ok := rec.Attributes["sdf.git.repo"].(string)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(checkout)
 }
 
 func hookCommitSHA(rec record.Record) string {

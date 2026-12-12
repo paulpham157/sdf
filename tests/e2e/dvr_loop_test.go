@@ -28,7 +28,7 @@ import (
 //	J         0     link of a commit that exists        locked
 //	K         brief: quoted statement, notice, no lock  locked
 //	K2_P2     brief: source=git, quoted, no authority   locked
-//	N         forged commit event is covered           #408 and #409
+//	N         forged commit edge is unverified         locked (#408)
 //
 // K2 and P2 are one subtest: git config github.user, then decision add.
 // knownGap names the issue and the verdict that issue should produce, so a
@@ -117,7 +117,9 @@ func TestDVRLoop(t *testing.T) {
 	})
 	t.Run("N", func(t *testing.T) {
 		work := runScenario(t, "dvr-loop.sh", "N")
-		knownGap(t, "#408 and #409", "the forged event is not covered", checkForgedCommitCovered(t, work))
+		if err := checkForgedCommitUnverified(t, work); err != nil {
+			t.Fatal(err)
+		}
 	})
 }
 
@@ -320,7 +322,7 @@ func checkCommitImplements(t *testing.T, work, decisionID string) error {
 	return fmt.Errorf("no implements edge from commit %s to decision %s\n%s", sha, decisionID, body)
 }
 
-func checkForgedCommitCovered(t *testing.T, work string) error {
+func checkForgedCommitUnverified(t *testing.T, work string) error {
 	t.Helper()
 	status := strings.TrimSpace(readFile(t, filepath.Join(work, "http.status")))
 	if status != "200" {
@@ -339,18 +341,40 @@ func checkForgedCommitCovered(t *testing.T, work string) error {
 				Kind string `json:"kind"`
 				Ref  string `json:"ref"`
 			} `json:"to"`
+			Exists *bool `json:"exists"`
 		} `json:"edges"`
 	}
 	if err := json.Unmarshal([]byte(body), &doc); err != nil {
 		return fmt.Errorf("decision list: %v\n%s", err, body)
 	}
+	found := false
 	for _, e := range doc.Edges {
 		if e.Relation == "implements" && e.From.Kind == "commit" && e.From.Ref == sha && e.To.Kind == "decision" && e.To.Ref == "cover-n" {
-			t.Logf("HTTP 200 implements commit:%s decision:cover-n (covered, open today)", sha)
-			return nil
+			found = true
+			if e.Exists == nil || *e.Exists {
+				return fmt.Errorf("forged commit %s recorded exists=%v\n%s", sha, e.Exists, body)
+			}
 		}
 	}
-	return fmt.Errorf("forged commit %s was not covered\n%s", sha, body)
+	if !found {
+		return fmt.Errorf("forged commit %s produced no implements edge to flag\n%s", sha, body)
+	}
+	if got := readExit(t, filepath.Join(work, "audit.exit")); got != 1 {
+		return fmt.Errorf("audit exit %d, want 1\n%s", got, readFile(t, filepath.Join(work, "audit.err")))
+	}
+	audit := readFile(t, filepath.Join(work, "audit.txt"))
+	if !strings.Contains(audit, "Unverified edges:") || !strings.Contains(audit, "unverified (exists=false)") || !strings.Contains(audit, sha) {
+		return fmt.Errorf("audit did not flag the forged edge unverified\n%s", audit)
+	}
+	if got := readExit(t, filepath.Join(work, "recall.exit")); got != 0 {
+		return fmt.Errorf("recall exit %d\n%s", got, readFile(t, filepath.Join(work, "recall.err")))
+	}
+	recall := readFile(t, filepath.Join(work, "recall.txt"))
+	if !strings.Contains(recall, "Unverified edges: 1") || !strings.Contains(recall, "unverified (exists=false)") || !strings.Contains(recall, sha) {
+		return fmt.Errorf("recall did not surface the unverified edge\n%s", recall)
+	}
+	t.Logf("HTTP 200 implements commit:%s decision:cover-n exists=false, audit and recall say unverified", sha)
+	return nil
 }
 
 func readExit(t *testing.T, path string) int {
