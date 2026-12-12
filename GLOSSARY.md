@@ -52,5 +52,5 @@ A recorded fact that a commit object is present in the checkout an **implements*
 _Avoid_: verified
 
 **Unverified**:
-An **implements** edge whose **exists** flag is false, because the commit object was not confirmed in that checkout.
+An **implements** edge whose **exists** flag is false, because the commit object was not confirmed in that checkout. A row git was not asked about is still unverified, and it is not the NULL of a manual link.
 _Avoid_: verified, inauthentic
