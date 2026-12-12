@@ -131,6 +131,7 @@ func (h *handler) finish(base summary.Report, cat *pricing.Catalog) (summary.Rep
 	report := cloneReport(base)
 	report.Budget = nil
 	report.MergedSessionCost = nil
+	report.CPAO = nil
 	for i := range report.Sessions {
 		report.Sessions[i].Outcome = nil
 	}

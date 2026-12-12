@@ -53,7 +53,10 @@ const (
 	maxHeaderListSize uint32 = 1 << 20
 )
 
-var errStopping = errors.New("server stopping")
+var (
+	errStopping  = errors.New("server stopping")
+	errQueueFull = errors.New("write queue full")
+)
 
 func isTimeout(err error) bool {
 	if err == nil {
@@ -460,6 +463,18 @@ func retryExhausted(msg string) error {
 	})
 	if err != nil {
 		return status.Error(codes.ResourceExhausted, msg)
+	}
+	return st.Err()
+}
+
+// retryUnavailable is UNAVAILABLE with RetryInfo. OTLP retries that code.
+// The delay matches HTTP Retry-After on a locked commit.
+func retryUnavailable(msg string) error {
+	st, err := status.New(codes.Unavailable, msg).WithDetails(&errdetails.RetryInfo{
+		RetryDelay: durationpb.New(netlimit.RetryAfter),
+	})
+	if err != nil {
+		return status.Error(codes.Unavailable, msg)
 	}
 	return st.Err()
 }

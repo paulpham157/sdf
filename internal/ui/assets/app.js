@@ -139,11 +139,74 @@
     return "-";
   }
 
+  function cpaoPolicy(cost) {
+    return "policy: " + ((cost && cost.policy) || "github_merge_tree");
+  }
+
+  function badQuotient(usd) {
+    return usd === "NaN" || usd === "Inf" || usd === "Infinity" || usd === "+Inf" || usd === "-Inf";
+  }
+
+  function chuaCo(className, policy) {
+    return h("p", { class: className }, [
+      h("span", { lang: "vi" }, ["chưa có"]),
+      " ",
+      h("span", { class: "detail" }, [policy]),
+    ]);
+  }
+
+  function partialCPAO(amount) {
+    if (amount == null || amount === "" || amount === "-") return "partial sum, not CPAO";
+    return "partial sum $" + amount + ", not CPAO";
+  }
+
+  function cpaoFigure(className, status, kids) {
+    return h("p", { class: className, "data-metric": "cpao", "data-status": status || "" }, kids);
+  }
+
+  function cpaoCost(cost) {
+    const policy = cpaoPolicy(cost);
+    const status = cost && cost.status;
+    if (cost && cost.status === "none") {
+      const note = cost.reason === "no acceptance evidence supplied" ? "not computed in this view" : "no accepted outcomes";
+      return {
+        value: cpaoFigure("cpao-value", status, [
+          h("span", { lang: "vi" }, ["chưa có"]),
+          " ",
+          h("span", { class: "detail" }, [policy]),
+        ]),
+        note: note,
+      };
+    }
+    if (cost && cost.status === "partial") {
+      const n = cost.unknown_count || 0;
+      const amount = partialAmount(cost.partial_usd);
+      return {
+        value: cpaoFigure("cpao-value", status, [partialCPAO(amount), " ", h("span", { class: "detail" }, [policy])]),
+        note: withoutPrice(n),
+      };
+    }
+    if (!cost || cost.status !== "known" || cost.usd == null || cost.usd === "" || badQuotient(cost.usd)) {
+      return {
+        value: cpaoFigure("cpao-value unknown", status, ["unknown"]),
+        note: ((cost && cost.reason) || "unknown") + " · " + policy,
+      };
+    }
+    const n = cost.outcomes || 0;
+    let note = n + " accepted " + (n === 1 ? "outcome" : "outcomes");
+    if (cost.cost_usd) note += " · cost " + cost.cost_usd + " USD";
+    if (cost.note) note += " · " + cost.note;
+    return {
+      value: cpaoFigure("cpao-value", status, [cost.usd, " ", h("span", { class: "detail" }, [policy])]),
+      note: note,
+    };
+  }
+
   function heroCost(cost) {
     const policy = policyLabel(cost);
     if (cost && cost.status === "none") {
       return {
-        value: h("p", { class: "hero-value" }, ["chưa có", " ", h("span", { class: "detail" }, [policy])]),
+        value: chuaCo("hero-value", policy),
         note: "no merged sessions",
       };
     }
@@ -180,7 +243,7 @@
     const policy = policyLabel(per);
     if (per.status === "none") {
       return h("div", { class: "amount" }, [
-        h("div", null, ["chưa có"]),
+        h("div", null, [h("span", { lang: "vi" }, ["chưa có"])]),
         h("div", { class: "reason" }, [policy]),
       ]);
     }
@@ -319,6 +382,7 @@
       kids.push(emptyState());
     } else {
       const cost = heroCost(snapshot.merged_session_cost);
+      const cpao = cpaoCost(snapshot.cpao);
       const totals = snapshot.totals || {};
       kids.push(h("section", { class: "hero" }, [
         h("div", null, [
@@ -326,6 +390,10 @@
           cost.value,
           h("p", { class: "hero-note" }, [cost.note]),
           h("p", { class: "detail" }, ["Sum of computed cost for sessions whose linked pull request merged, divided by how many. This number is not yet checked against a verdict."]),
+          h("p", { class: "kicker cpao-kicker" }, ["CPAO"]),
+          cpao.value,
+          h("p", { class: "hero-note" }, [cpao.note]),
+          h("p", { class: "detail" }, ["Computed cost of sessions on an accepted outcome, divided by how many unique outcomes. One outcome is one task and one tree. A GitHub merge counts when its tree matches a PASS verdict and that verdict's task_id is the pull request's own. A tree that does not match is left out."]),
         ]),
         h("div", { class: "stats" }, [
           stat("Sessions", h("span", { class: "value" }, [String(totals.sessions || 0)])),
