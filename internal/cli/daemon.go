@@ -197,8 +197,9 @@ func cmdRestart(args []string, stdout, stderr io.Writer) int {
 		if arg == "--help" || arg == "-h" {
 			fmt.Fprintln(stdout, "usage: sdf restart [serve flags...] [--write-config]")
 			fmt.Fprintln(stdout, "Stop the daemon if it is running, then start it with the given flags.")
-			fmt.Fprintln(stdout, "--write-config writes serve.json before the stop. A backup that cannot")
-			fmt.Fprintln(stdout, "be made leaves the running daemon alone.")
+			fmt.Fprintln(stdout, "--write-config writes serve.json before the stop, after a pid file that")
+			fmt.Fprintln(stdout, "cannot be read and a process that is not sdf have been refused. A backup")
+			fmt.Fprintln(stdout, "that cannot be made leaves the running daemon alone.")
 			return 0
 		}
 		_ = i
@@ -215,13 +216,8 @@ func cmdRestart(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf restart: home directory: %s\n", err)
 		return 1
 	}
-	if opts.writeConfig {
-		// The backup has to succeed before the stop. A journal that cannot
-		// be written then leaves the running daemon and serve.json as they were.
-		if code := writeServeConfigBackedUp("restart", args, home, opts, stdout, stderr); code != 0 {
-			return code
-		}
-	}
+	// A pid file that cannot be read, and a live process that is not sdf,
+	// are refused before any write. The machine stays as it was.
 	st, err := readDaemonState(home)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf restart: pid file: %s\n", displayErr(err))
@@ -230,6 +226,20 @@ func cmdRestart(args []string, stdout, stderr io.Writer) int {
 	if st.foreign {
 		fmt.Fprintf(stderr, "sdf restart: pid %d is not an sdf daemon; refusing to signal it\n", st.pid)
 		return 1
+	}
+	// start used to make the layout on every restart, including one that
+	// does not write serve.json. A layout that cannot be made is reported
+	// before the daemon is stopped.
+	if err := sdfhome.EnsureLayout(home); err != nil {
+		fmt.Fprintf(stderr, "sdf restart: %s\n", displayErr(err))
+		return 1
+	}
+	if opts.writeConfig {
+		// The backup has to succeed before the stop. A journal that cannot
+		// be written then leaves the running daemon and serve.json as they were.
+		if code := writeServeConfigBackedUp("restart", args, home, opts, stdout, stderr); code != 0 {
+			return code
+		}
 	}
 	if st.running {
 		if err := stopDaemon(st.pid); err != nil {
