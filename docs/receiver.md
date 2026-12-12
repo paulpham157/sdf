@@ -756,8 +756,11 @@ finished, and you can still roll it back. `--json` prints the same list:
 `action` is `created`, `overwrote`, or `removed`. `backup` is empty for a
 file the command created. `rollback_of` is the id of the set a rollback
 undid, and `null` otherwise. The stored command line replaces the value of
-`--otlp-token` with `[redacted]`, and does the same to the user name,
-password, and query string of a URL.
+`--otlp-token` with `[redacted]`. A URL argument keeps its scheme and
+its host, and the rest of what was typed becomes `[redacted]`, as in
+`http://127.0.0.1:18998/[redacted]`. A URL that is only a scheme and a
+host is stored as typed. A value that contains `://` and is not a URL
+with a host becomes `[redacted]`.
 
 `sdf rollback <id>` puts back every file of the set, or none. A file the
 command created is removed. A file it overwrote or removed gets its old
