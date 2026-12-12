@@ -180,6 +180,7 @@ func crashable(c crashAt, fn func() error) (calls int, crashed bool, err error) 
 			if _, ok := r.(died); !ok {
 				panic(r)
 			}
+			backup.ReleaseProcessHolds()
 			crashed = true
 		}
 	}()

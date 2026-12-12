@@ -29,6 +29,7 @@ var commands = []command{
 	{"rollback", "List the backup sets sdf keeps of the files it changed, roll one back, or prune them"},
 	{"decision", "Record, link, list, or retract decisions (" + strings.Join(decisionSubcommands(), ", ") + ")"},
 	{"audit", "Verify the hash-chained ledger, or print its head"},
+	{"report", "Print a task, its criteria, evidence, and verdict hashes from the ledger"},
 	{"verify", "Warn when the working tree lacks an active decision or a test that fails without the change"},
 	{"redact", "Drop stored prompt, response, tool, and error text from a database"},
 	{"hook", "On agent stop, remind once per session to record an unrecorded decision"},
@@ -199,8 +200,10 @@ A rollback puts back every file of the set, or none. A file the command
 created is removed. A file it overwrote or removed gets its old bytes and
 mode back. When a file changed after sdf wrote it, sdf names the file and its
 backup copy, changes nothing, and exits 1. A rollback is a backup set too, so
-it can be undone. A set is open when its command stopped before it finished;
-it can still be rolled back. Rolling back ~/.sdf/config/serve.json does not
+it can be undone. A set is open while its command has not finished. While
+that command is still running, --last, a set id, and --prune refuse the set
+and name the command. Once the command has stopped, the open set can still
+be rolled back. Rolling back ~/.sdf/config/serve.json does not
 restart the daemon; run sdf restart. sdf never prunes on its own, and prune
 never touches your files.
 
