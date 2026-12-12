@@ -199,8 +199,10 @@ A rollback puts back every file of the set, or none. A file the command
 created is removed. A file it overwrote or removed gets its old bytes and
 mode back. When a file changed after sdf wrote it, sdf names the file and its
 backup copy, changes nothing, and exits 1. A rollback is a backup set too, so
-it can be undone. A set is open when its command stopped before it finished;
-it can still be rolled back. Rolling back ~/.sdf/config/serve.json does not
+it can be undone. A set is open while its command has not finished. While
+that command is still running, --last, a set id, and --prune refuse the set
+and name the command. Once the command has stopped, the open set can still
+be rolled back. Rolling back ~/.sdf/config/serve.json does not
 restart the daemon; run sdf restart. sdf never prunes on its own, and prune
 never touches your files.
 
