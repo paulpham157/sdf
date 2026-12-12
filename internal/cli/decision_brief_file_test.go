@@ -197,6 +197,71 @@ func TestDecisionBriefMaxBytesKeepsALaterShorterSentence(t *testing.T) {
 	}
 }
 
+func TestDecisionBriefJSONMaxBytesOmitsRowWhenNoFileSentences(t *testing.T) {
+	dir := briefRepo(t)
+	briefCommit(t, dir, ".github/CODEOWNERS", briefOwners)
+	briefCommit(t, dir, "CONSTRAINTS.md", "# Constraints\n")
+	pointOriginHead(t, dir)
+	t.Chdir(dir)
+
+	const statement = "Keep the store local and do not copy the bytes to another machine."
+	dbPath := filepath.Join(t.TempDir(), "telemetry.sqlite")
+	db, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decision.Add(db, decision.RecordInput{
+		ID:        "keep-local",
+		Statement: statement,
+		Status:    decision.StatusDecision,
+		DecidedBy: "paulpham157",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	text := run(t, "decision", "brief", "--db", dbPath)
+	js := run(t, "decision", "brief", "--db", dbPath, "--format", "json")
+	if text.code != 0 || text.stderr != "" || js.code != 0 || js.stderr != "" {
+		t.Fatalf("text %d %q %q json %d %q %q", text.code, text.stdout, text.stderr, js.code, js.stdout, js.stderr)
+	}
+	textLen, jsonLen := len(text.stdout), len(js.stdout)
+	if textLen >= jsonLen || !strings.Contains(text.stdout, strconv.Quote(statement)) || !strings.Contains(js.stdout, statement) {
+		t.Fatalf("text %d json %d\ntext %q\njson %q", textLen, jsonLen, text.stdout, js.stdout)
+	}
+	caps := []int{220, 250, 288}
+	var chosen []int
+	for _, c := range caps {
+		if textLen < c && c < jsonLen {
+			chosen = append(chosen, c)
+		}
+	}
+	if len(chosen) == 0 {
+		mid := textLen + (jsonLen-textLen)/2
+		if textLen < mid && mid < jsonLen {
+			chosen = []int{mid}
+		}
+	}
+	if len(chosen) == 0 {
+		t.Fatalf("no cap strictly between text %d and json %d", textLen, jsonLen)
+	}
+	for _, capBytes := range chosen {
+		textAtCap := run(t, "decision", "brief", "--db", dbPath, "--max-bytes", strconv.Itoa(capBytes))
+		if textAtCap.code != 0 || textAtCap.stderr != "" || !strings.Contains(textAtCap.stdout, strconv.Quote(statement)) {
+			t.Fatalf("text cap %d dropped the row: %d %q %q", capBytes, textAtCap.code, textAtCap.stdout, textAtCap.stderr)
+		}
+		jsAtCap := run(t, "decision", "brief", "--db", dbPath, "--format", "json", "--max-bytes", strconv.Itoa(capBytes))
+		if jsAtCap.code != 0 || jsAtCap.stderr != "" {
+			t.Fatalf("json cap %d: %d %q %q", capBytes, jsAtCap.code, jsAtCap.stdout, jsAtCap.stderr)
+		}
+		if len(jsAtCap.stdout) > capBytes {
+			t.Fatalf("json cap %d printed %d bytes: %q", capBytes, len(jsAtCap.stdout), jsAtCap.stdout)
+		}
+	}
+}
+
 func TestDecisionBriefNoGitRepoHasNoFileConstraint(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)

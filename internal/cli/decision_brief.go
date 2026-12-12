@@ -153,9 +153,19 @@ func cmdDecisionBrief(args []string, stdout, stderr io.Writer) int {
 	if len(ranked) == 0 {
 		return writeBrief(stdout, briefWithConstraints(sentences, brief.Result{}, asJSON, false))
 	}
+	// Trim probes render(Result{}). briefWithConstraints returns nil for that
+	// empty result when there are no file sentences, and Trim then sizes each
+	// store row as a text line. A JSON row is longer, so the printed object
+	// can pass a cap the text line fit. The probe must be JSONBytes whenever
+	// the format is json. The bytes written below still go through
+	// briefWithConstraints, so a brief with no sentences and no store rows
+	// stays empty.
 	render := func(r brief.Result) []byte {
 		r.Constraints = sentences
-		return briefWithConstraints(sentences, r, asJSON, false)
+		if asJSON {
+			return brief.JSONBytes(r)
+		}
+		return briefWithConstraints(sentences, r, false, false)
 	}
 	trimmed := brief.Trim(ranked, maxItems, remain, render)
 	trimmed.Constraints = sentences

@@ -822,7 +822,11 @@ When file constraints are also printed, that notice follows the
 Each store statement stays one Go-quoted string. A login does not lock a
 row. A store row is not a rule, even when its statement text equals a
 sentence in `CONSTRAINTS.md`. Store rows then use the bytes left after the
-file sentences and the existing `--max-items` rule.
+file sentences and the existing `--max-items` rule. With no file
+sentences, `--format json` still sizes each store row as JSON. A cap
+between the text length and the JSON length omits a row that does not
+fit. A brief with no file sentences and no store rows still prints
+nothing.
 
 ```bash
 sdf decision brief [--db PATH] [--max-items N] [--max-bytes N] [--format text|json]
