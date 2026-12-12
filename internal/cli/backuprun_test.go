@@ -24,6 +24,8 @@ func TestRecordedCommandMasksSecretFlagValues(t *testing.T) {
 		{"url in equals form", []string{"prices", "refresh", "--url=https://example.com/m.json?key=k"}, "prices refresh --url=https://example.com/[redacted]"},
 		{"url scheme and host", []string{"prices", "refresh", "--url", "https://example.com"}, "prices refresh --url https://example.com"},
 		{"url scheme and host with port", []string{"prices", "refresh", "--url", "http://127.0.0.1:18998"}, "prices refresh --url http://127.0.0.1:18998"},
+		{"url upper-case scheme and host", []string{"prices", "refresh", "--url", "HTTP://Example.COM:8080"}, "prices refresh --url HTTP://Example.COM:8080"},
+		{"url upper-case scheme and host in equals form", []string{"prices", "refresh", "--url=HTTP://Example.COM:8080"}, "prices refresh --url=HTTP://Example.COM:8080"},
 		{"url path is only slash", []string{"prices", "refresh", "--url", "https://example.com/"}, "prices refresh --url https://example.com/[redacted]"},
 		{"url upper-case scheme", []string{"prices", "refresh", "--url", "HTTP://Example.COM:8080/secret"}, "prices refresh --url http://Example.COM:8080/[redacted]"},
 		{"url ipv6 with port", []string{"prices", "refresh", "--url", "http://[::1]:8080/secret"}, "prices refresh --url http://[::1]:8080/[redacted]"},
