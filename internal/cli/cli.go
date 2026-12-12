@@ -204,6 +204,16 @@ func runServe(opts serveOpts, stdout, stderr io.Writer) int {
 		db.KeepContent(content.keep())
 		fmt.Fprintf(stderr, "sdf serve: storing prompt, response, tool, and error text for %s (%s); rows are marked sdf.content=kept\n", content.describe(), contentSource)
 	}
+	readSessions, readErr, code := resolveReadSessions(opts, os.Getenv)
+	if code != 0 {
+		fmt.Fprintf(stderr, "sdf serve: %s\n", readErr)
+		return 2
+	}
+	var stopSessions func()
+	if readSessions {
+		stopSessions = startSessionReader(db, stderr)
+		defer stopSessions()
+	}
 	srv := &server.Server{
 		Host:     host,
 		HTTPPort: port,
@@ -379,12 +389,19 @@ func cmdSummary(args []string, stdout, stderr io.Writer) int {
 	}
 	summaryMissingHint(dbPath, dbPathSet, stderr)
 	records, err := db.Load()
+	if err != nil {
+		_ = db.Close()
+		fmt.Fprintf(stderr, "sdf summary: %s\n", displayErr(err))
+		return 1
+	}
+	pathWarns, err := db.PathWriteWarnings(time.Hour)
 	_ = db.Close()
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf summary: %s\n", displayErr(err))
 		return 1
 	}
 	report := summary.SummarizeWith(records, allSpans, prices)
+	report.PathWarnings = pathWarningsOf(pathWarns)
 	gitOpt := outcome.Options{Repo: repoPath}
 	if github {
 		lookup, err := outcome.NewGitHub()
@@ -408,7 +425,7 @@ func cmdSummary(args []string, stdout, stderr io.Writer) int {
 		}
 		rolled := outcome.MergedSessionCost(filtered)
 		cpao := accept.ForSessions(filtered, gitOpt.Acceptance)
-		report = summary.Report{Sessions: filtered, Unattributed: []summary.Unattributed{}, MergedSessionCost: &rolled, CPAO: &cpao}
+		report = summary.Report{Sessions: filtered, Unattributed: []summary.Unattributed{}, MergedSessionCost: &rolled, CPAO: &cpao, PathWarnings: report.PathWarnings}
 	}
 	summary.ApplyBudget(&report, budget)
 	if asJSON {

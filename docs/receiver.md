@@ -433,7 +433,9 @@ sdf redact --db sdf-telemetry.sqlite
 
 `sdf redact` applies the same rules to every stored row, including rows kept
 with `--store-content` (their `sdf.content` mark goes too), including a log
-name that is a copy of its body. It reads the rows in batches inside one
+name that is a copy of its body. It also deletes every local path-write row
+from `--read-sessions` in that same transaction, so the overlapping-write
+warning is gone after it finishes. It reads the rows in batches inside one
 transaction (a crash leaves the file as it was), rewrites the rows that
 changed with `secure_delete` on, runs `VACUUM` so the old text does not stay
 in free pages, and stamps the file. `sdf serve` switches the telemetry database to WAL
@@ -456,6 +458,60 @@ Running it again changes nothing.
   it with no warning; run `sdf redact` again after one has.
 - Copies of the file elsewhere (backups, Time Machine) are not touched. The
   backup journal never holds the database.
+
+## Local session writes
+
+`--read-sessions` is off unless you set it. With the flag, `sdf serve` and
+`sdf start` read local transcripts on this machine and store one row per
+tool write: the agent, the session id, the repo, the branch, the path, and
+the time. The row does not hold prompt text, response text, tool stdout, a
+diff, or the command string. The flag does not turn on `--store-content`.
+
+```bash
+sdf serve --read-sessions
+SDF_READ_SESSIONS=1 sdf serve
+sdf start --read-sessions
+```
+
+An explicit flag wins over `SDF_READ_SESSIONS`. Empty, `0`, `false`, `off`,
+and `no` are off. `sdf start` also reads `read_sessions` in
+`~/.sdf/config/serve.json`. Foreground `sdf serve` does not read that file.
+The default stays off. While serve is running, a transcript that appears or
+grows is read on a short poll, so a restart is not required. A missing
+transcript directory stores nothing and is not an error.
+
+Claude Code is `~/.claude/projects/**/*.jsonl`. The project directory is the
+working directory with each `/` replaced by `-`, including the leading `/`.
+That directory is the repo. The session id is the record's `sessionId` when
+it is a string, otherwise the file name without `.jsonl`.
+
+Grok Build is `~/.grok/agent-host/projects/**/agent-transcripts/**/*.jsonl`.
+The project slug drops the leading `/` and replaces each `/` with `-`. That
+directory is the repo. The session id is the session directory name. sdf
+does not read `session.sqlite`, `prompt_history.jsonl`,
+`chat_history.jsonl`, or `~/.grok/agent-host/sessions/`.
+
+A path counts when an assistant `tool_use` input already carries it as a
+structured string (`file_path`, `path`, `filePath`, `target_file`, or
+`notebook_path`) on a write, edit, create, or delete. A read-only tool that
+only names a file does not. sdf does not recover a path from a shell
+command, a diff, or stdout. The branch is stored when the record already
+has `branch`, `gitBranch`, or `git_branch`. Otherwise the branch is empty.
+sdf does not run git to find one.
+
+Before a row is stored, the whole row is dropped when the agent, session
+id, repo, branch, or path matches a token or key shape: `sk-` plus a token
+body, `ghp_`, `github_pat_`, or an AWS access key id (`AKIA` plus 16
+uppercase letters or digits). The value is not stored and is not logged.
+A normal path such as `receiver.go` or `/tmp/proj/internal/cli/serve.go` is
+kept.
+
+`sdf summary` (text and `--json`) and the UI overview warn once when two
+different session ids wrote the same path in the same repo and both
+timestamps are at most one hour apart. A write with no timestamp is stored
+and does not pair. The warning names the repo, the path, and the session
+ids. `sdf redact` deletes the rows. `sdf audit` does not print the warning.
+Commit and push are unchanged.
 
 ## Optional token authentication
 

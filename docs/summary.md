@@ -31,6 +31,23 @@ The report then has a `budget` with status `within`, `over`, or `unknown`.
 Without the flag the field is absent. A file that fails to load exits non-zero
 and prints no report. The comparison itself is in [docs/outcomes.md](outcomes.md).
 
+When `sdf serve` or `sdf start` was run with `--read-sessions` (see
+[receiver.md](receiver.md#local-session-writes)), the text report and `--json`
+add one warning per repository and path that two different sessions wrote
+within one hour:
+
+```text
+warning: /tmp/proj receiver.go written by sessions session-claude-a, session-grok-a
+```
+
+`--json` puts the same warning in `path_warnings`: `repo`, `path`, and
+`session_ids`. The line names the repository, the path, and the session ids.
+A write with no timestamp is stored and does not pair. Writes more than one
+hour apart do not warn. The same session writing the same path twice does
+not warn. The same path on two branches still warns. A different path stays
+quiet. The UI overview shows the same lines. `sdf redact` deletes the rows,
+and the warning is gone after that. `sdf audit` does not print it.
+
 One block per real session (`session.id`, `conversation.id`,
 `pi.session.id`, or `gen_ai.conversation.id`), then an `unattributed` block
 for records that could not be joined. CamelCase `sessionID` is accepted as

@@ -198,6 +198,11 @@ func (s *Store) Scrub(dryRun bool) (ScrubResult, error) {
 	if dryRun {
 		return res, nil
 	}
+	// Local session path writes live in this file. Redact removes them
+	// with the prompt text, in the same transaction.
+	if err := deletePathWrites(tx); err != nil {
+		return res, err
+	}
 	// A scrub that rewrites a row changes the summary input without
 	// changing the greatest id. Bump the generation in this transaction
 	// so a cached summary is not reused.
