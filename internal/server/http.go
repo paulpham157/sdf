@@ -15,6 +15,7 @@ import (
 	"github.com/paulpham157/sdf/internal/httphost"
 	"github.com/paulpham157/sdf/internal/netlimit"
 	"github.com/paulpham157/sdf/internal/otlp"
+	"github.com/paulpham157/sdf/internal/store"
 )
 
 const (
@@ -306,6 +307,11 @@ func (s *Server) writeInsertResult(conn net.Conn, writer *bufio.Writer, method, 
 	case errors.Is(err, errStopping):
 		status = 503
 		msg = msgStopping
+	case store.SQLiteLock(err):
+		// BEGIN IMMEDIATE or COMMIT could not get the write lock. OTLP
+		// retries 503. 500 would drop the exporter's batch.
+		status = 503
+		msg = "database is locked"
 	}
 	s.reply(conn, writer, status, "text/plain", []byte(msg), true)
 	s.logRequest(method, path, status)

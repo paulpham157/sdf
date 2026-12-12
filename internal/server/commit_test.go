@@ -15,6 +15,7 @@ import (
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -268,6 +269,54 @@ func TestExecFailureIsNot200(t *testing.T) {
 		t.Fatalf("stored %d", len(rows))
 	}
 }
+
+func TestLockIsRetryable(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "telemetry.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetInsertStmtHook(func() error { return codedLock{} })
+	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true}
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		srv.Shutdown()
+		_ = db.Close()
+	})
+	resp := postTrace(t, srv.HTTPAddress(), "x", 1, nil)
+	if resp.StatusCode != 503 || resp.body != "database is locked" || resp.Header.Get("Retry-After") != "1" || !resp.Close {
+		t.Fatalf("%d %q retry %q close %v", resp.StatusCode, resp.body, resp.Header.Get("Retry-After"), resp.Close)
+	}
+	client := logsClient(t, srv.GRPCAddress())
+	_, err = client.Export(context.Background(), apiRequestLog("x"))
+	st, ok := status.FromError(err)
+	if !ok || st.Code() != codes.Unavailable || st.Message() != "database is locked" {
+		t.Fatalf("grpc %v", err)
+	}
+	var delay time.Duration
+	found := false
+	for _, d := range st.Details() {
+		info, ok := d.(*errdetails.RetryInfo)
+		if !ok {
+			continue
+		}
+		found = true
+		delay = info.GetRetryDelay().AsDuration()
+	}
+	if !found || delay != time.Second {
+		t.Fatalf("retry info %v delay %s", st.Details(), delay)
+	}
+	if rows := mustLoad(t, db); len(rows) != 0 {
+		t.Fatalf("stored %d", len(rows))
+	}
+}
+
+// codedLock is SQLITE_BUSY. Code matches the result code store.SQLiteLock reads.
+type codedLock struct{}
+
+func (codedLock) Error() string { return "database is locked" }
+func (codedLock) Code() int     { return 5 }
 
 func TestRowsAreVisibleBefore200(t *testing.T) {
 	dir := t.TempDir()

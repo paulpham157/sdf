@@ -467,6 +467,18 @@ func retryExhausted(msg string) error {
 	return st.Err()
 }
 
+// retryUnavailable is UNAVAILABLE with RetryInfo. OTLP retries that code.
+// The delay matches HTTP Retry-After on a locked commit.
+func retryUnavailable(msg string) error {
+	st, err := status.New(codes.Unavailable, msg).WithDetails(&errdetails.RetryInfo{
+		RetryDelay: durationpb.New(netlimit.RetryAfter),
+	})
+	if err != nil {
+		return status.Error(codes.Unavailable, msg)
+	}
+	return st.Err()
+}
+
 // commitGate counts gRPC handlers that have passed beforeInsert and have
 // not yet had their status handed to the transport. Shutdown waits for
 // it, bounded, before Stop closes connections. idle is closed while n

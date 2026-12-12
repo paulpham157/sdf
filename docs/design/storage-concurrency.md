@@ -533,7 +533,9 @@ per-export fsync had not been shown to be the limit.
 The HTTP path still paid a commit per export. Grouping is now on, for
 the server only.
 
-The caller redacts and marshals JSON before the queue. A value
+The caller redacts and marshals JSON before the queue. Every row in one
+commit shares one `received_at`, the clock time the writer starts that
+transaction, not the time the export was queued. A value
 `encoding/json` rejects, such as a `NaN` attribute that passed the OTLP
 decoder, fails that export alone (HTTP 500, gRPC `Internal`) and never
 sits in a batch with exports that would commit. One goroutine then
@@ -544,7 +546,9 @@ that arrived while the writer was idle, and the paced table below did
 not need that wait. The transaction is `BEGIN IMMEDIATE` on the single
 writer connection (`SetMaxOpenConns(1)`). A statement error rolls the
 batch back and each export is committed again, in the same order, on
-its own. A commit error is returned to every caller in the batch. The
+its own, when the statement error is one bad row. A lock, a full
+database, or an I/O error is returned to every caller in the batch
+after that one attempt. A commit error is returned the same way. The
 response is 200, or a successful Export, only after the caller's commit
 returns. A full queue is HTTP 429 `write queue full` with `Retry-After`
 and gRPC `RESOURCE_EXHAUSTED` with `RetryInfo`. Shutdown drains the
@@ -557,7 +561,9 @@ rows all kept saturated `otlp` near or above 9k exports/s on a
 128-agent probe (the one-export baseline on that cell was 5044). The
 128-row probe had the lowest decision-add p50 of those three (71 ms)
 and about the same export rate as 256 (about 10k/s). The matrix below
-is that 128-row cap, one window, not the probes.
+is that 128-row cap, one window, not the probes. The cap is soft: the
+writer checks how many rows it already holds, then takes the next
+export whole, so one export can carry the batch past 128.
 
 Host, both runs: go1.26.11, linux/amd64, 4 CPUs, Intel Xeon, 16003 MiB,
 ext4. `bench/concurrency -duration 3s` with scenarios
@@ -621,6 +627,18 @@ p50 70.9 ms and p99 281 ms, against 117.59 ms and 2122.56 ms in this
 table, so the tail is not a stable reading at this duration. p50 stays
 in the baseline's band: lower at 4, 32, and 128 agents, flat at 16,
 +15% at 8, and +34% at 64.
+
+The mixed p99 tail gate is this 128-agent cell. Before, `decision add`
+p99 was 545.90 ms. After, the table records 2122.56 ms, and the second
+window of the same binary records 281 ms. Both after readings are one
+3 second window of about 127 commands, so the worst few samples are the
+whole tail. The gate that this change is held to is p50: 135.24 ms
+before, 117.59 ms in the table, 70.9 ms on the second window. The p99
+column is the observed tail under saturation. It is not a pass or fail
+from a single window. The lock probe at the same cell is the other tail:
+p50 1.93 ms to 9.32 ms, p99 430.78 ms to 231.65 ms, and fewer probes
+finishing (26.12/s to 14.23/s) because the grouped commit holds the
+write lock until it ends.
 
 | Agents | Before p50 ms | After p50 ms | Before p99 ms | After p99 ms | Before ok/s | After ok/s |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

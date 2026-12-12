@@ -226,11 +226,20 @@ only after the SQLite commit, with HTTP 200 and `partial_success` left
 unset (JSON `{}`, or an empty protobuf). The caller goroutine redacts and
 marshals the rows, then waits on one writer. That writer groups exports
 already sitting on its queue into one `BEGIN IMMEDIATE` transaction. It
-does not wait an idle interval for more. A request that does not fit a
-cap is not queued and is not acknowledged early. On shutdown the listeners
+does not wait an idle interval for more. Every row in that transaction
+shares one `received_at`, the time the writer starts the commit. A
+request that does not fit a cap is not queued and is not acknowledged
+early. A commit that cannot take the write lock is HTTP **503** with
+`Retry-After: 1`, and gRPC `UNAVAILABLE` with `RetryInfo`. A lock, a full
+database, or an I/O error fails that batch once and is returned to every
+caller in it. It is not tried again for each export. SQLite's
+`busy_timeout` on that attempt is 5 seconds. A statement error that is
+one bad row is still retried per export, and those retries fail on the
+statement rather than waiting out another lock. On shutdown the listeners
 stop, handlers already committing are allowed to finish, and the writer
 then drains its queue before `Shutdown` returns, so the database is closed
-after those commits. On shutdown, gRPC is given
+after those commits. The drain is those commits, one timeout each when
+the lock is held, not one timeout per export inside a batch. On shutdown, gRPC is given
 about 6 seconds. Streams still reading after the first 2 seconds are
 cancelled, a commit already in progress gets another 2 seconds to write
 its status, and whatever is still open is then closed, so a header-only

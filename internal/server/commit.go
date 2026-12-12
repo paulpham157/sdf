@@ -98,11 +98,14 @@ func (c *committer) Submit(p store.PreparedInsert) error {
 // Shutdown calls it after HTTP handlers and gRPC have been asked to
 // finish, and it returns before the caller closes the database.
 //
-// The wait is bounded by SQLite's busy_timeout (5s) per transaction. A
-// batch whose statements fail is replayed one export at a time, so the
-// worst case is one timeout for each queued export (the queue cap).
-// Close does not abandon that wait: closing the database first would
-// drop a commit a caller is still blocked on.
+// The wait is one transaction at a time. A lock, a full database, or an
+// I/O error is returned to every caller in the batch after that one
+// attempt. SQLite's busy_timeout is 5s, and those errors are not tried
+// again per export. A statement error that is one bad row is replayed
+// once per export; those replays fail on the statement and do not each
+// wait out another lock timeout. Close does not abandon the wait:
+// closing the database first would drop a commit a caller is still
+// blocked on.
 func (c *committer) Close() {
 	if c == nil {
 		return
@@ -138,6 +141,11 @@ func (c *committer) gather(first commitItem) (batch []commitItem, closed bool) {
 	}
 	batch = []commitItem{first}
 	rows := first.rows
+	// The cap is soft. rows is what the batch already holds, and the
+	// next export is appended before the cap is checked again, so one
+	// export may carry the batch past maxCommitBatchRows. Every row in
+	// the commit then shares one received_at, the time CommitPrepared
+	// starts that transaction.
 	for rows < maxCommitBatchRows {
 		select {
 		case item, ok := <-c.queue:
@@ -167,9 +175,10 @@ func (c *committer) commit(items []commitItem) {
 	err := c.store.CommitPrepared(batches)
 	// A statement error rolls the whole batch back. Replay each export
 	// alone, in the same order, so one bad row does not drop the others
-	// and does not reorder them. A begin or commit error is returned to
-	// every caller. There is no savepoint.
-	if err != nil && len(items) > 1 && store.IsInsertExecError(err) {
+	// and does not reorder them. A lock, a full database, or an I/O
+	// error is the same for every export, so it is not replayed. A begin
+	// or commit error is returned to every caller. There is no savepoint.
+	if err != nil && len(items) > 1 && store.IsInsertExecError(err) && !store.GlobalWrite(err) {
 		for _, it := range items {
 			it.done <- c.store.CommitPrepared([]store.PreparedInsert{it.prep})
 		}

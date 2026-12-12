@@ -257,6 +257,8 @@ const (
 	// primary code after the connection's busy handler has already waited.
 	sqliteBusy        = 5
 	sqliteLocked      = 6
+	sqliteFull        = 13
+	sqliteIOErr       = 10
 	sqliteBusyTimeout = sqliteBusy | (3 << 8)
 )
 
@@ -448,6 +450,25 @@ func sqliteLock(err error) bool {
 		return true
 	}
 	return c == 0 && strings.Contains(err.Error(), "database is locked")
+}
+
+// SQLiteLock reports SQLITE_BUSY, SQLITE_LOCKED, or SQLITE_BUSY_TIMEOUT.
+// A driver that does not expose a code still matches "database is locked".
+func SQLiteLock(err error) bool { return sqliteLock(err) }
+
+// GlobalWrite reports a failure that would hit every export the same way:
+// the write lock, a full database, or an I/O error. A group commit returns
+// that error to the whole batch. Replaying each export would wait it out
+// again.
+func GlobalWrite(err error) bool {
+	if err == nil {
+		return false
+	}
+	if sqliteLock(err) {
+		return true
+	}
+	primary := sqliteCode(err) & 0xff
+	return primary == sqliteFull || primary == sqliteIOErr
 }
 
 // retryLock reports whether err is a lock conflict worth trying again

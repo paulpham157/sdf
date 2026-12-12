@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/paulpham157/sdf/internal/otlp"
+	"github.com/paulpham157/sdf/internal/store"
 )
 
 type traceService struct {
@@ -116,6 +117,11 @@ func exportErr(err error) error {
 		return retryExhausted("write queue full")
 	case errors.Is(err, errStopping):
 		return retryExhausted(msgStopping)
+	case store.SQLiteLock(err):
+		// BEGIN IMMEDIATE or COMMIT could not get the write lock.
+		// UNAVAILABLE is retryable. 500's Internal is not, and an
+		// exporter would drop the batch.
+		return retryUnavailable("database is locked")
 	default:
 		return status.Error(codes.Internal, "store error")
 	}

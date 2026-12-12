@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -57,6 +58,53 @@ func TestBatchExecErrorReplaysInOrder(t *testing.T) {
 		t.Fatalf("hook calls %d, want the failed batch plus one call per replay", n.Load())
 	}
 }
+
+func TestGlobalWriteIsNotReplayed(t *testing.T) {
+	for _, code := range []int{5, 6, 10, 13} {
+		t.Run(strconv.Itoa(code), func(t *testing.T) {
+			db := openCommitDB(t)
+			var n atomic.Int32
+			db.SetInsertStmtHook(func() error {
+				n.Add(1)
+				return codedError{code: code}
+			})
+			c := newCommitter(db, nil, nil)
+			t.Cleanup(func() { c.Close() })
+			items := make([]commitItem, 3)
+			for i, name := range []string{"a", "b", "c"} {
+				p, err := db.PrepareInsert([]record.Record{{
+					Signal: "logs", Name: record.Str(name), Attributes: map[string]any{}, Resource: map[string]any{},
+				}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				items[i] = commitItem{prep: p, rows: p.Rows(), done: make(chan error, 1)}
+			}
+			c.commit(items)
+			if n.Load() != 1 {
+				t.Fatalf("hook calls %d, a lock or global error must not replay", n.Load())
+			}
+			for i, it := range items {
+				err := <-it.done
+				if !store.GlobalWrite(err) {
+					t.Fatalf("item %d: %v", i, err)
+				}
+			}
+			rows, err := db.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) != 0 {
+				t.Fatalf("stored %d", len(rows))
+			}
+		})
+	}
+}
+
+type codedError struct{ code int }
+
+func (e codedError) Error() string { return "database is locked" }
+func (e codedError) Code() int     { return e.code }
 
 func TestCommitErrorIsReturnedToEveryCaller(t *testing.T) {
 	db := openCommitDB(t)
