@@ -43,8 +43,9 @@ clause. Red means the package passed, and a test failed after the fault.
 Green means the tests exited 0 after the fault, including when the
 working tree already failed. Unscored means the path is not a production
 Go file, is a symlink, resolves outside the repository, adds no lines,
-the package failed both before and after the fault, or the fault did not
-yield a test result.
+the package failed both before and after the fault, the fault did not
+yield a test result, or build constraints exclude the file on the
+platform this command runs on.
 
 A package whose only changed Go files are _test.go files is scored on
 the tests. When the working tree passes and restoring those files to
@@ -562,6 +563,13 @@ func scorePath(ctx context.Context, root, tmp string, baseline map[string]bool, 
 	if err != nil || !withinRoot(root, parent) || !withinRoot(root, filepath.Dir(resolved)) {
 		return "unscored", false, nil
 	}
+	built, interrupted, known := fileInBuild(ctx, parent, resolved)
+	if interrupted {
+		return "", true, nil
+	}
+	if known && !built {
+		return "unscored", false, nil
+	}
 
 	var fault []byte
 	if trackedInHEAD(root, rel) {
@@ -642,6 +650,57 @@ func packageStub(path string) ([]byte, bool) {
 		return nil, false
 	}
 	return []byte("package " + f.Name.Name + "\n"), true
+}
+
+// fileInBuild reports whether go test in dir would compile abs.
+// known is false when the list cannot be read, so scoring continues.
+// interrupted is true when the run context ended during the list.
+func fileInBuild(ctx context.Context, dir, abs string) (built, interrupted, known bool) {
+	if ctx.Err() != nil {
+		return false, true, false
+	}
+	files, ok := goListBuiltFiles(ctx, dir)
+	if ctx.Err() != nil {
+		return false, true, false
+	}
+	if !ok {
+		return false, false, false
+	}
+	base := filepath.Base(abs)
+	for _, name := range files {
+		if name == base {
+			return true, false, true
+		}
+	}
+	return false, false, true
+}
+
+// goListBuiltFiles returns the GoFiles and CgoFiles go test would compile
+// in dir. The environment is the process environment, including GOOS,
+// GOARCH, CGO_ENABLED, and GOFLAGS, so a -tags value is honored.
+// ok is false when the process fails or its JSON cannot be read.
+func goListBuiltFiles(ctx context.Context, dir string) ([]string, bool) {
+	cmd := exec.CommandContext(ctx, "go", "list", "-e", "-json", ".")
+	cmd.Dir = dir
+	prepareGoCmd(cmd)
+	out, err := cmd.Output()
+	if ctx.Err() != nil {
+		return nil, false
+	}
+	if err != nil {
+		return nil, false
+	}
+	var listed struct {
+		GoFiles  []string `json:"GoFiles"`
+		CgoFiles []string `json:"CgoFiles"`
+	}
+	if json.Unmarshal(out, &listed) != nil {
+		return nil, false
+	}
+	files := make([]string, 0, len(listed.GoFiles)+len(listed.CgoFiles))
+	files = append(files, listed.GoFiles...)
+	files = append(files, listed.CgoFiles...)
+	return files, true
 }
 
 func baselinePassed(ctx context.Context, cache map[string]bool, dir string) (bool, bool) {

@@ -82,6 +82,7 @@ Support for four legacy agents is dropped.
 
 ### Docs
 
+- `skills/README.md` lists the personal and project skill paths for Grok Build and Pi, with the official docs checked on 2026-12-12 and a manual `cp -R skills/sdf-decisions` command for each project path ([#480](https://github.com/paulpham157/sdf/issues/480)).
 - Re-export `15-summary-cost` and `16-session-outcomes` from the tldraw sources so the PNGs match the merged session cost wording in `docs/outcomes.md` (`policy=merged_pr`, partial/`unknown_count`, and "chưa có" when nothing merged) ([#433](https://github.com/paulpham157/sdf/issues/433), [#399](https://github.com/paulpham157/sdf/issues/399)).
 - State in `docs/receiver.md` and `sdf decision pre-push` help that an `SDF-Decision` trailer is a claim, that a commit with no stored event and no trailer is not examined, that a 5-second budget lets the push continue, and that `git push --no-verify` skips the hook. `--mode block` is documented as advisory. The pre-push success line no longer says each recorded commit "implements a decision" ([#398](https://github.com/paulpham157/sdf/issues/398)).
 
@@ -124,6 +125,8 @@ Support for four legacy agents is dropped.
 - `sdf init claude-code` and `sdf init codex` no longer say the decision brief hook reads the same default store as `sdf serve`. The note, its code comment, `docs/agents.md`, and `skills/sdf-decisions/SKILL.md` now say that `sdf serve` and `sdf start` write `~/.sdf/data/sdf-telemetry.sqlite` by default, while the hook reads `sdf-telemetry.sqlite` in the session working directory, the same default as the other `sdf decision` commands, so a daemon running with its default store is not visible to the hook. No default path changed ([#495](https://github.com/paulpham157/sdf/issues/495)).
 
 - `GET /api/snapshot` bounds `activity_by_day` so one bad start time cannot fill a day for every date back to 1970. The series holds at most 366 rows, the latest dated day and the 365 days before it. A session that started earlier than that window is left out of the series. A start before 2020-01-01T00:00:00Z, including zero and negative, is `undated_sessions`, the same as a session with no start time. A start at that instant is dated. The overview page's Sessions and cost card names the first and last day it covers. It says that the sessions not plotted have no start time or one before 2020-01-01 ([#496](https://github.com/paulpham157/sdf/issues/496)).
+
+- `sdf verify` scores a Go file that build constraints exclude on the platform it runs on as `trust: <path>: unscored`, and that line does not fail the command. Before, the same file was `green` and the command exited 1, because dropping its added lines left `go test` passing. A file the constraint includes, including a `_<GOOS>.go` name for the platform in use, is scored as before ([#498](https://github.com/paulpham157/sdf/issues/498)).
 
 - `sdf start` publishes `~/.sdf/sdf.pid` only when the pid is already written, and each publisher uses its own temp file. Two concurrent starts cannot both claim an empty file. The parent and the daemon child no longer rename one shared `sdf.pid.tmp`. A child that has exited and is still a zombie is not treated as running, so start does not report success when nothing is listening.
 
