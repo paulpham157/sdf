@@ -619,6 +619,23 @@ func TestGrokDecisionBriefHookFailOpen(t *testing.T) {
 		t.Fatalf("unavailable %q", got)
 	}
 
+	writeFakeSdf("#!/bin/sh\n[ ! -e sdf-telemetry.sqlite ] || echo from-store\n")
+	out, err = run([]string{"GROK_SESSION_ID=ses-nostore"})
+	if err != nil || out != "" {
+		t.Fatalf("no store: err=%v out=%q", err, out)
+	}
+	store := filepath.Join(dir, "sdf-telemetry.sqlite")
+	if err := os.WriteFile(store, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err = run([]string{"GROK_SESSION_ID=ses-nostore"})
+	if err != nil || out == "" {
+		t.Fatalf("store created after the first call: err=%v out=%q", err, out)
+	}
+	if got := decode(out); got != "from-store\n" {
+		t.Fatalf("store created after the first call: %q", got)
+	}
+
 	writeFakeSdf("#!/bin/sh\nexit 0\n")
 	out, err = run([]string{"GROK_SESSION_ID=ses-empty"})
 	if err != nil || out != "" {
@@ -638,6 +655,23 @@ func TestGrokDecisionBriefHookFailOpen(t *testing.T) {
 	out, err = run([]string{"GROK_SESSION_ID=ses-empty"})
 	if err != nil || out != "" {
 		t.Fatalf("empty then later: err=%v out=%q", err, out)
+	}
+
+	if err := os.Remove(store); err != nil {
+		t.Fatal(err)
+	}
+	writeFakeSdf("#!/bin/sh\n: > sdf-telemetry.sqlite\n")
+	out, err = run([]string{"GROK_SESSION_ID=ses-race"})
+	if err != nil || out != "" {
+		t.Fatalf("store created during the brief: err=%v out=%q", err, out)
+	}
+	writeFakeSdf("#!/bin/sh\necho from-store\n")
+	out, err = run([]string{"GROK_SESSION_ID=ses-race"})
+	if err != nil || out == "" {
+		t.Fatalf("after a store was created during the brief: err=%v out=%q", err, out)
+	}
+	if got := decode(out); got != "from-store\n" {
+		t.Fatalf("after a store was created during the brief: %q", got)
 	}
 
 	ran := filepath.Join(dir, "ran")
