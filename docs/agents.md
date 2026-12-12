@@ -48,10 +48,10 @@ when it is missing or not a positive number.
 
 Grok Build does not use that SessionStart stdout hook. `sdf init grok
 --write` adds one `PreToolUse` hook to `$GROK_HOME/hooks/sdf-session.json`
-(2 second timeout, fail-open), one `PostToolUse` hook, one `PostCompact`
-hook, and a second SessionStart command beside the open post. On a tool
-call the PreToolUse hook changes to the first `cwd` on the event, the
-directory the session was started in, and prints the exact stdout of
+(2 second timeout, fail-open), one `PostToolUse` hook, and one
+`PostCompact` hook. On a tool call the PreToolUse hook changes to the
+first `cwd` on the event, the directory the session was started in, and
+prints the exact stdout of
 `sdf decision brief` (no `--db`) as `hookSpecificOutput.additionalContext`.
 Grok starts that process at the git toplevel, so the hook changes directory
 before it reads `sdf-telemetry.sqlite`. A host trial of unified `grok`
@@ -68,10 +68,11 @@ and injects nothing. A missing `sdf`, a missing store, or a command error
 exits 0 and injects nothing. When the store exists but cannot be read, the
 unavailable line still reaches the model. If `sdf` cannot be started,
 neither file is written, so a later tool call can try. A missing session id
-delivers on every tool call and writes no file. Resume (`SessionStart`
-source `load`) and compact (`PostCompact`) remove both files, so the next
-tool call delivers the brief again. `/new` and `/clear` are source `new`
-with a new id, and the old marker stays. The SessionStart open, SessionEnd
+delivers on every tool call and writes no file. Compact (`PostCompact`)
+removes both files, so the next tool call delivers the brief again. Resume
+(`SessionStart` source `load`) keeps them, because the restored history
+still holds the brief. `/new` and `/clear` are source `new` with a new
+id, and the old marker stays. The SessionStart open, SessionEnd
 close, and Stop reminder stay. Claude Code's brief command is unchanged,
 including its `GROK_HOOK_EVENT` guard, so a Grok session that also reads
 `~/.claude/settings.json` does not print a Claude brief on stdout.
@@ -92,7 +93,7 @@ and [Checking an action](outcomes.md#checking-an-action).
 | --- | --- | --- | --- |
 | Claude Code | `SessionStart` and `SessionEnd` in `~/.claude/settings.json` post open and close | Yes, after `sdf init claude-code --write`: a second SessionStart hook runs `sdf decision brief` (2s timeout, fail-open) | If the hook is not installed, or `sdf` is not on `PATH`, run `sdf decision brief` or use the `sdf-decisions` skill |
 | Codex CLI | `SessionStart` and `SessionEnd` in `$CODEX_HOME/hooks.json` post open and close | Yes, after `sdf init codex --write`: a second SessionStart hook runs `sdf decision brief` (2s timeout, fail-open) | If the hook is not installed, or `sdf` is not on `PATH`, run `sdf decision brief` or use the `sdf-decisions` skill |
-| Grok Build | `$GROK_HOME/hooks/sdf-session.json` posts open and close (and `cwd`). Grok may also run Claude's `SessionStart` hooks, but sdf's Claude brief hook exits because `GROK_HOOK_EVENT` is set | Yes, after `sdf init grok --write`: the first finished tool call injects `sdf decision brief` through PreToolUse `additionalContext` (2s timeout, fail-open). The brief reads the session directory on the hook event. A denied or rejected first call tries again. Resume and compact deliver it again. A session that never calls a tool does not see the brief | If the hook is not installed, the session never calls a tool, or `sdf` is not on `PATH`, run `sdf decision brief` or use the `sdf-decisions` skill |
+| Grok Build | `$GROK_HOME/hooks/sdf-session.json` posts open and close (and `cwd`). Grok may also run Claude's `SessionStart` hooks, but sdf's Claude brief hook exits because `GROK_HOOK_EVENT` is set | Yes, after `sdf init grok --write`: the first finished tool call injects `sdf decision brief` through PreToolUse `additionalContext` (2s timeout, fail-open). The brief reads the session directory on the hook event. A denied or rejected first call tries again. Compact delivers it again; resume does not. A session that never calls a tool does not see the brief | If the hook is not installed, the session never calls a tool, or `sdf` is not on `PATH`, run `sdf decision brief` or use the `sdf-decisions` skill |
 | Pi | `.pi/extensions/sdf-session.js` (or `~/.pi/agent/extensions` with `--global`) posts open and close | Not injected | The `sdf-decisions` skill, or run `sdf decision brief` |
 | Qwen Code | None. The session window is inferred from the records | Not injected | The `sdf-decisions` skill (install path in [skills/README.md](../skills/README.md)), or run `sdf decision brief` |
 | Cursor | No `sdf init` target and no session hook to install | Not injected | Run `sdf decision brief` in the session, or install the skill if the agent will load it |

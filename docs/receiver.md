@@ -1044,8 +1044,9 @@ Grok Build does not get that SessionStart stdout hook. `sdf init grok
 `hookSpecificOutput.additionalContext` (2 second timeout, fail-open) after
 the first tool call finishes. The hook changes to the session directory on
 the event before it reads the store. A denied or rejected first call tries
-again. Resume and compact deliver the brief again. A session that never
-calls a tool does not see the brief. Pi, Qwen Code, and Cursor do not get a brief hook;
+again. Compact delivers the brief again. Resume does not, because the
+resumed history still holds it. A session that never calls a tool does not
+see the brief. Pi, Qwen Code, and Cursor do not get a brief hook;
 run the command or use the skill. See
 [Decisions at session start](agents.md#decisions-at-session-start).
 
@@ -1097,9 +1098,10 @@ pending file exists. A tool denied by another hook, or rejected at the
 approval prompt, has no PostToolUse, so the next tool call prints the brief
 again. An empty brief writes the done marker immediately. A missing `sdf`
 writes neither file. A missing session id delivers on every tool call and
-writes no file. A second SessionStart command removes both files when
-`source` is `load` (resume). PostCompact removes both files for that
-session id. A session with no tool call does not see the brief. A host
+writes no file. PostCompact removes both files for that session id. A
+resume (`SessionStart` with `source` `load`) keeps them, because the
+restored history still holds the brief. A session with no tool call does
+not see the brief. A host
 trial of unified `grok` 2.0.20 on 2026-12-11 showed that this PreToolUse
 channel reaches the model beside the tool result, and that a SessionStart
 `systemMessage` or plain stdout does not.

@@ -446,11 +446,8 @@ func TestGrokInitInstallsAPreToolUseDecisionBriefHook(t *testing.T) {
 		t.Fatalf("PostToolUse: %+v", post)
 	}
 	compact := root.Hooks["PostCompact"]
-	if len(compact) != 1 || len(compact[0].Hooks) != 1 || compact[0].Hooks[0].Type != "command" || compact[0].Hooks[0].Command != grokBriefForgetCommand(false) {
+	if len(compact) != 1 || len(compact[0].Hooks) != 1 || compact[0].Hooks[0].Type != "command" || compact[0].Hooks[0].Command != grokBriefForgetCommand() {
 		t.Fatalf("PostCompact: %+v", compact)
-	}
-	if strings.Contains(compact[0].Hooks[0].Command, `= "load"`) {
-		t.Fatal("compact clear is limited to resume")
 	}
 	if !strings.Contains(compact[0].Hooks[0].Command, "${GROK_SESSION_ID:-}") || !strings.Contains(compact[0].Hooks[0].Command, "${PATH:-}") {
 		t.Fatalf("compact substitution:\n%s", compact[0].Hooks[0].Command)
@@ -535,11 +532,11 @@ func TestGrokDecisionBriefHookFailOpen(t *testing.T) {
 			t.Fatalf("settle: err=%v out=%q", err, out)
 		}
 	}
-	forget := func(onlyLoad bool, extra []string, stdin string) {
+	forget := func(extra []string, stdin string) {
 		t.Helper()
-		out, err := runHook(grokBriefForgetCommand(onlyLoad), extra, stdin)
+		out, err := runHook(grokBriefForgetCommand(), extra, stdin)
 		if err != nil || out != "" {
-			t.Fatalf("forget load=%v: err=%v out=%q", onlyLoad, err, out)
+			t.Fatalf("forget: err=%v out=%q", err, out)
 		}
 	}
 	sink, _ := authServer(t)
@@ -975,7 +972,7 @@ func TestGrokDecisionBriefHookFailOpen(t *testing.T) {
 	if err != nil || out != "" {
 		t.Fatalf("resume delivered the brief again: err=%v out=%q", err, out)
 	}
-	forget(false, []string{"GROK_SESSION_ID=ses-resume"}, `{"trigger":"auto"}`)
+	forget([]string{"GROK_SESSION_ID=ses-resume"}, `{"trigger":"auto"}`)
 	if _, err := os.Stat(markerName("ses-resume")); !os.IsNotExist(err) {
 		t.Fatal("compact left the marker", err)
 	}
@@ -1006,7 +1003,7 @@ func TestGrokDecisionBriefHookFailOpen(t *testing.T) {
 	if err := os.WriteFile(waitName("ses-nosdf-clear"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err = runBare(grokBriefForgetCommand(true), emptyPath, []string{"GROK_SESSION_ID=ses-nosdf-clear"}, `{"source":"load"}`)
+	out, err = runBare(grokBriefForgetCommand(), emptyPath, []string{"GROK_SESSION_ID=ses-nosdf-clear"}, `{"trigger":"auto"}`)
 	if err != nil || out != "" {
 		t.Fatalf("forget without sdf: err=%v out=%q", err, out)
 	}

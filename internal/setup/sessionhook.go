@@ -271,18 +271,14 @@ func insertGuard(command, guard string) string {
 // in the model prompt. additionalContext sits in a reminder cut at 10,000
 // characters. The default brief is at most 2048 bytes. A session that never
 // calls a tool does not see the brief.
-// PostToolUse writes the done marker after that tool finishes. A second
-// SessionStart command clears the marker when source is load (resume).
-// PostCompact clears it after compact. The SessionStart key stays one entry
-// so the open post and the resume clear share it.
+// PostToolUse writes the done marker after that tool finishes. PostCompact
+// clears it after compact. SessionStart leaves it, because a resume (source
+// load) restores the history that holds the brief.
 func grokHooks(url string) string {
 	return fmt.Sprintf(`{
   "hooks": {
     "SessionStart": [
-      {"hooks": [
-        {"type": "command", "command": %q},
-        {"type": "command", "command": %q}
-      ]}
+      {"hooks": [{"type": "command", "command": %q}]}
     ],
     "SessionEnd": [
       {"hooks": [{"type": "command", "command": %q}]}
@@ -301,7 +297,7 @@ func grokHooks(url string) string {
     ]
   }
 }
-`, grokSessionHookCommand("open", url), grokBriefForgetCommand(true), grokSessionHookCommand("close", url), grokDecisionBriefCommand(), decisionBriefTimeout, grokBriefSettleCommand(), grokBriefForgetCommand(false), stopHookCommand("grok"), stopHookTimeout)
+`, grokSessionHookCommand("open", url), grokSessionHookCommand("close", url), grokDecisionBriefCommand(), decisionBriefTimeout, grokBriefSettleCommand(), grokBriefForgetCommand(), stopHookCommand("grok"), stopHookTimeout)
 }
 
 // grokBriefJSONPrefix and grokBriefJSONSuffix wrap the escaped stdout of
@@ -369,8 +365,9 @@ func grokBriefPaths() string {
 // pending file. PostToolUse writes the done marker when that pending file
 // exists, then removes it. A denied or rejected tool has no PostToolUse, so
 // the next tool call prints the brief again. The unavailable line is
-// non-empty, so it follows that pending path. Resume (SessionStart source
-// load) and PostCompact remove both files. If sdf cannot be started, neither
+// non-empty, so it follows that pending path. PostCompact removes both
+// files. A resume (SessionStart source load) keeps them, because the
+// restored history still holds the brief. If sdf cannot be started, neither
 // file is written. When the env var and the event both omit the id, the
 // brief is delivered on every tool call and no file is written, because two
 // sessions cannot be told apart. A failed marker write does not fail the
@@ -424,23 +421,17 @@ func grokBriefSettleCommand() string {
 		`exit 0`
 }
 
-// grokBriefForgetCommand removes the done marker and the pending file so the
-// next tool call can deliver the brief again. onlyLoad limits that to a
-// SessionStart whose source is load (resume). PostCompact passes false and
-// always clears. Source new, including /new and /clear, leaves the files for
-// the id this event names. An empty id removes nothing. It does not need sdf
-// on PATH. rm is skipped when the path is empty, because rm -f "" is unsafe.
-func grokBriefForgetCommand(onlyLoad bool) string {
-	cmd := `export PATH="${PATH:-}:/usr/bin:/bin"; ` +
-		`sdf_sid=; sdf_base=; sdf_sum=; sdf_mark=; sdf_wait=; sdf_json=; sdf_source=; ` +
+// grokBriefForgetCommand is the PostCompact hook. It removes the done marker
+// and the pending file so the next tool call can deliver the brief again,
+// because compact replaces the history that held it. An empty id removes
+// nothing. It does not need sdf on PATH. rm is skipped when the path is
+// empty, because rm -f "" is unsafe.
+func grokBriefForgetCommand() string {
+	return `export PATH="${PATH:-}:/usr/bin:/bin"; ` +
+		`sdf_sid=; sdf_base=; sdf_sum=; sdf_mark=; sdf_wait=; sdf_json=; ` +
 		grokBriefReadID() +
-		grokBriefPaths()
-	if onlyLoad {
-		cmd += `sdf_source=$(printf '%s' "$sdf_json" | ` + firstFieldExpr("source") + `); ` +
-			`[ "$sdf_source" = "load" ] || exit 0; `
-	}
-	cmd += `if [ -n "$sdf_mark" ]; then rm -f "$sdf_mark" "$sdf_wait" || true; fi; exit 0`
-	return cmd
+		grokBriefPaths() +
+		`if [ -n "$sdf_mark" ]; then rm -f "$sdf_mark" "$sdf_wait" || true; fi; exit 0`
 }
 
 // grokSessionHookCommand posts one edge. GROK_SESSION_ID is the id Grok puts

@@ -587,9 +587,9 @@ func grok(req Request) (Result, error) {
 	}
 	b.WriteString(configStatus)
 	// writeBytes replaces sdf-session.json, including a file an older sdf
-	// wrote. The new file has one SessionStart (open, plus a resume clear),
-	// one SessionEnd, one PreToolUse decision brief, one PostToolUse settle,
-	// one PostCompact clear, and one Stop.
+	// wrote. The new file has one SessionStart open, one SessionEnd, one
+	// PreToolUse decision brief, one PostToolUse settle, one PostCompact
+	// clear, and one Stop.
 	hookStatus, err := writeBytes(req.Backup, hookPath, []byte(grokHooks(req.Endpoint.base()+"/v1/sessions")), true)
 	if err != nil {
 		return Result{}, err
@@ -604,7 +604,7 @@ func grok(req Request) (Result, error) {
 // injects. Claude and Codex use decisionBriefStoreNote; Grok changes to the
 // session directory on the event before it reads the store, and it waits
 // until a tool call finishes.
-const grokBriefNote = "The decision brief hook changes to the session directory on the hook event and reads sdf-telemetry.sqlite there (no --db). It injects that brief after the first tool call finishes. A denied or rejected call tries again on the next call. Resume and compact deliver the brief again. A session that never calls a tool does not see it.\n"
+const grokBriefNote = "The decision brief hook changes to the session directory on the hook event and reads sdf-telemetry.sqlite there (no --db). It injects that brief after the first tool call finishes. A denied or rejected call tries again on the next call. Compact delivers the brief again. Resume does not, because the resumed history still holds it. A session that never calls a tool does not see it.\n"
 
 // hookTokenNote follows a written session hook. The hook reads the token
 // when it runs; init never copies it into the file.
