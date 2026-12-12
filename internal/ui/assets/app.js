@@ -843,7 +843,7 @@
       });
     }
     edges.forEach(function (edge) {
-      kids.push(h("p", { class: "detail" }, [
+      kids.push(h("p", { class: "detail endpoint" }, [
         endpointText(edge.from) + " " + (edge.relation || "") + " " + endpointText(edge.to),
       ]));
     });
@@ -852,10 +852,7 @@
 
   function endpointText(endpoint) {
     if (!endpoint) return "";
-    const kind = endpoint.kind || "";
-    const ref = endpoint.ref || "";
-    if (kind === "commit" && ref.length > 12) return kind + " " + ref.slice(0, 12);
-    return (kind + " " + ref).trim();
+    return dgKindRef(endpoint.kind || "", endpoint.ref || "");
   }
 
   function agentTable(agents) {
@@ -1092,7 +1089,10 @@
     }
     const bits = [];
     (outcome.commits || []).forEach(function (commit) {
-      bits.push(commit.subject ? commit.sha.slice(0, 12) + " " + commit.subject : commit.sha);
+      const sha = dgShownRef("commit", commit && commit.sha);
+      const subject = commit && commit.subject ? String(commit.subject) : "";
+      if (subject) bits.push(sha ? sha + " " + subject : subject);
+      else if (sha) bits.push(sha);
     });
     if (outcome.pull_request) {
       bits.push("PR #" + outcome.pull_request.number + " " + pullState(outcome.pull_request));
@@ -2311,13 +2311,6 @@
     return typeof url === "string" && url.indexOf(GITHUB_PREFIX) === 0 && !/[\s\\]/.test(url);
   }
 
-  // A long id is cut to 12 characters with an ellipsis; the caller puts the
-  // full id in a title.
-  function dgShortId(ref) {
-    ref = String(ref || "");
-    return ref.length > 12 ? ref.slice(0, 12) + "…" : ref;
-  }
-
   // Costs at 2 decimals; a non-zero cost under half a cent reads "<0.01",
   // never as 0.00. A value that is not a number passes through.
   function dgUsd(usd) {
@@ -2333,13 +2326,17 @@
       const inChapter = chapter.nodes.some(function (node) { return node.id === ref; });
       return inChapter ? h("button", { type: "button", class: "dg-linkish", onclick: function () { dgGo(chapter.id, ref); } }, [ref]) : h("span", null, [ref]);
     }
-    if (kind === "session") return h("a", { href: "#/sessions/" + encodeURIComponent(ref), title: ref.length > 12 ? ref : null }, ["session " + dgShortId(ref)]);
-    if (kind === "commit") return h("code", { title: ref.length > 12 ? ref : null }, [dgShortId(ref)]);
+    if (kind === "session") return h("a", { href: "#/sessions/" + encodeURIComponent(ref || "") }, [dgKindRef("session", ref)]);
+    if (kind === "commit") {
+      const full = String(ref || "");
+      const shown = dgShownRef("commit", full);
+      return h("code", { title: shown !== full && full ? full : null }, [shown]);
+    }
     if (kind === "node") {
       const node = chapter.nodes.filter(function (n) { return n.id === ref; })[0];
       return h("button", { type: "button", class: "dg-linkish", onclick: function () { dgGo(chapter.id, ref); } }, [node ? node.title : ref]);
     }
-    return h("span", null, [kind + " " + ref]);
+    return h("span", null, [dgKindRef(kind, ref)]);
   }
 
   // One live region for the whole page, created once beside the app root so
@@ -2687,11 +2684,40 @@
     return ev.day;
   }
 
+  // dgCut12 returns the first 12 characters. A character that needs two
+  // UTF-16 units stays whole, matching decisiongraph.short.
+  function dgCut12(ref) {
+    ref = String(ref || "");
+    let i = 0;
+    for (let n = 0; n < 12 && i < ref.length; n++) {
+      const cp = ref.codePointAt(i);
+      i += cp > 0xFFFF ? 2 : 1;
+    }
+    return ref.slice(0, i);
+  }
+
+  // dgShownRef is the ref the page prints. A session id and a decision id
+  // stay whole. A commit is its first 12 characters. A hex SHA is unchanged.
+  function dgShownRef(kind, ref) {
+    ref = String(ref || "");
+    if (kind !== "commit") return ref;
+    return dgCut12(ref);
+  }
+
+  // dgKindRef is "kind ref", or just the kind when the ref is empty, so the
+  // label does not end with a space.
+  function dgKindRef(kind, ref) {
+    const shown = dgShownRef(kind, ref);
+    kind = String(kind || "");
+    if (!kind) return shown;
+    if (!shown) return kind;
+    return kind + " " + shown;
+  }
+
   function dgEndpointLabel(end) {
-    if (end.kind === "decision") return end.ref;
-    if (end.kind === "session") return "session " + (end.ref.length > 16 ? end.ref.slice(0, 12) + "…" : end.ref);
-    if (end.kind === "commit") return "commit " + end.ref.slice(0, 7);
-    return end.kind + " " + end.ref;
+    if (!end) return "";
+    if (end.kind === "decision") return dgShownRef("decision", end.ref);
+    return dgKindRef(end.kind, end.ref);
   }
 
   function dgEdgeKey(relation, from, to) {
@@ -2930,7 +2956,7 @@
         refined_by: refinedBy[id],
         challenged: isActive && !!ev && ev.relation === "contradicts",
       });
-      r.challenger = r.challenged ? " (" + ev.from.kind + " " + ev.from.ref.slice(0, 12) + ")" : "";
+      r.challenger = r.challenged ? " (" + dgKindRef(ev.from.kind, ev.from.ref) + ")" : "";
       asOf[id] = r;
     });
     function roleOf(id, final) {

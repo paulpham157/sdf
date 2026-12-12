@@ -716,6 +716,11 @@ func TestStopWhenNotRunning(t *testing.T) {
 	if out.code != 1 || !strings.Contains(out.stderr, "not running") {
 		t.Fatalf("%d %q %q", out.code, out.stdout, out.stderr)
 	}
+	// stop takes the daemon slot lock only when ~/.sdf exists; it does not
+	// create ~/.sdf or ~/.sdf/sdf.pid.lock to report that nothing runs.
+	if _, err := os.Stat(filepath.Join(home, ".sdf")); !os.IsNotExist(err) {
+		t.Fatalf("stop created ~/.sdf: %v", err)
+	}
 }
 
 func TestServeDefaultDBUsesSDFHome(t *testing.T) {

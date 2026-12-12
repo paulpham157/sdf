@@ -720,6 +720,12 @@ sdf decision graph [--db PATH] [--json] [--prices bundled|PATH] [--repo PATH] [-
   at the playhead reads, for example,
   `Nov 22 · 09:14 GMT+7 · agent-status · 10 of 13`: the time is in
   the browser's time zone with its label, as every other time on the page.
+  A decision id in that label is the whole id, and a session id is the
+  whole id. A commit is its first 12 characters. The same rule names the
+  source on a challenged item the replay recomputes before the last event,
+  a link in the decision panel, and an edge on the decisions list. An empty
+  ref does not leave a trailing space. A long id wraps in the readout, the
+  attention row, and those links.
   The slider is `role="slider"` with `aria-valuemin`, `aria-valuemax`,
   `aria-valuenow`, and `aria-valuetext`: ←/→ or `[`/`]` step one event
   (`[`/`]` work anywhere on the tab outside a text field), PageUp/PageDown

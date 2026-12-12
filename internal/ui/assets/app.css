@@ -770,6 +770,7 @@ g.dg-dim:not(.dg-node) { opacity: 0.45; filter: saturate(0); }
   border-radius: var(--sdf-radius-lg);
   padding: 10px 16px 14px;
   font-size: var(--sdf-font-size-sm);
+  min-width: 0;
 }
 .dg-panel h2 {
   font-family: var(--sdf-font-serif);
@@ -791,6 +792,8 @@ g.dg-dim:not(.dg-node) { opacity: 0.45; filter: saturate(0); }
 .dg-attention {
   display: block;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   text-align: left;
   border: 0;
   border-radius: var(--sdf-radius-md);
@@ -801,11 +804,12 @@ g.dg-dim:not(.dg-node) { opacity: 0.45; filter: saturate(0); }
   cursor: pointer;
   background: var(--sdf-color-error-soft);
   color: var(--sdf-color-error);
+  overflow-wrap: anywhere;
 }
 .dg-attention-locked { background: var(--sdf-color-warning-soft); color: var(--sdf-color-warning); }
 .dg-focus-link { float: right; text-decoration: underline; font-size: var(--sdf-font-size-xs); }
 .dg-endings li { border-top: 1px solid var(--sdf-color-border); padding: 5px 0; }
-.dg-endings .detail { display: block; font-size: var(--sdf-font-size-xs); margin-left: 18px; }
+.dg-endings .detail { display: block; font-size: var(--sdf-font-size-xs); margin-left: 18px; overflow-wrap: anywhere; }
 .dg-ending-mark {
   display: inline-block;
   width: 12px;
@@ -855,7 +859,11 @@ g.dg-dim:not(.dg-node) { opacity: 0.45; filter: saturate(0); }
   font-size: var(--sdf-font-size-xs);
   background: var(--sdf-color-bg);
 }
-.dg-links li { border-top: 1px solid var(--sdf-color-border); padding: 5px 0; font-size: 12.5px; line-height: 1.4; }
+.dg-links li { border-top: 1px solid var(--sdf-color-border); padding: 5px 0; font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; min-width: 0; }
+.dg-panel a,
+.dg-panel code,
+.dg-linkish { overflow-wrap: anywhere; max-width: 100%; }
+.endpoint { overflow-wrap: anywhere; min-width: 0; }
 .dg-whatif { border: 1px dashed var(--sdf-graph-edge); border-radius: var(--sdf-radius-lg); padding: 6px 9px; margin: 6px 0; }
 .dg-whatif p { margin: 0 0 4px; }
 .dg-command {
@@ -876,8 +884,8 @@ g.dg-dim:not(.dg-node) { opacity: 0.45; filter: saturate(0); }
   cursor: pointer;
 }
 
-.dg-replay { border-top: 1px solid var(--sdf-color-border); padding: 8px 2px 0; }
-.dg-replay-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dg-replay { border-top: 1px solid var(--sdf-color-border); padding: 8px 2px 0; min-width: 0; }
+.dg-replay-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; width: 100%; }
 .dg-play, .dg-now {
   border: 1px solid var(--sdf-color-text);
   background: var(--sdf-color-surface-inverse);
@@ -899,7 +907,9 @@ g.dg-dim:not(.dg-node) { opacity: 0.45; filter: saturate(0); }
   background: var(--sdf-color-accent-text);
   border-radius: var(--sdf-radius-md);
   padding: 3px 9px;
+  flex: 1 1 auto;
   min-width: 0;
+  max-width: 100%;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
