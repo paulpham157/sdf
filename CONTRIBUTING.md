@@ -23,7 +23,7 @@ the way [SECURITY.md](SECURITY.md) describes.
 
 ## Development setup
 
-People install a release with `go install`, as in the
+People install `main` with `go install ...@main`, as in the
 [Quickstart](README.md#quickstart). That needs Go 1.26 or newer.
 Or build from source (no C compiler needed):
 
