@@ -225,8 +225,8 @@
     return parts.join(", ") || String(totals.linked);
   }
 
-  // Path data is copied from docs/images/logo.svg. Colors are classes so the
-  // mark is not redrawn and the page carries no inline style attribute.
+  // Path data and node centers are copied from docs/images/logo.svg. Colors
+  // are classes so the page carries no inline style attribute.
   function markLogo() {
     const weave = [
       "M113.7 33.7 L194.3 114.3",
@@ -236,6 +236,14 @@
       "M168.3 59.7 L87.7 140.3",
       "M128.0 152.0 L98.0 206.0",
     ];
+    // File order: the path not taken, then where the thread enters, the fork,
+    // and the end of the chosen path.
+    const nodes = [
+      { class: "mark-node mark-node-not-taken", cx: "98.0", cy: "206.0" },
+      { class: "mark-node mark-node-chosen", cx: "194.3", cy: "85.7" },
+      { class: "mark-node mark-node-chosen", cx: "128.0", cy: "152.0" },
+      { class: "mark-node mark-node-chosen", cx: "158.0", cy: "206.0" },
+    ];
     return s("svg", {
       class: "mark-logo",
       viewBox: "0 0 256 256",
@@ -244,6 +252,7 @@
       s("rect", { class: "mark-tile", width: "256", height: "256" }),
       s("g", { class: "mark-weave" }, weave.map(function (d) { return s("path", { d: d }); })),
       s("path", { class: "mark-thread", d: "M194.3 85.7 L128.0 152.0 L158.0 206.0" }),
+      nodes.map(function (n) { return s("circle", { class: n.class, cx: n.cx, cy: n.cy, r: "9" }); }),
     ]);
   }
 
