@@ -830,13 +830,15 @@ it created is removed, and a file it overwrote gets the bytes from the
 backup set.
 
 `sdf init <agent> --rollback` undoes that agent's newest `--write` that is
-not rolled back. It rolls back the whole backup set of that command, the
-`sdf-decisions` skill copy and git hooks the same command installed
-included. A file that changed since the write refuses the command, changes
-nothing, and prints the `sdf rollback <id> --force` line to use. The
-rollback is itself a backup set.
+not rolled back, including one that changed only the `sdf-decisions` skill
+copy. For Pi, that is the newest `--write` in the current project, or with
+`--global` the newest global one. It rolls back the whole backup set of
+that command, the `sdf-decisions` skill copy and git hooks the same command
+installed included. A file that changed since the write refuses the
+command, changes nothing, and prints the `sdf rollback <id> --force` line
+to use. The rollback is itself a backup set.
 
-When the journal holds no set for that agent, `--rollback` falls back to
+When the journal holds no such set, `--rollback` falls back to
 what an older sdf left. It restores a file from the one plain `.sdf-bak` of
 that write. It deletes a file init created only while that file is still
 the bytes init wrote and `~/.sdf/init-created.json` records that init

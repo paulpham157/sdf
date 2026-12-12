@@ -86,11 +86,24 @@ type Result struct {
 	Wrote bool
 }
 
-func initLabel(agent string) string {
+// initLabel names what one init request configures: the agent and the
+// absolute path of the first file it is asked to write. Run labels its
+// backup set with it, and Rollback takes the newest set with the same label,
+// whichever files that set turned out to change.
+func initLabel(req Request) (string, error) {
+	files, err := rollbackFiles(req)
+	if err != nil {
+		return "", err
+	}
+	path, err := filepath.Abs(files[0].path)
+	if err != nil {
+		return "", err
+	}
+	agent := req.Agent
 	if agent == "qwen-code" {
 		agent = "qwen"
 	}
-	return "init:" + agent
+	return "init:" + agent + ":" + path, nil
 }
 
 // Run prints the agent setup. It writes files only when Request.Write is set,
@@ -109,7 +122,11 @@ func Run(req Request) (res Result, err error) {
 	defer func() { err = done(err) }()
 	req.Backup = run
 	if req.Write {
-		run.SetLabel(initLabel(req.Agent))
+		label, err := initLabel(req)
+		if err != nil {
+			return Result{}, err
+		}
+		run.SetLabel(label)
 	}
 	mark := run.Mark()
 	res, err = runAgent(req)

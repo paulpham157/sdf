@@ -53,10 +53,11 @@ type rollbackStep struct {
 	backupBody []byte // plain .sdf-bak bytes, for a restore step
 }
 
-// Rollback undoes one agent's sdf init --write. The newest backup set an
-// sdf init <agent> --write recorded that is not rolled back yet is rolled
-// back whole with the backup journal, git hooks that command installed
-// included; a file changed since then stops it and nothing changes.
+// Rollback undoes one agent's sdf init --write. The newest backup set that
+// is not rolled back yet and that an sdf init --write recorded for the same
+// agent and settings file (initLabel) is rolled back whole with the backup
+// journal, git hooks that command installed included; a file changed since
+// then stops it and nothing changes.
 //
 // With no such set, the .sdf-bak files and ~/.sdf/init-created.json an
 // earlier sdf left are used. Every file is planned before any of them
@@ -80,12 +81,16 @@ func Rollback(req Request) (res Result, err error) {
 	if err != nil {
 		return Result{}, err
 	}
+	label, err := initLabel(req)
+	if err != nil {
+		return Result{}, err
+	}
 	run, done, err := beginRun(req.Backup, req.Home, "init "+req.Agent+" --rollback")
 	if err != nil {
 		return Result{}, err
 	}
 	defer func() { err = done(err) }()
-	if out, ok, err := rollbackJournalSet(req.Agent, files, run); ok {
+	if out, ok, err := rollbackJournalSet(label, run); ok {
 		return out, err
 	}
 	ledger, err := loadCreatedLedger(req.Home)
@@ -605,14 +610,14 @@ func applyRollback(run *backup.Run, step rollbackStep) error {
 	return run.Remove(step.backup)
 }
 
-func rollbackJournalSet(agent string, files []rollbackFile, run *backup.Run) (Result, bool, error) {
+func rollbackJournalSet(label string, run *backup.Run) (Result, bool, error) {
 	journal := run.Journal()
 	sets, err := journal.Sets()
 	if err != nil {
 		return Result{}, true, err
 	}
 	i := slices.IndexFunc(sets, func(s backup.Set) bool {
-		return s.Label == initLabel(agent) && s.State != backup.StateRolledBack && changedAnyOf(s, files)
+		return s.Label == label && s.State != backup.StateRolledBack
 	})
 	if i < 0 {
 		return Result{}, false, nil
@@ -639,26 +644,4 @@ func rollbackJournalSet(agent string, files []rollbackFile, run *backup.Run) (Re
 		fmt.Fprintf(&b, "rolled back %s; undo with: sdf rollback %s\n", set.ID, out.Rollback)
 	}
 	return Result{Text: b.String(), Wrote: out.Rollback != ""}, true, nil
-}
-
-// changedAnyOf reports whether set changed one of the files this request's
-// init writes, so a Pi write in another project, or a --global one, is not
-// taken for this project's.
-func changedAnyOf(set backup.Set, files []rollbackFile) bool {
-	for _, file := range files {
-		path, err := filepath.Abs(file.path)
-		if err != nil {
-			continue
-		}
-		target, err := backup.ResolveTarget(path)
-		if err != nil {
-			target = path
-		}
-		for _, f := range set.Files {
-			if f.Path == path || f.Target == target {
-				return true
-			}
-		}
-	}
-	return false
 }
