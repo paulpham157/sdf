@@ -451,6 +451,7 @@ func linkCommit(s graphStore, rec record.Record, sha, id string, cache existsLoo
 		To:              Endpoint{Kind: KindDecision, Ref: id},
 		CommitExists:    &exists,
 		ExistsUnchecked: outcome == existsSkip,
+		ExistsSource:    ExistsSourceAuto,
 	})
 	if err == nil {
 		return nil
