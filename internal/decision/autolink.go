@@ -283,6 +283,7 @@ func linkCommit(s *store.Store, rec record.Record, sha, id string, cache *commit
 		To:              Endpoint{Kind: KindDecision, Ref: id},
 		CommitExists:    &exists,
 		ExistsUnchecked: outcome == existsSkip,
+		ExistsSource:    ExistsSourceAuto,
 	})
 	if err == nil {
 		return nil

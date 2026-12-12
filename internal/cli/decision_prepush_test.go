@@ -335,11 +335,14 @@ func TestPrePushBlockModeAndBypasses(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.output, "commit:"+third) || f.remoteHead("refs/heads/main") != third {
 		t.Fatalf("SDF_PRE_PUSH=warn over git config block: exit %d\n%s", r.code, r.output)
 	}
-	// Block mode never blocks because SDF is unavailable.
+	// Strict block fails closed when the store named for the hook is missing.
 	fourth := f.commit("grok-prepush-3", "fourth change")
 	r = f.push([]string{"SDF_PRE_PUSH_DB=" + filepath.Join(t.TempDir(), "missing.sqlite")}, "origin", "main")
-	if r.code != 0 || !strings.Contains(r.output, "pre-push decision check skipped: no SDF store at") || f.remoteHead("refs/heads/main") != fourth {
-		t.Fatalf("missing store in block mode: exit %d\n%s", r.code, r.output)
+	if r.code == 0 || !strings.Contains(r.output, "no SDF store at") || !strings.Contains(r.output, "Push blocked") || strings.Contains(r.output, "The push continues") || f.remoteHead("refs/heads/main") != third {
+		t.Fatalf("missing store in block mode: exit %d\n%s remote %s", r.code, r.output, f.remoteHead("refs/heads/main"))
+	}
+	if f.remoteHead("refs/heads/main") == fourth {
+		t.Fatal("missing store in block mode updated the remote")
 	}
 }
 
@@ -500,7 +503,7 @@ func TestPrePushWithoutAConfiguredStore(t *testing.T) {
 	}
 	agent := f.commit("grok-prepush-7", "agent change")
 	r := f.push([]string{"SDF_PRE_PUSH=block"}, "origin", "main")
-	if r.code != 0 || !strings.Contains(r.output, "no SDF store is configured for this hook") || f.remoteHead("refs/heads/main") != agent {
+	if r.code == 0 || !strings.Contains(r.output, "no SDF store is configured for this hook") || !strings.Contains(r.output, "Push blocked") || strings.Contains(r.output, "The push continues") || f.remoteHead("refs/heads/main") == agent {
 		t.Fatalf("no store: exit %d\n%s", r.code, r.output)
 	}
 	// SDF_PRE_PUSH_DB names the store at push time.

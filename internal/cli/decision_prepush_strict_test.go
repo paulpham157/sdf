@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -75,7 +77,7 @@ func TestPrePushStrictBlockEdgesSessionsDeleteMergeAndMultiRef(t *testing.T) {
 	root := commitFile(t, dir, "README.md", "hi\n", "root")
 
 	verified := commitFile(t, dir, "a.go", "package a\n", "verified")
-	linkCommit(t, dbPath, verified, "live", boolPtr(true))
+	linkCommit(t, dbPath, verified, "live", boolPtr(true), decision.ExistsSourceManual)
 	withPrePushStdin(t, pushLine(verified, root))
 	code, _, stderr := runSDF("decision", "pre-push", "--db", dbPath, "--remote", "origin", "--mode", "block")
 	if code != 0 || !strings.Contains(stderr, "exists=true") || strings.Contains(stderr, "not covered") {
@@ -83,7 +85,7 @@ func TestPrePushStrictBlockEdgesSessionsDeleteMergeAndMultiRef(t *testing.T) {
 	}
 
 	manual := commitFile(t, dir, "b.go", "package b\n", "manual")
-	linkCommit(t, dbPath, manual, "live", nil)
+	linkCommit(t, dbPath, manual, "live", nil, "")
 	recordCommit(t, dbPath, manual)
 	withPrePushStdin(t, pushLine(manual, verified))
 	code, _, stderr = runSDF("decision", "pre-push", "--db", dbPath, "--remote", "origin", "--mode", "block")
@@ -97,7 +99,7 @@ func TestPrePushStrictBlockEdgesSessionsDeleteMergeAndMultiRef(t *testing.T) {
 	}
 
 	unverified := commitFile(t, dir, "c.go", "package c\n", "unverified")
-	linkCommit(t, dbPath, unverified, "live", boolPtr(false))
+	linkCommit(t, dbPath, unverified, "live", boolPtr(false), decision.ExistsSourceAuto)
 	insertCommitEvent(t, dbPath, unverified, "forged-session")
 	withPrePushStdin(t, pushLine(unverified, manual))
 	code, _, stderr = runSDF("decision", "pre-push", "--db", dbPath, "--remote", "origin", "--mode", "block")
@@ -161,7 +163,7 @@ func commitEmpty(t *testing.T, dir, message string, extra ...string) string {
 
 func boolPtr(v bool) *bool { return &v }
 
-func linkCommit(t *testing.T, dbPath, sha, id string, exists *bool) {
+func linkCommit(t *testing.T, dbPath, sha, id string, exists *bool, source string) {
 	t.Helper()
 	db, err := store.Open(dbPath)
 	if err != nil {
@@ -174,6 +176,7 @@ func linkCommit(t *testing.T, dbPath, sha, id string, exists *bool) {
 		To:           decision.Endpoint{Kind: decision.KindDecision, Ref: id},
 		Exists:       []string{sha},
 		CommitExists: exists,
+		ExistsSource: source,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -224,5 +227,114 @@ func insertRealSessionCommit(t *testing.T, dbPath, sha, session string) {
 		},
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPrePushDecisionLinkUnblocksStrictBlock(t *testing.T) {
+	dir := gitRepo(t)
+	dbPath := filepath.Join(t.TempDir(), "decisions.sqlite")
+	addDecision(t, dbPath, "live", "Ship the columns.", "decision")
+	root := commitFile(t, dir, "README.md", "hi\n", "root")
+	sha := commitFile(t, dir, "a.go", "package a\n", "work")
+
+	withPrePushStdin(t, pushLine(sha, root))
+	code, _, stderr := runSDF("decision", "pre-push", "--db", dbPath, "--remote", "origin", "--mode", "block")
+	if code != 1 || !strings.Contains(stderr, "commit:"+sha) || !strings.Contains(stderr, "link it:") || !strings.Contains(stderr, "Push blocked") {
+		t.Fatalf("before link: exit %d\n%s", code, stderr)
+	}
+
+	code, _, stderr = runSDF("decision", "link", "--db", dbPath, "--relation", "implements",
+		"--from", "commit:"+sha, "--to", "decision:live")
+	if code != 0 {
+		t.Fatalf("link: exit %d\n%s", code, stderr)
+	}
+	withPrePushStdin(t, pushLine(sha, root))
+	code, _, stderr = runSDF("decision", "pre-push", "--db", dbPath, "--remote", "origin", "--mode", "block")
+	if code != 0 || !strings.Contains(stderr, "exists=true") || strings.Contains(stderr, "not covered") || strings.Contains(stderr, "commit:"+sha) {
+		t.Fatalf("after link: exit %d\n%s", code, stderr)
+	}
+
+	auto := commitFile(t, dir, "b.go", "package b\n", "auto")
+	linkCommit(t, dbPath, auto, "live", boolPtr(true), decision.ExistsSourceAuto)
+	withPrePushStdin(t, pushLine(auto, sha))
+	code, _, stderr = runSDF("decision", "pre-push", "--db", dbPath, "--remote", "origin", "--mode", "block")
+	if code != 1 || !strings.Contains(stderr, "commit:"+auto) || strings.Contains(stderr, "commit:"+sha) {
+		t.Fatalf("auto edge: exit %d\n%s", code, stderr)
+	}
+	code, _, stderr = runSDF("decision", "link", "--db", dbPath, "--relation", "implements",
+		"--from", "commit:"+auto, "--to", "decision:live")
+	if code != 0 {
+		t.Fatalf("upgrade: exit %d\n%s", code, stderr)
+	}
+	withPrePushStdin(t, pushLine(auto, sha))
+	code, _, stderr = runSDF("decision", "pre-push", "--db", dbPath, "--remote", "origin", "--mode", "block")
+	if code != 0 || strings.Contains(stderr, "not covered") || strings.Contains(stderr, "commit:"+auto) {
+		t.Fatalf("after upgrade: exit %d\n%s", code, stderr)
+	}
+}
+
+func TestPrePushStrictBlockFailsClosed(t *testing.T) {
+	dir := gitRepo(t)
+	root := commitFile(t, dir, "README.md", "hi\n", "root")
+	sha := commitFile(t, dir, "a.go", "package a\n", "work")
+	missing := filepath.Join(t.TempDir(), "missing.sqlite")
+
+	withPrePushStdin(t, pushLine(sha, root))
+	code, _, stderr := runSDF("decision", "pre-push", "--db", missing, "--remote", "origin", "--mode", "block")
+	if code != 1 || !strings.Contains(stderr, "no SDF store at") || !strings.Contains(stderr, "Push blocked") || strings.Contains(stderr, "The push continues") {
+		t.Fatalf("missing db block: exit %d\n%s", code, stderr)
+	}
+	withPrePushStdin(t, pushLine(sha, root))
+	code, _, stderr = runSDF("decision", "pre-push", "--db", missing, "--remote", "origin", "--mode", "warn")
+	if code != 0 || !strings.Contains(stderr, "pre-push decision check skipped: no SDF store at") || !strings.Contains(stderr, "The push continues") {
+		t.Fatalf("missing db warn: exit %d\n%s", code, stderr)
+	}
+	withPrePushStdin(t, pushLine(sha, root))
+	code, _, stderr = runSDF("decision", "pre-push", "--db", missing, "--remote", "origin", "--mode", "block", "--trust-trailers")
+	if code != 0 || !strings.Contains(stderr, "The push continues") || strings.Contains(stderr, "Push blocked") {
+		t.Fatalf("missing db trust-trailers: exit %d\n%s", code, stderr)
+	}
+
+	corrupt := filepath.Join(t.TempDir(), "corrupt.sqlite")
+	if err := os.WriteFile(corrupt, []byte("not a database"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	withPrePushStdin(t, pushLine(sha, root))
+	code, _, stderr = runSDF("decision", "pre-push", "--db", corrupt, "--remote", "origin", "--mode", "block")
+	if code != 1 || !strings.Contains(stderr, "Push blocked") || strings.Contains(stderr, "The push continues") || strings.Contains(stderr, "decision check skipped") {
+		t.Fatalf("corrupt db block: exit %d\n%s", code, stderr)
+	}
+	withPrePushStdin(t, pushLine(sha, root))
+	code, _, stderr = runSDF("decision", "pre-push", "--db", corrupt, "--remote", "origin", "--mode", "warn")
+	if code != 0 || !strings.Contains(stderr, "pre-push decision check skipped") || !strings.Contains(stderr, "The push continues") {
+		t.Fatalf("corrupt db warn: exit %d\n%s", code, stderr)
+	}
+
+	prev := prePushMaxCommits
+	prePushMaxCommits = 1
+	t.Cleanup(func() { prePushMaxCommits = prev })
+	dbPath := filepath.Join(t.TempDir(), "decisions.sqlite")
+	addDecision(t, dbPath, "live", "Ship the columns.", "decision")
+	older := sha
+	newest := commitFile(t, dir, "b.go", "package b\n", "newest")
+	code, _, stderr = runSDF("decision", "link", "--db", dbPath, "--relation", "implements",
+		"--from", "commit:"+newest, "--to", "decision:live")
+	if code != 0 {
+		t.Fatalf("link newest: exit %d\n%s", code, stderr)
+	}
+	withPrePushStdin(t, pushLine(newest, root))
+	code, _, stderr = runSDF("decision", "pre-push", "--db", dbPath, "--remote", "origin", "--mode", "block")
+	if code != 1 || !strings.Contains(stderr, "only the newest 1") || !strings.Contains(stderr, "Push blocked") || strings.Contains(stderr, "commit:"+older) {
+		t.Fatalf("truncated block: exit %d\n%s", code, stderr)
+	}
+	withPrePushStdin(t, pushLine(newest, root))
+	code, _, stderr = runSDF("decision", "pre-push", "--db", dbPath, "--remote", "origin", "--mode", "warn")
+	if code != 0 || !strings.Contains(stderr, "only the newest 1") || strings.Contains(stderr, "Push blocked") {
+		t.Fatalf("truncated warn: exit %d\n%s", code, stderr)
+	}
+	withPrePushStdin(t, pushLine(newest, root))
+	code, _, stderr = runSDF("decision", "pre-push", "--db", dbPath, "--remote", "origin", "--mode", "block", "--trust-trailers")
+	if code != 0 || !strings.Contains(stderr, "only the newest 1") || strings.Contains(stderr, "Push blocked") {
+		t.Fatalf("truncated trust-trailers: exit %d\n%s", code, stderr)
 	}
 }

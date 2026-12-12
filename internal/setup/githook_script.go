@@ -25,9 +25,10 @@ import (
 // pre-push sends nothing. It runs sdf decision pre-push with the hook's
 // stdin. That command reads the store, the SDF-Decision trailer, and file
 // names of pushed commits only, never content. It returns non-zero only
-// when a chained hook fails or when that command blocks (block mode, a
-// commit that is not covered); a path match does not block, and a missing
-// sdf or any failure of the check lets the push go on.
+// when a chained hook fails or when that command blocks (strict block: a
+// commit that is not covered, or a store, git, or timeout failure). A
+// path match does not block. A missing sdf binary lets the push go on.
+// warn and --trust-trailers still continue when the check cannot run.
 const hookScriptTemplate = `#!/bin/sh
 # sdf-git-hook:v1
 # Installed by sdf init --git-hooks. Re-run that command to replace this file.
@@ -39,11 +40,12 @@ const hookScriptTemplate = `#!/bin/sh
 # A receiver token is read at run time from SDF_OTLP_TOKEN or
 # SDF_OTLP_TOKEN_FILE; it is never stored in this file.
 # pre-push posts nothing: it runs sdf decision pre-push. warn names a
-# pushed commit with no decision. block does not trust an SDF-Decision
-# trailer and does not skip a commit the hook never saw. That command
-# reads the SDF-Decision trailer and file names only, never content.
-# It never fails a push because sdf or its store is unavailable.
-# Skip it with git push --no-verify or SDF_PRE_PUSH=off.
+# pushed commit with no decision and continues when the store cannot be
+# read. block does not trust an SDF-Decision trailer, does not skip a
+# commit the hook never saw, and fails closed when the store or git
+# cannot be read. That command reads the SDF-Decision trailer and file
+# names only, never content. A missing sdf binary still lets the push
+# go on. Skip it with git push --no-verify or SDF_PRE_PUSH=off.
 
 SDF_HOOK_URL='__SDF_HOOK_URL__'
 SDF_HOOK_KIND='__SDF_HOOK_KIND__'

@@ -89,13 +89,15 @@ func ClassifyPush(g Graph, events []store.CommitEvent, commits []PushCommit) Pus
 // ids LoadRealSessionIDs returned: a row that is not an sdf.git.commit.
 // A nil map means no real session.
 //
-// Every pushed commit is judged. One is covered only when an implements
-// edge from commit:SHA to a stored decision that is not retracted has
-// exists true, or when an sdf.git.commit event for that SHA names a
-// session id in realSessions. An SDF-Decision trailer does not cover. An
-// implements edge whose exists flag is false or unset does not cover. A
-// commit event whose session id is only on sdf.git.commit rows does not
-// cover. A commit the hook never saw is not skipped: it is missing.
+// Every pushed commit is judged. One is covered when an sdf.git.commit
+// event for that SHA names a session id in realSessions, or when an
+// implements edge to a stored decision that is not retracted has exists
+// true and either source manual (sdf decision link confirmed the commit)
+// or that same real session. An auto-link exists flag, including one the
+// hook stored from an SDF-Decision trailer, does not cover without a real
+// session. A bare trailer does not cover. An edge with exists false, unset,
+// or with no recorded source does not cover on its own. A commit the hook
+// never saw is not skipped: it is missing.
 func ClassifyPushStrict(g Graph, events []store.CommitEvent, commits []PushCommit, realSessions map[string]bool) PushReport {
 	return checkPush(g, events, commits, pushOpts{strict: true, real: realSessions})
 }
@@ -106,6 +108,7 @@ func ClassifyPushStrict(g Graph, events []store.CommitEvent, commits []PushCommi
 type implLink struct {
 	id     string
 	exists *bool
+	source string
 }
 
 type pushOpts struct {
@@ -123,7 +126,7 @@ func checkPush(g Graph, events []store.CommitEvent, commits []PushCommit, opt pu
 	for _, e := range g.Edges {
 		if e.Relation == RelImplements && e.From.Kind == KindCommit && e.To.Kind == KindDecision {
 			if _, ok := byID[e.To.Ref]; ok {
-				implements[e.From.Ref] = rememberImpl(implements[e.From.Ref], e.To.Ref, e.Exists)
+				implements[e.From.Ref] = rememberImpl(implements[e.From.Ref], e.To.Ref, e.Exists, e.ExistsSource)
 			}
 		}
 		for _, pair := range [][2]Endpoint{{e.From, e.To}, {e.To, e.From}} {
@@ -173,7 +176,7 @@ func checkPush(g Graph, events []store.CommitEvent, commits []PushCommit, opt pu
 			covered = true
 		}
 		for _, link := range implements[sha] {
-			if opt.strict && (link.exists == nil || !*link.exists) {
+			if opt.strict && !strictEdgeCovers(link, realSeen[sha]) {
 				if byID[link.id].EffectiveStatus == EffectiveRetracted {
 					miss.Retracted = appendOnce(miss.Retracted, link.id)
 				}
@@ -213,7 +216,7 @@ func checkPush(g Graph, events []store.CommitEvent, commits []PushCommit, opt pu
 	return out
 }
 
-func rememberImpl(list []implLink, id string, exists *bool) []implLink {
+func rememberImpl(list []implLink, id string, exists *bool, source string) []implLink {
 	for i, have := range list {
 		if have.id != id {
 			continue
@@ -221,9 +224,34 @@ func rememberImpl(list []implLink, id string, exists *bool) []implLink {
 		if exists != nil && *exists {
 			list[i].exists = exists
 		}
+		list[i].source = preferExistsSource(have.source, source)
 		return list
 	}
-	return append(list, implLink{id: id, exists: exists})
+	return append(list, implLink{id: id, exists: exists, source: source})
+}
+
+// strictEdgeCovers is an implements edge strict block mode trusts.
+// exists must be a true confirmation. A manual link covers on its own.
+// An auto-link, or a row that did not record a source, covers only when
+// a real session recorded this commit.
+func strictEdgeCovers(link implLink, realSeen bool) bool {
+	if link.exists == nil || !*link.exists {
+		return false
+	}
+	if link.source == ExistsSourceManual {
+		return true
+	}
+	return realSeen
+}
+
+func preferExistsSource(have, next string) string {
+	if have == ExistsSourceManual || next == "" {
+		return have
+	}
+	if next == ExistsSourceManual || have == "" {
+		return next
+	}
+	return have
 }
 
 func appendOnce(list []string, v string) []string {
@@ -243,8 +271,9 @@ func appendOnce(list []string, v string) []string {
 //
 // Outside strict block, a passing commit has an implements edge or an
 // SDF-Decision trailer naming a decision that is not retracted. Strict
-// block (r.Strict) says a commit is covered only by an implements edge
-// with exists=true or by a hook event on a real session, and it names
+// block (r.Strict) says a commit is covered by a manual implements edge
+// with exists=true, or by a hook event on a real session (an auto-link
+// exists flag counts only together with that session), and it names
 // every SHA that is not.
 func WritePushText(w io.Writer, r PushReport, dbFlag string, block bool) error {
 	if r.Recorded == 0 {
@@ -253,7 +282,7 @@ func WritePushText(w io.Writer, r PushReport, dbFlag string, block bool) error {
 	var b strings.Builder
 	if len(r.Missing) == 0 {
 		if r.Strict {
-			fmt.Fprintf(&b, "sdf: pre-push: %d of %d pushed commits are covered by an implements edge with exists=true or by a hook event on a real session.\n", r.Recorded, r.Pushed)
+			fmt.Fprintf(&b, "sdf: pre-push: %d of %d pushed commits are covered by a manual implements edge with exists=true or by a hook event on a real session.\n", r.Recorded, r.Pushed)
 		} else {
 			fmt.Fprintf(&b, "sdf: pre-push: %d of %d pushed commits are recorded in SDF, and each has a stored decision link or an SDF-Decision trailer claim.\n", r.Recorded, r.Pushed)
 		}
@@ -280,7 +309,8 @@ func WritePushText(w io.Writer, r PushReport, dbFlag string, block bool) error {
 			fmt.Fprintf(&b, "    decision:%s is retracted\n", cell(id))
 		}
 		if r.Strict {
-			fmt.Fprintf(&b, "    no implements edge with exists=true, and the hook did not record it on a real session\n")
+			fmt.Fprintf(&b, "    no manual implements edge with exists=true, and the hook did not record it on a real session\n")
+			fmt.Fprintf(&b, "    an auto-link the hook stored from an SDF-Decision trailer is not covered without a real session\n")
 		}
 		target := "ID"
 		if len(m.SessionDecisions) > 0 {
@@ -289,11 +319,7 @@ func WritePushText(w io.Writer, r PushReport, dbFlag string, block bool) error {
 				target = cell(m.SessionDecisions[0])
 			}
 		}
-		if r.Strict {
-			fmt.Fprintf(&b, "    an implements edge covers this commit in block mode only when its exists flag is true\n")
-		} else {
-			fmt.Fprintf(&b, "    link it: sdf decision link%s --relation implements --from commit:%s --to decision:%s\n", dbFlag, m.SHA, target)
-		}
+		fmt.Fprintf(&b, "    link it: sdf decision link%s --relation implements --from commit:%s --to decision:%s\n", dbFlag, m.SHA, target)
 	}
 	if !r.Strict {
 		b.WriteString("No decision yet? Record one first: sdf decision add --id ID --statement TEXT --status decision\n")

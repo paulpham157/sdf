@@ -747,12 +747,36 @@ func cmdDecisionLink(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	defer db.Close()
-	_, warnings, err := decision.LinkWithWarnings(db, decision.EdgeInput{
+	input := decision.EdgeInput{
 		Relation: relation,
 		From:     fromEnd,
 		To:       toEnd,
 		Exists:   exists,
-	})
+	}
+	if relation == decision.RelImplements && fromEnd.Kind == decision.KindCommit {
+		if sha, ok := decision.FullCommitSHA(fromEnd.Ref); ok {
+			for _, have := range exists {
+				if have == sha {
+					yes := true
+					input.CommitExists = &yes
+					input.ExistsSource = decision.ExistsSourceManual
+					fromEnd.Ref = sha
+					break
+				}
+			}
+		}
+	}
+	_, warnings, err := decision.LinkWithWarnings(db, input)
+	if errors.Is(err, decision.ErrDuplicateEdge) && input.ExistsSource == decision.ExistsSourceManual {
+		marked, merr := db.MarkDecisionEdgeVerified(decision.RelImplements, fromEnd.Kind, fromEnd.Ref, toEnd.Kind, toEnd.Ref)
+		if merr != nil {
+			fmt.Fprintf(stderr, "sdf decision link: %s\n", displayErr(merr))
+			return 1
+		}
+		if marked {
+			return 0
+		}
+	}
 	if err != nil {
 		// The current directory is only a guess. It must not hide a SHA
 		// telemetry already named. When telemetry has not named it either,

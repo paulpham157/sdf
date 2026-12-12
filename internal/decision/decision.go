@@ -89,6 +89,16 @@ const (
 	RelRefines = "refines"
 )
 
+const (
+	// ExistsSourceManual is an implements edge sdf decision link stored
+	// after git confirmed the commit in a checkout.
+	ExistsSourceManual = "manual"
+	// ExistsSourceAuto is an implements edge auto-link stored from an
+	// sdf.git.commit event. Strict pre-push does not treat it as coverage
+	// unless that event's session is real.
+	ExistsSourceAuto = "auto"
+)
+
 // Relation aliases accepted on input. Each is stored as RelBlocks with the
 // endpoints swapped: "b blocked_by a" and "b depends_on a" both store
 // "a blocks b".
@@ -203,8 +213,11 @@ type Endpoint struct {
 // reported that the commit id is a commit object in the checkout the event
 // named. False means that check failed closed (missing checkout, abbreviated
 // id, or object only in another repository) or that this batch did not ask
-// git. Nil means the edge did not record a check: a manual link, or a row
-// written before the column. False is what audit and recall call unverified.
+// git. Nil means the edge did not record a check: a link that did not
+// confirm the commit, or a row written before the column. A link
+// sdf decision link stored after git confirmed the commit has Exists
+// true and ExistsSource manual. False is what audit and recall call
+// unverified.
 // ExistsUnchecked is true only when False is the not-asked value (the batch
 // cap or the git budget), not a git miss and not NULL. True does not mean
 // the commit is authentic.
@@ -215,6 +228,9 @@ type Edge struct {
 	RecordedAt      string   `json:"recorded_at"`
 	Exists          *bool    `json:"exists,omitempty"`
 	ExistsUnchecked bool     `json:"-"`
+	// ExistsSource is ExistsSourceManual, ExistsSourceAuto, or empty.
+	// Empty is a row that did not record who checked the commit.
+	ExistsSource string `json:"-"`
 }
 
 // Graph is every decision and edge, in insertion order.
@@ -251,14 +267,18 @@ type EdgeInput struct {
 	// mean the commit is authentic.
 	Exists []string
 	// CommitExists, when set, is stored on the edge as exists. Auto-link
-	// sets it from the checkout check. Nil leaves the column NULL, which
-	// is a manual link and every edge that did not run that check.
-	// False is unverified. The name of the stored flag is exists.
+	// sets it from the checkout check and sets ExistsSource auto.
+	// sdf decision link sets true and ExistsSource manual when it
+	// confirmed the commit. Nil leaves the column NULL. False is
+	// unverified. The name of the stored flag is exists.
 	CommitExists *bool
 	// ExistsUnchecked stores the not-asked value. Readers still report
 	// exists false. It is not NULL, and a later confirmation can promote
 	// it. CommitExists should be false when this is set.
 	ExistsUnchecked bool
+	// ExistsSource is ExistsSourceManual or ExistsSourceAuto. Empty
+	// leaves the column NULL.
+	ExistsSource string
 }
 
 // ValidateRecord checks in the way Add does, without opening the store.
@@ -446,6 +466,7 @@ func LinkWithWarnings(s *store.Store, in EdgeInput) (Edge, []string, error) {
 		RecordedAt:      edge.RecordedAt,
 		Exists:          in.CommitExists,
 		ExistsUnchecked: in.ExistsUnchecked,
+		ExistsSource:    in.ExistsSource,
 	}, func(g store.DecisionGraph) error {
 		for _, r := range g.Retractions {
 			for _, end := range []Endpoint{edge.From, edge.To} {
@@ -727,6 +748,7 @@ func LoadContext(ctx context.Context, s *store.Store) (Graph, error) {
 			RecordedAt:      e.RecordedAt,
 			Exists:          e.Exists,
 			ExistsUnchecked: e.ExistsUnchecked,
+			ExistsSource:    e.ExistsSource,
 		})
 	}
 	byID := make(map[string]*Retraction, len(retractions))

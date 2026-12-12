@@ -1026,8 +1026,10 @@ It reports four kinds of finding:
    skip is stored apart from a git miss. Both are reported here as
    unverified. `exists` false is what the text calls unverified. It is not a
    claim about authenticity; a true flag only means the object is a commit
-   in that checkout. A manual link, and a row written before the column,
-   leave `exists` unset and are not listed here.
+   in that checkout. A link that did not confirm the commit, and a row
+   written before the column, leave `exists` unset and are not listed
+   here. `sdf decision link` stores `exists` true when it confirmed the
+   commit in the checkout.
 
 Exit codes: **0** no findings, **1** at least one finding, **2** usage error
 (unknown flag, a time that is not RFC3339, `--since` not before `--until`),

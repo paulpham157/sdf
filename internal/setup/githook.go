@@ -349,7 +349,7 @@ func managerInstructions(manager, configPath, chain string) string {
 		b.WriteString("pre-commit does not run post-commit unless you add a hook. Call the scripts from the hook files pre-commit installed, or from a local hook entry. A shell script that calls them has the same exit 0 rule.\n")
 	}
 	b.WriteString("The scripts post only to loopback. They send the commit SHA, checkout path, branch, agent session id, and any SDF-Decision trailer values, not the subject, body, other trailers, or the diff.\n")
-	b.WriteString("The pre-push script sends nothing. It warns about pushed commits that implement no decision and never fails a push because SDF is unavailable.\n")
+	b.WriteString("The pre-push script sends nothing. It warns about pushed commits that implement no decision. Strict block fails closed when the store cannot be read. A missing sdf binary still lets the push go on.\n")
 	return b.String()
 }
 

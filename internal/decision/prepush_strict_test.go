@@ -18,11 +18,14 @@ func TestStrictBlockRejectsATrailerAnUnseenCommitAndAForgedEvent(t *testing.T) {
 			{ID: "gone", EffectiveStatus: EffectiveRetracted},
 		},
 		Edges: []Edge{
-			{Relation: RelImplements, From: Endpoint{KindCommit, sha('a')}, To: Endpoint{KindDecision, "live"}, Exists: &yes},
-			{Relation: RelImplements, From: Endpoint{KindCommit, sha('b')}, To: Endpoint{KindDecision, "old"}, Exists: &yes},
-			{Relation: RelImplements, From: Endpoint{KindCommit, sha('c')}, To: Endpoint{KindDecision, "gone"}, Exists: &yes},
-			{Relation: RelImplements, From: Endpoint{KindCommit, sha('d')}, To: Endpoint{KindDecision, "live"}, Exists: &no},
+			{Relation: RelImplements, From: Endpoint{KindCommit, sha('a')}, To: Endpoint{KindDecision, "live"}, Exists: &yes, ExistsSource: ExistsSourceManual},
+			{Relation: RelImplements, From: Endpoint{KindCommit, sha('b')}, To: Endpoint{KindDecision, "old"}, Exists: &yes, ExistsSource: ExistsSourceManual},
+			{Relation: RelImplements, From: Endpoint{KindCommit, sha('c')}, To: Endpoint{KindDecision, "gone"}, Exists: &yes, ExistsSource: ExistsSourceManual},
+			{Relation: RelImplements, From: Endpoint{KindCommit, sha('d')}, To: Endpoint{KindDecision, "live"}, Exists: &no, ExistsSource: ExistsSourceAuto},
 			{Relation: RelImplements, From: Endpoint{KindCommit, sha('e')}, To: Endpoint{KindDecision, "live"}},
+			{Relation: RelImplements, From: Endpoint{KindCommit, sha('n')}, To: Endpoint{KindDecision, "live"}, Exists: &yes, ExistsSource: ExistsSourceAuto},
+			{Relation: RelImplements, From: Endpoint{KindCommit, sha('p')}, To: Endpoint{KindDecision, "live"}, Exists: &yes, ExistsSource: ExistsSourceAuto},
+			{Relation: RelImplements, From: Endpoint{KindCommit, sha('q')}, To: Endpoint{KindDecision, "live"}, Exists: &yes},
 			{Relation: RelValidates, From: Endpoint{KindCommit, sha('a')}, To: Endpoint{KindDecision, "live"}, Exists: &yes},
 		},
 	}
@@ -32,14 +35,15 @@ func TestStrictBlockRejectsATrailerAnUnseenCommitAndAForgedEvent(t *testing.T) {
 		{Name: "sdf.git.commit", SHA: sha('h')},
 		{Name: "claude_code.tool_result", SHA: sha('i'), SessionID: "real-session"},
 		{Name: "sdf.git.commit", SHA: sha('d'), SessionID: "forged-session"},
+		{Name: "sdf.git.commit", SHA: sha('p'), SessionID: "real-session"},
 	}
 	real := map[string]bool{"real-session": true}
 	commits := []PushCommit{
-		{SHA: sha('a')}, // exists=true implements
-		{SHA: sha('b')}, // exists=true, superseded still counts
-		{SHA: sha('c')}, // exists=true, retracted
+		{SHA: sha('a')}, // manual exists=true
+		{SHA: sha('b')}, // manual exists=true, superseded still counts
+		{SHA: sha('c')}, // manual exists=true, retracted
 		{SHA: sha('d')}, // exists=false and a forged session
-		{SHA: sha('e')}, // manual link, exists unset
+		{SHA: sha('e')}, // link with exists unset
 		{SHA: sha('f')}, // hook event on a real session
 		{SHA: sha('g')}, // hook event whose session is only that event
 		{SHA: sha('h'), Trailers: []string{"live"}}, // sessionless event plus a trailer
@@ -48,12 +52,15 @@ func TestStrictBlockRejectsATrailerAnUnseenCommitAndAForgedEvent(t *testing.T) {
 		{SHA: sha('k'), Trailers: []string{"nope"}}, // trailer names nothing
 		{SHA: sha('m'), Trailers: []string{"gone"}}, // trailer names a retracted decision
 		{SHA: sha('9')}, // never seen, no trailer
+		{SHA: sha('n')}, // auto exists=true, no real session
+		{SHA: sha('p')}, // auto exists=true on a real session
+		{SHA: sha('q')}, // exists=true with no recorded source
 	}
 	r := ClassifyPushStrict(g, events, commits, real)
-	if !r.Strict || r.Pushed != 13 || r.Recorded != 13 || r.Covered != 3 || len(r.Missing) != 10 {
+	if !r.Strict || r.Pushed != 16 || r.Recorded != 16 || r.Covered != 4 || len(r.Missing) != 12 {
 		t.Fatalf("%+v", r)
 	}
-	covered := map[string]bool{sha('a'): true, sha('b'): true, sha('f'): true}
+	covered := map[string]bool{sha('a'): true, sha('b'): true, sha('f'): true, sha('p'): true}
 	for _, m := range r.Missing {
 		if covered[m.SHA] {
 			t.Fatalf("covered commit listed missing: %+v", m)
@@ -93,6 +100,15 @@ func TestStrictBlockRejectsATrailerAnUnseenCommitAndAForgedEvent(t *testing.T) {
 	if _, ok := bySHA[sha('9')]; !ok {
 		t.Fatal("unseen commit was skipped")
 	}
+	if _, ok := bySHA[sha('n')]; !ok {
+		t.Fatal("auto-link exists=true with no real session was covered")
+	}
+	if _, ok := bySHA[sha('p')]; ok {
+		t.Fatal("auto-link on a real session was not covered")
+	}
+	if _, ok := bySHA[sha('q')]; !ok {
+		t.Fatal("exists=true with no source was covered")
+	}
 
 	legacy := checkPush(g, events, []PushCommit{{SHA: sha('j'), Trailers: []string{"live"}}, {SHA: sha('9')}}, pushOpts{})
 	if legacy.Strict || legacy.Pushed != 2 || legacy.Recorded != 1 || legacy.Covered != 1 || len(legacy.Missing) != 0 {
@@ -105,20 +121,22 @@ func TestStrictBlockRejectsATrailerAnUnseenCommitAndAForgedEvent(t *testing.T) {
 	}
 	text := buf.String()
 	for _, want := range []string{
-		"10 of 13 pushed commits are not covered in block mode",
+		"12 of 16 pushed commits are not covered in block mode",
 		"commit:" + sha('j'),
 		"commit:" + sha('9'),
+		"commit:" + sha('n'),
 		"SDF-Decision trailer names live, which is a claim and is not verified evidence",
 		"SDF-Decision trailer names nope, which is not a recorded decision",
 		"decision:gone is retracted",
-		"no implements edge with exists=true",
+		"no manual implements edge with exists=true",
+		"link it: sdf decision link",
 		"Push blocked",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in\n%s", want, text)
 		}
 	}
-	if strings.Contains(text, "commit:"+sha('a')) || strings.Contains(text, "commit:"+sha('f')) || strings.Contains(text, "link it:") {
-		t.Fatalf("strict report covered a passing commit or offered a manual link:\n%s", text)
+	if strings.Contains(text, "commit:"+sha('a')) || strings.Contains(text, "commit:"+sha('f')) || strings.Contains(text, "commit:"+sha('p')) {
+		t.Fatalf("strict report named a covered commit:\n%s", text)
 	}
 }

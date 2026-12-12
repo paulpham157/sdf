@@ -1459,8 +1459,10 @@ non-merge commits the push sends: `local_sha ^remote_sha` for an update; for
 a new branch (`remote_sha` all zeros), or a `remote_sha` this clone does not
 have, the commits not on any `refs/remotes/<remote>/*` branch (all
 remote-tracking branches when the remote is a URL). A delete (`local_sha`
-all zeros) sends nothing and is not checked. At most the newest 1000
-commits are checked.
+all zeros) sends nothing and is not checked. Merge commits are left
+out before either check (`git log --no-merges`). At most the newest 1000
+commits are checked. In strict `--mode block`, a push of more than that
+exits 1. `warn` and `--trust-trailers` print the note and still exit 0.
 
 **What counts as covered.** `warn` (the default) judges a pushed commit
 SDF recorded (a stored `sdf.git.commit` or a Claude Code tool result
@@ -1478,16 +1480,26 @@ claim in the commit message.
 
 `--mode block` judges every pushed commit. It does not treat a bare
 `SDF-Decision` trailer as covered, and it does not skip a commit the hook
-never saw. A commit is covered only by an `implements` edge whose
-`exists` flag is true and whose decision is not retracted, or by an
-`sdf.git.commit` event whose session id also appears on some other stored
-row (a real session, not that commit event alone). An edge with `exists`
-false or unset, including a manual `sdf decision link`, does not cover.
-A commit event posted to an unauthenticated receiver does not cover when
-its session is not real and the edge does not have `exists` true. Stderr
-names each uncovered SHA and the command exits 1. `--trust-trailers`
-with `--mode block` keeps the warn rules above, and exits 1 when one of
-those judged commits is not covered. It does not change warn.
+never saw. A commit is covered when an `sdf.git.commit` event names a
+session id that also appears on some other stored row (a real session,
+not that commit event alone), or when an `implements` edge has `exists`
+true, points at a decision that is not retracted, and was stored by
+`sdf decision link` after that command confirmed the commit in a checkout.
+An auto-link `exists` flag, including one the hook stored from an
+`SDF-Decision` trailer, does not cover without that real session. An edge
+with `exists` false, unset, or with no recorded source does not cover on
+its own. A forged `sdf.git.commit` posted to the unauthenticated receiver
+does not cover when it has no real session, even if it names this checkout
+and auto-link then stores `exists` true. Reusing a session id that is
+already real does cover: the receiver does not authenticate that id.
+Stderr names each uncovered SHA, prints `sdf decision link`, and the
+command exits 1. Running that link in the checkout records the
+confirmation and then covers the commit. `--trust-trailers` with
+`--mode block` keeps the warn rules above, and exits 1 when one of those
+judged commits is not covered. Because the hook now records every commit,
+a human commit with no trailer is judged under warn and under
+`--trust-trailers`. It does not change warn. Store, git, and timeout
+failures still exit 0 with `--trust-trailers`.
 
 **Modes.** `warn` (default) prints and exits 0. `block` makes the push
 fail when a pushed commit is not covered by the block rules above. `off`
@@ -1497,14 +1509,15 @@ with `git config sdf.prePush block`, or per command with
 `git push --no-verify` skips every pre-push hook.
 
 **Limits.** Local pre-push is still advisory. It cannot stop
-`git push --no-verify`, and it cannot stop an unauthenticated receiver
-from accepting a forged event. CI
+`git push --no-verify`. An unauthenticated receiver can still accept a
+forged event that reuses a real session id already in the store, and
+that event covers strict block. CI
 ([#406](https://github.com/paulpham157/sdf/issues/406)) is the
 authoritative gate.
 
-- In `warn`, and in `--mode block --trust-trailers`, an `SDF-Decision` trailer is a claim, and a commit with no stored event and no trailer is not examined.
-- In `--mode block` without `--trust-trailers`, a trailer alone is not covered and a commit the hook never saw is not covered. `exists` true means this process found that full commit object in the checkout the event named. It is not authenticity.
-- When the check runs longer than 5 seconds, the push continues, in every mode.
+- In `warn`, and in `--mode block --trust-trailers`, an `SDF-Decision` trailer is a claim, and a commit with no stored event and no trailer is not examined. The current hook stores an event for every commit, so a human commit with no trailer is examined.
+- In `--mode block` without `--trust-trailers`, a trailer alone is not covered, a commit the hook never saw is not covered, and an auto-link `exists` true written from that trailer is not covered without a real session. `exists` true means this process found that full commit object in the checkout the event or `sdf decision link` named. It is not authenticity.
+- In strict `--mode block`, a missing, unreadable, or corrupt store, a git error, a check longer than 5 seconds, and a push of more than 1000 commits exit 1. `warn` and `--trust-trailers` still print a warning and exit 0. A missing `sdf` binary, before the command runs, still lets the push go on. A branch delete sends no commits and exits 0.
 - `git push --no-verify` skips the pre-push hook.
 
 **Paths on a decision.** `sdf decision add --path GLOB` (repeatable) and
