@@ -50,6 +50,17 @@ func TestValidDecidedByHyphenLength(t *testing.T) {
 	}
 }
 
+func TestIdentityCommandEnvStripsOTLPToken(t *testing.T) {
+	t.Setenv("SDF_OTLP_TOKEN", "secret-token")
+	t.Setenv("SDF_OTLP_TOKEN_FILE", "/tmp/token")
+	t.Setenv("SDF_OTLP_TOKEN_EXTRA", "also-secret")
+	for _, item := range identityCommandEnv() {
+		if strings.HasPrefix(item, "SDF_OTLP_TOKEN") || strings.Contains(item, "secret-token") || strings.Contains(item, "also-secret") {
+			t.Fatalf("identity env leaked %s", item)
+		}
+	}
+}
+
 func TestExecCommand(t *testing.T) {
 	ctx := context.Background()
 	out, err := ExecCommand(ctx, "echo", "hello")

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"math"
 	"path/filepath"
 	"sync"
@@ -175,8 +176,10 @@ func TestInsertStillCommitsOneBatch(t *testing.T) {
 	for i := 0; i < 8; i++ {
 		go func() {
 			defer wg.Done()
+			// Each row is a different record. Identical identifying fields
+			// share a dedup_key and the second insert stores nothing.
 			if _, err := db.Insert([]record.Record{{
-				Signal: "logs", Name: record.Str("m"), Attributes: map[string]any{}, Resource: map[string]any{},
+				Signal: "logs", Name: record.Str("m" + string(rune('0'+i))), Attributes: map[string]any{}, Resource: map[string]any{},
 			}}); err != nil {
 				t.Error(err)
 			}
@@ -189,6 +192,37 @@ func TestInsertStillCommitsOneBatch(t *testing.T) {
 	}
 	if len(rows) != 9 {
 		t.Fatalf("stored %d", len(rows))
+	}
+}
+
+func TestCommitPreparedLinkFailureRollsBackTheRows(t *testing.T) {
+	db := openGroupDB(t)
+	p, err := db.PrepareInsert([]record.Record{{
+		Signal: "logs", Name: record.Str("linked"), Attributes: map[string]any{"sdf.event_id": "evt-linked"}, Resource: map[string]any{},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p = p.WithLink(func(tx *Tx) error {
+		if err := tx.AppendDecisionEdge(DecisionEdge{
+			Relation: "implements", FromKind: "commit", FromRef: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			ToKind: "decision", ToRef: "use-sqlite", RecordedAt: "2026-01-01T00:00:00.000000+00:00",
+		}, func(DecisionGraph) error { return nil }); err != nil {
+			return err
+		}
+		return errors.New("boom")
+	})
+	err = db.CommitPrepared([]PreparedInsert{p})
+	if err == nil || err.Error() != "boom" || !IsInsertExecError(err) {
+		t.Fatalf("err %v", err)
+	}
+	rows, err := db.Load()
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("rows %v %v", rows, err)
+	}
+	edges, err := db.LoadDecisionEdges()
+	if err != nil || len(edges) != 0 {
+		t.Fatalf("edges %v %v", edges, err)
 	}
 }
 

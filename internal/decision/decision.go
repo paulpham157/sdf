@@ -416,6 +416,10 @@ func Link(s *store.Store, in EdgeInput) (Edge, error) {
 // ends swapped into the stored blocks edge; the later checks and the returned
 // Edge use that canonical form.
 func LinkWithWarnings(s *store.Store, in EdgeInput) (Edge, []string, error) {
+	return linkOn(s, in)
+}
+
+func linkOn(s graphStore, in EdgeInput) (Edge, []string, error) {
 	edge, err := newEdge(in, now())
 	if err != nil {
 		return Edge{}, nil, err
@@ -685,6 +689,26 @@ func Load(s *store.Store) (Graph, error) {
 // LoadContext is Load bound to ctx. A cancelled ctx stops the read and
 // returns ctx.Err(). An empty store returns empty lists, not nil.
 func LoadContext(ctx context.Context, s *store.Store) (Graph, error) {
+	return loadGraph(ctx, s)
+}
+
+// graphStore is the store surface Load, Link, and auto-link use. *store.Store
+// and *store.Tx both implement it, so a link that runs inside an ingest
+// transaction does not take the store mutex again.
+type graphStore interface {
+	LoadDecisions() ([]store.Decision, error)
+	LoadDecisionsContext(context.Context) ([]store.Decision, error)
+	LoadDecisionEdgesContext(context.Context) ([]store.DecisionEdge, error)
+	LoadDecisionRetractionsContext(context.Context) ([]store.DecisionRetraction, error)
+	LoadDecisionPathsContext(context.Context) ([]store.DecisionPath, error)
+	KnownSession(string) (bool, error)
+	KnownCommit(string) (bool, error)
+	AppendDecisionEdge(store.DecisionEdge, func(store.DecisionGraph) error) error
+	PromoteDecisionEdgeExists(relation, fromKind, fromRef, toKind, toRef string) (bool, error)
+	RecordDecisionEdgeCheckedMiss(relation, fromKind, fromRef, toKind, toRef string) (bool, error)
+}
+
+func loadGraph(ctx context.Context, s graphStore) (Graph, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -1475,7 +1499,7 @@ func endpoint(e Endpoint) (Endpoint, error) {
 	return Endpoint{Kind: e.Kind, Ref: ref}, nil
 }
 
-func known(s *store.Store, e Endpoint, exists []string) error {
+func known(s graphStore, e Endpoint, exists []string) error {
 	switch e.Kind {
 	case KindDecision:
 		rows, err := s.LoadDecisions()

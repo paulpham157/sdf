@@ -544,9 +544,12 @@ is already queued, up to 128 rows. There is no idle timer. Under
 `synchronous=NORMAL` a fixed 1–5 ms wait would add to a paced export
 that arrived while the writer was idle, and the paced table below did
 not need that wait. The transaction is `BEGIN IMMEDIATE` on the single
-writer connection (`SetMaxOpenConns(1)`). A statement error rolls the
+writer connection (`SetMaxOpenConns(1)`). Auto-link git checks run before
+that transaction, outside the store mutex, once per gathered batch. The
+transaction does not start a subprocess. A statement error rolls the
 batch back and each export is committed again, in the same order, on
-its own, when the statement error is one bad row. A lock, a full
+its own, when the statement error is one bad row. That replay uses the
+git results already computed and does not call git again. A lock, a full
 database, an I/O error, or a database that is read-only, corrupt, out
 of memory, or cannot be opened is returned to every caller in the batch
 after that one attempt. A commit error is returned the same way. The

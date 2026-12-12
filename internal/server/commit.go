@@ -2,8 +2,11 @@ package server
 
 import (
 	"fmt"
+	"io"
 	"sync"
 
+	"github.com/paulpham157/sdf/internal/decision"
+	"github.com/paulpham157/sdf/internal/record"
 	"github.com/paulpham157/sdf/internal/store"
 )
 
@@ -31,9 +34,11 @@ const (
 // done and does not select on its request context: a commit that has
 // been queued is finished, not abandoned.
 type commitItem struct {
-	prep store.PreparedInsert
-	rows int
-	done chan error
+	prep   store.PreparedInsert
+	rows   int
+	done   chan error
+	follow []record.Record
+	log    io.Writer
 }
 
 // committer is the single writer goroutine for OTLP inserts. It is owned
@@ -83,7 +88,16 @@ func newCommitter(st *store.Store, afterFirst, beforeTx func()) *committer {
 // that has been closed returns immediately. The error is errQueueFull or
 // errStopping.
 func (c *committer) Submit(p store.PreparedInsert) error {
-	item := commitItem{prep: p, rows: p.Rows(), done: make(chan error, 1)}
+	return c.submitItem(commitItem{prep: p, rows: p.Rows(), done: make(chan error, 1)})
+}
+
+// SubmitLinked queues p and, before the write transaction, plans auto-link
+// git checks for records. The transaction applies that plan with SQL only.
+func (c *committer) SubmitLinked(p store.PreparedInsert, records []record.Record, log io.Writer) error {
+	return c.submitItem(commitItem{prep: p, rows: p.Rows(), done: make(chan error, 1), follow: records, log: log})
+}
+
+func (c *committer) submitItem(item commitItem) error {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -228,20 +242,50 @@ func (c *committer) commit(items []commitItem) {
 		c.beforeTx()
 	}
 	batches := make([]store.PreparedInsert, len(items))
+	follows := make([][]record.Record, len(items))
+	var log io.Writer
+	planGit := false
 	for i, it := range items {
 		batches[i] = it.prep
+		follows[i] = it.follow
+		if len(it.follow) > 0 {
+			planGit = true
+		}
+		if it.log != nil {
+			log = it.log
+		}
+	}
+	if planGit {
+		plan, err := decision.PlanAutoLink(c.store, follows, log)
+		if err != nil {
+			for _, it := range items {
+				it.done <- err
+			}
+			c.waiting = nil
+			return
+		}
+		for i := range batches {
+			if len(follows[i]) == 0 {
+				continue
+			}
+			i := i
+			batches[i] = batches[i].WithLink(func(tx *store.Tx) error {
+				return plan.Apply(tx, i)
+			})
+		}
 	}
 	err := c.store.CommitPrepared(batches)
 	// A statement error rolls the whole batch back. Replay each export
 	// alone, in the same order, so one bad row does not drop the others
-	// and does not reorder them. A lock, a full database, an I/O error,
+	// and does not reorder them. The replay uses the plan already built,
+	// so it does not call git. A lock, a full database, an I/O error,
 	// or a database that is read-only, corrupt, out of memory, or cannot
 	// be opened is the same for every export, so it is not replayed. A
 	// begin or commit error is returned to every caller. There is no
 	// savepoint.
 	if err != nil && len(items) > 1 && store.IsInsertExecError(err) && !store.GlobalWrite(err) {
-		for _, it := range items {
-			it.done <- c.store.CommitPrepared([]store.PreparedInsert{it.prep})
+		for i, it := range items {
+			it.done <- c.store.CommitPrepared([]store.PreparedInsert{batches[i]})
 		}
 		c.waiting = nil
 		return
@@ -263,4 +307,23 @@ func (s *Server) submit(p store.PreparedInsert) error {
 		return s.Store.CommitPrepared([]store.PreparedInsert{p})
 	}
 	return s.writer.Submit(p)
+}
+
+// submitLinked commits p and auto-links records. Git runs before the
+// write transaction. With no writer it plans and commits on this goroutine.
+func (s *Server) submitLinked(p store.PreparedInsert, records []record.Record, log io.Writer) error {
+	if p.Rows() == 0 {
+		return nil
+	}
+	if s.writer == nil {
+		plan, err := decision.PlanAutoLink(s.Store, [][]record.Record{records}, log)
+		if err != nil {
+			return err
+		}
+		p = p.WithLink(func(tx *store.Tx) error {
+			return plan.Apply(tx, 0)
+		})
+		return s.Store.CommitPrepared([]store.PreparedInsert{p})
+	}
+	return s.writer.SubmitLinked(p, records, log)
 }

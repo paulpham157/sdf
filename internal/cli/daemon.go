@@ -208,9 +208,12 @@ func cmdStatus(args []string, stdout, stderr io.Writer) int {
 	errLog, _ := sdfhome.ErrorLogPath(home)
 	dbPath, _ := sdfhome.DefaultDBPath(home)
 	cfgPath, _ := sdfhome.ServeConfigPath(home)
-	if cfg, err := loadServeConfig(cfgPath, serveOpts{DBPath: dbPath}); err == nil && cfg.DBPath != "" {
+	fromConfig := false
+	if cfg, err := loadServeConfig(cfgPath, serveOpts{DBPath: dbPath}); err == nil && cfg.dbSet {
 		dbPath = cfg.DBPath
+		fromConfig = true
 	}
+	dbPath = resolveServeDB(dbPath, false, fromConfig)
 	st, err := readDaemonState(home)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf status: pid file: %s\n", displayErr(err))

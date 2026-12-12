@@ -79,7 +79,7 @@ func ExecCommand(ctx context.Context, name string, args ...string) ([]byte, erro
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.WaitDelay = identityWaitDelay
 	isolateIdentityCommand(cmd)
-	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = identityCommandEnv()
 	cmd.Stdin = nil
 	stdout := &capBuffer{limit: identityStdoutCap}
 	cmd.Stdout = stdout
@@ -90,6 +90,12 @@ func ExecCommand(ctx context.Context, name string, args ...string) ([]byte, erro
 		return nil, errors.New("identity command stdout exceeded 64 KiB")
 	}
 	return stdout.buf.Bytes(), nil
+}
+
+// identityCommandEnv is the environment of gh and git used to resolve who
+// decided. The receiver token is not passed to either child.
+func identityCommandEnv() []string {
+	return append(stripOTLPTokenEnv(os.Environ()), "GH_PROMPT_DISABLED=1", "GIT_TERMINAL_PROMPT=0")
 }
 
 // capBuffer keeps at most limit bytes and discards the rest, so the

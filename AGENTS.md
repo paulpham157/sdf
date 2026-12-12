@@ -5,8 +5,10 @@ summarizes a session. It does not launch or sandbox agents.
 
 Per-user layout after `sdf install`: `~/.sdf/{bin,config,log,data}`. Daemon
 commands are `sdf start|stop|status|restart` (macOS/Linux self-daemonize;
-Windows refuses them). Foreground remains `sdf serve`. Default DB for serve
-and start is `~/.sdf/data/sdf-telemetry.sqlite`. Daemon logs:
+Windows refuses them). Foreground remains `sdf serve`. The default DB for serve, start, and the
+other commands is `~/.sdf/data/sdf-telemetry.sqlite` (`SDF_DB` or `--db`
+overrides; an existing `./sdf-telemetry.sqlite` is still used when neither
+is set). Daemon logs:
 `~/.sdf/log/sdf.log` and `sdf-error.log` (in-process rotate ~50MB × 10).
 
 Go 1.26 or newer. The SQLite driver is pure Go (`modernc.org/sqlite`), so keep

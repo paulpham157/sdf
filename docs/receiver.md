@@ -237,8 +237,14 @@ only after the SQLite commit, with HTTP 200 and `partial_success` left
 unset (JSON `{}`, or an empty protobuf). The caller goroutine redacts and
 marshals the rows, then waits on one writer. That writer groups exports
 already sitting on its queue into one `BEGIN IMMEDIATE` transaction. It
-does not wait an idle interval for more. Every row in that transaction
-shares one `received_at`, the time the writer starts the commit. A
+does not wait an idle interval for more. Git existence checks for an
+auto-linked commit run before that transaction, outside the store lock,
+once for the gathered exports, under one 5 second and 32 call budget. The
+transaction performs SQL only. A per-export replay after a statement error
+reuses those results and does not call git again, so the drain stays one
+`busy_timeout` per commit rather than one timeout per git call. Every row
+in that transaction shares one `received_at`, the time the writer starts
+the commit. A
 request that does not fit a cap is not queued and is not acknowledged
 early. A commit that cannot take the write lock is HTTP **503** with
 `Retry-After: 1`, and gRPC `UNAVAILABLE` with `RetryInfo`. A lock, a full
@@ -1092,10 +1098,12 @@ posts both edges and reads `GROK_SESSION_ID`, then `sessionId`.
 
 For Claude Code and Codex, `--write` also appends a SessionStart hook that
 runs `sdf decision brief` with no flags, a 2 second timeout, and fail-open
-exit. Claude Code and Codex inject the brief from stdout. The hook reads
-`sdf-telemetry.sqlite` in the session
-working directory (there is no environment variable); start the session
-from the directory that holds the store, or the hook injects nothing.
+exit. Claude Code and Codex inject the brief from stdout. The hook reads the same store as `sdf serve`:
+`~/.sdf/data/sdf-telemetry.sqlite` by default. `SDF_DB` or `--db` selects
+another file. When `~/.sdf/config/serve.json` sets `db`, that path is the
+default. A `sdf-telemetry.sqlite` in the session working
+directory is not used unless one of those names it. Point the daemon at that same
+store, or the hook injects nothing.
 Grok Build does not get that SessionStart stdout hook. `sdf init grok
 --write` adds a PreToolUse hook that injects the same brief as
 `hookSpecificOutput.additionalContext` (2 second timeout, fail-open) after
@@ -1305,8 +1313,9 @@ logged (SHA and id only) and never become ghost edges. The id is not stored
 as a trailer record: only the implements edge is persisted. Each of those
 edges records `exists`. The check runs only when that edge will be
 written or a stored false can be upgraded. An unknown or retracted id is
-rejected first and does not start git. One ingest spends at most 5 seconds
-in git. That clock starts when the first git lookup runs, after the
+rejected first and does not start git. One gathered commit spends at most
+5 seconds in git, and that work finishes before the write lock is taken.
+That clock starts when the first git lookup runs, after the
 decision is known to exist and is not retracted. It is `git cat-file -t`
 and `git rev-parse --verify <sha>^{commit}` in the checkout `sdf.git.repo`
 names, with the id and the path as separate arguments. Each command is
