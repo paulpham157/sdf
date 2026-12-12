@@ -313,6 +313,120 @@ func TestRollbackPiTakesTheSetOfThisProject(t *testing.T) {
 	}
 }
 
+func TestRollbackTakesANewerWriteThatOnlyCopiedTheSkill(t *testing.T) {
+	clearGrokEnv(t)
+	home := t.TempDir()
+	config := filepath.Join(home, ".grok", "config.toml")
+	skill := filepath.Join(home, ".grok", "skills", decisionSkill)
+	original := "model = \"keep\"\n"
+	writeFileMode(t, config, original, 0o600)
+	if _, err := Run(homeReq("grok", home, true)); err != nil {
+		t.Fatal(err)
+	}
+	written := mustReadString(t, config)
+	if err := os.RemoveAll(skill); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(homeReq("grok", home, true)); err != nil {
+		t.Fatal(err)
+	}
+
+	if res, err := Rollback(homeReq("grok", home, false)); err != nil {
+		t.Fatal(err, res.Text)
+	}
+	if _, err := os.Stat(skill); !os.IsNotExist(err) {
+		t.Fatalf("the skill copy of the newest write is still there: %v", err)
+	}
+	if got := mustReadString(t, config); got != written {
+		t.Fatalf("the rollback took the older write: config %q", got)
+	}
+
+	if res, err := Rollback(homeReq("grok", home, false)); err != nil {
+		t.Fatal(err, res.Text)
+	}
+	if got := mustReadString(t, config); got != original {
+		t.Fatalf("config %q, want %q", got, original)
+	}
+}
+
+func TestRollbackTakesASkillOnlyWriteBeforeTheLegacySdfBak(t *testing.T) {
+	clearGrokEnv(t)
+	home := t.TempDir()
+	config := filepath.Join(home, ".grok", "config.toml")
+	hook := filepath.Join(home, ".grok", "hooks", "sdf-session.json")
+	skill := filepath.Join(home, ".grok", "skills", decisionSkill)
+	original := "model = \"keep\"\n"
+	writeFileMode(t, config, original, 0o600)
+	legacyWrite(t, homeReq("grok", home, true))
+	if err := os.RemoveAll(skill); err != nil {
+		t.Fatal(err)
+	}
+	written := mustReadString(t, config)
+	if _, err := Run(homeReq("grok", home, true)); err != nil {
+		t.Fatal(err)
+	}
+
+	if res, err := Rollback(homeReq("grok", home, false)); err != nil {
+		t.Fatal(err, res.Text)
+	}
+	if _, err := os.Stat(skill); !os.IsNotExist(err) {
+		t.Fatalf("the skill copy of the newest write is still there: %v", err)
+	}
+	if got := mustReadString(t, config); got != written {
+		t.Fatalf("the rollback applied the older .sdf-bak: config %q", got)
+	}
+	if got := mustReadString(t, config+".sdf-bak"); got != original {
+		t.Fatalf(".sdf-bak: %q", got)
+	}
+	if _, err := os.Stat(hook); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Rollback(homeReq("grok", home, false))
+	if err != nil || !strings.Contains(res.Text, "restored "+config+" from "+config+".sdf-bak") {
+		t.Fatal(err, res.Text)
+	}
+	if got := mustReadString(t, config); got != original {
+		t.Fatalf("config %q, want %q", got, original)
+	}
+}
+
+func TestRollbackPiTakesASkillOnlyWriteOnlyInItsProject(t *testing.T) {
+	home := t.TempDir()
+	projA, projB := filepath.Join(home, "projA"), filepath.Join(home, "projB")
+	settingsA := filepath.Join(projA, ".pi", "settings.json")
+	skill := filepath.Join(home, ".pi", "agent", "skills", decisionSkill)
+	writeA := Request{Agent: "pi", Home: home, ProjectDir: projA, Write: true, Endpoint: endpoint()}
+	if _, err := Run(writeA); err != nil {
+		t.Fatal(err)
+	}
+	settings := mustReadString(t, settingsA)
+	if err := os.RemoveAll(skill); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(writeA); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Rollback(Request{Agent: "pi", Home: home, ProjectDir: projB, Endpoint: endpoint()})
+	if err != nil || res.Text != "nothing to roll back\n" {
+		t.Fatalf("rollback in a project with no write: %q, %v", res.Text, err)
+	}
+	if _, err := os.Stat(skill); err != nil {
+		t.Fatalf("a rollback in another project took the skill copy: %v", err)
+	}
+
+	if res, err := Rollback(Request{Agent: "pi", Home: home, ProjectDir: projA, Endpoint: endpoint()}); err != nil {
+		t.Fatal(err, res.Text)
+	}
+	if _, err := os.Stat(skill); !os.IsNotExist(err) {
+		t.Fatalf("the skill copy of the newest write is still there: %v", err)
+	}
+	if got := mustReadString(t, settingsA); got != settings {
+		t.Fatalf("the rollback took the older write: settings %q", got)
+	}
+}
+
 func TestRollbackPiGlobalUsesTheGlobalPaths(t *testing.T) {
 	home := t.TempDir()
 	project := filepath.Join(home, "proj")

@@ -24,9 +24,10 @@ func digest(body []byte) string {
 
 // ResolveTarget follows path's symlinks by hand, so a link to a file that
 // does not exist yet (a stow-style dotfile) resolves to the file to create.
-// A relative link is read relative to the link's directory, as the kernel
-// sees that directory: under a symlinked directory, ".." in the link leaves
-// the real directory, not the link to it.
+// A link is walked as the kernel walks it, from the link's directory one
+// component at a time: a ".." after a symlinked directory, in the path or in
+// the link, leaves the directory that symlink leads to. The result is a
+// clean path, kept as spelled when that names the same file.
 func ResolveTarget(path string) (string, error) {
 	current := path
 	for range 40 {
@@ -45,29 +46,34 @@ func ResolveTarget(path string) (string, error) {
 			return "", err
 		}
 		if !filepath.IsAbs(link) {
-			dir := filepath.Dir(current)
-			spelled, real := filepath.Join(dir, link), filepath.Join(realDir(dir), link)
-			link = spelled
-			if realDir(filepath.Dir(spelled)) != realDir(filepath.Dir(real)) {
-				link = real
-			}
+			link = filepath.Dir(current) + string(filepath.Separator) + link
 		}
-		current = link
+		current = filepath.Clean(link)
+		if real := realPath(link); realPath(current) != real {
+			current = real
+		}
 	}
 	return "", fmt.Errorf("%s is a symlink loop (or a chain of more than 40 links); fix or remove the link and rerun; it was not changed", path)
 }
 
-func realDir(dir string) string {
+// realPath resolves the longest part of path that exists the way the kernel
+// does, each ".." applied to the directory a symlink led to, and joins the
+// rest on as spelled. filepath.Dir would cancel "link/.." before link is
+// followed, so the walk up cuts path at its last separator instead.
+func realPath(path string) string {
 	missing := ""
 	for {
-		if real, err := filepath.EvalSymlinks(dir); err == nil {
+		if real, err := filepath.EvalSymlinks(path); err == nil {
 			return filepath.Join(real, missing)
 		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return filepath.Join(dir, missing)
+		i := len(path) - 1
+		for i > 0 && !os.IsPathSeparator(path[i]) {
+			i--
 		}
-		dir, missing = parent, filepath.Join(filepath.Base(dir), missing)
+		if i <= len(filepath.VolumeName(path)) {
+			return filepath.Join(path, missing)
+		}
+		path, missing = path[:i], filepath.Join(path[i+1:], missing)
 	}
 }
 

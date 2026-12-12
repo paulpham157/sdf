@@ -655,6 +655,93 @@ func TestRelativeLinkInAPlainDirectoryKeepsThePathAsSpelled(t *testing.T) {
 	}
 }
 
+// linkThroughSub makes home/sub a link to home/other/deep and home/.gitconfig
+// a link to sub/../rel, spelled relative or absolute. The kernel reads that
+// link as home/other/rel.
+func linkThroughSub(t *testing.T, home, spelling, rel string) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(home, "other", "deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	symlink(t, filepath.Join("other", "deep"), filepath.Join(home, "sub"))
+	text := "sub/../" + rel
+	if spelling == "absolute" {
+		text = home + "/" + text
+	}
+	link := filepath.Join(home, ".gitconfig")
+	symlink(t, text, link)
+	return link
+}
+
+// wantLeadsTo fails unless target, split into its directory and name as the
+// journal splits it, names the file want.
+func wantLeadsTo(t *testing.T, link, target, want string) {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(filepath.Dir(target))
+	wantDir, wantErr := filepath.EvalSymlinks(filepath.Dir(want))
+	if err != nil || wantErr != nil || dir != wantDir || filepath.Base(target) != filepath.Base(want) {
+		t.Fatalf("ResolveTarget(%s) = %s (%v), the kernel goes to %s (%v)", link, target, err, want, wantErr)
+	}
+}
+
+func TestLinkThroughASymlinkThenDotDotLeadsWhereTheKernelGoes(t *testing.T) {
+	skipWithoutSymlinks(t)
+	for _, spelling := range []string{"relative", "absolute"} {
+		t.Run(spelling, func(t *testing.T) {
+			j, home := newJournal(t)
+			real := filepath.Join(home, "other", "realcfg")
+			writeFile(t, real, "orig\n", 0o644)
+			link := linkThroughSub(t, home, spelling, "realcfg")
+
+			target, err := backup.ResolveTarget(link)
+			if err != nil {
+				t.Fatal(err)
+			}
+			kernel, err := filepath.EvalSymlinks(link)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantLeadsTo(t, link, target, kernel)
+
+			run := j.Begin("git config")
+			err = run.External([]string{link}, func() error {
+				return os.WriteFile(link, []byte("git\n"), 0o644)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := closeRun(t, run)
+			wantBody(t, real, "git\n")
+			if _, err := j.Rollback(id, backup.RollbackOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			wantBody(t, real, "orig\n")
+		})
+	}
+}
+
+func TestLinkThroughASymlinkThenDotDotToAMissingFileCreatesItWhereTheKernelWould(t *testing.T) {
+	skipWithoutSymlinks(t)
+	for _, spelling := range []string{"relative", "absolute"} {
+		for _, rel := range []string{"realcfg", "new/realcfg"} {
+			t.Run(spelling+"/"+rel, func(t *testing.T) {
+				j, home := newJournal(t)
+				link := linkThroughSub(t, home, spelling, rel)
+				want := filepath.Join(home, "other", rel)
+
+				run := j.Begin("write")
+				write(t, run, link, "sdf\n")
+				id := closeRun(t, run)
+				wantBody(t, want, "sdf\n")
+				if _, err := j.Rollback(id, backup.RollbackOptions{}); err != nil {
+					t.Fatal(err)
+				}
+				wantGone(t, want)
+			})
+		}
+	}
+}
+
 func TestASetThatNamesACopyOutsideItselfIsRefused(t *testing.T) {
 	j, home := newJournal(t)
 	cfg, outside := filepath.Join(home, "a.conf"), filepath.Join(home, "outside.txt")
