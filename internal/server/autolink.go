@@ -5,7 +5,6 @@ import (
 
 	"github.com/paulpham157/sdf/internal/decision"
 	"github.com/paulpham157/sdf/internal/record"
-	"github.com/paulpham157/sdf/internal/store"
 )
 
 // insertRecords stores records and, for each sdf.git.commit event, appends
@@ -16,9 +15,11 @@ import (
 //
 // JSON is marshaled before the queue. A value encoding/json rejects, such
 // as a NaN attribute, fails this export alone and is not batched with
-// exports that would commit. The grouped writer inserts the rows and runs
-// the auto-link in that same transaction, so a failed link or a failed
-// commit keeps neither.
+// exports that would commit. Git existence checks run before the write
+// transaction, once for the exports gathered into that commit. The
+// transaction inserts the rows and applies those results with SQL only, so
+// a failed link or a failed commit keeps neither, and a replay does not
+// call git again.
 func (s *Server) insertRecords(records []record.Record) error {
 	stored := decision.WithoutGitDecisionAttributes(records)
 	prepared, err := s.Store.PrepareInsert(stored)
@@ -29,8 +30,8 @@ func (s *Server) insertRecords(records []record.Record) error {
 	if log == nil {
 		log = io.Discard
 	}
-	prepared = prepared.WithLink(func(tx *store.Tx) error {
-		return decision.AutoLinkGitCommitsTx(tx, records, log)
-	})
-	return s.submit(prepared)
+	// Git runs in submitLinked, before BEGIN IMMEDIATE. The transaction
+	// applies the plan with SQL only, and a statement-error replay uses
+	// that same plan.
+	return s.submitLinked(prepared, records, log)
 }

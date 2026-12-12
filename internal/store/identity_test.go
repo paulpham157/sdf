@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -24,31 +25,91 @@ func TestDedupKeyUsesSpanIDsEventIDOrHash(t *testing.T) {
 		Attributes: map[string]any{"sdf.event_id": "ignored-for-spans"},
 		Resource:   map[string]any{},
 	}
-	if got := store.DedupKey(spanRec); got != trace+":"+span {
+	if got := store.DedupKey(spanRec); got != "span:"+trace+":"+span {
 		t.Fatalf("span key %q", got)
+	}
+	upper := record.Record{
+		Signal: "traces", TraceID: record.Str(strings.ToUpper(trace)), SpanID: record.Str(strings.ToUpper(span)),
+		Attributes: map[string]any{}, Resource: map[string]any{},
+	}
+	if store.DedupKey(upper) != store.DedupKey(spanRec) {
+		t.Fatalf("span case %q %q", store.DedupKey(upper), store.DedupKey(spanRec))
 	}
 	logRec := record.Record{
 		Signal: "logs", TraceID: &trace, SpanID: &span,
 		Attributes: map[string]any{"sdf.event_id": "evt-9"},
 		Resource:   map[string]any{},
 	}
-	if got := store.DedupKey(logRec); got != "evt-9" {
+	if got := store.DedupKey(logRec); got != "evt:logs:::evt-9" {
 		t.Fatalf("event id key %q", got)
 	}
+	when := int64(10)
 	plain := record.Record{
 		Signal: "logs", Name: record.Str("claude_code.api_request"),
-		Attributes: map[string]any{"b": 1, "a": "x"},
-		Resource:   map[string]any{"service.name": "claude-code"},
+		TimeUnixNano: &when,
+		Attributes:   map[string]any{"b": 1, "a": "x"},
+		Resource:     map[string]any{"service.name": "claude-code"},
 	}
 	again := plain
 	again.Attributes = map[string]any{"a": "x", "b": 1}
-	if store.DedupKey(plain) == "" || store.DedupKey(plain) != store.DedupKey(again) {
+	if !strings.HasPrefix(store.DedupKey(plain), "h:") || store.DedupKey(plain) != store.DedupKey(again) {
 		t.Fatalf("hash %q %q", store.DedupKey(plain), store.DedupKey(again))
+	}
+	untimed := plain
+	untimed.TimeUnixNano = nil
+	untimed.EventTime = nil
+	if store.DedupKey(untimed) != "" {
+		t.Fatalf("timestamp-less log key %q", store.DedupKey(untimed))
 	}
 	other := plain
 	other.Name = record.Str("other")
 	if store.DedupKey(plain) == store.DedupKey(other) {
 		t.Fatal("different records hashed the same")
+	}
+}
+
+func TestDedupKeyNamespacesSignalsAndSessions(t *testing.T) {
+	id := map[string]any{"sdf.event_id": "same"}
+	logA := record.Record{Signal: "logs", ServiceName: record.Str("claude-code"), SessionID: record.Str("s1"), Attributes: id, Resource: map[string]any{}}
+	logB := record.Record{Signal: "logs", ServiceName: record.Str("claude-code"), SessionID: record.Str("s2"), Attributes: id, Resource: map[string]any{}}
+	metric := record.Record{Signal: "metrics", ServiceName: record.Str("claude-code"), SessionID: record.Str("s1"), Attributes: id, Resource: map[string]any{}}
+	if store.DedupKey(logA) == store.DedupKey(logB) || store.DedupKey(logA) == store.DedupKey(metric) {
+		t.Fatalf("collided %q %q %q", store.DedupKey(logA), store.DedupKey(logB), store.DedupKey(metric))
+	}
+	if store.DedupKey(logA) != "evt:logs:claude-code:s1:same" {
+		t.Fatalf("log key %q", store.DedupKey(logA))
+	}
+	longID := map[string]any{"sdf.event_id": strings.Repeat("a", 129)}
+	bad := record.Record{Signal: "logs", TimeUnixNano: record.Int64(1), Attributes: longID, Resource: map[string]any{}}
+	if !strings.HasPrefix(store.DedupKey(bad), "h:") {
+		t.Fatalf("long id %q", store.DedupKey(bad))
+	}
+	newline := record.Record{Signal: "logs", Attributes: map[string]any{"sdf.event_id": "bad\nid"}, Resource: map[string]any{}}
+	if store.DedupKey(newline) != "" {
+		t.Fatalf("non-ascii id %q", store.DedupKey(newline))
+	}
+}
+
+func TestTimestampLessLogsAreNotCollapsed(t *testing.T) {
+	s := openIdentity(t)
+	log := record.Record{
+		Signal: "logs", Name: record.Str("note"),
+		Attributes: map[string]any{"k": "v"}, Resource: map[string]any{},
+	}
+	if n, err := s.Insert([]record.Record{log}); err != nil || n != 1 {
+		t.Fatalf("first %d %v", n, err)
+	}
+	if n, err := s.Insert([]record.Record{log}); err != nil || n != 1 {
+		t.Fatalf("repeat %d %v", n, err)
+	}
+	observed := int64(99)
+	stamped := log
+	stamped.EventTime = &observed
+	if n, err := s.Insert([]record.Record{stamped}); err != nil || n != 1 {
+		t.Fatalf("observed %d %v", n, err)
+	}
+	if n, err := s.Insert([]record.Record{stamped}); err != nil || n != 0 {
+		t.Fatalf("observed replay %d %v", n, err)
 	}
 }
 
@@ -83,10 +144,10 @@ func TestReplayInsertsNothingAndKeepsOrder(t *testing.T) {
 	if len(rows) != 2 || rows[0].ID >= rows[1].ID {
 		t.Fatalf("rows %+v", rows)
 	}
-	if rows[0].DedupKey == nil || *rows[0].DedupKey != trace+":"+span {
+	if rows[0].DedupKey == nil || *rows[0].DedupKey != "span:"+trace+":"+span {
 		t.Fatalf("span dedup %+v", rows[0].DedupKey)
 	}
-	if rows[1].EventTime == nil || *rows[1].EventTime != when || rows[1].DedupKey == nil || *rows[1].DedupKey != "evt-log" {
+	if rows[1].EventTime == nil || *rows[1].EventTime != when || rows[1].DedupKey == nil || *rows[1].DedupKey != "evt:logs:::evt-log" {
 		t.Fatalf("log identity %+v", rows[1])
 	}
 }
@@ -170,14 +231,18 @@ func TestAutoLinkInsideInsertIsAtomicAndIdempotent(t *testing.T) {
 		},
 		Resource: map[string]any{"service.name": "grok-cli"},
 	}
+	plan, err := decision.PlanAutoLink(s, [][]record.Record{{commit}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	n, err := s.InsertLinked(decision.WithoutGitDecisionAttributes([]record.Record{commit}), func(tx *store.Tx) error {
-		return decision.AutoLinkGitCommitsTx(tx, []record.Record{commit}, nil)
+		return plan.Apply(tx, 0)
 	})
 	if err != nil || n != 1 {
 		t.Fatalf("link insert %d %v", n, err)
 	}
 	if n, err := s.InsertLinked(decision.WithoutGitDecisionAttributes([]record.Record{commit}), func(tx *store.Tx) error {
-		return decision.AutoLinkGitCommitsTx(tx, []record.Record{commit}, nil)
+		return plan.Apply(tx, 0)
 	}); err != nil || n != 0 {
 		t.Fatalf("replay %d %v", n, err)
 	}
@@ -295,7 +360,7 @@ func TestOpenReadOnlyBeforeIdentityColumnsDoesNotWrite(t *testing.T) {
 	if err != nil || len(rows) != 3 {
 		t.Fatalf("%d %v", len(rows), err)
 	}
-	if rows[0].DedupKey != nil || rows[2].DedupKey == nil || *rows[2].DedupKey != trace+":"+span {
+	if rows[0].DedupKey != nil || rows[2].DedupKey == nil || *rows[2].DedupKey != "span:"+trace+":"+span {
 		t.Fatalf("keys %v %v", rows[0].DedupKey, rows[2].DedupKey)
 	}
 	if err := s.Close(); err != nil {

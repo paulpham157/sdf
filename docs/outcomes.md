@@ -528,8 +528,8 @@ applied first, then `--category`. When the store has records and
 `--category` keeps none of them, the text is `No decisions match.` and
 `--json` is the empty lists. That is not the empty-store line. Like `sdf summary`, it reads
 `~/.sdf/data/sdf-telemetry.sqlite` unless `SDF_DB` or `--db` names another
-file, and an existing `sdf-telemetry.sqlite` in the current directory is
-used when neither is set. It opens the file
+file. When `~/.sdf/config/serve.json` sets `db`, that path is the default.
+It opens the file
 read-only: it never writes, never migrates, and never creates a file. With no
 records and no edges it prints `No decisions in the store.`, and `--json`
 prints empty lists. A file that does not exist, in a directory that does, reads
@@ -781,8 +781,8 @@ sdf decision brief [--db PATH] [--max-items N] [--max-bytes N] [--format text|js
 `--max-items` and `--max-bytes` are non-negative decimals with no sign and no
 leading zero. Like `sdf decision list`, it reads
 `~/.sdf/data/sdf-telemetry.sqlite` unless `SDF_DB` or `--db` names another
-file, and an existing `sdf-telemetry.sqlite` in the current directory is
-used when neither is set. It opens the file
+file. When `~/.sdf/config/serve.json` sets `db`, that path is the default.
+It opens the file
 read-only (`busy_timeout` 200ms, query deadline 500ms). It never writes, never
 migrates, and never creates a file.
 

@@ -1,8 +1,13 @@
 package cli
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/paulpham157/sdf/internal/sdfhome"
 )
 
 func TestDaemonChildOmitsOTLPTokenFromArgv(t *testing.T) {
@@ -45,6 +50,75 @@ func TestDaemonChildKeepsTokenFilePathOffTheSecret(t *testing.T) {
 	}
 	if got := envValue(env, "SDF_OTLP_TOKEN"); got != secret {
 		t.Fatalf("inherited token %q", got)
+	}
+}
+
+func TestResolveServeDBIsAbsoluteAndIgnoresCwdFile(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile(filepath.Join(dir, sdfhome.DefaultDBName), []byte("not a database"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("SDF_DB", "")
+	base, err := defaultServeOpts(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := resolveServeDB(base.DBPath, false, false)
+	if got != base.DBPath || !filepath.IsAbs(got) {
+		t.Fatalf("default %q", got)
+	}
+	if got == filepath.Join(dir, sdfhome.DefaultDBName) {
+		t.Fatal("adopted the cwd database")
+	}
+	rel := resolveServeDB("rel.sqlite", true, false)
+	want := filepath.Join(dir, "rel.sqlite")
+	if rel != want {
+		t.Fatalf("relative --db %q", rel)
+	}
+	opts := base
+	opts.DBPath = rel
+	args, _ := daemonChild(opts, nil)
+	joined := strings.Join(args, "\x00")
+	if !strings.Contains(joined, want) {
+		t.Fatalf("argv %q", args)
+	}
+}
+
+func TestImplicitStorePathReadsServeConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("SDF_DB", "")
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile(filepath.Join(dir, sdfhome.DefaultDBName), []byte("not a database"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := sdfhome.ServeConfigPath(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(dir, "explicit.sqlite")
+	body, err := json.Marshal(map[string]string{"db": db})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := implicitStorePath(); got != db {
+		t.Fatalf("serve.json db %q", got)
+	}
+	t.Setenv("SDF_DB", "from-env.sqlite")
+	if got := implicitStorePath(); got != filepath.Join(dir, "from-env.sqlite") {
+		t.Fatalf("SDF_DB %q", got)
 	}
 }
 

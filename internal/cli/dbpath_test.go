@@ -22,7 +22,7 @@ func TestSummaryOfAMissingDatabaseSaysWhereItLooked(t *testing.T) {
 	t.Setenv("SDF_DB", "")
 	out := run(t, "summary")
 	want := filepath.Join(home, ".sdf", "data", "sdf-telemetry.sqlite")
-	if out.code != 0 || out.stdout != "No telemetry sessions in the store.\n" || !strings.Contains(out.stderr, "no database at "+want+" yet") || !strings.Contains(out.stderr, "--db PATH") || !strings.Contains(out.stderr, "SDF_DB") || !strings.Contains(out.stderr, "db=") || !strings.Contains(out.stderr, "~/.sdf/data/sdf-telemetry.sqlite") || !strings.Contains(out.stderr, "current directory") {
+	if out.code != 0 || out.stdout != "No telemetry sessions in the store.\n" || !strings.Contains(out.stderr, "no database at "+want+" yet") || !strings.Contains(out.stderr, "--db PATH") || !strings.Contains(out.stderr, "SDF_DB") || !strings.Contains(out.stderr, "db=") || !strings.Contains(out.stderr, "~/.sdf/data/sdf-telemetry.sqlite") || !strings.Contains(out.stderr, "serve.json") {
 		t.Fatalf("%d %q %q", out.code, out.stdout, out.stderr)
 	}
 	if strings.Contains(out.stderr, "directory it was started from") {

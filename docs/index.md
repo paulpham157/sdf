@@ -48,8 +48,9 @@ Restart the agent so it reads the new settings, use it as usual, then
 open <http://127.0.0.1:4320/> or run
 `sdf summary`. The default store is `~/.sdf/data/sdf-telemetry.sqlite`,
 the same file `sdf serve` writes. `SDF_DB` or `--db` selects another file.
-An existing `sdf-telemetry.sqlite` in the current directory is still used
-when neither is set.
+When `~/.sdf/config/serve.json` sets `db`, that path is the default.
+A `sdf-telemetry.sqlite` in the current directory is not used unless one
+of those names it.
 
 The full install notes, feature list, and command reference live in the
 [repository README](https://github.com/paulpham157/sdf#readme).

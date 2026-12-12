@@ -36,8 +36,9 @@ read, `sdf decision brief` prints
 the `sdf-decisions` skill. The hook reads the same store as `sdf serve`
 and the other `sdf decision` commands. The default is
 `~/.sdf/data/sdf-telemetry.sqlite`. `SDF_DB` or `--db` selects another
-file, and an existing `sdf-telemetry.sqlite` in the session working
-directory is still used when neither is set. The installed command does
+file. When `~/.sdf/config/serve.json` sets `db`, that path is the default.
+A `sdf-telemetry.sqlite` in the session working directory is not used
+unless one of those names it. The installed command does
 not pass `--db`. Point the daemon at that same store, or the hook injects
 nothing. Claude Code's command is prefixed with
 `[ -z "${GROK_HOOK_EVENT:-}" ] || exit 0` so a Grok session that also reads

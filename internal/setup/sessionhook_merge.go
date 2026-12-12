@@ -614,11 +614,11 @@ const codexHooksTrustNote = "Review and trust the new or changed sdf hooks in Co
 
 // decisionBriefStoreNote is appended to Claude and Codex init output. Grok
 // uses grokBriefNote. The hook and sdf serve share one default,
-// ~/.sdf/data/sdf-telemetry.sqlite. SDF_DB or --db selects another file, and
-// an existing sdf-telemetry.sqlite in the working directory is still used
-// when neither is set. sdf init does not record a path: the hooks are
+// ~/.sdf/data/sdf-telemetry.sqlite. SDF_DB or --db selects another file.
+// serve.json's db is that default when it is set. A file in the working
+// directory is not adopted. sdf init does not record a path: the hooks are
 // user-global, so baking in --db at init time would point every session at
 // whatever directory init happened to run in.
 func decisionBriefStoreNote() string {
-	return "The decision brief hook reads the same store as sdf serve and the other sdf decision commands. The default is ~/.sdf/data/sdf-telemetry.sqlite. SDF_DB or --db selects another file. An existing sdf-telemetry.sqlite in the session working directory is still used when neither is set. Point the daemon at that same store, or the hook injects nothing.\n"
+	return "The decision brief hook reads the same store as sdf serve and the other sdf decision commands. The default is ~/.sdf/data/sdf-telemetry.sqlite. SDF_DB or --db selects another file. When ~/.sdf/config/serve.json sets db, that path is the default. Point the daemon at that same store, or the hook injects nothing.\n"
 }

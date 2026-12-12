@@ -349,6 +349,10 @@ func cmdDaemon(args []string, stdout, stderr io.Writer) int {
 	if code != 0 {
 		return code
 	}
+	// The token is already on opts. Drop it so git, gh, and any other
+	// child of this process do not inherit the receiver bearer.
+	os.Unsetenv("SDF_OTLP_TOKEN")
+	os.Unsetenv("SDF_OTLP_TOKEN_FILE")
 	return runServe(opts, tee, tee)
 }
 

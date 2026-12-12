@@ -18,8 +18,10 @@ Source: [15-summary-cost.tldr](diagrams/15-summary-cost.tldr) (open in [tldraw](
 
 `sdf summary` reads `~/.sdf/data/sdf-telemetry.sqlite` by default, the same
 file `sdf serve` and `sdf start` write (they print that absolute path after
-`db=`). `SDF_DB` or `--db PATH` selects another file. An existing
-`sdf-telemetry.sqlite` in the current directory is used when neither is set.
+`db=`). `SDF_DB` or `--db PATH` selects another file. When
+`~/.sdf/config/serve.json` sets `db`, that path is the default. A
+`sdf-telemetry.sqlite` in the current directory is not used unless one of
+those names it.
 The command never creates the file: a missing file in an existing directory
 reads as an empty store (exit 0; see [docs/receiver.md](receiver.md)), and
 stderr names the absolute path it looked at. A missing directory exits 1.

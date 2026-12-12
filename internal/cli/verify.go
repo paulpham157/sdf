@@ -27,9 +27,8 @@ const verifyUsage = `usage: sdf verify --decision ID [--db PATH]
 Checks the working tree. --decision is a decision id in the same store
 sdf decision reads. The default database is ~/.sdf/data/sdf-telemetry.sqlite,
 the same file sdf serve writes. SDF_DB or --db PATH selects another file.
-An existing sdf-telemetry.sqlite in the current directory is used when
-neither is set. The read does not create the file and does not start the
-daemon.
+When ~/.sdf/config/serve.json sets db, that path is the default. The read
+does not create the file and does not start the daemon.
 
 Prints decision: active, decision: missing, or decision: inactive, then
 one trust line per changed path. Paths are relative to the repository

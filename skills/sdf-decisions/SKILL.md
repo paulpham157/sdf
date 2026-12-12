@@ -19,7 +19,7 @@ sh scripts/brief
 # Underlying command: sdf decision brief
 ```
 
-The helper takes no flags by default. It reads the same store as `sdf serve` and the other `sdf decision` commands. The default is `~/.sdf/data/sdf-telemetry.sqlite`. `SDF_DB` or `--db` selects another file. An existing `sdf-telemetry.sqlite` in the current working directory is still used when neither is set. Pass `--db` only when the store is not that file:
+The helper takes no flags by default. It reads the same store as `sdf serve` and the other `sdf decision` commands. The default is `~/.sdf/data/sdf-telemetry.sqlite`. `SDF_DB` or `--db` selects another file. When `~/.sdf/config/serve.json` sets `db`, that path is the default. Pass `--db` only when the store is not that file:
 
 ```bash
 sh scripts/brief --db PATH

@@ -11,18 +11,19 @@ import (
 
 // implicitStorePath is the SQLite file a command uses when --db is absent.
 //
-// SDF_DB wins. Otherwise an existing regular file named sdf-telemetry.sqlite
-// in the current directory is used, which is how a checkout that already
-// has that file keeps working. Otherwise the file is
-// ~/.sdf/data/sdf-telemetry.sqlite, the same default sdf serve and sdf start
-// use. When the home directory cannot be resolved, the name is the current
-// directory's sdf-telemetry.sqlite.
+// SDF_DB wins. Otherwise serve.json's db, when that file sets one.
+// Otherwise the file is ~/.sdf/data/sdf-telemetry.sqlite, the same default
+// sdf serve and sdf start use. A sdf-telemetry.sqlite in the current
+// directory is not adopted: a cloned repository can ship that file.
+// Paths are made absolute so a later command that changes directory still
+// names the same file. When the home directory cannot be resolved, the
+// name is the current directory's sdf-telemetry.sqlite.
 func implicitStorePath() string {
 	if v := strings.TrimSpace(os.Getenv("SDF_DB")); v != "" {
-		return v
+		return absDB(v)
 	}
-	if p, ok := existingCwdStore(); ok {
-		return p
+	if p, ok := configuredDB(); ok {
+		return absDB(p)
 	}
 	home, err := sdfhome.UserHome()
 	if err != nil {
@@ -35,35 +36,53 @@ func implicitStorePath() string {
 	return p
 }
 
-// existingCwdStore reports the current directory's sdf-telemetry.sqlite when
-// that path is a regular file.
-func existingCwdStore() (string, bool) {
-	info, err := os.Stat(sdfhome.DefaultDBName)
-	if err != nil || !info.Mode().IsRegular() {
+// configuredDB is serve.json's db when that field is set. A missing or
+// unreadable file is not an error: the caller uses the home default.
+func configuredDB() (string, bool) {
+	home, err := sdfhome.UserHome()
+	if err != nil {
 		return "", false
 	}
-	return sdfhome.DefaultDBName, true
+	cfgPath, err := sdfhome.ServeConfigPath(home)
+	if err != nil {
+		return "", false
+	}
+	cfg, err := loadServeConfig(cfgPath, serveOpts{})
+	if err != nil || !cfg.dbSet {
+		return "", false
+	}
+	return cfg.DBPath, true
 }
 
 // resolveServeDB applies the serve/start/status default after flags and
 // serve.json have been read. An explicit --db is current and is kept.
-// SDF_DB overrides serve.json. serve.json overrides the implicit default.
-// The implicit default is an existing cwd file, otherwise current, which
-// defaultServeOpts set to ~/.sdf/data/sdf-telemetry.sqlite.
+// SDF_DB overrides serve.json. serve.json overrides the home default.
+// The current directory's sdf-telemetry.sqlite is not adopted. The result
+// is absolute so the daemon, whose working directory is the home directory,
+// opens the file the user named.
 func resolveServeDB(current string, fromFlag, fromConfig bool) string {
 	if fromFlag {
-		return current
+		return absDB(current)
 	}
 	if v := strings.TrimSpace(os.Getenv("SDF_DB")); v != "" {
-		return v
+		return absDB(v)
 	}
 	if fromConfig {
-		return current
+		return absDB(current)
 	}
-	if p, ok := existingCwdStore(); ok {
+	return absDB(current)
+}
+
+func absDB(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
 		return p
 	}
-	return current
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return p
+	}
+	return abs
 }
 
 // readOnlyPath is the path a read command should open. A path the user named

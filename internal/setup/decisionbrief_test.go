@@ -1110,7 +1110,7 @@ func TestCodexInitAsksToTrustHooks(t *testing.T) {
 	if !strings.Contains(preview.Text, "trust is tied to the hook hash") {
 		t.Fatalf("dry-run missing hash wording:\n%s", preview.Text)
 	}
-	if !strings.Contains(preview.Text, "sdf-telemetry.sqlite in the session working directory") {
+	if !strings.Contains(preview.Text, "serve.json sets db") {
 		t.Fatalf("dry-run missing store-path note:\n%s", preview.Text)
 	}
 
@@ -1130,7 +1130,7 @@ func TestCodexInitAsksToTrustHooks(t *testing.T) {
 	if strings.Contains(again.Text, "Review and trust the new or changed sdf hooks in Codex's /hooks") {
 		t.Fatalf("no-op rerun still asked to re-trust unchanged hooks:\n%s", again.Text)
 	}
-	if !strings.Contains(again.Text, "sdf-telemetry.sqlite in the session working directory") {
+	if !strings.Contains(again.Text, "serve.json sets db") {
 		t.Fatalf("no-op rerun dropped the store-path note:\n%s", again.Text)
 	}
 }
@@ -1320,8 +1320,7 @@ func moduleRoot(t *testing.T) string {
 }
 
 // TestInitStoreNoteNamesDaemonDefault pins the store the brief hook reads:
-// the same default as sdf serve, with SDF_DB or --db, and a cwd file when
-// neither is set.
+// the same default as sdf serve, with SDF_DB, --db, or serve.json db.
 func TestInitStoreNoteNamesDaemonDefault(t *testing.T) {
 	for _, agent := range []string{"claude-code", "codex"} {
 		for _, write := range []bool{false, true} {
@@ -1335,7 +1334,7 @@ func TestInitStoreNoteNamesDaemonDefault(t *testing.T) {
 				"The decision brief hook reads the same store as sdf serve and the other sdf decision commands",
 				"The default is ~/.sdf/data/sdf-telemetry.sqlite",
 				"SDF_DB or --db selects another file",
-				"An existing sdf-telemetry.sqlite in the session working directory is still used when neither is set",
+				"When ~/.sdf/config/serve.json sets db, that path is the default",
 			} {
 				if !strings.Contains(res.Text, want) {
 					t.Errorf("%s write=%v: output missing %q:\n%s", agent, write, want, res.Text)

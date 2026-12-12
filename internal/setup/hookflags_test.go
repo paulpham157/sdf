@@ -17,4 +17,8 @@ func TestSessionHookCurlDisablesProxyAndGitWgetLimitsRedirects(t *testing.T) {
 	if strings.Count(hookScriptTemplate, "--max-redirect=0") != 2 {
 		t.Fatalf("wget redirects:\n%s", hookScriptTemplate)
 	}
+	pi := piExtension("http://127.0.0.1:4318/v1/sessions")
+	if !strings.Contains(pi, `redirect: "error"`) {
+		t.Fatalf("pi fetch:\n%s", pi)
+	}
 }

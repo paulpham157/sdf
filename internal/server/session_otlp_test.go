@@ -3,15 +3,18 @@ package server_test
 import (
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/paulpham157/sdf/internal/summary"
 )
 
 func TestOTLPSessionLogIsIdempotentAndOpensTheSummary(t *testing.T) {
 	base, db := start(t)
-	body := `{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"claude-code"}}]},"scopeLogs":[{"logRecords":[{"timeUnixNano":"5000","eventName":"sdf.session","attributes":[{"key":"session.id","value":{"stringValue":"sess-otlp"}},{"key":"sdf.session.edge","value":{"stringValue":"open"}},{"key":"sdf.event_id","value":{"stringValue":"evt-session-1"}},{"key":"event_time_unix_nano","value":{"intValue":"1700000000000000001"}}]}]}]}]}`
+	stamp := time.Now().Add(-time.Hour).UnixNano()
+	body := `{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"claude-code"}}]},"scopeLogs":[{"logRecords":[{"timeUnixNano":"5000","eventName":"sdf.session","attributes":[{"key":"session.id","value":{"stringValue":"sess-otlp"}},{"key":"sdf.session.edge","value":{"stringValue":"open"}},{"key":"sdf.event_id","value":{"stringValue":"evt-session-1"}},{"key":"event_time_unix_nano","value":{"intValue":"` + strconv.FormatInt(stamp, 10) + `"}}]}]}]}]}`
 	for i := 0; i < 2; i++ {
 		resp, err := http.Post(base+"/v1/logs", "application/json", strings.NewReader(body))
 		if err != nil {
@@ -34,10 +37,10 @@ func TestOTLPSessionLogIsIdempotentAndOpensTheSummary(t *testing.T) {
 	if deref(row.Name) != "sdf.session.open" || deref(row.SessionID) != "sess-otlp" {
 		t.Fatalf("%+v", row)
 	}
-	if row.EventTime == nil || *row.EventTime != 1700000000000000001 || row.TimeUnixNano == nil || *row.TimeUnixNano != *row.EventTime {
+	if row.EventTime == nil || *row.EventTime != stamp || row.TimeUnixNano == nil || *row.TimeUnixNano == stamp {
 		t.Fatalf("times event=%v window=%v", row.EventTime, row.TimeUnixNano)
 	}
-	if row.DedupKey == nil || *row.DedupKey != "evt-session-1" {
+	if row.DedupKey == nil || *row.DedupKey != "evt:logs:claude-code:sess-otlp:evt-session-1" {
 		t.Fatalf("dedup %v", row.DedupKey)
 	}
 	report := summary.Summarize(rows, false)

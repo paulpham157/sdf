@@ -10,14 +10,20 @@ import (
 	"github.com/paulpham157/sdf/internal/record"
 )
 
+// maxEventIDLen is the longest sdf.event_id that becomes an evt key.
+// A longer value, or one that is not printable ASCII, is ignored.
+const maxEventIDLen = 128
+
 // DedupKey is the idempotency key for rec.
 //
-// A span with both a trace id and a span id uses trace_id:span_id. A log or
-// a metric uses the sdf.event_id attribute when that attribute is a non-empty
-// string. Anything else, including a span that has no ids, is a SHA-256 of
-// the record's identifying fields. Server-assigned fields (the row id and
-// received_at) are not part of the hash, so a replay of the same export
-// produces the same key. The empty string means no key: the row is stored
+// A span with both a trace id and a span id uses
+// span:<lower(trace)>:<lower(span)>. A log or a metric uses
+// evt:<signal>:<service>:<session>:<id> when sdf.event_id is at most 128
+// printable ASCII characters. Anything else is h:<sha256> of the record's
+// identifying fields, except a log or a metric that has no client
+// timestamp: that key is empty, so a repeated delivery is stored rather
+// than dropped. Server-assigned fields (the row id and received_at) are
+// not part of the hash. The empty string means no key: the row is stored
 // with NULL and is not covered by the unique index.
 func DedupKey(rec record.Record) string {
 	if rec.Signal == "traces" {
@@ -26,25 +32,40 @@ func DedupKey(rec record.Record) string {
 		}
 	}
 	if id := eventID(rec.Attributes); id != "" {
-		return id
+		return eventDedupKey(rec, id)
+	}
+	if (rec.Signal == "logs" || rec.Signal == "metrics") && !hasClientTimestamp(rec) {
+		return ""
 	}
 	sum, err := identityHash(rec)
 	if err != nil {
 		return ""
 	}
-	return sum
+	return "h:" + sum
 }
 
 func spanDedupKey(rec record.Record) string {
 	if rec.TraceID == nil || rec.SpanID == nil {
 		return ""
 	}
-	trace := strings.TrimSpace(*rec.TraceID)
-	span := strings.TrimSpace(*rec.SpanID)
+	trace := strings.ToLower(strings.TrimSpace(*rec.TraceID))
+	span := strings.ToLower(strings.TrimSpace(*rec.SpanID))
 	if trace == "" || span == "" {
 		return ""
 	}
-	return trace + ":" + span
+	return "span:" + trace + ":" + span
+}
+
+func eventDedupKey(rec record.Record, id string) string {
+	service := ""
+	if rec.ServiceName != nil {
+		service = *rec.ServiceName
+	}
+	session := ""
+	if rec.SessionID != nil {
+		session = *rec.SessionID
+	}
+	return "evt:" + rec.Signal + ":" + service + ":" + session + ":" + id
 }
 
 func eventID(attrs map[string]any) string {
@@ -55,20 +76,43 @@ func eventID(attrs map[string]any) string {
 	if !ok || v == nil {
 		return ""
 	}
+	var id string
 	switch t := v.(type) {
 	case string:
-		return strings.TrimSpace(t)
+		id = strings.TrimSpace(t)
 	case json.Number:
-		return strings.TrimSpace(t.String())
+		id = strings.TrimSpace(t.String())
 	case int:
-		return strconv.Itoa(t)
+		id = strconv.Itoa(t)
 	case int64:
-		return strconv.FormatInt(t, 10)
+		id = strconv.FormatInt(t, 10)
 	case float64:
-		return strconv.FormatFloat(t, 'f', -1, 64)
+		id = strconv.FormatFloat(t, 'f', -1, 64)
 	default:
 		return ""
 	}
+	if !printableEventID(id) {
+		return ""
+	}
+	return id
+}
+
+func printableEventID(id string) bool {
+	if id == "" || len(id) > maxEventIDLen {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		if id[i] < 0x20 || id[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+// hasClientTimestamp reports a time the exporter sent. A log or a metric
+// with none of these leaves dedup_key NULL.
+func hasClientTimestamp(rec record.Record) bool {
+	return rec.TimeUnixNano != nil || rec.EventTime != nil || rec.StartUnixNano != nil || rec.EndUnixNano != nil
 }
 
 // identityHash is a canonical hash of the fields that identify a record.

@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
@@ -274,17 +275,23 @@ func logs(msg *collogspb.ExportLogsServiceRequest) []record.Record {
 			for _, rec := range sl.GetLogRecords() {
 				attrs := attributesOf(rec.GetAttributes())
 				body := bodyText(rec.GetBody())
-				out = append(out, makeRecord(recordParts{
+				recOut := makeRecord(recordParts{
 					signal:     "logs",
 					resource:   resource,
 					scope:      scope,
 					attributes: attrs,
 					name:       eventName(body, attrs, resource, rec.GetEventName()),
 					when:       nano(rec.GetTimeUnixNano()),
+					observed:   nano(rec.GetObservedTimeUnixNano()),
 					body:       body,
 					traceID:    otelID(rec.GetTraceId()),
 					spanID:     otelID(rec.GetSpanId()),
-				}))
+				})
+				recOut, keep := acceptSessionLog(recOut)
+				if !keep {
+					continue
+				}
+				out = append(out, recOut)
 			}
 		}
 	}
@@ -300,6 +307,7 @@ type recordParts struct {
 	start         *int64
 	end           *int64
 	when          *int64
+	observed      *int64
 	body          *string
 	value         *float64
 	unit          *string
@@ -353,7 +361,7 @@ func makeRecord(p recordParts) record.Record {
 		StatusMessage:     p.statusMessage,
 	}
 	if stamped := unixNanoAttr(p.attributes, "event_time_unix_nano"); stamped != nil {
-		rec.EventTime = stamped
+		rec.EventTime = clampEventTime(stamped)
 	}
 	if p.signal == "logs" {
 		rec = normalizeSDFSession(rec)
@@ -374,14 +382,38 @@ func clientEventTime(p recordParts) *int64 {
 	if p.when != nil {
 		return p.when
 	}
+	if p.signal == "logs" && p.observed != nil {
+		return p.observed
+	}
 	return p.start
 }
 
+// eventTimeSkew is how far a client event_time_unix_nano may sit from the
+// collector clock. A stamp outside that window is not stored.
+const eventTimeSkew = 24 * time.Hour
+
+func clampEventTime(stamp *int64) *int64 {
+	if stamp == nil {
+		return nil
+	}
+	now := time.Now().UnixNano()
+	skew := int64(eventTimeSkew)
+	d := *stamp - now
+	if d < 0 {
+		d = -d
+	}
+	if d > skew {
+		return nil
+	}
+	return stamp
+}
+
 // normalizeSDFSession turns an sdf.session log into the open or close name
-// the summary already reads, and uses the client stamp as the window time
-// when the export carried event_time_unix_nano. A name that is already
-// sdf.session.open or sdf.session.close is left as that name. An sdf.session
-// log with no open or close edge stays sdf.session.
+// the summary already reads. event_time_unix_nano is stored as event_time
+// only when it is within eventTimeSkew of the collector clock. The summary
+// window stays the collector clock, not that client stamp. A name that is
+// already sdf.session.open or sdf.session.close is left as that name. An
+// sdf.session log with no open or close edge stays sdf.session.
 func normalizeSDFSession(rec record.Record) record.Record {
 	if rec.Name == nil {
 		return rec
@@ -400,10 +432,50 @@ func normalizeSDFSession(rec record.Record) record.Record {
 		}
 	}
 	if stamped := unixNanoAttr(rec.Attributes, "event_time_unix_nano"); stamped != nil {
-		rec.EventTime = stamped
-		rec.TimeUnixNano = stamped
+		rec.EventTime = clampEventTime(stamped)
+	}
+	if rec.Name != nil && (*rec.Name == "sdf.session.open" || *rec.Name == "sdf.session.close") {
+		now := time.Now().UnixNano()
+		rec.TimeUnixNano = &now
 	}
 	return rec
+}
+
+// acceptSessionLog applies the same rules as POST /v1/sessions to an OTLP
+// sdf.session log. A bad tool or a missing session id drops the log. A cwd
+// that is too long or contains a NUL or a newline is dropped, and the log
+// is kept. Other logs are unchanged.
+func acceptSessionLog(rec record.Record) (record.Record, bool) {
+	name := ""
+	if rec.Name != nil {
+		name = *rec.Name
+	}
+	if name != "sdf.session" && name != "sdf.session.open" && name != "sdf.session.close" {
+		return rec, true
+	}
+	if name != "sdf.session.open" && name != "sdf.session.close" {
+		return rec, false
+	}
+	tool := ""
+	if rec.ServiceName != nil {
+		tool = *rec.ServiceName
+	}
+	switch tool {
+	case "claude-code", "codex", "pi", "grok", "grok-cli":
+	default:
+		return rec, false
+	}
+	if rec.SessionID == nil || strings.TrimSpace(*rec.SessionID) == "" {
+		return rec, false
+	}
+	if rec.Attributes != nil {
+		if cwd, ok := rec.Attributes["sdf.session.cwd"].(string); ok {
+			if len(cwd) > 4096 || strings.ContainsAny(cwd, "\x00\n\r") {
+				delete(rec.Attributes, "sdf.session.cwd")
+			}
+		}
+	}
+	return rec, true
 }
 
 func sessionEdge(attrs map[string]any) string {

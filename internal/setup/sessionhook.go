@@ -510,6 +510,7 @@ export default function sdfSession(pi) {
     const timer = setTimeout(() => ctrl.abort(), 1000)
     return fetch(%q, {
       method: "POST",
+      redirect: "error",
       headers: sdfHeaders(),
       body: JSON.stringify({ tool: "pi", session_id: id, edge, reason: reason || "" }),
       signal: ctrl.signal,

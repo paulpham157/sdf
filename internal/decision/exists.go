@@ -219,7 +219,7 @@ func commitExistsEnv() []string {
 		"LANG":                             true,
 	}
 	var env []string
-	for _, e := range os.Environ() {
+	for _, e := range stripOTLPTokenEnv(os.Environ()) {
 		key, _, _ := strings.Cut(e, "=")
 		if skip[key] {
 			continue
@@ -231,4 +231,18 @@ func commitExistsEnv() []string {
 		"GIT_NO_LAZY_FETCH=1",
 		"LC_ALL=C",
 	)
+}
+
+// stripOTLPTokenEnv drops SDF_OTLP_TOKEN and any SDF_OTLP_TOKEN* variable
+// so a child process cannot read the receiver bearer token.
+func stripOTLPTokenEnv(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, e := range env {
+		key, _, _ := strings.Cut(e, "=")
+		if strings.HasPrefix(key, "SDF_OTLP_TOKEN") {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
 }
