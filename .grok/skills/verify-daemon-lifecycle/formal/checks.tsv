@@ -3,17 +3,25 @@
 # Baseline: main must keep these.
 Serial	AtMostOneDaemon	none	holds	one command at a time never leaves two daemons
 Serial	NoOrphan	none	holds	one command at a time never hides a daemon from sdf.pid
-TwoStartsFreshQuick	AtMostOneDaemon	none	holds	claimPIDFile stops a second start on a fresh home
-TwoStartsFreshQuick	NoOrphan	none	holds	claimPIDFile stops a second start on a fresh home
+TwoStartsFreshQuick	AtMostOneDaemon	none	holds	the lock and claimPIDFile stop a second start on a fresh home
+TwoStartsFreshQuick	NoOrphan	none	holds	the lock and claimPIDFile stop a second start on a fresh home
 StartStopQuick	AtMostOneDaemon	none	holds	start racing stop never leaves two daemons
-# Known findings on main (sync commit). Rows flip to FIXED when the code is fixed.
-TwoStartsQuick	AtMostOneDaemon	none	finding:F1	two starts on a stale sdf.pid both spawn
-StartStopLiveQuick	NoOrphan	none	finding:F2	stop deletes the pid file of the daemon a racing start just made
-RestartStartQuick	AtMostOneDaemon	none	finding:F3	restart and start on a stale sdf.pid both spawn
-TwoStartsFresh	AtMostOneDaemon	none	finding:F4	a start that stalls 1.5 s after reading a claim deletes the next daemon's pid file
+# Fixed in #518 by the flock on ~/.sdf/sdf.pid.lock (were findings F1-F4 at 0cb53ff).
+TwoStartsQuick	AtMostOneDaemon	none	holds	F1 fixed: two starts on a stale sdf.pid spawn one daemon
+StartStopLiveQuick	NoOrphan	none	holds	F2 fixed: stop cannot delete the pid file of a daemon a racing start made
+RestartStartQuick	AtMostOneDaemon	none	holds	F3 fixed: restart and start on a stale sdf.pid spawn one daemon
+TwoStartsFresh	AtMostOneDaemon	none	holds	F4 fixed: a start that stalls after reading a claim acts only under the lock
+Concurrent	AtMostOneDaemon	none	holds	two starts, a stop and a restart at once, no timing assumption, never two daemons
+Concurrent	NoOrphan	none	holds	two starts, a stop and a restart at once, no timing assumption, never an orphan
+Concurrent	LockHeldByRunningCommand	none	holds	every command releases the lock before it is done
 # Teeth: each property fails on a broken variant of the code it guards.
-Serial	AtMostOneDaemon	stop-no-wait	violated	stopDaemon returns right after SIGTERM (daemon_unix.go:185-199 gone)
-Serial	NoOrphan	no-parent-write	violated	startDaemon skips writePIDFile (daemon_unix.go:225 gone)
-Serial	NoOrphan	alive-always-false	violated	processAlive answers false for a live pid (daemon_unix.go:27-37)
-TwoStartsFreshQuick	AtMostOneDaemon	no-claim	violated	startDaemonFrom spawns without claimPIDFile (daemon.go:70 gone)
-TwoStartsFreshQuick	AtMostOneDaemon	claim-ignores-holder	violated	claimPIDFile removes a live holder's claim (daemon_unix.go:161 gone)
+Serial	AtMostOneDaemon	stop-no-wait	violated	stopDaemon returns right after SIGTERM (daemon_unix.go:228-242 gone)
+Serial	NoOrphan	no-parent-write	violated	startDaemon skips writePIDFile (daemon_unix.go:267 gone)
+Serial	NoOrphan	alive-always-false	violated	processAlive answers false for a live pid (daemon_unix.go:28-38)
+TwoStartsQuick	AtMostOneDaemon	no-lock	violated	no command takes the lock: F1 is back
+TwoStartsFresh	AtMostOneDaemon	no-lock	violated	no command takes the lock: F4 is back
+StartStopLiveQuick	NoOrphan	stop-no-lock	violated	cmdStop skips lockDaemonSlot (daemon.go:147-157 gone): F2 is back
+RestartStartQuick	AtMostOneDaemon	restart-no-lock	violated	cmdRestart skips lockDaemonSlot (daemon.go:269-274 gone): F3 is back
+TwoStartsFresh	AtMostOneDaemon	unlock-before-spawn	violated	start releases the lock after the claim, before spawn and write
+TwoStartsFreshQuick	AtMostOneDaemon	no-lock+no-claim	violated	without the lock, startDaemonLocked spawns without claimPIDFile (daemon.go:106 gone)
+TwoStartsFreshQuick	AtMostOneDaemon	no-lock+claim-ignores-holder	violated	without the lock, claimPIDFile removes a live holder's claim (daemon_unix.go:162 gone)

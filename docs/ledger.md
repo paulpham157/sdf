@@ -339,7 +339,15 @@ to stderr and nothing goes to stdout, `--json` included.
 ### Pinning the head in CI
 
 The [`sdf verify` GitHub Action](action.md) lives in this repository
-(`.github/actions/sdf-verify`). It does not write or audit a ledger today.
+(`.github/actions/sdf-verify`). With `ledger: true` it creates a job-local
+ledger, appends one evidence entry that names `GITHUB_REPOSITORY`,
+`GITHUB_SHA`, and `GITHUB_RUN_ID` (this release's `sdf verify` does not
+append and exits 2, so the step's status is `ERROR`, not `PASS`), prints
+`sdf audit head` to the workflow log and the job summary, and runs
+`sdf audit verify --expect-prefix` on that line. `ledger` defaults
+to `false`, and then the action does not open a ledger. The pin is an
+anchor only when `uses:` is a full SHA on a trusted ref and no earlier
+step in that job runs pull request code.
 This is how a CI job can pin a checkpoint after a program appends to a ledger:
 
 Keep a checkpoint somewhere the agent cannot write. After the CI job appends,
@@ -377,9 +385,10 @@ limits:
   `--expect-head`). Without such a copy, a rewritten ledger cannot be told
   apart from the real one.
 - The intended trust anchor is CI: a job that runs outside the agent's
-  machine, such as the [`sdf verify` GitHub Action](action.md), and records
-  a checkpoint the agent cannot write. The action does not pin a ledger
-  head today, so until a job does that, the local file is a working copy,
-  not proof.
+  machine, such as the [`sdf verify` GitHub Action](action.md) with
+  `ledger: true`, and records a checkpoint the agent cannot write. That
+  setting prints `sdf audit head` into the job summary. With `ledger` left
+  false, the action does not open a ledger, and a local file with no copy
+  outside the agent's reach is a working copy, not proof.
 - There is no signature and no HMAC. Signing entries or exported heads with a
   key outside the agent's reach is future work.
