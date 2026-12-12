@@ -99,7 +99,7 @@ func TestPrePushHookRunsTheRecordedBinaryAndFailsOpen(t *testing.T) {
 	}
 	// A previous hook that fails stops the push before sdf runs.
 	bin2, log2 := fakeSDF(t, filepath.Join(t.TempDir(), "bin2"))
-	if _, err := UninstallGitHooks(dir); err != nil {
+	if _, err := UninstallGitHooks(dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(hook, []byte("#!/bin/sh\ncat > /dev/null\nexit 5\n"), 0o755); err != nil {

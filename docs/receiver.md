@@ -22,7 +22,8 @@ create before spawning so a concurrent second start fails, and reads
 `~/.sdf/config/serve.json` when present. Flags override the file;
 `--write-config` writes the effective settings back at mode `0600` and omits a
 raw `--otlp-token` value (use `--otlp-token-file` / `otlp_token_file` to
-persist a path). `sdf stop` signals only a live process whose cmdline looks
+persist a path). The previous `serve.json` is copied into a backup set first
+(see [Backups and rollback](#backups-and-rollback)). `sdf stop` signals only a live process whose cmdline looks
 like this binary's `__daemon` child; a reused foreign PID is refused.
 Process output goes to `~/.sdf/log/sdf.log`, with lines that contain
 `error`, `fatal`, or `warning:` also appended to `~/.sdf/log/sdf-error.log`.
@@ -409,8 +410,8 @@ Running it again changes nothing.
 - The stamp only means the rows were written by an sdf with these rules
   (or scrubbed). An older sdf opened on a stamped file writes content into
   it with no warning; run `sdf redact` again after one has.
-- Copies of the file elsewhere (backups, Time Machine, `.sdf-bak`) are not
-  touched.
+- Copies of the file elsewhere (backups, Time Machine) are not touched. The
+  backup journal never holds the database.
 
 ## Optional token authentication
 
@@ -673,42 +674,191 @@ Do not bind the UI on a network you do not trust.
 
 An empty database shows an empty state that points at `sdf init`.
 
+## Backups and rollback
+
+sdf copies a user file before it changes that file. The copies are in the
+backup journal, the directory `~/.sdf/backups` (mode `0700`, files `0600`).
+Each command run that changes a file records one backup set there. A set
+holds the files the command created, overwrote, or removed, and a copy of
+each file as it was before. The command names its set on its last line:
+
+```text
+backup set 20261211-211601-01; undo with: sdf rollback 20261211-211601-01
+```
+
+When sdf cannot make the copy, for example because `~/.sdf/backups` is not
+writable, the command exits non-zero and does not change that file. No flag
+skips the backup. A command that changes no file records no set.
+
+sdf writes the new file beside the old one and renames it into place, so a
+write is whole or absent. sdf refuses a file that is read-only, and it needs
+to create a file in that file's directory. A symlink stays a link, and the
+file it points at is the one copied and written.
+
+These commands record a backup set:
+
+- `sdf init <agent> --write`: the agent's settings files, the session hook,
+  and the `sdf-decisions` skill copy.
+- `sdf init --git-hooks`, `--uninstall-git-hooks`, `--git-template`, and
+  `--uninstall-git-template`: the hook files and the template files. With
+  `--set-template-dir` or `--unset-template-dir`, also the global git config
+  file that `git config --global` changes.
+- `sdf install`: the global git config file, when install rewrites
+  `init.templateDir`.
+- `sdf start --write-config` and `sdf restart --write-config`:
+  `~/.sdf/config/serve.json`.
+- `sdf prices refresh`: the price cache, or the `--out` file.
+- `sdf rollback <id>`, `sdf rollback --last`, and
+  `sdf init <agent> --rollback`: the files the rollback puts back.
+
+The journal does not cover the telemetry database and its lock, `ledger.db`,
+the logs, the PID file, the stop-hook marker, temp files, `~/.sdf/bin/sdf`,
+the files `sdf install` moves from `~/.config/sdf`, and the recall cache and
+exports.
+
+```bash
+sdf rollback                                # list the sets, newest first
+sdf rollback --json
+sdf rollback --last                         # roll back the newest set
+sdf rollback 20261211-211601-01             # roll back one set
+sdf rollback 20261211-211601-01 --force
+sdf rollback --prune 20261211-211601-01
+sdf rollback --prune --before 30d
+```
+
+`sdf rollback` with no flags prints each set's id, time, state, the size of
+its copies, and its command, then one line per file with what the command
+did to it. It never prints file contents. The state is `complete`, `open`,
+or `rolled-back`. A set is `open` when its command stopped before it
+finished, and you can still roll it back. `--json` prints the same list:
+
+```json
+{"sets": [{
+  "id": "20261211-211601-01",
+  "time": "2026-12-11T21:16:01Z",
+  "command": "init grok --write",
+  "state": "complete",
+  "rollback_of": null,
+  "bytes": 15,
+  "files": [{
+    "path": "/Users/you/.grok/config.toml",
+    "action": "overwrote",
+    "backup": "/Users/you/.sdf/backups/20261211-211601-01/files/0001-config.toml",
+    "before_sha256": "2da3…",
+    "after_sha256": "7ff2…"
+  }]
+}]}
+```
+
+`action` is `created`, `overwrote`, or `removed`. `backup` is empty for a
+file the command created. `rollback_of` is the id of the set a rollback
+undid, and `null` otherwise. The stored command line replaces the value of
+`--otlp-token` with `[redacted]`, and does the same to the user name,
+password, and query string of a URL.
+
+`sdf rollback <id>` puts back every file of the set, or none. A file the
+command created is removed. A file it overwrote or removed gets its old
+bytes and mode back. A directory the command created is removed when it is
+empty, and undoing the rollback makes it again with the mode it had. A file
+that is already as it was before is skipped. `--last` rolls
+back the newest set that is not rolled back and is not itself a rollback.
+
+sdf compares each file with the SHA-256 it recorded after the write. When a
+file changed after sdf wrote it, the command names the file and its backup
+copy, changes nothing, and exits 1. Copy the backup by hand, or pass
+`--force`. With `--force`, the current bytes of each file go into the
+rollback's own backup set before the file is put back, so the edit is not
+lost. `--force` does not write through a symlink that took the place of a
+file after sdf wrote it. The command names the link and changes nothing.
+Move the link away, or copy the backup by hand.
+
+A rollback is a backup set too. Its id is on the last line of the output,
+and `sdf rollback <that id>` undoes the rollback. Rolling back a set that
+is already rolled back exits 1 and names the rollback that did it.
+
+Rolling back `~/.sdf/config/serve.json` does not restart the daemon. A
+running daemon keeps its settings until you run `sdf restart`.
+
+sdf never deletes a backup set on its own. `sdf rollback --prune <id>...`
+deletes the named sets. `sdf rollback --prune --before TIME` deletes every
+set older than `TIME`, which is an RFC3339 time, a duration such as `12h`,
+or a number of days such as `30d`. Prune changes only `~/.sdf/backups`. A
+pruned set cannot be rolled back. When you prune the rollback of a set, that
+set can be rolled back again; files that are already as they were before
+are skipped.
+
+Exit codes are 0 for done, 1 for refused or failed, and 2 for a usage
+error.
+
+Limits:
+
+- Two sdf commands that run at the same time each get their own set, but
+  nothing stops both from changing one file. Roll back the newer set first.
+- `--last` and `--prune` do not know whether the command of an `open` set
+  is still running. Wait for a running sdf command before you use them.
+- When two commands write into a directory that the first one created, and
+  you roll back the first one before the second, the empty directory stays.
+- A set stores absolute paths. It does not follow a file you move.
+- The rename gives the file a new inode. Another hard link to the old file
+  keeps the old bytes, and a rollback does not join the two again.
+- A command that is killed during a write can leave a
+  `.<name>.sdf-tmp-<random>` file beside the target. Delete it.
+- A command that is killed while `git config --global` runs leaves a set
+  that does not know whether git changed the file. Its rollback refuses
+  that file until you pass `--force`.
+- A path whose bytes are not valid UTF-8 is rolled back with its real
+  bytes. `sdf rollback --json` prints it with replacement characters.
+- sdf trusts `~/.sdf/backups`. Whoever can write there can choose what a
+  rollback puts into your files.
+
+An sdf older than this one wrote a `.sdf-bak` copy beside each file, and
+`~/.sdf/init-created.json`. sdf no longer writes either. It leaves the ones
+it finds, and `sdf init <agent> --rollback` still reads them (see below).
+
 ## One-step setup
 
 `sdf init` prints the exporter settings for one agent. It does not change a
-file unless you pass `--write`. An existing file is copied to a sibling
-ending in `.sdf-bak` before it is changed (an older `.sdf-bak` is kept, and
-the new copy gets a timestamped name). A path that is not there yet is
-created with no `.sdf-bak`, because there is no previous file to copy. A
-failed write removes the backup it just made and leaves the original in
-place. That cleanup covers only the file whose write failed. One
-`sdf init --write` can write more than one file (Grok writes `config.toml`
-then `hooks/sdf-session.json`; Codex writes `config.toml` then `hooks.json`;
-Pi writes `settings.json` then `extensions/sdf-session.js`). The files are
+file unless you pass `--write`. Every file `--write` changes is backed up
+first, in the one backup set of that command
+([Backups and rollback](#backups-and-rollback)). One `sdf init --write` can
+write more than one file (Grok writes `config.toml` then
+`hooks/sdf-session.json`; Codex writes `config.toml` then `hooks.json`; Pi
+writes `settings.json` then `extensions/sdf-session.js`). The files are
 checked first, and that check is not a transaction: a later file can still
-fail. When it does, a file this run created is removed, and a file this run
-overwrote is put back from the `.sdf-bak` this run made. An older backup is
-left where it is. Git hooks are separate: each hook restores itself.
-`sdf init <agent> --rollback` undoes one agent's `--write` after the fact.
-It restores a file from the one plain `.sdf-bak` of that write. It deletes
-a file init created only while that file is still the bytes init wrote and
-`~/.sdf/init-created.json` records that init created it. A matching file
-with no `.sdf-bak` and no record is refused. A timestamped or numbered
-`.sdf-bak` beside that file means the pre-write copy cannot be identified.
-The command names every file it cannot restore or delete, then exits with
-an error and changes nothing. A symlink is followed: the link stays, the
-file it points at is removed or restored, and the backup sits beside the
-path you passed (beside the file a Qwen link points at). A restored file
-keeps the mode it had before the write. User hooks in a merged `hooks.json`
-come back with the whole pre-write file; they are not removed from the
-current file. `--rollback` does not combine with `--write` or `--check`,
-and it does not uninstall git hooks, delete the telemetry database, or stop
-the daemon.
+fail. When it does, sdf puts back the files this run already changed: a file
+it created is removed, and a file it overwrote gets the bytes from the
+backup set.
+
+`sdf init <agent> --rollback` undoes that agent's newest `--write` that is
+not rolled back, including one that changed only the `sdf-decisions` skill
+copy. For Pi, that is the newest `--write` in the current project, or with
+`--global` the newest global one. It rolls back the whole backup set of
+that command, the `sdf-decisions` skill copy and git hooks the same command
+installed included. A file that changed since the write refuses the
+command, changes nothing, and prints the `sdf rollback <id> --force` line
+to use. The rollback is itself a backup set.
+
+When the journal holds no such set, `--rollback` falls back to
+what an older sdf left. It restores a file from the one plain `.sdf-bak` of
+that write. It deletes a file init created only while that file is still
+the bytes init wrote and `~/.sdf/init-created.json` records that init
+created it. A matching file with no `.sdf-bak` and no record is refused. A
+timestamped or numbered `.sdf-bak` beside that file means the pre-write
+copy cannot be identified. The command names every file it cannot restore
+or delete, then exits with an error and changes nothing. A symlink is
+followed: the link stays, and the file it points at is removed or restored.
+A restored file keeps the mode it had before the write. User hooks in a
+merged `hooks.json` come back with the whole pre-write file; they are not
+removed from the current file. This fallback is recorded in a backup set
+as well, and it does not touch git hooks.
+
+`--rollback` does not combine with `--write` or `--check`. It does not
+delete the telemetry database or stop the daemon.
 
 The new bytes are written to a temp file and renamed into place,
 keeping the file mode. A read-only file is refused and left alone. No
-backup is made when the write is refused, when the bytes would not change,
-or when `--write` is absent. A symlink is written through; a link to a file
+backup set is recorded when the write is refused, when the bytes would not
+change, or when `--write` is absent. A symlink is written through; a link to a file
 that does not exist yet creates it, but sdf creates missing directories for
 it only inside the agent's config directory or `$HOME` (a link to
 `/elsewhere/missing/config.toml` is refused). A symlink loop is refused
@@ -795,9 +945,8 @@ are not copied. A symlink is followed with `readlink`. It must end at a
 not exist yet (stow-style) creates it: inside the settings directory,
 missing parent directories are created with mode 0700; outside it, only
 when the target's directory already exists, so sdf never creates
-directories elsewhere. The old file is copied
-to `.sdf-bak`; a different existing backup is kept and `.sdf-bak.1`, ... is
-used, and a backup made by a failed write is removed.
+directories elsewhere. The old file is copied into the command's backup set
+first.
 
 What wins, from Qwen Code's `resolveTelemetrySettings` and `mergeSettings`:
 CLI flags (`--telemetry`, `--telemetry-otlp-endpoint`,
@@ -836,11 +985,10 @@ it for Grok. `--write` appends that table to
 no `[telemetry]` table, and writes `hooks/sdf-session.json` in that
 directory. Both files are checked before either is written, as for the
 other agents, so a read-only `config.toml` or an unwritable `hooks/`
-directory leaves both unchanged, with no `.sdf-bak`. That check is not a
-transaction. If `config.toml` is written and `hooks/sdf-session.json` then
-fails, the `config.toml` this run created is removed, and one this run
-overwrote is restored from the `.sdf-bak` this run made. An older backup
-stays. An existing
+directory leaves both unchanged and records no backup set. That check is
+not a transaction. If `config.toml` is written and `hooks/sdf-session.json`
+then fails, the `config.toml` this run created is removed, and one this run
+overwrote is restored from the backup set. An existing
 `[telemetry]` table is left unchanged; add the printed keys to it by hand.
 The file is parsed as TOML, so a `[ telemetry ]` header with spaces, an
 inline `telemetry = {...}`, dotted `telemetry.x = ...` keys, and a quoted
@@ -902,9 +1050,8 @@ run the command or use the skill. See
 [Decisions at session start](agents.md#decisions-at-session-start).
 
 For Grok Build, `--write` writes `$GROK_HOME/hooks/sdf-session.json` (default
-`~/.grok/hooks/`). sdf owns that file: a different one is replaced and the
-old one copied to `.sdf-bak`. The first write, when that file does not
-exist yet, has no `.sdf-bak`. Grok loads every `*.json` in that directory
+`~/.grok/hooks/`). sdf owns that file: a different one is replaced, and the
+old one is copied into the command's backup set first. Grok loads every `*.json` in that directory
 as a user hook file, which is trusted (a project `.grok/hooks/` file is not,
 until that folder is trusted), in the same
 `{"hooks": {"SessionStart": [...]}}` shape. The hook reads the session id
@@ -974,8 +1121,9 @@ is written to `$CODEX_HOME/config.toml`. Pi needs `pi install npm:pi-otel`
 `--write` updates `.pi/settings.json` in the current directory. `--write
 --global` updates `~/.pi/agent/settings.json` instead and leaves the project
 file alone. pi-otel 0.3.0 reads the project file first, then the global file.
-Environment overrides both. Either write copies an existing file to a
-`.sdf-bak` sibling and leaves a file that is not valid JSON untouched. The
+Environment overrides both. Either write copies an existing file into the
+command's backup set first and leaves a file that is not valid JSON
+untouched. The
 protocol in that file is `http/json`. pi-otel's own default is gRPC on port
 4317, which this receiver also accepts. `sdf init --check pi` reports whether
 the process environment, the project file, and the global file point at this
@@ -1008,8 +1156,9 @@ writes (the path it prints after `db=`); only the pre-push check reads it. The h
 install in place. `sdf init --uninstall-git-hooks` removes the sdf scripts
 and puts back a hook they had chained.
 
-An existing hook is not overwritten. An executable script is renamed to
-`<name>.sdf-previous` and run first. A symlink, or a file that is not
+An existing hook is not lost. An executable script is saved as
+`<name>.sdf-previous`, with its bytes and mode, and run first. The
+uninstall writes it back. A symlink, or a file that is not
 executable, is left untouched and the command fails. `core.hooksPath` is
 never changed. If it already points at husky, lefthook, or pre-commit, sdf
 writes chain scripts under the common git dir's `sdf-hooks/` and prints the
@@ -1298,7 +1447,7 @@ the hook was installed with. Without `--db` and without that variable, the
 hook prints a one-line note on each push that has commits.
 
 **Chaining.** An existing `pre-push` is chained like the other hooks: it is
-renamed to `pre-push.sdf-previous` and runs first with the same arguments
+saved as `pre-push.sdf-previous` and runs first with the same arguments
 and stdin. When it exits non-zero, the hook exits with that status and the
 sdf check does not run. Re-running `sdf init --git-hooks` with the same
 options changes nothing; `sdf init --uninstall-git-hooks` puts the previous

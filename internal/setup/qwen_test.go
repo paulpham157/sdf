@@ -146,10 +146,14 @@ func TestQwenWriteMergesInPlaceAndBacksUp(t *testing.T) {
 	if info, _ := os.Stat(path); info.Mode().Perm() != 0o640 {
 		t.Fatalf("mode %v", info.Mode().Perm())
 	}
-	if backup, _ := os.ReadFile(path + ".sdf-bak"); string(backup) != qwenOriginal {
-		t.Fatalf("backup %q", backup)
+	assertBackedUp(t, home, path, qwenOriginal)
+	if _, err := os.Lstat(path + ".sdf-bak"); !os.IsNotExist(err) {
+		t.Fatal("init wrote a .sdf-bak sibling")
 	}
-	mustContain(t, res.Text, "wrote "+path, "backup "+path+".sdf-bak")
+	mustContain(t, res.Text, "wrote "+path)
+	if strings.Contains(res.Text, "backup ") {
+		t.Fatalf("setup printed a backup line:\n%s", res.Text)
+	}
 	again, err := Run(qwenRequest(home, true))
 	if err != nil || again.Wrote || !strings.Contains(again.Text, "already has these values") {
 		t.Fatal(err, again.Text)
@@ -264,8 +268,12 @@ func TestQwenWritesThroughSymlinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err = Run(qwenRequest(home, true))
-	if err != nil || !strings.Contains(res.Text, "backup "+target+".sdf-bak") || !strings.Contains(res.Text, "is a symlink") {
+	if err != nil || !strings.Contains(res.Text, "wrote "+target) || !strings.Contains(res.Text, "is a symlink") {
 		t.Fatal(err, res.Text)
+	}
+	assertBackedUp(t, home, target, "{\"model\": {}}\n")
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("link replaced", err)
 	}
 }
 
@@ -276,25 +284,23 @@ func TestQwenKeepsDifferentExistingBackup(t *testing.T) {
 	if err := os.WriteFile(path+".sdf-bak", []byte("older\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	res, err := Run(qwenRequest(home, true))
-	if err != nil {
+	if _, err := Run(qwenRequest(home, true)); err != nil {
 		t.Fatal(err)
 	}
 	if old, _ := os.ReadFile(path + ".sdf-bak"); string(old) != "older\n" {
 		t.Fatal("existing backup clobbered")
 	}
-	if b1, _ := os.ReadFile(path + ".sdf-bak.1"); string(b1) != "{}\n" {
-		t.Fatalf("backup.1 %q", b1)
+	if _, err := os.Lstat(path + ".sdf-bak.1"); !os.IsNotExist(err) {
+		t.Fatal("init wrote another .sdf-bak sibling")
 	}
-	mustContain(t, res.Text, "backup "+path+".sdf-bak.1")
+	assertBackedUp(t, home, path, "{}\n")
 }
 
 func TestQwenFailedWriteRemovesBackup(t *testing.T) {
 	clearQwenEnv(t)
 	home := t.TempDir()
 	path := writeQwen(t, home, "{}\n", 0o600)
-	qwenRename = func(string, string) error { return os.ErrPermission }
-	t.Cleanup(func() { qwenRename = os.Rename })
+	failRenames(t, func(string, string) error { return os.ErrPermission })
 	if _, err := Run(qwenRequest(home, true)); err == nil {
 		t.Fatal("expected failure")
 	}
@@ -305,6 +311,7 @@ func TestQwenFailedWriteRemovesBackup(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("left behind %v", entries)
 	}
+	assertNoSets(t, home)
 }
 
 func TestQwenContentAndOverrideWarnings(t *testing.T) {

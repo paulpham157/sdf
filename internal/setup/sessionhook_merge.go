@@ -7,6 +7,8 @@ import (
 	"os"
 	"sort"
 	"strings"
+
+	"github.com/paulpham157/sdf/internal/backup"
 )
 
 // mergeSessionHooks adds sdf's session hook to each event array under
@@ -558,15 +560,15 @@ func codexHookCheck(path, url string) error {
 
 // codexHookFile writes a new hooks.json, or merges sdf's hooks into an
 // existing one so the user's own hooks and other keys stay.
-func codexHookFile(path, url string) (string, error) {
+func codexHookFile(run *backup.Run, path, url string) (string, error) {
 	var (
 		status string
 		err    error
 	)
 	if _, err = os.Stat(path); os.IsNotExist(err) {
-		status, err = writeBytes(path, []byte(codexHooks(url)), true)
+		status, err = writeBytes(run, path, []byte(codexHooks(url)), true)
 	} else {
-		status, err = mergeJSON(path, true, func(root map[string]any) (bool, error) {
+		status, err = mergeJSON(run, path, true, func(root map[string]any) (bool, error) {
 			return mergeInitHooks(root, "codex", codexHookCommands(url))
 		})
 	}
@@ -593,7 +595,7 @@ func codexHookPreview(path, url string) string {
 		return "hooks: " + path + " already has sdf's SessionStart and SessionEnd hooks, the decision brief hook, and the Stop hook\n"
 	default:
 		return "hooks: --write also merges sdf's SessionStart and SessionEnd hooks into " + path +
-			" (including the decision brief SessionStart hook and the Stop hook; your own hooks there are kept; an existing file is copied to a .sdf-bak sibling first)\n" +
+			" (including the decision brief SessionStart hook and the Stop hook; your own hooks there are kept; " + backupNote + ")\n" +
 			codexHooksTrustNote
 	}
 }

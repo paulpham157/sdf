@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+
+	"github.com/paulpham157/sdf/internal/backup"
 )
 
 // Qwen Code (QwenLM/qwen-code) reads telemetry from the "telemetry" object
@@ -335,12 +337,11 @@ func qwen(req Request) (Result, error) {
 		return Result{}, err
 	}
 	path := qwenUserSettingsPath(req)
-	target, err := qwenResolveLink(path)
+	target, err := backup.ResolveTarget(path)
 	if err != nil {
 		return Result{}, err
 	}
-	mkdir, err := qwenCheckLinkTarget(path, target)
-	if err != nil {
+	if err := qwenCheckLinkTarget(path, target); err != nil {
 		return Result{}, err
 	}
 	existing, err := os.ReadFile(target)
@@ -385,22 +386,15 @@ func qwen(req Request) (Result, error) {
 		b.WriteString("not written (pass --write)\n")
 		return Result{Text: b.String()}, nil
 	}
-	backup, err := qwenWriteAtomic(path, target, merged, mkdir)
-	if err != nil {
+	if err := checkWritable(path); err != nil {
 		return Result{}, err
 	}
-	// Record a file this run created (old == nil, which is !exists here).
-	// Do not record an overwrite: a Qwen backup may be shared or reused,
-	// and undo must not restore it.
-	if !exists {
-		noteInitWrite(path, target, "", true)
+	if _, err := req.Backup.Write(backup.Write{Path: path, Body: merged}); err != nil {
+		return Result{}, err
 	}
 	b.WriteString("wrote " + target + "\n")
 	if msg := linkEscape(path, target); msg != "" {
 		b.WriteString("warning: " + msg + "; sdf wrote through it\n")
-	}
-	if backup != "" {
-		b.WriteString("backup " + backup + "\n")
 	}
 	return Result{Text: b.String(), Wrote: true}, nil
 }
@@ -422,34 +416,33 @@ func qwenManagedView(tel *qwenObject) (*qwenObject, int) {
 
 // qwenCheckLinkTarget decides whether settings.json may be written at
 // target, the end of the symlink chain that starts at path (they are equal
-// when path is not a symlink), and whether missing parent directories may be
-// created (0700).
+// when path is not a symlink).
 //
 //   - No symlink: the settings directory (~/.qwen or $QWEN_HOME) and its
 //     parents may be created, as Qwen Code itself does.
 //   - A symlink must end at a .json file. Anything else (settings.json ->
 //     ../.bashrc) is refused, existing or not, so sdf never writes JSON into
 //     a file of another format.
-//   - An existing target is a regular file (qwenWriteAtomic checks that),
+//   - An existing target is a regular file (checkWritable checks that),
 //     so a link into a dotfiles repo works.
 //   - A dangling target inside the settings directory may get its parent
 //     directories created. A dangling target outside it (stow-style, into a
 //     dotfiles checkout) is created only when its directory already exists
 //     and is a real directory: sdf does not create directories outside the
 //     settings directory.
-func qwenCheckLinkTarget(path, target string) (bool, error) {
+func qwenCheckLinkTarget(path, target string) error {
 	if target == path {
-		return true, nil
+		return nil
 	}
 	// The extension is compared exactly: Qwen Code reads settings.json, and
 	// sdf does not treat Settings.JSON or a .Json file as the same format.
 	if filepath.Ext(target) != ".json" {
-		return false, fmt.Errorf("%s is a symlink to %s, which is not a .json file; refusing to write settings there", path, target)
+		return fmt.Errorf("%s is a symlink to %s, which is not a .json file; refusing to write settings there", path, target)
 	}
 	if _, err := os.Lstat(target); err == nil {
-		return false, nil
+		return nil
 	} else if !os.IsNotExist(err) {
-		return false, err
+		return err
 	}
 	dir := filepath.Dir(path)
 	if realDir, err := filepath.EvalSymlinks(dir); err == nil {
@@ -458,14 +451,14 @@ func qwenCheckLinkTarget(path, target string) (bool, error) {
 	parent := filepath.Dir(target)
 	if realParent, err := filepath.EvalSymlinks(parent); err == nil {
 		if info, err := os.Stat(realParent); err != nil || !info.IsDir() {
-			return false, fmt.Errorf("%s is a symlink to %s, whose directory is not a directory", path, target)
+			return fmt.Errorf("%s is a symlink to %s, whose directory is not a directory", path, target)
 		}
-		return false, nil
+		return nil
 	}
 	if rel, err := filepath.Rel(dir, filepath.Clean(target)); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && qwenRealAncestorInside(parent, dir) {
-		return true, nil
+		return nil
 	}
-	return false, fmt.Errorf("%s is a symlink to %s, whose directory %s does not exist and is outside %s; create it first (sdf does not create directories there)", path, target, parent, filepath.Dir(path))
+	return fmt.Errorf("%s is a symlink to %s, whose directory %s does not exist and is outside %s; create it first (sdf does not create directories there)", path, target, parent, filepath.Dir(path))
 }
 
 // qwenRealAncestorInside reports whether the deepest existing ancestor of
@@ -480,164 +473,6 @@ func qwenRealAncestorInside(dir, root string) bool {
 			return false
 		}
 	}
-}
-
-// qwenResolveLink follows a symlink chain with Readlink, so a link to a
-// file that does not exist yet (a stow-style dotfile) resolves to the path
-// that will be created.
-func qwenResolveLink(path string) (string, error) {
-	current := path
-	for range 40 {
-		info, err := os.Lstat(current)
-		if os.IsNotExist(err) {
-			return current, nil
-		}
-		if err != nil {
-			return "", err
-		}
-		if info.Mode()&os.ModeSymlink == 0 {
-			return current, nil
-		}
-		link, err := os.Readlink(current)
-		if err != nil {
-			return "", err
-		}
-		if !filepath.IsAbs(link) {
-			link = filepath.Join(filepath.Dir(current), link)
-		}
-		current = link
-	}
-	return "", loopErr(path)
-}
-
-// qwenRename is replaced in tests to simulate a failed write.
-var qwenRename = os.Rename
-
-// qwenWriteAtomic writes target through a temp file in the same directory
-// (fsync, then rename). It keeps the mode and, where allowed, the owner.
-// The rename gives the file a new inode: a hard link to the old file keeps
-// the old content, and extended attributes or ACLs are not copied. It
-// refuses a target the user cannot write, instead of renaming over a
-// read-only file. An existing file is copied to .sdf-bak first; a
-// different existing backup is kept and .sdf-bak.N is used. A backup made
-// by a failed write is removed.
-func qwenWriteAtomic(path, target string, body []byte, mkdir bool) (string, error) {
-	// checkWritable is the precheck every other agent's write runs
-	// (replaceFile): it refuses a file with no write bit (0400, 0444, 0000;
-	// root could open those), one this user cannot open for writing, a
-	// non-regular file, an unwritable directory, and, as root, a symlink
-	// that leaves the settings directory and $HOME.
-	if err := checkWritable(path); err != nil {
-		return "", err
-	}
-	var old os.FileInfo
-	if info, err := os.Stat(target); err == nil {
-		old = info
-	} else if !os.IsNotExist(err) {
-		return "", err
-	}
-	if mkdir {
-		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-			return "", err
-		}
-	}
-	mode := os.FileMode(0o600)
-	backup, created := "", false
-	if old != nil {
-		mode = old.Mode().Perm()
-		previous, err := os.ReadFile(target)
-		if err != nil {
-			return "", err
-		}
-		backup, created, err = qwenBackup(target, previous, mode)
-		if err != nil {
-			return "", err
-		}
-	}
-	fail := func(err error) (string, error) {
-		if created {
-			_ = os.Remove(backup)
-		}
-		return "", err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".sdf-tmp-*")
-	if err != nil {
-		return fail(err)
-	}
-	name := tmp.Name()
-	abort := func(err error) (string, error) {
-		_ = tmp.Close()
-		_ = os.Remove(name)
-		return fail(err)
-	}
-	if _, err := tmp.Write(body); err != nil {
-		return abort(err)
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		return abort(err)
-	}
-	qwenKeepOwner(tmp, old)
-	if err := tmp.Sync(); err != nil {
-		return abort(err)
-	}
-	if err := tmp.Close(); err != nil {
-		return abort(err)
-	}
-	if err := qwenRename(name, target); err != nil {
-		_ = os.Remove(name)
-		return fail(err)
-	}
-	if dir, err := os.Open(filepath.Dir(target)); err == nil {
-		_ = dir.Sync()
-		_ = dir.Close()
-	}
-	return backup, nil
-}
-
-func qwenBackup(target string, previous []byte, mode os.FileMode) (string, bool, error) {
-	for n := range 1000 {
-		name := target + ".sdf-bak"
-		if n > 0 {
-			name = fmt.Sprintf("%s.%d", name, n)
-		}
-		existing, err := os.ReadFile(name)
-		if err == nil {
-			if bytes.Equal(existing, previous) {
-				return name, false, nil
-			}
-			continue
-		}
-		if !os.IsNotExist(err) {
-			return "", false, err
-		}
-		f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
-		if errors.Is(err, os.ErrExist) {
-			continue
-		}
-		if err != nil {
-			return "", false, err
-		}
-		// Chmod after create so the umask cannot narrow the backup below
-		// the source mode. An identical existing backup is left as it is.
-		if err := f.Chmod(mode); err != nil {
-			_ = f.Close()
-			_ = os.Remove(name)
-			return "", false, err
-		}
-		_, werr := f.Write(previous)
-		if werr == nil {
-			werr = f.Sync()
-		}
-		if cerr := f.Close(); werr == nil {
-			werr = cerr
-		}
-		if werr != nil {
-			_ = os.Remove(name)
-			return "", false, werr
-		}
-		return name, true, nil
-	}
-	return "", false, fmt.Errorf("too many backups of %s", target)
 }
 
 // qwenLayer is one settings file's telemetry values.
