@@ -1,0 +1,110 @@
+{
+  "task": {
+    "base_sha": {
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "seq": 1
+    },
+    "base_tree": {
+      "value": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "seq": 1
+    },
+    "criteria": [
+      {
+        "argv": [
+          {
+            "value": "go",
+            "seq": 1
+          },
+          {
+            "value": "test",
+            "seq": 1
+          },
+          {
+            "value": "./...",
+            "seq": 1
+          }
+        ],
+        "designated": [
+          {
+            "value": "x_test.go",
+            "seq": 1
+          }
+        ],
+        "expect_exit": {
+          "value": 0,
+          "seq": 1
+        },
+        "name": {
+          "value": "unit",
+          "seq": 1
+        },
+        "timeout_s": {
+          "value": 600,
+          "seq": 1
+        }
+      }
+    ],
+    "designated_files": [
+      {
+        "git_blob": {
+          "value": "cccccccccccccccccccccccccccccccccccccccc",
+          "seq": 1
+        },
+        "mode": {
+          "value": "100644",
+          "seq": 1
+        },
+        "path": {
+          "value": "x_test.go",
+          "seq": 1
+        },
+        "sha256": {
+          "value": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "seq": 1
+        }
+      }
+    ],
+    "id": {
+      "value": "fixture-d",
+      "seq": 1
+    },
+    "ledger": {
+      "hash": {
+        "value": "sha256:d807e0e5046aadfb4c2d3cd45082be5f160b29a3624945fd816ba01430c1fd3c",
+        "seq": 1
+      },
+      "id": {
+        "value": "fixture-d",
+        "seq": 1
+      },
+      "kind": {
+        "value": "sdf.task/v1",
+        "seq": 1
+      },
+      "seq": {
+        "value": 1,
+        "seq": 1
+      }
+    },
+    "objective": {
+      "value": "Declared before any attempt",
+      "seq": 1
+    },
+    "schema": {
+      "value": "sdf.task/v1",
+      "seq": 1
+    },
+    "secret_scan": {
+      "value": true,
+      "seq": 1
+    },
+    "title": {
+      "value": "Declare only",
+      "seq": 1
+    }
+  },
+  "attempts": [],
+  "messages": [
+    "no attempt is recorded for this task"
+  ]
+}

@@ -1,7 +1,8 @@
 # Ledger
 
 The ledger is an append-only, hash-chained record of canonical payloads.
-`sdf audit verify` and `sdf audit head` read it through `internal/ledger`.
+`sdf audit verify`, `sdf audit head`, and `sdf report` read it through
+`internal/ledger`.
 An older file may still hold an `sdf.task/v1` record. `sdf audit` checks
 that record's hash with the rest of the chain. Nothing in this release
 appends a new task record, and `sdf audit` does not rewrite the file.
@@ -15,6 +16,7 @@ Source: [08-ledger-chain.excalidraw](diagrams/08-ledger-chain.excalidraw) (open 
 `sdf verify` does not open a ledger. No command in this release appends
 an `sdf.task/v1` record. An older ledger that already holds one stays
 readable. `sdf audit` checks its hash and does not rewrite the file.
+`sdf report` reads the same path and does not append.
 
 `sdf audit` reads `$SDF_LEDGER` when that is set, else the default under
 `$XDG_DATA_HOME/sdf` or `~/.local/share/sdf`. It creates nothing when the
@@ -242,6 +244,14 @@ lowercase hex digits), the line `sdf audit head` prints (`seq N entry_hash
 HASH`), or `sdf audit head --json` output. `sdf audit verify
 --expect-prefix` and `--expect-prefix-file` use `ParsePin` and
 `VerifyPrefix`, so the CLI and the library agree.
+
+## sdf report
+
+`sdf report --task ID [--format md|json] [--ledger PATH]` prints that
+task, the criteria in its ledger record, the evidence for it, and each
+verdict's payload hash. The format and the messages for a task with no
+attempt, and an attempt with no verdict, are in [report.md](report.md).
+The command does not include cost or acceptance.
 
 ## sdf audit
 
