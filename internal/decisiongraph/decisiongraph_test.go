@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/paulpham157/sdf/internal/decision"
 	"github.com/paulpham157/sdf/internal/decisiongraph"
@@ -280,6 +281,122 @@ func TestChaptersSplitAndLabelFallback(t *testing.T) {
 		if c.ID == "ch-alone" && c.Cost.Status != "unknown" {
 			t.Errorf("alone cost = %+v", c.Cost)
 		}
+	}
+}
+
+// A chapter with no branch and no pull request is named from its session.
+// The title is the whole id, so it can be pasted into sdf summary --session.
+func TestChapterTitleKeepsTheFullSessionID(t *testing.T) {
+	const uuid = "0199c3a2-7b1e-7d40-9f3a-5c2e8a1b6d4f"
+	db := openDB(t)
+	known(t, db, uuid, "")
+	add(t, db, decision.RecordInput{ID: "named"})
+	link(t, db, "implements", "session:"+uuid, "decision:named")
+	v := decisiongraph.Build(load(t, db), []summary.SessionSummary{session(uuid, "", 1e18, "", nil)})
+	c := v.Chapters[0]
+	if c.LabelSource != "session" || c.Title != "session "+uuid {
+		t.Fatalf("title = %q source %q, want %q", c.Title, c.LabelSource, "session "+uuid)
+	}
+	var buf bytes.Buffer
+	if err := decisiongraph.WriteText(&buf, v); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(buf.String(), "session "+uuid+"\t") {
+		t.Fatalf("text = %q", buf.String())
+	}
+}
+
+// A session id whose 12th byte falls inside a character must stay whole and
+// valid UTF-8. The link path rejects this ref (ids are ASCII), so the graph
+// is handed to Build directly: that is where the title was cut.
+func TestChapterTitleKeepsAMultibyteSessionID(t *testing.T) {
+	// Eleven ASCII bytes, then U+00E9 (c3 a9). A 12-byte cut lands inside é.
+	const id = "abcdefghijké-rest"
+	if !utf8.ValidString(id) || utf8.ValidString(id[:12]) {
+		t.Fatalf("fixture byte 12 does not fall inside a character: %q", id)
+	}
+	g := decision.Graph{
+		Decisions: []decision.Record{{
+			ID: "wide", Statement: "Statement for wide", Status: decision.StatusDecision,
+			EffectiveStatus: decision.EffectiveActive, RecordedAt: "2026-01-01T00:00:00.000000+00:00",
+		}},
+		Edges: []decision.Edge{{
+			Relation: decision.RelImplements,
+			From:     decision.Endpoint{Kind: decision.KindSession, Ref: id},
+			To:       decision.Endpoint{Kind: decision.KindDecision, Ref: "wide"},
+		}},
+	}
+	v := decisiongraph.Build(g, []summary.SessionSummary{session(id, "", 1e18, "", nil)})
+	c := v.Chapters[0]
+	if c.LabelSource != "session" || c.Title != "session "+id || !utf8.ValidString(c.Title) {
+		t.Fatalf("title = %q valid %v, want %q", c.Title, utf8.ValidString(c.Title), "session "+id)
+	}
+}
+
+// The challenged-item source names the contradicting ref. A session id and a
+// decision id are shown whole. A commit stays the first 12 hex characters.
+func TestChallengerShowsFullRefExceptCommitSHA(t *testing.T) {
+	const uuid = "0199c3a2-7b1e-7d40-9f3a-5c2e8a1b6d4f"
+	const longDec = "decision-id-longer-than-twelve"
+	db := openDB(t)
+	known(t, db, uuid, shaA)
+	add(t, db, decision.RecordInput{ID: "by-session"})
+	add(t, db, decision.RecordInput{ID: "by-commit"})
+	add(t, db, decision.RecordInput{ID: "by-decision"})
+	add(t, db, decision.RecordInput{ID: longDec})
+	link(t, db, "contradicts", "session:"+uuid, "decision:by-session")
+	link(t, db, "contradicts", "commit:"+shaA, "decision:by-commit")
+	link(t, db, "contradicts", "decision:"+longDec, "decision:by-decision")
+	got := map[string]string{}
+	for _, c := range decisiongraph.Build(load(t, db), nil).Chapters {
+		for _, a := range c.Attention {
+			if a.Kind == "challenged" && len(a.Nodes) == 1 {
+				got[a.Nodes[0]] = a.Text
+			}
+		}
+	}
+	want := map[string]string{
+		"by-session":  "by-session: the latest evidence contradicts it (session " + uuid + ")",
+		"by-commit":   "by-commit: the latest evidence contradicts it (commit " + shaA[:12] + ")",
+		"by-decision": "by-decision: the latest evidence contradicts it (decision " + longDec + ")",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("challenged = %v, want %v", got, want)
+	}
+}
+
+// short still abbreviates a commit ending's detail. The cut is by character:
+// a value whose 12th byte is inside a character stays valid UTF-8, and a
+// 40-character hex SHA is still its first 12 characters.
+func TestCommitEndingDetailCutsByRune(t *testing.T) {
+	const weird = "abcdefghijké-and-then-more"
+	if !utf8.ValidString(weird) || utf8.ValidString(weird[:12]) {
+		t.Fatalf("fixture byte 12 does not fall inside a character: %q", weird)
+	}
+	db := openDB(t)
+	known(t, db, "s-weird", "")
+	known(t, db, "s-hex", shaA)
+	add(t, db, decision.RecordInput{ID: "w"})
+	add(t, db, decision.RecordInput{ID: "h"})
+	link(t, db, "implements", "session:s-weird", "decision:w")
+	link(t, db, "implements", "session:s-hex", "decision:h")
+	sessions := []summary.SessionSummary{
+		session("s-weird", "", 1e18, "", nil, weird),
+		session("s-hex", "", 2e18, "", nil, shaA),
+	}
+	v := decisiongraph.Build(load(t, db), sessions)
+	got := map[string]string{}
+	for _, c := range v.Chapters {
+		for _, n := range c.Nodes {
+			if n.Ending != nil && n.Ending.Type == "commit" {
+				got[n.Ending.SHA] = n.Detail
+			}
+		}
+	}
+	wantWeird := "commit " + string([]rune(weird)[:12])
+	wantHex := "commit " + shaA[:12]
+	if got[weird] != wantWeird || !utf8.ValidString(got[weird]) || got[shaA] != wantHex {
+		t.Fatalf("details = %q, want weird %q hex %q", got, wantWeird, wantHex)
 	}
 }
 
