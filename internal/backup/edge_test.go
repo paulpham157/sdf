@@ -766,3 +766,166 @@ func TestASetThatNamesACopyOutsideItselfIsRefused(t *testing.T) {
 	}
 	wantBody(t, cfg, "sdf\n")
 }
+
+func TestLinkThroughAMissingDirectoryThenDotDotIsRefused(t *testing.T) {
+	skipWithoutSymlinks(t)
+	const original = "[ui]\ntheme = \"dark\"\n"
+
+	t.Run("nodir/../real.toml", func(t *testing.T) {
+		j, home := newJournal(t)
+		grok := filepath.Join(home, ".grok")
+		real := filepath.Join(grok, "real.toml")
+		writeFile(t, real, original, 0o644)
+		link := filepath.Join(grok, "config.toml")
+		symlink(t, "nodir/../real.toml", link)
+
+		_, err := backup.ResolveTarget(link)
+		if err == nil || !strings.Contains(err.Error(), link) || !strings.Contains(err.Error(), "nodir") {
+			t.Fatalf("ResolveTarget = %v, want a refusal naming %s and nodir", err, link)
+		}
+		run := j.Begin("init grok --write")
+		if _, err := run.Write(backup.Write{Path: link, Body: []byte("sdf\n")}); err == nil || !strings.Contains(err.Error(), link) || !strings.Contains(err.Error(), "nodir") {
+			t.Fatalf("Write = %v, want a refusal naming %s and nodir", err, link)
+		}
+		if id, err := run.Close(); id != "" || err != nil {
+			t.Fatalf("Close = %q, %v; want no set", id, err)
+		}
+		wantBody(t, real, original)
+		if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("link = %v, %v, want it left as a symlink", info, err)
+		}
+	})
+
+	t.Run("nested missing directories", func(t *testing.T) {
+		_, home := newJournal(t)
+		grok := filepath.Join(home, ".grok")
+		real := filepath.Join(grok, "real.toml")
+		writeFile(t, real, original, 0o644)
+		link := filepath.Join(grok, "config.toml")
+		symlink(t, "a/b/../../real.toml", link)
+
+		_, err := backup.ResolveTarget(link)
+		if err == nil || !strings.Contains(err.Error(), link) || !strings.Contains(err.Error(), "a") {
+			t.Fatalf("ResolveTarget = %v, want a refusal naming %s and the missing directory a", err, link)
+		}
+		wantBody(t, real, original)
+	})
+
+	t.Run("parent exists and the next directory does not", func(t *testing.T) {
+		_, home := newJournal(t)
+		grok := filepath.Join(home, ".grok")
+		if err := os.MkdirAll(filepath.Join(grok, "a"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		real := filepath.Join(grok, "real.toml")
+		writeFile(t, real, original, 0o644)
+		link := filepath.Join(grok, "config.toml")
+		symlink(t, "a/b/../real.toml", link)
+
+		_, err := backup.ResolveTarget(link)
+		if err == nil || !strings.Contains(err.Error(), link) || !strings.Contains(err.Error(), "b") {
+			t.Fatalf("ResolveTarget = %v, want a refusal naming %s and the missing directory b", err, link)
+		}
+		wantBody(t, real, original)
+	})
+
+	t.Run("multi-hop symlink", func(t *testing.T) {
+		_, home := newJournal(t)
+		grok := filepath.Join(home, ".grok")
+		real := filepath.Join(grok, "real.toml")
+		writeFile(t, real, original, 0o644)
+		hop := filepath.Join(grok, "hop")
+		symlink(t, "nodir/../real.toml", hop)
+		link := filepath.Join(grok, "config.toml")
+		symlink(t, "hop", link)
+
+		_, err := backup.ResolveTarget(link)
+		if err == nil || !strings.Contains(err.Error(), link) || !strings.Contains(err.Error(), "nodir") {
+			t.Fatalf("ResolveTarget = %v, want a refusal naming %s and nodir", err, link)
+		}
+		wantBody(t, real, original)
+	})
+
+	t.Run("absolute link text", func(t *testing.T) {
+		_, home := newJournal(t)
+		grok := filepath.Join(home, ".grok")
+		real := filepath.Join(grok, "real.toml")
+		writeFile(t, real, original, 0o644)
+		link := filepath.Join(grok, "config.toml")
+		text := filepath.Join(grok, "nodir") + string(filepath.Separator) + ".." + string(filepath.Separator) + "real.toml"
+		symlink(t, text, link)
+
+		_, err := backup.ResolveTarget(link)
+		if err == nil || !strings.Contains(err.Error(), link) || !strings.Contains(err.Error(), "nodir") {
+			t.Fatalf("ResolveTarget = %v, want a refusal naming %s and nodir", err, link)
+		}
+		wantBody(t, real, original)
+	})
+
+	t.Run("existing directory then dotdot still resolves", func(t *testing.T) {
+		_, home := newJournal(t)
+		grok := filepath.Join(home, ".grok")
+		if err := os.MkdirAll(filepath.Join(grok, "keep"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		real := filepath.Join(grok, "real.toml")
+		writeFile(t, real, original, 0o644)
+		link := filepath.Join(grok, "config.toml")
+		symlink(t, "keep/../real.toml", link)
+
+		target, err := backup.ResolveTarget(link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := filepath.EvalSymlinks(target)
+		want, wantErr := filepath.EvalSymlinks(real)
+		if err != nil || wantErr != nil || got != want {
+			t.Fatalf("ResolveTarget = %s (%v), kernel goes to %s (%v)", target, err, want, wantErr)
+		}
+	})
+
+	t.Run("stow link into a directory that is not made yet", func(t *testing.T) {
+		j, home := newJournal(t)
+		grok := filepath.Join(home, ".grok")
+		if err := os.MkdirAll(grok, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(grok, "config.toml")
+		symlink(t, "future-dir/config.toml", link)
+		want := filepath.Join(grok, "future-dir", "config.toml")
+
+		target, err := backup.ResolveTarget(link)
+		if err != nil || target != want {
+			t.Fatalf("ResolveTarget = %s, %v, want %s", target, err, want)
+		}
+		run := j.Begin("init grok --write")
+		write(t, run, link, "sdf\n")
+		closeRun(t, run)
+		wantBody(t, want, "sdf\n")
+		if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("link = %v, %v, want it left as a symlink", info, err)
+		}
+	})
+
+	t.Run("symlink directory then dotdot", func(t *testing.T) {
+		j, home := newJournal(t)
+		real := filepath.Join(home, "other", "realcfg")
+		writeFile(t, real, original, 0o644)
+		link := linkThroughSub(t, home, "relative", "realcfg")
+
+		target, err := backup.ResolveTarget(link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		kernel, err := filepath.EvalSymlinks(link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantLeadsTo(t, link, target, kernel)
+
+		run := j.Begin("init grok --write")
+		write(t, run, link, "sdf\n")
+		closeRun(t, run)
+		wantBody(t, real, "sdf\n")
+	})
+}

@@ -1,13 +1,16 @@
 package cli
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -514,6 +517,209 @@ func TestRollbackCutoffForms(t *testing.T) {
 		if got, err := parseCutoff(in, now); err == nil {
 			t.Fatalf("parseCutoff(%q) = %v, want an error", in, got)
 		}
+	}
+}
+
+// TestRollbackHoldHelper is a subprocess. With SDF_ROLLBACK_HOLD=1 it
+// opens a backup set, writes one file, and waits. It does not close the
+// set. Process exit is what releases the set, the way a crashed sdf does.
+func TestRollbackHoldHelper(t *testing.T) {
+	if os.Getenv("SDF_ROLLBACK_HOLD") != "1" {
+		return
+	}
+	run := backup.Open(os.Getenv("SDF_ROLLBACK_HOLD_JOURNAL")).Begin(os.Getenv("SDF_ROLLBACK_HOLD_COMMAND"))
+	_, err := run.Write(backup.Write{
+		Path: os.Getenv("SDF_ROLLBACK_HOLD_PATH"),
+		Body: []byte(os.Getenv("SDF_ROLLBACK_HOLD_BODY")),
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := os.WriteFile(os.Getenv("SDF_ROLLBACK_HOLD_READY"), []byte("ready\n"), 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	_, _ = os.Stdin.Read(make([]byte, 1))
+	os.Exit(0)
+}
+
+type rollbackHold struct {
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	stderr *bytes.Buffer
+	exited chan struct{}
+}
+
+func (h *rollbackHold) stop() {
+	if h == nil || h.stdin == nil {
+		return
+	}
+	_ = h.stdin.Close()
+	h.stdin = nil
+	select {
+	case <-h.exited:
+	case <-time.After(5 * time.Second):
+		if h.cmd.Process != nil {
+			_ = h.cmd.Process.Kill()
+		}
+		<-h.exited
+	}
+}
+
+func startRollbackHold(t *testing.T, journal, path, command, body string) *rollbackHold {
+	t.Helper()
+	ready := filepath.Join(t.TempDir(), "ready")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestRollbackHoldHelper$", "-test.count=1")
+	cmd.Env = append(os.Environ(),
+		"SDF_ROLLBACK_HOLD=1",
+		"SDF_ROLLBACK_HOLD_JOURNAL="+journal,
+		"SDF_ROLLBACK_HOLD_PATH="+path,
+		"SDF_ROLLBACK_HOLD_COMMAND="+command,
+		"SDF_ROLLBACK_HOLD_BODY="+body,
+		"SDF_ROLLBACK_HOLD_READY="+ready,
+	)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &rollbackHold{cmd: cmd, stdin: stdin, stderr: &bytes.Buffer{}, exited: make(chan struct{})}
+	cmd.Stderr = h.stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		_ = cmd.Wait()
+		close(h.exited)
+	}()
+	t.Cleanup(h.stop)
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		select {
+		case <-h.exited:
+			t.Fatalf("holder exited before the set was open: %s", h.stderr.String())
+		default:
+		}
+		if st, err := os.Stat(ready); err == nil && st.Size() > 0 {
+			return h
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("holder did not open the set: %s", h.stderr.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func refuseRunning(t *testing.T, args []string, id backup.SetID, command string) {
+	t.Helper()
+	code, stdout, errOut := runSDF(args...)
+	if code == 0 || !strings.Contains(errOut, string(id)) || !strings.Contains(errOut, command) {
+		t.Fatalf("sdf rollback %s = %d\nstdout: %s\nstderr: %s\nwant a refusal naming %s and %s", strings.Join(args, " "), code, stdout, errOut, id, command)
+	}
+}
+
+func TestRollbackRefusesASetWhoseCommandIsStillRunning(t *testing.T) {
+	home, j := rollbackHome(t)
+	path := filepath.Join(home, "watched.toml")
+	putFile(t, path, "original\n", 0o644)
+	const command = "init grok --write"
+	dir, err := sdfhome.BackupsDir(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hold := startRollbackHold(t, dir, path, command, "changed\n")
+
+	list, err := j.Sets()
+	if err != nil || len(list) != 1 || list[0].State != backup.StateOpen || list[0].Command != command {
+		t.Fatalf("sets = %+v, %v, want one open set for %s", list, err, command)
+	}
+	id := list[0].ID
+	refuseRunning(t, []string{"rollback", "--last"}, id, command)
+	refuseRunning(t, []string{"rollback", string(id)}, id, command)
+	refuseRunning(t, []string{"rollback", "--prune", string(id)}, id, command)
+	refuseRunning(t, []string{"rollback", "--prune", "--before", "2099-01-01T00:00:00Z"}, id, command)
+	if got := fileBody(t, path); got != "changed\n" {
+		t.Fatalf("file = %q, want the running command's bytes left in place", got)
+	}
+	if list, err = j.Sets(); err != nil || len(list) != 1 || list[0].ID != id || list[0].State != backup.StateOpen {
+		t.Fatalf("sets after the refusals = %+v, %v, want the open set kept", list, err)
+	}
+
+	hold.stop()
+	code, stdout, errOut := runSDF("rollback", "--last")
+	if code != 0 {
+		t.Fatalf("rollback --last after the command died = %d\n%s%s", code, stdout, errOut)
+	}
+	if got := fileBody(t, path); got != "original\n" {
+		t.Fatalf("file = %q, want the open set of the dead command rolled back", got)
+	}
+}
+
+func TestRollbackOfADeadCommandsOpenSetStillWorks(t *testing.T) {
+	home, j := rollbackHome(t)
+	path := filepath.Join(home, "watched.toml")
+	putFile(t, path, "original\n", 0o644)
+	dir, err := sdfhome.BackupsDir(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hold := startRollbackHold(t, dir, path, "init grok --write", "changed\n")
+	hold.stop()
+
+	list, err := j.Sets()
+	if err != nil || len(list) != 1 || list[0].State != backup.StateOpen {
+		t.Fatalf("sets = %+v, %v, want one open set after the holder died", list, err)
+	}
+	id := list[0].ID
+	code, stdout, errOut := runSDF("rollback", string(id))
+	if code != 0 {
+		t.Fatalf("rollback %s = %d\n%s%s", id, code, stdout, errOut)
+	}
+	if got := fileBody(t, path); got != "original\n" {
+		t.Fatalf("file = %q, want the dead command's open set rolled back", got)
+	}
+	code, stdout, errOut = runSDF("rollback", "--prune", string(id))
+	if code != 0 {
+		t.Fatalf("prune of the dead command's set = %d\n%s%s", code, stdout, errOut)
+	}
+	left, err := j.Sets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range left {
+		if s.ID == id {
+			t.Fatalf("pruned set %s is still listed", id)
+		}
+	}
+	if got := fileBody(t, path); got != "original\n" {
+		t.Fatalf("prune changed the file to %q", got)
+	}
+}
+
+func TestPruneOfADeadCommandsOpenSetStillWorks(t *testing.T) {
+	home, j := rollbackHome(t)
+	path := filepath.Join(home, "watched.toml")
+	putFile(t, path, "original\n", 0o644)
+	dir, err := sdfhome.BackupsDir(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hold := startRollbackHold(t, dir, path, "init grok --write", "changed\n")
+	hold.stop()
+
+	list, err := j.Sets()
+	if err != nil || len(list) != 1 || list[0].State != backup.StateOpen {
+		t.Fatalf("sets = %+v, %v, want one open set after the holder died", list, err)
+	}
+	code, stdout, errOut := runSDF("rollback", "--prune", string(list[0].ID))
+	if code != 0 {
+		t.Fatalf("prune = %d\n%s%s", code, stdout, errOut)
+	}
+	if got := fileBody(t, path); got != "changed\n" {
+		t.Fatalf("file = %q, want prune to leave the file alone", got)
+	}
+	if list, err = j.Sets(); err != nil || len(list) != 0 {
+		t.Fatalf("sets after prune = %+v, %v, want none", list, err)
 	}
 }
 
