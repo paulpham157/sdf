@@ -4,9 +4,11 @@ import (
 	"errors"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/paulpham157/sdf/internal/record"
 	"github.com/paulpham157/sdf/internal/store"
@@ -60,7 +62,10 @@ func TestBatchExecErrorReplaysInOrder(t *testing.T) {
 }
 
 func TestGlobalWriteIsNotReplayed(t *testing.T) {
-	for _, code := range []int{5, 6, 10, 13} {
+	// 5 BUSY, 6 LOCKED, 7 NOMEM, 8 READONLY, 10 IOERR, 11 CORRUPT,
+	// 13 FULL, 14 CANTOPEN. 264 is SQLITE_READONLY with an extended
+	// code (8 | 1<<8): GlobalWrite matches the primary code only.
+	for _, code := range []int{5, 6, 7, 8, 10, 11, 13, 14, 8 | (1 << 8)} {
 		t.Run(strconv.Itoa(code), func(t *testing.T) {
 			db := openCommitDB(t)
 			var n atomic.Int32
@@ -161,6 +166,66 @@ func TestSubmitDuringShutdownDoesNotPanic(t *testing.T) {
 	wg.Wait()
 	if err := srv.submit(p); !errors.Is(err, errStopping) {
 		t.Fatalf("submit after close: %v", err)
+	}
+}
+
+func TestWriterPanicFailsCallers(t *testing.T) {
+	db := openCommitDB(t)
+	release := make(chan struct{})
+	entered := make(chan struct{})
+	c := newCommitter(db, nil, func() {
+		close(entered)
+		<-release
+		panic("boom")
+	})
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+		c.Close()
+	})
+	p, err := db.PrepareInsert([]record.Record{{
+		Signal: "logs", Name: record.Str("p"), Attributes: map[string]any{}, Resource: map[string]any{},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	errc := make(chan error, 2)
+	go func() { errc <- c.Submit(p) }()
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("writer did not reach the commit")
+	}
+	go func() { errc <- c.Submit(p) }()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		c.mu.Lock()
+		n := len(c.queue)
+		c.mu.Unlock()
+		if n >= 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("second export was not queued")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	for i := 0; i < 2; i++ {
+		select {
+		case err := <-errc:
+			if err == nil || !strings.Contains(err.Error(), "boom") {
+				t.Fatalf("caller %d: %v", i, err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("caller blocked after the writer panic")
+		}
+	}
+	if err := c.Submit(p); !errors.Is(err, errStopping) {
+		t.Fatalf("submit after panic: %v", err)
 	}
 }
 

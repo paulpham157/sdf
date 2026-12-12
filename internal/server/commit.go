@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"sync"
 
 	"github.com/paulpham157/sdf/internal/store"
@@ -58,6 +59,12 @@ type committer struct {
 	// writer.
 	afterFirst func()
 	beforeTx   func()
+
+	// waiting is the batch the writer has taken off the queue and not
+	// yet answered. The writer goroutine is the only one that touches
+	// it. A panic fails those callers instead of leaving them blocked
+	// on done.
+	waiting []commitItem
 }
 
 func newCommitter(st *store.Store, afterFirst, beforeTx func()) *committer {
@@ -121,25 +128,77 @@ func (c *committer) Close() {
 
 func (c *committer) loop() {
 	defer close(c.exited)
+	defer c.recoverWaiting()
 	for {
 		first, ok := <-c.queue
 		if !ok {
 			return
 		}
-		batch, closed := c.gather(first)
-		c.commit(batch)
+		closed := c.gather(first)
+		c.commit(c.waiting)
 		if closed {
 			return
 		}
 	}
 }
 
+// recoverWaiting runs when the writer panics. Callers already queued, and
+// any export this batch has taken off the queue, receive the panic as an
+// error. New submits are refused. Without this, a panic skips the send on
+// done and those callers block until process exit.
+func (c *committer) recoverWaiting() {
+	rec := recover()
+	if rec == nil {
+		return
+	}
+	err := fmt.Errorf("commit writer panic: %v", rec)
+	waiting := c.waiting
+	c.waiting = nil
+	c.mu.Lock()
+	if !c.closed {
+		c.closed = true
+	}
+	queued := drainReady(c.queue)
+	c.mu.Unlock()
+	for _, it := range waiting {
+		offerErr(it, err)
+	}
+	for _, it := range queued {
+		offerErr(it, err)
+	}
+}
+
+// drainReady takes every item already buffered on q. The caller holds the
+// committer lock, so a submit cannot enqueue between the receives.
+func drainReady(q <-chan commitItem) []commitItem {
+	var items []commitItem
+	for {
+		select {
+		case it, ok := <-q:
+			if !ok {
+				return items
+			}
+			items = append(items, it)
+		default:
+			return items
+		}
+	}
+}
+
+func offerErr(it commitItem, err error) {
+	select {
+	case it.done <- err:
+	default:
+	}
+}
+
 // gather does not hold the store lock and does not open a transaction.
-func (c *committer) gather(first commitItem) (batch []commitItem, closed bool) {
+// Taken items stay on c.waiting until commit answers them.
+func (c *committer) gather(first commitItem) (closed bool) {
+	c.waiting = []commitItem{first}
 	if c.afterFirst != nil {
 		c.afterFirst()
 	}
-	batch = []commitItem{first}
 	rows := first.rows
 	// The cap is soft. rows is what the batch already holds, and the
 	// next export is appended before the cap is checked again, so one
@@ -150,15 +209,15 @@ func (c *committer) gather(first commitItem) (batch []commitItem, closed bool) {
 		select {
 		case item, ok := <-c.queue:
 			if !ok {
-				return batch, true
+				return true
 			}
-			batch = append(batch, item)
+			c.waiting = append(c.waiting, item)
 			rows += item.rows
 		default:
-			return batch, false
+			return false
 		}
 	}
-	return batch, false
+	return false
 }
 
 func (c *committer) commit(items []commitItem) {
@@ -175,18 +234,22 @@ func (c *committer) commit(items []commitItem) {
 	err := c.store.CommitPrepared(batches)
 	// A statement error rolls the whole batch back. Replay each export
 	// alone, in the same order, so one bad row does not drop the others
-	// and does not reorder them. A lock, a full database, or an I/O
-	// error is the same for every export, so it is not replayed. A begin
-	// or commit error is returned to every caller. There is no savepoint.
+	// and does not reorder them. A lock, a full database, an I/O error,
+	// or a database that is read-only, corrupt, out of memory, or cannot
+	// be opened is the same for every export, so it is not replayed. A
+	// begin or commit error is returned to every caller. There is no
+	// savepoint.
 	if err != nil && len(items) > 1 && store.IsInsertExecError(err) && !store.GlobalWrite(err) {
 		for _, it := range items {
 			it.done <- c.store.CommitPrepared([]store.PreparedInsert{it.prep})
 		}
+		c.waiting = nil
 		return
 	}
 	for _, it := range items {
 		it.done <- err
 	}
+	c.waiting = nil
 }
 
 // submit commits p. With no writer (a direct ingest call, before Start)

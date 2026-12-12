@@ -547,7 +547,8 @@ not need that wait. The transaction is `BEGIN IMMEDIATE` on the single
 writer connection (`SetMaxOpenConns(1)`). A statement error rolls the
 batch back and each export is committed again, in the same order, on
 its own, when the statement error is one bad row. A lock, a full
-database, or an I/O error is returned to every caller in the batch
+database, an I/O error, or a database that is read-only, corrupt, out
+of memory, or cannot be opened is returned to every caller in the batch
 after that one attempt. A commit error is returned the same way. The
 response is 200, or a successful Export, only after the caller's commit
 returns. A full queue is HTTP 429 `write queue full` with `Retry-After`

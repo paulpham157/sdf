@@ -105,10 +105,12 @@ func (s *Store) KeepContent(keep func(record.Record) bool) {
 	s.keep = keep
 }
 
-// SetInsertStmtHook installs fn, called before each insert statement
-// inside CommitPrepared. A non-nil error fails that statement. Tests set
-// it. Pass nil to clear. Do not call it while a commit is running, and
-// do not call back into the store from fn: the write lock is held.
+// SetInsertStmtHook is test-only. It installs fn, called before each
+// insert statement inside CommitPrepared. A non-nil error fails that
+// statement. Pass nil to clear. Production leaves it nil: the field is
+// how a test forces one statement error without a second connection.
+// Do not call it while a commit is running, and do not call back into
+// the store from fn: the write lock is held.
 func (s *Store) SetInsertStmtHook(fn func() error) {
 	s.mu.Lock()
 	s.insertStmtHook = fn
@@ -257,8 +259,10 @@ const (
 	// primary code after the connection's busy handler has already waited.
 	sqliteBusy        = 5
 	sqliteLocked      = 6
+	sqliteNoMem       = 7
 	sqliteFull        = 13
 	sqliteIOErr       = 10
+	sqliteCorrupt     = 11
 	sqliteBusyTimeout = sqliteBusy | (3 << 8)
 )
 
@@ -457,7 +461,9 @@ func sqliteLock(err error) bool {
 func SQLiteLock(err error) bool { return sqliteLock(err) }
 
 // GlobalWrite reports a failure that would hit every export the same way:
-// the write lock, a full database, or an I/O error. A group commit returns
+// the write lock, a full database, an I/O error, or a database that is
+// read-only, corrupt, out of memory, or cannot be opened. Extended result
+// codes match on the primary code (code & 0xff). A group commit returns
 // that error to the whole batch. Replaying each export would wait it out
 // again.
 func GlobalWrite(err error) bool {
@@ -467,8 +473,12 @@ func GlobalWrite(err error) bool {
 	if sqliteLock(err) {
 		return true
 	}
-	primary := sqliteCode(err) & 0xff
-	return primary == sqliteFull || primary == sqliteIOErr
+	switch sqliteCode(err) & 0xff {
+	case sqliteFull, sqliteIOErr, sqliteReadonly, sqliteCorrupt, sqliteNoMem, sqliteCantOpen:
+		return true
+	default:
+		return false
+	}
 }
 
 // retryLock reports whether err is a lock conflict worth trying again

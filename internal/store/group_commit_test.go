@@ -116,6 +116,52 @@ func TestCommitPreparedBeginImmediateHoldsTheWriteLock(t *testing.T) {
 	}
 }
 
+func TestCommitPreparedLockTimeoutIsGlobal(t *testing.T) {
+	db := openGroupDB(t)
+	hold, err := sql.Open("sqlite", db.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hold.SetMaxOpenConns(1)
+	conn, err := hold.Conn(context.Background())
+	if err != nil {
+		hold.Close()
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(context.Background(), `BEGIN IMMEDIATE`); err != nil {
+		conn.Close()
+		hold.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = conn.ExecContext(context.Background(), `ROLLBACK`)
+		conn.Close()
+		hold.Close()
+	})
+	p, err := db.PrepareInsert([]record.Record{{
+		Signal: "logs", Name: record.Str("locked"), Attributes: map[string]any{}, Resource: map[string]any{},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	err = db.CommitPrepared([]PreparedInsert{p})
+	if time.Since(start) < 4*time.Second {
+		t.Fatalf("CommitPrepared returned in %s, want the busy_timeout", time.Since(start))
+	}
+	if !SQLiteLock(err) || !GlobalWrite(err) {
+		t.Fatalf("lock timeout: %v", err)
+	}
+	_, _ = conn.ExecContext(context.Background(), `ROLLBACK`)
+	rows, err := db.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("stored %d", len(rows))
+	}
+}
+
 func TestInsertStillCommitsOneBatch(t *testing.T) {
 	db := openGroupDB(t)
 	n, err := db.Insert([]record.Record{{

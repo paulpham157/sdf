@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"math"
 	"net"
@@ -307,6 +308,75 @@ func TestLockIsRetryable(t *testing.T) {
 	if !found || delay != time.Second {
 		t.Fatalf("retry info %v delay %s", st.Details(), delay)
 	}
+	if rows := mustLoad(t, db); len(rows) != 0 {
+		t.Fatalf("stored %d", len(rows))
+	}
+}
+
+func TestBeginImmediateLockTimeoutIsRetryable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "telemetry.sqlite")
+	db, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hold, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hold.SetMaxOpenConns(1)
+	conn, err := hold.Conn(context.Background())
+	if err != nil {
+		hold.Close()
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(context.Background(), `BEGIN IMMEDIATE`); err != nil {
+		conn.Close()
+		hold.Close()
+		t.Fatal(err)
+	}
+	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true}
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		srv.Shutdown()
+		_, _ = conn.ExecContext(context.Background(), `ROLLBACK`)
+		conn.Close()
+		hold.Close()
+		_ = db.Close()
+	})
+	start := time.Now()
+	resp := postTrace(t, srv.HTTPAddress(), "x", 1, nil)
+	if time.Since(start) < 4*time.Second {
+		t.Fatalf("http returned in %s, want the busy_timeout", time.Since(start))
+	}
+	if resp.StatusCode != 503 || resp.body != "database is locked" || resp.Header.Get("Retry-After") != "1" || !resp.Close {
+		t.Fatalf("%d %q retry %q close %v", resp.StatusCode, resp.body, resp.Header.Get("Retry-After"), resp.Close)
+	}
+	start = time.Now()
+	client := logsClient(t, srv.GRPCAddress())
+	_, err = client.Export(context.Background(), apiRequestLog("x"))
+	if time.Since(start) < 4*time.Second {
+		t.Fatalf("grpc returned in %s, want the busy_timeout", time.Since(start))
+	}
+	st, ok := status.FromError(err)
+	if !ok || st.Code() != codes.Unavailable || st.Message() != "database is locked" {
+		t.Fatalf("grpc %v", err)
+	}
+	var delay time.Duration
+	found := false
+	for _, d := range st.Details() {
+		info, ok := d.(*errdetails.RetryInfo)
+		if !ok {
+			continue
+		}
+		found = true
+		delay = info.GetRetryDelay().AsDuration()
+	}
+	if !found || delay != time.Second {
+		t.Fatalf("retry info %v delay %s", st.Details(), delay)
+	}
+	_, _ = conn.ExecContext(context.Background(), `ROLLBACK`)
 	if rows := mustLoad(t, db); len(rows) != 0 {
 		t.Fatalf("stored %d", len(rows))
 	}
