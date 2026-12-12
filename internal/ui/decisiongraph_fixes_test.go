@@ -806,8 +806,8 @@ func TestLegendKeyArrowsStayInTheKey(t *testing.T) {
 	}
 }
 
-// Cheap review polish: costs at 2 decimals, "1 of 1 ending reached", and
-// long ids cut with an ellipsis and a title holding the whole id.
+// Cheap review polish: costs at 2 decimals, "1 of 1 ending reached", and a
+// session id on an ending shown whole.
 func TestDecisionPanelPolish(t *testing.T) {
 	db := openDB(t)
 	seedGraph(t, db)
@@ -837,11 +837,116 @@ func TestDecisionPanelPolish(t *testing.T) {
 		t.Errorf("unrounded cost or plural for one ending:\n%s", sum.Text)
 	}
 	end := graphPage(t, srv, edit, "#/decisions/ch-capture/"+strings.ReplaceAll(ending, ":", "%3A"), "")
-	if !strings.Contains(end.Markup, `title="ses_agent_status_0123456789">session ses_agent_st…</a>`) {
-		t.Errorf("long session id not ellipsized with a title:\n%s", end.Markup)
+	if !strings.Contains(end.Markup, `>session ses_agent_status_0123456789</a>`) || strings.Contains(end.Markup, "ses_agent_st…") {
+		t.Errorf("session id not shown whole:\n%s", end.Markup)
 	}
 	if !strings.Contains(end.Text, "Computed cost 0.86 USD (partial)") {
 		t.Errorf("ending cost:\n%s", end.Text)
+	}
+}
+
+// The decision panel and the decisions list use the same ref rule as Replay:
+// a session id and a decision id stay whole, a commit is its first 12
+// characters (a character is not split), and an empty ref leaves no trailing
+// space.
+func TestPanelAndListRefsMatchReplay(t *testing.T) {
+	const sessionID = "0199c3a2-7b1e-7d40-9f3a-5c2e8a1b6d4f"
+	const weird = "aaaaaaaaaaa😀TAIL"
+	wantWeird := string([]rune(weird)[:12])
+	if wantWeird != "aaaaaaaaaaa😀" {
+		t.Fatalf("12-character cut = %q", wantWeird)
+	}
+	db := openDB(t)
+	seedGraph(t, db)
+	srv := startUI(t, db)
+	bodies := map[string]string{}
+	for _, path := range []string{"", "app.js", "api/snapshot", "api/decisions", "api/summary", "api/decisions/graph"} {
+		status, _, body := get(t, srv.URL()+path)
+		if status != 200 {
+			t.Fatalf("%s: %d", path, status)
+		}
+		bodies["/"+path] = body
+	}
+	var graph map[string]any
+	if err := json.Unmarshal([]byte(bodies["/api/decisions/graph"]), &graph); err != nil {
+		t.Fatal(err)
+	}
+	ch := graph["chapters"].([]any)[0].(map[string]any)
+	for _, n := range ch["nodes"].([]any) {
+		node := n.(map[string]any)
+		if node["id"] != "capture" {
+			continue
+		}
+		links, _ := node["links"].([]any)
+		node["links"] = append(links,
+			map[string]any{"relation": "implements", "direction": "in", "kind": "session", "ref": sessionID, "recorded_at": "2099-01-01T00:00:01Z"},
+			map[string]any{"relation": "implements", "direction": "in", "kind": "commit", "ref": weird, "recorded_at": "2099-01-01T00:00:02Z"},
+			map[string]any{"relation": "implements", "direction": "in", "kind": "commit", "ref": "", "recorded_at": "2099-01-01T00:00:03Z"},
+		)
+	}
+	rawGraph, err := json.Marshal(graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bodies["/api/decisions/graph"] = string(rawGraph)
+	var listed map[string]any
+	if err := json.Unmarshal([]byte(bodies["/api/decisions"]), &listed); err != nil {
+		t.Fatal(err)
+	}
+	edges, _ := listed["edges"].([]any)
+	listed["edges"] = append(edges,
+		map[string]any{"relation": "contradicts", "from": map[string]any{"kind": "session", "ref": sessionID}, "to": map[string]any{"kind": "decision", "ref": "capture"}},
+		map[string]any{"relation": "implements", "from": map[string]any{"kind": "commit", "ref": weird}, "to": map[string]any{"kind": "decision", "ref": "capture"}},
+		map[string]any{"relation": "implements", "from": map[string]any{"kind": "commit", "ref": ""}, "to": map[string]any{"kind": "decision", "ref": "capture"}},
+	)
+	rawListed, err := json.Marshal(listed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bodies["/api/decisions"] = string(rawListed)
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := bodies[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(fake.Close)
+
+	panel := runPage(t, fake.URL+"/", bodies["/"], bodies["/app.js"], "#/decisions/ch-capture/capture", "")
+	for _, want := range []string{
+		">session " + sessionID + "</a>",
+		`title="` + weird + `">` + wantWeird + "</code>",
+	} {
+		if !strings.Contains(panel.Markup, want) {
+			t.Errorf("panel is missing %q", want)
+		}
+	}
+	if strings.Contains(panel.Markup, "ses_agent") {
+		t.Errorf("unrelated fixture leaked into the panel")
+	}
+	if strings.Contains(panel.Markup, sessionID[:12]+"…") || strings.Contains(panel.Markup, weird+"</code>") || strings.Contains(panel.Text, "commit  ") {
+		t.Errorf("panel still truncates a session, keeps a commit tail, or pads an empty ref:\n%s", panel.Markup)
+	}
+	// The empty commit is a code element with no title and no text.
+	if !strings.Contains(panel.Markup, "<code></code>") {
+		t.Errorf("empty commit ref was not an empty code element:\n%s", panel.Markup)
+	}
+
+	list := runPage(t, fake.URL+"/", bodies["/"], bodies["/app.js"], "#/", "")
+	for _, want := range []string{
+		"session " + sessionID + " contradicts decision capture",
+		"commit " + wantWeird + " implements decision capture",
+		"commit implements decision capture",
+	} {
+		if !strings.Contains(list.Text, want) {
+			t.Errorf("decisions list is missing %q:\n%s", want, list.Text)
+		}
+	}
+	if strings.Contains(list.Text, "commit  implements") || strings.Contains(list.Text, "TAIL") || strings.Contains(list.Text, sessionID[:12]+"…") {
+		t.Errorf("decisions list truncated a ref or padded an empty one:\n%s", list.Text)
 	}
 }
 

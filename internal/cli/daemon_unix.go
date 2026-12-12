@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -168,6 +169,48 @@ func claimPIDFile(home string) error {
 	return fmt.Errorf("could not claim pid file %s", path)
 }
 
+// lockDaemonSlot takes an exclusive flock on ~/.sdf/sdf.pid.lock and returns
+// the function that releases it. It waits up to daemonLockWait for another
+// sdf start, stop or restart to finish. With mkdir, it creates ~/.sdf first;
+// without it, a missing ~/.sdf returns an error that matches fs.ErrNotExist.
+// The descriptor is close-on-exec, so the daemon child does not inherit the
+// lock, and the kernel drops it when this process exits.
+func lockDaemonSlot(home string, mkdir bool) (func(), error) {
+	path, err := daemonLockPath(home)
+	if err != nil {
+		return nil, err
+	}
+	if mkdir {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return nil, err
+		}
+	}
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	deadline := time.Now().Add(daemonLockWait)
+	for {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, syscall.EINTR) && !errors.Is(err, syscall.EWOULDBLOCK) {
+			_ = f.Close()
+			return nil, fmt.Errorf("lock %s: %w", path, err)
+		}
+		if !time.Now().Before(deadline) {
+			_ = f.Close()
+			return nil, fmt.Errorf("%w (waited %s for %s)", errDaemonSlotBusy, daemonLockWait, path)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return func() {
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = f.Close()
+	}, nil
+}
+
 func stopDaemon(pid int) error {
 	if !processIsOurDaemon(pid) {
 		if processAlive(pid) {
@@ -221,10 +264,13 @@ func startDaemon(home string, opts serveOpts) (int, error) {
 		return 0, err
 	}
 	pid := cmd.Process.Pid
-	_ = cmd.Process.Release()
 	if err := writePIDFile(home, pid); err != nil {
+		// No pid file will name this child, so nothing could stop it.
+		_ = cmd.Process.Kill()
+		_ = cmd.Process.Release()
 		return 0, err
 	}
+	_ = cmd.Process.Release()
 	// Wait briefly so a child that fails immediately is visible.
 	deadline := time.Now().Add(1500 * time.Millisecond)
 	for time.Now().Before(deadline) {

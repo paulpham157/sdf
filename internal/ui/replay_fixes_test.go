@@ -178,3 +178,127 @@ func TestReplayTimeOrderingAndBadTimes(t *testing.T) {
 		}
 	}
 }
+
+// Replay prints a session id and a decision id in full, in the scrubber
+// label and in a challenged item recomputed before the last event. A commit
+// is its first 12 characters, and that cut does not split a character.
+func TestReplayKeepsSessionAndDecisionRefsWhole(t *testing.T) {
+	const (
+		sessionID  = "0199c3a2-7b1e-7d40-9f3a-5c2e8a1b6d4f"
+		decisionID = "decision-id-longer-than-twelve"
+		sha        = "0123456789abcdef0123456789abcdef01234567"
+		// Eleven ASCII characters, then an emoji (one character, two UTF-16
+		// units), then a tail. A 12-unit slice would split the emoji.
+		weird   = "aaaaaaaaaaa😀TAIL"
+		wantHex = "0123456789ab"
+	)
+	wantWeird := string([]rune(weird)[:12])
+	if wantWeird != "aaaaaaaaaaa😀" {
+		t.Fatalf("12-character cut = %q", wantWeird)
+	}
+
+	db := openDB(t)
+	seedGraph(t, db)
+	srv := startUI(t, db)
+	edit := func(doc map[string]any) {
+		ch := doc["chapters"].([]any)[0].(map[string]any)
+		nodes := ch["nodes"].([]any)
+		var capture, silent, status, merge map[string]any
+		for _, n := range nodes {
+			node := n.(map[string]any)
+			switch node["id"] {
+			case "capture":
+				capture = node
+			case "silent":
+				silent = node
+			case "status-ui":
+				status = node
+			case "merge-first":
+				merge = node
+			}
+		}
+		if capture == nil || silent == nil || status == nil || merge == nil {
+			t.Fatal("seed graph is missing a decision node")
+		}
+		raw, err := json.Marshal(silent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var long map[string]any
+		if err := json.Unmarshal(raw, &long); err != nil {
+			t.Fatal(err)
+		}
+		long["id"] = decisionID
+		long["title"] = decisionID
+		dec := long["decision"].(map[string]any)
+		dec["id"] = decisionID
+		dec["recorded_at"] = "2099-01-01T00:00:00Z"
+		long["links"] = []any{map[string]any{
+			"relation": "contradicts", "direction": "out", "kind": "decision", "ref": "silent",
+			"recorded_at": "2099-01-01T00:00:02Z",
+		}}
+		addIn := func(node map[string]any, kind, ref, at string) {
+			links, _ := node["links"].([]any)
+			node["links"] = append(links, map[string]any{
+				"relation": "contradicts", "direction": "in", "kind": kind, "ref": ref, "recorded_at": at,
+			})
+		}
+		addIn(capture, "session", sessionID, "2099-01-01T00:00:01Z")
+		addIn(status, "commit", sha, "2099-01-01T00:00:03Z")
+		addIn(merge, "commit", weird, "2099-01-01T00:00:04Z")
+		links, _ := capture["links"].([]any)
+		capture["links"] = append(links, map[string]any{
+			"relation": "validates", "direction": "in", "kind": "session", "ref": sessionID,
+			"recorded_at": "2099-01-01T00:00:05Z",
+		})
+		ch["nodes"] = append(nodes, long)
+	}
+
+	// The trailing validates edge is the last event, so the step before it
+	// still recomputes attention instead of showing the server chapter.
+	probe := graphPage(t, srv, edit, "#/decisions/ch-capture", "")
+	max := regexp.MustCompile(`aria-valuemax="(\d+)"`).FindStringSubmatch(probe.Markup)
+	if max == nil || max[1] != "14" {
+		t.Fatalf("valuemax = %v, want 14:\n%s", max, probe.Markup)
+	}
+	page := graphPage(t, srv, edit, "#/decisions/ch-capture?at=13", "")
+	readout := regexp.MustCompile(`<p [^>]*class="dg-readout"[^>]*>(.*?)</p>`).FindStringSubmatch(page.Markup)
+	if readout == nil {
+		t.Fatal("no replay readout")
+	}
+	if !strings.Contains(readout[1], "commit "+wantWeird+" contradicts merge-first") || strings.Contains(readout[1], "TAIL") {
+		t.Errorf("readout = %q, want the 12-character commit and not the tail", readout[1])
+	}
+	value := regexp.MustCompile(`aria-valuetext="([^"]*)"`).FindStringSubmatch(page.Markup)
+	if value == nil || !strings.Contains(value[1], "commit "+wantWeird+" contradicts merge-first") || strings.Contains(value[1], "TAIL") || strings.Contains(value[1], ", now") {
+		t.Errorf("valuetext = %v", value)
+	}
+	for _, want := range []string{
+		"session " + sessionID + " contradicts capture",
+		decisionID + " contradicts silent",
+		"commit " + wantHex + " contradicts status-ui",
+		"commit " + wantWeird + " contradicts merge-first",
+		"capture: the latest evidence contradicts it (session " + sessionID + ")",
+		"silent: the latest evidence contradicts it (decision " + decisionID + ")",
+		"status-ui: the latest evidence contradicts it (commit " + wantHex + ")",
+		"merge-first: the latest evidence contradicts it (commit " + wantWeird + ")",
+	} {
+		if !strings.Contains(page.Markup, want) {
+			t.Errorf("replay is missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{
+		"0199c3a2-7b1…",
+		"decision-id-lo…",
+		"commit 0123456 contradicts",
+		"commit " + sha,
+		"(session " + sessionID[:12] + ")",
+		"(decision " + decisionID[:12] + ")",
+		"(commit " + sha[:7] + ")",
+		"TAIL",
+	} {
+		if strings.Contains(page.Markup, unwanted) {
+			t.Errorf("replay still truncates or keeps the tail, found %q", unwanted)
+		}
+	}
+}

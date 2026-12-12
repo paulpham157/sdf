@@ -96,7 +96,83 @@ sessions have no price. Status `none` means sessions exist and every outcome
 is known, but nothing merged (reason `no merged sessions`); that is not zero,
 and nothing is divided by zero. Status `unknown` is everything else: no
 sessions, an unknown outcome, the same commit on two merged sessions, or a
-cost that is not a decimal. This number is not yet checked against a verdict.
+cost that is not a decimal. This number is not checked against a verdict.
+CPAO, below, is the figure that is.
+
+## Cost per accepted outcome
+
+`cpao` (the text line `cpao_usd`) is the computed cost of the sessions that
+contributed to an accepted outcome, divided by how many distinct accepted
+outcomes there are. An accepted outcome is one task and one git tree. Two
+sessions on that same task and tree are one outcome, and their costs are
+added before the division. An accepted pull request that no input session
+is linked to is not in that count. A `--since` window drops the sessions
+outside it, so an outcome whose sessions are all outside the window is not
+counted either. That under-counts rather than charging those outcomes to
+the sessions that remain. `merged_session_cost` is a different number. It
+still divides by the number of merged sessions, still uses policy
+`merged_pr`, and still does not read a verdict. Renaming that older field
+is already done. `cpao` does not reuse the name `cost_per_accepted_outcome`.
+
+The policy is `github_merge_tree`. A pull request is accepted when it is
+merged and its tree equals the `tree` on a verdict whose `status` is `PASS`
+and whose `task_id` is that pull request's own `task_id`, and no verdict
+for that same `task_id` and `tree` has `status` `FAIL`. Those are the
+fields a verifier records, together with `submitted_sha`. The merge commit
+SHA is not compared with `submitted_sha`. A squash or a rebase is counted
+when the trees match, including when the merge SHA is a new commit. When
+the trees differ, the pull request is not counted, including when the merge
+SHA equals `submitted_sha`.
+
+A pull request's identity is its repository plus its number. The repository
+is folded to lowercase. A `www.` host prefix is dropped, `ssh.github.com`
+is `github.com`, and a host port is dropped. A nested path is kept, so
+`gitlab.com/group/subgroup/repo` is not `gitlab.com/group/subgroup/other`.
+A resource suffix (`/pull/N`, `/pulls/N`, `/merge_requests/N`, `/-/`,
+`/issues/`, `/commit/`, `/tree/`, `/blob/`) is dropped.
+`api.github.com/repos/owner/name` is the same repository as
+`github.com/owner/name`. A trailing `.git` is dropped on the last segment
+and on `owner/name`, and trailing slashes are dropped, so `owner/name/`
+and `owner/name.git/` are `owner/name`. `owner/name` with no host stays
+`owner/name` and does not match `github.com/owner/name`. An empty
+repository is the single unnamed repository and matches only another empty
+one. Pull request 12 in `acme/one` is not pull request 12 in `acme/two`.
+
+Matching is fail-closed. A missing tree, a tree that is not a 40- or
+64-character git object id, an empty `task_id`, or a verdict whose status
+is not a pass (`pass`, `passed`, `accepted`, in any case) is not a match.
+A fail (`fail`, `failed`, `rejected`, in any case) for the same `task_id`
+and `tree` blocks that pair even when a pass for the pair is also present.
+A fail for a different task or a different tree does not block the other
+pair. A verdict that names a repository matches only that repository. A
+verdict with no repository is not scoped to one, and it does not merge two
+tasks. The same tree on two pull requests counts only the pull request
+whose own `task_id` is the one on that pass verdict. The other pull
+request is not counted, even though the trees are equal. A missing match
+is left out. A shared tree does not spread one verdict onto another task.
+
+`outcome.Attach` fills `cpao` from the pulls and verdicts it was given.
+With none supplied (`Acceptance` nil), sessions exist and the status is
+`none` with reason `no acceptance evidence supplied`. That is not the same
+as a supplied set that matched nothing, whose reason is
+`no accepted outcomes`. `sdf summary` and the UI do not read a ledger on
+their own. The live acceptance producer lands with
+[#414](https://github.com/paulpham157/sdf/issues/414). Until then the
+overview shows `chưa có` beside the policy name, and the note under it is
+`not computed in this view`.
+
+Status `known` means every session on an accepted outcome has a known
+computed cost. `usd` is the quotient, `outcomes` is the unique count of
+outcomes that have a session in this input, and `cost_usd` is the sum.
+Status `partial` means at least one of those sessions has no known cost:
+`usd` is empty, `partial_usd` is the sum of the known costs,
+`unknown_count` is how many of those sessions have no price, and
+`outcomes` is still that unique count. Nothing is divided. The overview
+labels that figure `partial sum $…, not CPAO` so the sum is not read as
+the quotient. Status `none` means sessions exist and no outcome in this
+input was accepted. Nothing is divided by zero. Status `unknown` is no
+sessions, a cost that is not a decimal, or one repository's pull request
+number listed twice. `usd` is empty unless the status is `known`.
 
 ## Decision records
 
@@ -192,7 +268,7 @@ is stored only when the store already has telemetry for it. A commit id is
 prints that same id, in the current directory or in `--repo PATH`, even
 when telemetry has not named it. That shows the object is a commit in that
 directory. It does not show the commit is authentic, and it does not fetch
-the object. The check needs git 2.45 or later (`GIT_NO_LAZY_FETCH`). When `--repo` is omitted and git cannot read the current
+the object. The check sets `GIT_NO_LAZY_FETCH=1` (git 2.44) and passes `-c protocol.allow=never -c core.fsmonitor=false -c core.hooksPath=/dev/null`, so a git that ignores the environment variable still cannot fetch or run a hook from that checkout. When `--repo` is omitted and git cannot read the current
 directory, a SHA telemetry has already named is still accepted. The edge
 is not a copy of the telemetry. A commit SHA is matched without regard to
 case, so a SHA the agent exported in uppercase still matches the lowercase
@@ -656,6 +732,12 @@ sdf decision graph [--db PATH] [--json] [--prices bundled|PATH] [--repo PATH] [-
   at the playhead reads, for example,
   `Nov 22 · 09:14 GMT+7 · agent-status · 10 of 13`: the time is in
   the browser's time zone with its label, as every other time on the page.
+  A decision id in that label is the whole id, and a session id is the
+  whole id. A commit is its first 12 characters. The same rule names the
+  source on a challenged item the replay recomputes before the last event,
+  a link in the decision panel, and an edge on the decisions list. An empty
+  ref does not leave a trailing space. A long id wraps in the readout, the
+  attention row, and those links.
   The slider is `role="slider"` with `aria-valuemin`, `aria-valuemax`,
   `aria-valuenow`, and `aria-valuetext`: ←/→ or `[`/`]` step one event
   (`[`/`]` work anywhere on the tab outside a text field), PageUp/PageDown
@@ -909,7 +991,7 @@ or the hash-ledger `sdf audit` command.
 sdf decision audit [--db PATH] [--json] [--since RFC3339] [--until RFC3339]
 ```
 
-It reports three kinds of finding:
+It reports four kinds of finding:
 
 1. **Active decision with no `implements` edge** (`active_without_implements`).
    A decision whose `effective_status` is `active` and that no `implements`
@@ -938,6 +1020,15 @@ It reports three kinds of finding:
    with a decision end whose `effective_status` is `retracted` or
    `superseded`, at either end. `supersedes` edges are not checked: they are
    how a decision becomes superseded.
+4. **Unverified edge** (`unverified_edges`). An auto-linked `implements`
+   edge whose stored `exists` flag is false. Git did not confirm that the
+   full commit id is a commit object in the checkout the event named
+   (`sdf.git.repo`): the checkout is missing, the id is abbreviated, the
+   object exists only in some other repository, or the check could not be
+   run. `exists` false is what the text calls unverified. It is not a
+   claim about authenticity; a true flag only means the object is a commit
+   in that checkout. A manual link, and a row written before the column,
+   leave `exists` unset and are not listed here.
 
 Exit codes: **0** no findings, **1** at least one finding, **2** usage error
 (unknown flag, a time that is not RFC3339, `--since` not before `--until`),
@@ -949,7 +1040,7 @@ Stop/SessionEnd hook can tell "something to link" (1) from "could not check"
 times, for example `2026-11-21T00:00:00Z`, so two runs split at one instant
 count every item once. They apply to a decision's `recorded_at` (finding 1
 and the `decisions_*` totals), a commit's time (finding 2, `commits[]`, and
-every `commits_*` total), and an edge's `recorded_at` (finding 3 and
+every `commits_*` total), and an edge's `recorded_at` (findings 3 and 4, and
 `edges_checked`). A
 commit's time is the record time of the first stored event that names it
 (`received_at` when the event has none). Links are read from every edge
@@ -960,7 +1051,7 @@ item whose stored time does not parse is left out.
 Text output is a summary line and one section per kind with findings:
 
 ```text
-Findings: 3
+Findings: 4
 
 Active decisions with no implements edge: 1 of 3
   decision:store-columns  decision  2026-11-20T15:02:11.000000+00:00  Store hot attributes in their own columns.
@@ -970,6 +1061,9 @@ Commits whose session is not linked to a decision: 1 of 3 with a session
 
 Edges at a retracted or superseded decision: 1 of 4 checked
   validates  commit:3f2a9c1e5b7d4a6c8e0f1a2b3c4d5e6f7a8b9c0d  decision:drop-cgo  2026-11-20T15:03:40.000000+00:00  (to drop-cgo retracted)
+
+Unverified edges: 1
+  implements  commit:deadbeefdeadbeefdeadbeefdeadbeefdeadbeef  decision:cover-n  2026-11-20T15:04:00.000000+00:00  unverified (exists=false)
 ```
 
 With no findings it prints one line, `No findings: N active decisions, N
@@ -1013,7 +1107,8 @@ a change that removes or renames one gets a new `schema` value. Every list is
     "stale_edges": [
       {"relation": "validates", "from": {"kind": "commit", "ref": "3f2a9c1e5b7d4a6c8e0f1a2b3c4d5e6f7a8b9c0d"}, "to": {"kind": "decision", "ref": "drop-cgo"},
        "recorded_at": "2026-11-20T15:03:40.000000+00:00", "stale": [{"end": "to", "id": "drop-cgo", "effective_status": "retracted"}]}
-    ]
+    ],
+    "unverified_edges": []
   }
 }
 ```
@@ -1035,6 +1130,7 @@ a change that removes or renames one gets a new `schema` value. Every list is
 | `active_without_implements[]` | `id`, `status` (as stored), `recorded_at`, `statement` |
 | `unlinked_session_commits[]` | `sha` (lowercase), `session_id`, `timestamp` (record time of the event that named the session, UTC), `source` (`event` or `trailer`), `event` (`sdf.git.commit` or `claude_code.tool_result`), and `repo` and `branch` when the hook sent them |
 | `stale_edges[]` | `relation`, `from`, `to`, `recorded_at`, and `stale[]`: each decision end that is stale, with `end` (`from` or `to`), `id`, `effective_status`, and `superseded_by` when superseded |
+| `unverified_edges[]` | `relation`, `from`, `to`, `recorded_at`, and `exists` (false). Text calls the row unverified. `exists` means the commit object was in the event's checkout; it does not mean the commit is authentic |
 
 `sdf decision pre-push`, which the `pre-push` git hook runs, applies the
 same rules to the commits a push sends and warns (or, with
@@ -1059,12 +1155,15 @@ recall in sessions that recorded a decision is
 `sdf decision recall` prints that ratio for a store. It is link recall by
 proxy: there are no labels, and a commit in the window is a miss when its
 session has a decision and the commit itself has no `implements` edge. A
-session-only `implements` edge does not count that commit as linked. The
+session-only `implements` edge does not count that commit as linked.
+`unverified_edges` lists auto-linked edges whose `exists` flag is false,
+the same rows audit calls unverified, and the text prints
+`unverified (exists=false)`. Those rows do not change the ratio. The
 denominator is `commits_in_decision_sessions`. When that is zero the ratio
 is unknown. `--since` is a Go duration (`24h`, `90m`) or an inclusive
 RFC3339 time. `--until` is exclusive RFC3339. The command opens the store
 with `OpenReadOnly` and exits 0 when the report is written, including when
-there are misses (unlike `sdf decision audit`, which exits 1 on findings),
+there are misses or unverified edges (unlike `sdf decision audit`, which exits 1 on findings),
 2 on a usage error, and 3 when the store cannot be read. The overview
 chart's recall is the share of every recorded commit that has an
 `implements` edge. The labeled harness, the live runner, the LLM judge,

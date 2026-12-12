@@ -80,3 +80,9 @@ func (t *Tx) KnownCommit(sha string) (bool, error) {
 func (t *Tx) AppendDecisionEdge(e DecisionEdge, check func(DecisionGraph) error) error {
 	return appendDecisionEdge(context.Background(), t.q, e, check)
 }
+
+// PromoteDecisionEdgeExists sets exists to 1 on the matching edge when the
+// stored value is 0. It does not commit: the caller owns the transaction.
+func (t *Tx) PromoteDecisionEdgeExists(relation, fromKind, fromRef, toKind, toRef string) (bool, error) {
+	return promoteDecisionEdgeExists(context.Background(), t.q, relation, fromKind, fromRef, toKind, toRef)
+}

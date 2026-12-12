@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/paulpham157/sdf/internal/accept"
 	"github.com/paulpham157/sdf/internal/backup"
 	"github.com/paulpham157/sdf/internal/check"
 	"github.com/paulpham157/sdf/internal/decision"
@@ -406,7 +407,8 @@ func cmdSummary(args []string, stdout, stderr io.Writer) int {
 			filtered = []summary.SessionSummary{}
 		}
 		rolled := outcome.MergedSessionCost(filtered)
-		report = summary.Report{Sessions: filtered, Unattributed: []summary.Unattributed{}, MergedSessionCost: &rolled}
+		cpao := accept.ForSessions(filtered, gitOpt.Acceptance)
+		report = summary.Report{Sessions: filtered, Unattributed: []summary.Unattributed{}, MergedSessionCost: &rolled, CPAO: &cpao}
 	}
 	summary.ApplyBudget(&report, budget)
 	if asJSON {

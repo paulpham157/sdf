@@ -31,17 +31,28 @@ const ProxyRecallKind = "link_recall_by_proxy"
 // denominator. SessionsWithUnlinkedCommit counts how many of those
 // sessions have at least one miss.
 type ProxyRecall struct {
-	Schema                        string          `json:"schema"`
-	Kind                          string          `json:"kind"`
-	Window                        AuditWindow     `json:"window"`
-	CommitsInDecisionSessions     int             `json:"commits_in_decision_sessions"`
-	CommitsLinked                 int             `json:"commits_linked"`
-	Misses                        int             `json:"misses"`
-	LinkRecallByProxy             *float64        `json:"link_recall_by_proxy"`
-	Wilson95                      *WilsonInterval `json:"wilson95"`
-	SessionsWithDecisionAndCommit int             `json:"sessions_with_decision_and_commit"`
-	SessionsWithUnlinkedCommit    int             `json:"sessions_with_unlinked_commit"`
-	MissedCommits                 []ProxyMiss     `json:"missed_commits"`
+	Schema                        string            `json:"schema"`
+	Kind                          string            `json:"kind"`
+	Window                        AuditWindow       `json:"window"`
+	CommitsInDecisionSessions     int               `json:"commits_in_decision_sessions"`
+	CommitsLinked                 int               `json:"commits_linked"`
+	Misses                        int               `json:"misses"`
+	LinkRecallByProxy             *float64          `json:"link_recall_by_proxy"`
+	Wilson95                      *WilsonInterval   `json:"wilson95"`
+	SessionsWithDecisionAndCommit int               `json:"sessions_with_decision_and_commit"`
+	SessionsWithUnlinkedCommit    int               `json:"sessions_with_unlinked_commit"`
+	MissedCommits                 []ProxyMiss       `json:"missed_commits"`
+	UnverifiedEdges               []ProxyUnverified `json:"unverified_edges"`
+}
+
+// ProxyUnverified is an implements edge audit flagged unverified.
+// Exists is false: the commit object was not confirmed in the checkout
+// the event named. The status word is unverified. Exists is not authenticity.
+type ProxyUnverified struct {
+	Relation string `json:"relation"`
+	From     string `json:"from"`
+	To       string `json:"to"`
+	Exists   bool   `json:"exists"`
 }
 
 // ProxyMiss is one commit in a session that has a decision and no
@@ -57,10 +68,19 @@ type ProxyMiss struct {
 // metric. It reads the report only.
 func LinkRecallByProxy(r AuditReport) ProxyRecall {
 	out := ProxyRecall{
-		Schema:        ProxyRecallSchema,
-		Kind:          ProxyRecallKind,
-		Window:        r.Window,
-		MissedCommits: []ProxyMiss{},
+		Schema:          ProxyRecallSchema,
+		Kind:            ProxyRecallKind,
+		Window:          r.Window,
+		MissedCommits:   []ProxyMiss{},
+		UnverifiedEdges: []ProxyUnverified{},
+	}
+	for _, e := range r.Findings.UnverifiedEdges {
+		out.UnverifiedEdges = append(out.UnverifiedEdges, ProxyUnverified{
+			Relation: e.Relation,
+			From:     endpointText(e.From),
+			To:       endpointText(e.To),
+			Exists:   e.Exists,
+		})
 	}
 	type sess struct{ unlinked bool }
 	var order []string
@@ -137,6 +157,10 @@ func WriteProxyText(w io.Writer, r ProxyRecall) error {
 	fmt.Fprintf(&b, "Misses: %d\n", r.Misses)
 	for _, m := range r.MissedCommits {
 		fmt.Fprintf(&b, "  commit:%s  session:%s  %s\n", m.SHA, m.SessionID, m.Timestamp)
+	}
+	fmt.Fprintf(&b, "Unverified edges: %d\n", len(r.UnverifiedEdges))
+	for _, e := range r.UnverifiedEdges {
+		fmt.Fprintf(&b, "  %s  %s  %s  unverified (exists=false)\n", e.Relation, e.From, e.To)
 	}
 	_, err := io.WriteString(w, b.String())
 	return err

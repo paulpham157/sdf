@@ -81,7 +81,7 @@ ledger sit beside collection, not in its path.
 | [Ledger](ledger.md) | The hash-chained ledger, its encoding, `sdf audit verify` and `sdf audit head`, and what it does not protect against. An older file may still hold an `sdf.task/v1` record. Nothing in this release appends a new task record. |
 | [Report](report.md) | `sdf report`: one task, its criteria, its evidence, and each verdict hash, read from the ledger |
 | [Verify](verify.md) | `sdf verify`: warn on the working tree when a decision is missing or inactive, or a changed Go file's tests stay green |
-| [GitHub Action](action.md) | The old task-exam action. The repository workflow that called it is removed |
+| [GitHub Action](action.md) | The old task-exam action. `ledger` defaults to false and the job ends ERROR. `ledger: true` pins `sdf audit head` in the job summary. The repository workflow that called the action is removed |
 | [Decision categories](design/decision-category.md) | Optional `category` (unset is SQL `NULL`, displayed as `implementation`) and `decided_by` as a team member's GitHub login. A login is a locked brief constraint, the same as legacy `user`, unless it was taken from the OS username. The exact word `agent` is not |
 | [Storage concurrency](design/storage-concurrency.md) | Measured options for many agents on one SQLite file: one writer, SQLite tuning, Postgres, and other embedded engines. The harness is `bench/concurrency`. The collector is unchanged |
 | [Architecture decisions](adr/README.md) | Records of choices about the project. The first one, still proposed, recommends keeping tldraw for the documentation diagrams |

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,6 +15,28 @@ import (
 )
 
 var errDaemonRunning = errors.New("daemon already running")
+
+// errDaemonSlotBusy is returned when another sdf start, stop or restart
+// holds ~/.sdf/sdf.pid.lock for longer than daemonLockWait.
+var errDaemonSlotBusy = errors.New("another sdf start, stop or restart is still running")
+
+// daemonLockWait bounds how long a command waits for the daemon slot lock.
+// The longest holder is a restart: up to 10 s in stopDaemon, 200 ms for the
+// ports, and 1.5 s in startDaemon.
+var daemonLockWait = 30 * time.Second
+
+// daemonLockPath is ~/.sdf/sdf.pid.lock. Every sdf start, stop and restart
+// holds an exclusive lock on it from its first read of sdf.pid to its last
+// write, so their read, decision and write on sdf.pid are one critical
+// section (#518). The file is never removed: a lock on a removed file would
+// not exclude a command that opened the new one.
+func daemonLockPath(home string) (string, error) {
+	path, err := sdfhome.PIDPath(home)
+	if err != nil {
+		return "", err
+	}
+	return path + ".lock", nil
+}
 
 func cmdStart(args []string, stdout, stderr io.Writer) int {
 	return startAs("start", args, stdout, stderr)
@@ -47,7 +70,20 @@ func startAs(recordAs string, args []string, stdout, stderr io.Writer) int {
 	return startDaemonFrom(recordAs, home, opts, stdout, stderr)
 }
 
+// startDaemonFrom takes the daemon slot lock and starts the daemon.
 func startDaemonFrom(recordAs string, home string, opts serveOpts, stdout, stderr io.Writer) int {
+	unlock, err := lockDaemonSlot(home, true)
+	if err != nil {
+		fmt.Fprintf(stderr, "sdf %s: %s\n", recordAs, displayErr(err))
+		return 1
+	}
+	defer unlock()
+	return startDaemonLocked(recordAs, home, opts, stdout, stderr)
+}
+
+// startDaemonLocked reads sdf.pid, claims it and spawns the daemon. The
+// caller holds the daemon slot lock until this returns.
+func startDaemonLocked(recordAs string, home string, opts serveOpts, stdout, stderr io.Writer) int {
 	st, err := readDaemonState(home)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf %s: pid file: %s\n", recordAs, displayErr(err))
@@ -108,6 +144,17 @@ func cmdStop(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf stop: home directory: %s\n", err)
 		return 1
 	}
+	unlock, err := lockDaemonSlot(home, false)
+	if errors.Is(err, fs.ErrNotExist) {
+		// No ~/.sdf, so no sdf.pid and no daemon to stop.
+		fmt.Fprintln(stderr, "sdf stop: daemon is not running")
+		return 1
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "sdf stop: %s\n", displayErr(err))
+		return 1
+	}
+	defer unlock()
 	st, err := readDaemonState(home)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf stop: pid file: %s\n", displayErr(err))
@@ -219,6 +266,15 @@ func cmdRestart(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf restart: home directory: %s\n", err)
 		return 1
 	}
+	// One lock covers the stop and the start, so no other start can claim
+	// the slot between them, and this restart never removes a pid file that
+	// another command wrote after the read below.
+	unlock, err := lockDaemonSlot(home, true)
+	if err != nil {
+		fmt.Fprintf(stderr, "sdf restart: %s\n", displayErr(err))
+		return 1
+	}
+	defer unlock()
 	// A pid file that cannot be read, and a live process that is not sdf,
 	// are refused before any write. The machine stays as it was.
 	st, err := readDaemonState(home)
@@ -256,7 +312,7 @@ func cmdRestart(args []string, stdout, stderr io.Writer) int {
 	} else if st.stale {
 		_ = removePIDFile(home)
 	}
-	return startDaemonFrom("restart", home, opts, stdout, stderr)
+	return startDaemonLocked("restart", home, opts, stdout, stderr)
 }
 
 // writeServeConfigBackedUp replaces ~/.sdf/config/serve.json through one

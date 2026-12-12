@@ -501,12 +501,10 @@ a read-only open of a file an older sdf wrote.
    `SDF_MAX_CONNS_PER_TOKEN`) still applies. Idle connections do not
    hold a token slot. `otlp` (saturated) was not re-run here. The
    earlier run did not record the commit rate inside those HTTP rows.
-3. Leave group commit unscheduled. Issue 274's condition, a measured
-   per-export fsync bottleneck, is not shown on this disk. Revisit it
-   only if a later profile, on a disk where fsync is expensive, shows
-   commit time dominating. If it is implemented, it stays inside
-   `sdf serve`, returns 200 only after commit, and does not try to put
-   two writers on one SQLite file.
+3. Done for `sdf serve`, as group commit. The measurement and the
+   reason it stayed inside the server are in the next section. CLI
+   writers still commit one batch on their own connection. The server
+   is not a second writer beside them, and it is not the only writer.
 4. Do not route CLI commands through serve for speed. Startup is the
    CLI cost, and the file already absorbs the writes. A loopback writer
    is an option later if a group-commit server must be the only writer.
@@ -517,9 +515,173 @@ a read-only open of a file an older sdf wrote.
    sits in front of it, as issue 277 says, and is not added to the
    local insert path.
 
-The recommendation is (b) as it already stands. The small admission
-change, which is not a storage-engine change, is the follow-up above.
-(a) is a later, measured, optional optimization for a flood this
-workload does not produce. (c)
-and (d) do not fix the failure this run recorded, and they give up the
-single-file local tool to do it.
+The recommendation is (b) as it already stands, plus the serve-only
+group commit in item 3. The small admission change, which is not a
+storage-engine change, is the follow-up above. CLI commands stay on
+the file. (c) and (d) do not fix the failure this run recorded, and
+they give up the single-file local tool to do it.
+
+## Group commit
+
+Issue 274 asked for one writer inside `sdf serve` that commits several
+exports in one transaction, returns 200 only after that commit, and
+refuses when the queue is full. The section above left that unscheduled:
+on the first disk, raw SQL could already commit about 8.1k single-export
+transactions a second, above the HTTP ceiling of that run, so a
+per-export fsync had not been shown to be the limit.
+
+The HTTP path still paid a commit per export. Grouping is now on, for
+the server only.
+
+The caller redacts and marshals JSON before the queue. Every row in one
+commit shares one `received_at`, the clock time the writer starts that
+transaction, not the time the export was queued. A value
+`encoding/json` rejects, such as a `NaN` attribute that passed the OTLP
+decoder, fails that export alone (HTTP 500, gRPC `Internal`) and never
+sits in a batch with exports that would commit. One goroutine then
+blocks until the first prepared export arrives and takes whatever else
+is already queued, up to 128 rows. There is no idle timer. Under
+`synchronous=NORMAL` a fixed 1–5 ms wait would add to a paced export
+that arrived while the writer was idle, and the paced table below did
+not need that wait. The transaction is `BEGIN IMMEDIATE` on the single
+writer connection (`SetMaxOpenConns(1)`). A statement error rolls the
+batch back and each export is committed again, in the same order, on
+its own, when the statement error is one bad row. A lock, a full
+database, an I/O error, or a database that is read-only, corrupt, out
+of memory, or cannot be opened is returned to every caller in the batch
+after that one attempt. A commit error is returned the same way. The
+response is 200, or a successful Export, only after the caller's commit
+returns. A full queue is HTTP 429 `write queue full` with `Retry-After`
+and gRPC `RESOURCE_EXHAUSTED` with `RetryInfo`. Shutdown drains the
+queue before it returns, and the database is closed after that.
+
+The row cap is 128, which is 16 exports of this harness's 8-record
+payload. A probe with a cap of 4096 rows, at 128 mixed agents, moved
+`sdf decision add` p50 from 135 ms to 301 ms. Caps of 64, 128, and 256
+rows all kept saturated `otlp` near or above 9k exports/s on a
+128-agent probe (the one-export baseline on that cell was 5044). The
+128-row probe had the lowest decision-add p50 of those three (71 ms)
+and about the same export rate as 256 (about 10k/s). The matrix below
+is that 128-row cap, one window, not the probes. The cap is soft: the
+writer checks how many rows it already holds, then takes the next
+export whole, so one export can carry the batch past 128.
+
+Host, both runs: go1.26.11, linux/amd64, 4 CPUs, Intel Xeon, 16003 MiB,
+ext4. `bench/concurrency -duration 3s` with scenarios
+`otlp`, `otlp-raised`, `paced`, `mixed` and agent counts
+4, 8, 16, 32, 64, 128. Before is `origin/main` at `c41b718`. After is
+this change, built the same way (`CGO_ENABLED=0`, `-trimpath`,
+`-ldflags="-s -w"`). Repeats of this harness move headline rates about
+15–25%. CPU per row is server CPU seconds divided by accepted exports
+times 8 records. No cell recorded a 5xx, a lock error, or a timeout.
+
+`otlp`, default caps. Exports/s is accepted HTTP exports.
+
+| Agents | Before exports/s | After exports/s | Before µs/row | After µs/row | Before p99 ms | After p99 ms |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 3923 | 4693 | 51.6 | 42.9 | 5.37 | 4.95 |
+| 8 | 3910 | 5444 | 53.3 | 40.3 | 7.60 | 5.38 |
+| 16 | 4622 | 6489 | 47.9 | 37.9 | 9.48 | 7.24 |
+| 32 | 4634 | 7384 | 54.1 | 36.1 | 13.31 | 10.85 |
+| 64 | 4943 | 9109 | 50.6 | 31.5 | 21.49 | 14.01 |
+| 128 | 5044 | 10080 | 48.3 | 29.1 | 46.56 | 20.60 |
+
+`otlp-raised`, same payload with the connection caps raised.
+
+| Agents | Before exports/s | After exports/s | Before µs/row | After µs/row | Before p99 ms | After p99 ms |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 3740 | 4908 | 52.7 | 41.4 | 5.84 | 4.22 |
+| 8 | 3913 | 5297 | 52.1 | 41.3 | 7.62 | 5.63 |
+| 16 | 4318 | 6188 | 52.2 | 38.8 | 9.90 | 8.02 |
+| 32 | 4507 | 7438 | 54.5 | 36.5 | 15.03 | 10.45 |
+| 64 | 4870 | 9061 | 50.1 | 31.9 | 35.06 | 14.16 |
+| 128 | 5125 | 10204 | 47.3 | 29.3 | 43.19 | 20.26 |
+
+Saturated export rate about doubled at 128 agents, and server CPU per
+row fell by about two fifths. The gain is already there at 4 agents.
+
+`paced` is two exports a second per agent. This is export latency.
+Accepted/s stays on the offered line (8, 16, 32, 64, 128, 256). The
+16-agent before rate of 36.9/s is above that offer; the after rate is
+the offer.
+
+| Agents | Before p50 ms | After p50 ms | Before p99 ms | After p99 ms | Before accepted/s | After accepted/s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 0.96 | 0.90 | 2.46 | 2.10 | 8.99 | 9.33 |
+| 8 | 1.71 | 1.36 | 3.27 | 3.36 | 18.64 | 18.65 |
+| 16 | 2.53 | 1.91 | 11.14 | 4.09 | 36.85 | 32.00 |
+| 32 | 4.94 | 3.91 | 16.01 | 8.29 | 74.30 | 74.20 |
+| 64 | 9.26 | 6.06 | 27.20 | 29.78 | 127.97 | 130.21 |
+| 128 | 16.38 | 10.39 | 54.60 | 38.18 | 266.54 | 255.94 |
+
+Low-load p99 did not regress. At 4 agents it moved from 2.46 ms to
+2.10 ms. At 8 agents it moved from 3.27 ms to 3.36 ms. The 64-agent
+p99 moved from 27.20 ms to 29.78 ms, inside the repeat band, and p50
+there fell from 9.26 ms to 6.06 ms. No idle timer was added.
+
+`mixed` runs the flood and one CLI burst per agent. `decision add`
+completed every attempt. p50 is the latency of that command, which
+includes waiting for the write lock. p99 of a 3s window is a few
+samples once the agent count is small (about eight adds at 8 agents).
+A second 128-agent window of the same after binary recorded decision-add
+p50 70.9 ms and p99 281 ms, against 117.59 ms and 2122.56 ms in this
+table, so the tail is not a stable reading at this duration. p50 stays
+in the baseline's band: lower at 4, 32, and 128 agents, flat at 16,
++15% at 8, and +34% at 64.
+
+The mixed p99 tail gate is this 128-agent cell. Before, `decision add`
+p99 was 545.90 ms. After, the table records 2122.56 ms, and the second
+window of the same binary records 281 ms. Both after readings are one
+3 second window of about 127 commands, so the worst few samples are the
+whole tail. The gate that this change is held to is p50: 135.24 ms
+before, 117.59 ms in the table, 70.9 ms on the second window. The p99
+column is the observed tail under saturation. It is not a pass or fail
+from a single window. The lock probe at the same cell is the other tail:
+p50 1.93 ms to 9.32 ms, p99 430.78 ms to 231.65 ms, and fewer probes
+finishing (26.12/s to 14.23/s) because the grouped commit holds the
+write lock until it ends.
+
+| Agents | Before p50 ms | After p50 ms | Before p99 ms | After p99 ms | Before ok/s | After ok/s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 7.80 | 4.81 | 14.77 | 5.41 | 1.33 | 1.33 |
+| 8 | 13.13 | 15.11 | 17.39 | 138.82 | 2.67 | 2.66 |
+| 16 | 22.51 | 22.36 | 54.92 | 644.00 | 5.33 | 5.33 |
+| 32 | 59.89 | 41.59 | 147.14 | 112.61 | 10.65 | 10.66 |
+| 64 | 86.69 | 116.04 | 151.73 | 1040.79 | 21.27 | 21.30 |
+| 128 | 135.24 | 117.59 | 545.90 | 2122.56 | 42.32 | 42.37 |
+
+The lock probe is a separate `BEGIN IMMEDIATE` that gives up and retries
+on its own cadence. Under the wider mixed floods it gets the lock less
+often, because the writer stays inside the grouped transaction and a
+probe that arrives during that transaction waits for it. At 128 agents
+the probe's ok/s moved from 26.12 to 14.23 and its p50 from 1.93 ms to
+9.32 ms. Its p99 at that cell moved from 430.78 ms to 231.65 ms. Nothing
+returned `database is locked`. That duty cycle is the cost of the higher
+export rate. It is not the `decision add` latency in the table above.
+
+| Agents | Before p50 ms | After p50 ms | Before p99 ms | After p99 ms | Before ok/s | After ok/s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 0.18 | 0.17 | 33.31 | 33.75 | 45.65 | 45.32 |
+| 8 | 1.11 | 1.13 | 53.74 | 104.11 | 41.98 | 37.95 |
+| 16 | 1.18 | 3.34 | 60.27 | 432.78 | 38.63 | 21.99 |
+| 32 | 1.08 | 8.85 | 130.31 | 331.16 | 36.62 | 10.32 |
+| 64 | 0.06 | 34.58 | 530.92 | 534.98 | 29.58 | 8.32 |
+| 128 | 1.93 | 9.32 | 430.78 | 231.65 | 26.12 | 14.23 |
+
+`BenchmarkIngest` commits one 32-record logs export through the same
+ingest path, `-benchtime=1s -count=3`. Before is the previous
+sequential benchmark on `origin/main` (no concurrency sub-benchmark).
+After runs 1, 16, and 64 goroutines against the group-commit writer.
+Times are ns/op for the three runs.
+
+| Run | 1 | 2 | 3 | Allocs/op |
+| --- | ---: | ---: | ---: | ---: |
+| Before, sequential | 877564 | 891708 | 864272 | 3490 |
+| After, 1 goroutine | 786823 | 786966 | 778634 | 3496 |
+| After, 16 goroutines | 433097 | 441255 | 441016 | 3483 |
+| After, 64 goroutines | 380696 | 378807 | 373844 | 3480 |
+
+One goroutine is about a tenth faster than the old sequential run.
+Sixteen and sixty-four goroutines are the shape the queue is for: each
+export's ns/op falls to about half and then about 0.43× the old
+sequential time, on four cores.

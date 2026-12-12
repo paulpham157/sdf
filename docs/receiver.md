@@ -34,7 +34,18 @@ goes to `sdf.log` through the same writer. A request line such as
 log as well. Both files rotate in-process at about
 50 MiB and keep 10 backups. `sdf stop`, `sdf status`, and `sdf restart` manage
 that daemon. On Windows those commands fail with a clear error; use `sdf serve`
-in the foreground. Optional OS logrotate and newsyslog samples are in
+in the foreground.
+`sdf start`, `sdf stop`, and `sdf restart` each hold an exclusive `flock` on
+`~/.sdf/sdf.pid.lock` (mode `0600`, never removed) from their first read of
+`sdf.pid` until they return, and `sdf restart` holds it across its stop and
+its start. Two of them run one after the other, so one never removes a pid
+file that another has just written: concurrent starts spawn one daemon, and a
+stop racing a start cannot leave a running daemon without `sdf.pid`. A command
+waits up to 30 seconds for the lock and then exits 1 with `another sdf start,
+stop or restart is still running`. The daemon itself does not hold the lock,
+and the kernel drops it when a command exits, even when it is killed.
+`sdf status` reads without the lock. `sdf stop` with no `~/.sdf` reports that
+the daemon is not running and creates nothing. Optional OS logrotate and newsyslog samples are in
 [examples/sdf.logrotate](examples/sdf.logrotate) and
 [examples/sdf.newsyslog.conf](examples/sdf.newsyslog.conf).
 
@@ -166,6 +177,12 @@ What is rejected, and with which status:
   (`inflight limit`) or **429** (`too many requests`), each with
   `Retry-After: 1`. On gRPC both are `RESOURCE_EXHAUSTED` with `RetryInfo`
   of one second, which is the retryable form of that code.
+- The write queue holds prepared exports for the single writer. When it
+  is full the export is not queued: HTTP **429** (`write queue full`) with
+  `Retry-After: 1` and `Connection: close`, and gRPC `RESOURCE_EXHAUSTED`
+  with `RetryInfo` and the message `write queue full`. The in-flight byte
+  reservation for that export is released with the refusal. An export that
+  was queued keeps its reservation until the commit finishes.
 - Headers that do not finish in time, or a connection that sends nothing,
   are closed with no response. OTLP says a client retries when the server
   disconnects. A body that stalls after the headers is HTTP **503** with
@@ -217,8 +234,29 @@ budget. That limit is recorded in `dev-docs/gaps.md`.
 
 None of these responses is a partial success. A stored export is answered
 only after the SQLite commit, with HTTP 200 and `partial_success` left
-unset (JSON `{}`, or an empty protobuf). A request that does not fit is
-not queued and is not acknowledged early. On shutdown, gRPC is given
+unset (JSON `{}`, or an empty protobuf). The caller goroutine redacts and
+marshals the rows, then waits on one writer. That writer groups exports
+already sitting on its queue into one `BEGIN IMMEDIATE` transaction. It
+does not wait an idle interval for more. Every row in that transaction
+shares one `received_at`, the time the writer starts the commit. A
+request that does not fit a cap is not queued and is not acknowledged
+early. A commit that cannot take the write lock is HTTP **503** with
+`Retry-After: 1`, and gRPC `UNAVAILABLE` with `RetryInfo`. A lock, a full
+database, an I/O error, or a database that is read-only, corrupt, out of
+memory, or cannot be opened fails that batch once and is returned to every
+caller in it. It is not tried again for each export. SQLite's
+`busy_timeout` on that attempt is 5 seconds. A statement error that is
+one bad row is still retried per export, and those retries fail on the
+statement rather than waiting out another lock. On shutdown the listeners
+stop, handlers already committing are allowed to finish, and the writer
+then drains its queue before `Shutdown` returns, so the database is closed
+after those commits. The drain is those commits, one timeout each when
+the lock is held, not one timeout per export inside a batch. An in-flight
+gRPC handler that passed admission before the writer closes is in that
+drain when it is already queued. A handler that submits with no writer
+falls back to a direct commit on that goroutine. That direct commit is
+one transaction and, when the lock is held, can take one more
+`busy_timeout` (5 seconds) on its own. On shutdown, gRPC is given
 about 6 seconds. Streams still reading after the first 2 seconds are
 cancelled, a commit already in progress gets another 2 seconds to write
 its status, and whatever is still open is then closed, so a header-only
@@ -718,7 +756,7 @@ These commands record a backup set:
   `sdf init <agent> --rollback`: the files the rollback puts back.
 
 The journal does not cover the telemetry database and its lock, `ledger.db`,
-the logs, the PID file, the stop-hook marker, temp files, `~/.sdf/bin/sdf`,
+the logs, the PID file and its lock, the stop-hook marker, temp files, `~/.sdf/bin/sdf`,
 the files `sdf install` moves from `~/.config/sdf`, and the recall cache and
 exports.
 
@@ -1265,9 +1303,27 @@ decision` edge for each valid `SDF-Decision` id, or, if no trailer ids were
 sent and the commit's session already implements exactly one active
 decision, for that decision. Unknown or retracted ids are rejected and
 logged (SHA and id only) and never become ghost edges. The id is not stored
-as a trailer record: only the implements edge is persisted. A 200 is not
-returned until that write has committed. A repeated event for the same SHA
-does not create a duplicate edge.
+as a trailer record: only the implements edge is persisted. Each of those
+edges records `exists`. The check runs only when that edge will be
+written or a stored false can be upgraded. An unknown or retracted id is
+rejected first and does not start git. One ingest spends at most 5 seconds
+in git. It is `git cat-file -t` and `git rev-parse --verify <sha>^{commit}`
+in the checkout `sdf.git.repo` names, with the id and the path as separate
+arguments, each limited to 2 seconds. That checkout has to be on the same
+machine as `sdf serve`. `sdf.git.repo` is a path the client chose, and
+`exists` true only means this process found that full commit object in
+that local directory. A missing checkout, a short SHA, a ref name, an
+object that exists only in another repository, or any check that cannot
+be run stores `exists` false. Git is invoked with `GIT_NO_LAZY_FETCH=1`
+(added in git 2.44) and `-c protocol.allow=never -c core.fsmonitor=false
+-c core.hooksPath=/dev/null`, so a git that ignores the environment
+variable still cannot fetch or run a hook from the checkout's config.
+`sdf decision audit` and `sdf decision recall` call that false flag
+unverified. `exists` does not mean the commit is authentic. A later event
+for the same edge that does confirm the object upgrades a stored false to
+true. A stored true stays true. A 200 is not returned until that write
+has committed. A repeated event for the same SHA does not create a
+duplicate edge.
 
 `prepare-commit-msg` appends an `SDF-Session: <id>` trailer only when a
 session id is present. It does not write an `SDF-Decision` trailer. A

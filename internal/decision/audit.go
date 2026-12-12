@@ -102,9 +102,10 @@ type AuditTotals struct {
 // AuditFindings lists each kind of finding, in store insertion order. Each
 // list is empty, never null, in JSON.
 type AuditFindings struct {
-	ActiveWithoutImplements []AuditDecision `json:"active_without_implements"`
-	UnlinkedSessionCommits  []AuditCommit   `json:"unlinked_session_commits"`
-	StaleEdges              []AuditEdge     `json:"stale_edges"`
+	ActiveWithoutImplements []AuditDecision       `json:"active_without_implements"`
+	UnlinkedSessionCommits  []AuditCommit         `json:"unlinked_session_commits"`
+	StaleEdges              []AuditEdge           `json:"stale_edges"`
+	UnverifiedEdges         []AuditUnverifiedEdge `json:"unverified_edges"`
 }
 
 // AuditDecision is an active decision no implements edge points at.
@@ -137,6 +138,19 @@ type AuditEdge struct {
 	To         Endpoint        `json:"to"`
 	RecordedAt string          `json:"recorded_at"`
 	Stale      []AuditStaleEnd `json:"stale"`
+}
+
+// AuditUnverifiedEdge is an implements edge whose stored exists flag is
+// false. The commit object was not confirmed in the checkout the event
+// named. Exists is false. The word unverified is the report's name for
+// that state. It is not a claim that the commit is authentic, and a true
+// exists flag would not be one either.
+type AuditUnverifiedEdge struct {
+	Relation   string   `json:"relation"`
+	From       Endpoint `json:"from"`
+	To         Endpoint `json:"to"`
+	RecordedAt string   `json:"recorded_at"`
+	Exists     bool     `json:"exists"`
 }
 
 // AuditStaleEnd is one decision end of a stale edge.
@@ -172,6 +186,7 @@ func audit(g Graph, events []store.CommitEvent, opt AuditOptions) AuditReport {
 			ActiveWithoutImplements: []AuditDecision{},
 			UnlinkedSessionCommits:  []AuditCommit{},
 			StaleEdges:              []AuditEdge{},
+			UnverifiedEdges:         []AuditUnverifiedEdge{},
 		},
 	}
 	if !opt.Since.IsZero() {
@@ -317,7 +332,20 @@ func audit(g Graph, events []store.CommitEvent, opt AuditOptions) AuditReport {
 			})
 		}
 	}
-	out.FindingCount = len(out.Findings.ActiveWithoutImplements) + len(out.Findings.UnlinkedSessionCommits) + len(out.Findings.StaleEdges)
+
+	// (d) auto-link edges whose exists flag is false. NULL is a manual
+	// link or a row from before the column, and is not a finding. True is
+	// not a finding. False is unverified: git did not confirm the commit
+	// object in the checkout the event named.
+	for _, e := range g.Edges {
+		if e.Exists == nil || *e.Exists || !opt.within(e.RecordedAt) {
+			continue
+		}
+		out.Findings.UnverifiedEdges = append(out.Findings.UnverifiedEdges, AuditUnverifiedEdge{
+			Relation: e.Relation, From: e.From, To: e.To, RecordedAt: e.RecordedAt, Exists: false,
+		})
+	}
+	out.FindingCount = len(out.Findings.ActiveWithoutImplements) + len(out.Findings.UnlinkedSessionCommits) + len(out.Findings.StaleEdges) + len(out.Findings.UnverifiedEdges)
 	return out
 }
 
@@ -388,6 +416,12 @@ func WriteAuditText(w io.Writer, r AuditReport) error {
 				why = append(why, text)
 			}
 			fmt.Fprintf(&b, "  %s  %s  %s  %s  (%s)\n", cell(e.Relation), endpointText(e.From), endpointText(e.To), cell(e.RecordedAt), strings.Join(why, "; "))
+		}
+	}
+	if n := len(r.Findings.UnverifiedEdges); n > 0 {
+		fmt.Fprintf(&b, "\nUnverified edges: %d\n", n)
+		for _, e := range r.Findings.UnverifiedEdges {
+			fmt.Fprintf(&b, "  %s  %s  %s  %s  unverified (exists=false)\n", cell(e.Relation), endpointText(e.From), endpointText(e.To), cell(e.RecordedAt))
 		}
 	}
 	_, err := io.WriteString(w, b.String())
