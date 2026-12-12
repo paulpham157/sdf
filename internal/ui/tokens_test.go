@@ -145,6 +145,7 @@ func TestChromeMarkAndRouteTitle(t *testing.T) {
 	css := readAsset(t, "app.css")
 	nodeCSS := []*regexp.Regexp{
 		regexp.MustCompile(`\.mark-node\s*\{[^}]*fill:\s*var\(--sdf-color-cream\)`),
+		regexp.MustCompile(`\.mark-node\s*\{[^}]*stroke-width:\s*6\s*;`),
 		regexp.MustCompile(`\.mark-node-not-taken\s*\{[^}]*stroke:\s*var\(--sdf-color-charcoal\)`),
 		regexp.MustCompile(`\.mark-node-chosen\s*\{[^}]*stroke:\s*var\(--sdf-color-rust\)`),
 	}
@@ -189,15 +190,17 @@ func TestChromeMarkAndRouteTitle(t *testing.T) {
 		if res.Title != tc.title {
 			t.Errorf("hash %s title %q, want %q", tc.hash, res.Title, tc.title)
 		}
-		if !strings.Contains(res.Markup, `class="mark-logo"`) {
+		mark, ok := markLogoMarkup(res.Markup)
+		if !ok {
 			t.Errorf("hash %s header has no fabric mark", tc.hash)
+			continue
 		}
-		threadAt := strings.Index(res.Markup, thread)
+		threadAt := strings.Index(mark, thread)
 		if threadAt < 0 {
 			t.Errorf("hash %s mark does not draw the rust thread", tc.hash)
 			continue
 		}
-		headerCircles := regexp.MustCompile(`<circle\b[^>]*>`).FindAllStringIndex(res.Markup, -1)
+		headerCircles := regexp.MustCompile(`<circle\b[^>]*>`).FindAllStringIndex(mark, -1)
 		if len(headerCircles) != 4 {
 			t.Errorf("hash %s header has %d circles, want 4", tc.hash, len(headerCircles))
 			continue
@@ -206,13 +209,33 @@ func TestChromeMarkAndRouteTitle(t *testing.T) {
 			if span[0] < threadAt {
 				t.Errorf("hash %s circle %d is before the rust thread", tc.hash, i)
 			}
-			got := circleAttr(t, res.Markup[span[0]:span[1]])
+			got := circleAttr(t, mark[span[0]:span[1]])
 			want := wantCircles[i]
 			if got != want {
 				t.Errorf("hash %s circle %d is cx=%s cy=%s r=%s, want cx=%s cy=%s r=%s", tc.hash, i, got.cx, got.cy, got.r, want.cx, want.cy, want.r)
 			}
 		}
 	}
+}
+
+// markLogoMarkup is the svg whose open tag carries class="mark-logo", through
+// its closing tag. The header mark is that element; later pages also draw
+// circles outside it.
+func markLogoMarkup(markup string) (string, bool) {
+	const classAttr = `class="mark-logo"`
+	at := strings.Index(markup, classAttr)
+	if at < 0 {
+		return "", false
+	}
+	open := strings.LastIndex(markup[:at], "<svg")
+	if open < 0 || strings.Contains(markup[open:at], ">") {
+		return "", false
+	}
+	end := strings.Index(markup[open:], "</svg>")
+	if end < 0 {
+		return "", false
+	}
+	return markup[open : open+end+len("</svg>")], true
 }
 
 // circleAttr reads cx, cy and r from one <circle> tag. A missing attribute is empty.

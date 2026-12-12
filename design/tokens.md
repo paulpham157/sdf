@@ -13,11 +13,11 @@ are shared. Each surface keeps its own layout and density.
 | `design/tokens.md` | This spec. |
 
 Brand assets (mark, favicon) are canonical and the tokens do not recolor
-them. The owner approved the nodes on 2026-12-12. The mark is cream
-`#F6F1E8`, a charcoal `#2F3640` weave, one rust `#C65A2E` thread that leaves
-as the chosen fork, and four ring nodes on the fork. Three rings are rust:
-where the thread enters, at the fork, and at the end of the chosen path. One
-is charcoal: at the end of the path not taken. A ring is filled cream. The
+them. The mark is cream `#F6F1E8`, a charcoal `#2F3640` weave, one rust
+`#C65A2E` thread that leaves as the chosen fork, and four ring nodes on the
+fork. Three rings are rust: where the thread enters, at the fork, and at the
+end of the chosen path. One is charcoal: at the end of the path not taken. A
+ring is filled cream. The owner approved the four nodes on 2026-12-12. The
 tokens follow that idea: charcoal carries the structure, and rust marks the
 one path or state that matters.
 
