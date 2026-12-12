@@ -82,6 +82,7 @@ Support for four legacy agents is dropped.
 
 ### Docs
 
+- `skills/README.md` lists the personal and project skill paths for Grok Build and Pi, with the official docs checked on 2026-12-12 and a manual `cp -R skills/sdf-decisions` command for each project path ([#480](https://github.com/paulpham157/sdf/issues/480)).
 - Re-export `15-summary-cost` and `16-session-outcomes` from the tldraw sources so the PNGs match the merged session cost wording in `docs/outcomes.md` (`policy=merged_pr`, partial/`unknown_count`, and "chưa có" when nothing merged) ([#433](https://github.com/paulpham157/sdf/issues/433), [#399](https://github.com/paulpham157/sdf/issues/399)).
 - State in `docs/receiver.md` and `sdf decision pre-push` help that an `SDF-Decision` trailer is a claim, that a commit with no stored event and no trailer is not examined, that a 5-second budget lets the push continue, and that `git push --no-verify` skips the hook. `--mode block` is documented as advisory. The pre-push success line no longer says each recorded commit "implements a decision" ([#398](https://github.com/paulpham157/sdf/issues/398)).
 
@@ -122,6 +123,8 @@ Support for four legacy agents is dropped.
 ### Fixes
 
 - `GET /api/snapshot` bounds `activity_by_day` so one bad start time cannot fill a day for every date back to 1970. The series holds at most 366 rows, the latest dated day and the 365 days before it. A session that started earlier than that window is left out of the series. A start before 2020-01-01T00:00:00Z, including zero and negative, is `undated_sessions`, the same as a session with no start time. A start at that instant is dated. The overview page's Sessions and cost card names the first and last day it covers. It says that the sessions not plotted have no start time or one before 2020-01-01 ([#496](https://github.com/paulpham157/sdf/issues/496)).
+
+- `sdf verify` scores a Go file that build constraints exclude on the platform it runs on as `trust: <path>: unscored`, and that line does not fail the command. Before, the same file was `green` and the command exited 1, because dropping its added lines left `go test` passing. A file the constraint includes, including a `_<GOOS>.go` name for the platform in use, is scored as before ([#498](https://github.com/paulpham157/sdf/issues/498)).
 
 - A decision-graph chapter with no branch and no pull request is titled `session` plus the full session id, so the id can be pasted into `sdf summary --session`. A challenged item names a session or decision source in full and keeps the first 12 characters of a commit SHA. A cut that remains is by character, so it does not split a multi-byte character ([#497](https://github.com/paulpham157/sdf/issues/497)).
 
