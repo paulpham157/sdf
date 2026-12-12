@@ -342,8 +342,8 @@ func TestPullURLMatchesHostOwnerName(t *testing.T) {
 }
 
 func TestCanonicalRepoForms(t *testing.T) {
-	const want = "github.com/acme/one"
-	forms := []string{
+	const github = "github.com/acme/one"
+	for _, form := range []string{
 		"github.com/Acme/One",
 		"https://www.github.com/Acme/One/pull/12",
 		"http://www.github.com/Acme/One.git",
@@ -351,23 +351,56 @@ func TestCanonicalRepoForms(t *testing.T) {
 		"api.github.com/repos/acme/one/pulls/12",
 		"https://api.github.com/repos/Acme/One/pulls/12",
 		"https://github.com/Acme/One.git",
+		"https://github.com/Acme/One/",
 		"git@github.com:Acme/One.git",
-	}
-	for _, form := range forms {
-		if got := canonicalRepo(form); got != want {
-			t.Fatalf("%s -> %q, want %q", form, got, want)
+		"HTTPS://GitHub.com/Acme/One",
+		"SSH://git@SSH.GitHub.com:443/Acme/One.git",
+		"github.com:443/Acme/One",
+		"ssh.github.com:443/Acme/One",
+		"ssh.github.com:22/Acme/One.git",
+		"ssh://git@ssh.github.com:443/Acme/One.git",
+		"https://github.com/Acme/One/pull/100000",
+	} {
+		if got := canonicalRepo(form); got != github {
+			t.Fatalf("%s -> %q, want %q", form, got, github)
 		}
 	}
-	for _, form := range []string{"owner/name.git", "Owner/Name.GIT"} {
-		if got := canonicalRepo(form); got != "owner/name" {
-			t.Fatalf("%s -> %q, want owner/name", form, got)
+	const corp = "git.corp.example.com/team/service"
+	for _, form := range []string{
+		"https://git.corp.example.com/Team/Service/pull/7",
+		"git.corp.example.com:8443/Team/Service.git",
+		"https://git.corp.example.com:8443/Team/Service.git/",
+	} {
+		if got := canonicalRepo(form); got != corp {
+			t.Fatalf("%s -> %q, want %q", form, got, corp)
 		}
 	}
-	if got := canonicalRepo("owner/name"); got != "owner/name" {
-		t.Fatalf("owner/name -> %q", got)
+	for _, form := range []string{"owner/name.git", "Owner/Name.GIT", "Acme/One/", "acme/one///", "acme/one.git/"} {
+		if got := canonicalRepo(form); got != "owner/name" && got != "acme/one" {
+			t.Fatalf("%s -> %q", form, got)
+		}
+	}
+	if canonicalRepo("Acme/One/") != "acme/one" || canonicalRepo("acme/one///") != "acme/one" || canonicalRepo("acme/one.git/") != "acme/one" {
+		t.Fatalf("trailing slash %q %q %q", canonicalRepo("Acme/One/"), canonicalRepo("acme/one///"), canonicalRepo("acme/one.git/"))
+	}
+	if canonicalRepo("owner/name") != "owner/name" || canonicalRepo("owner/name.git") != "owner/name" {
+		t.Fatal("owner/name")
 	}
 	if canonicalRepo("github.com/acme/one") == canonicalRepo("owner/name") {
 		t.Fatal("a hostless owner/name matched github.com/owner/name")
+	}
+	repo := canonicalRepo("https://gitlab.com/group/subgroup/repo/-/merge_requests/12")
+	other := canonicalRepo("https://gitlab.com/group/subgroup/other/-/merge_requests/12")
+	plain := canonicalRepo("https://gitlab.com/group/subgroup/repo.git")
+	short := canonicalRepo("gitlab.com/group/subgroup/repo")
+	if repo != "gitlab.com/group/subgroup/repo" || plain != repo || short != repo {
+		t.Fatalf("nested repo %q plain %q short %q", repo, plain, short)
+	}
+	if other != "gitlab.com/group/subgroup/other" || other == repo {
+		t.Fatalf("nested paths collided: %q and %q", repo, other)
+	}
+	if canonicalRepo("") != "" || canonicalRepo("   ") != "" {
+		t.Fatal("empty repo")
 	}
 }
 
@@ -381,6 +414,75 @@ func TestRepoSpellingsOfOnePullMatch(t *testing.T) {
 	})
 	if got.Status != "known" || got.Outcomes != 1 || got.USD != "4" || got.CostUSD != "4" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestVerdictStatusFoldsCase(t *testing.T) {
+	for _, status := range []string{"pass", "PASS", " Pass ", "accepted", "ACCEPTED", "passed"} {
+		got := Cost(fixture(pull(1, "task-a", treeA, sha1, true), Verdict{TaskID: "task-a", Tree: treeA, Status: status}, session("s", 1, "4")))
+		if got.Status != "known" || got.USD != "4" || got.Outcomes != 1 {
+			t.Fatalf("%s %+v", status, got)
+		}
+	}
+	for _, status := range []string{"fail", "FAIL", " rejected ", "failed"} {
+		got := Cost(Input{
+			Pulls: []Pull{pull(1, "task-a", treeA, sha1, true)},
+			Verdicts: []Verdict{
+				pass("task-a", treeA, sha2),
+				{TaskID: "task-a", Tree: treeA, Status: status},
+			},
+			Sessions: []Session{session("s", 1, "4")},
+		})
+		if got.Status != "none" || got.Outcomes != 0 || got.USD != "" {
+			t.Fatalf("%s counted %+v", status, got)
+		}
+	}
+}
+
+func TestRepoLessVerdictsDoNotPanicOrCollide(t *testing.T) {
+	got := Cost(Input{
+		Pulls: []Pull{
+			{Repo: "", Number: 1, Merged: true, TaskID: "task-a", Tree: treeA},
+			{Repo: "  ", Number: 2, Merged: true, TaskID: "task-b", Tree: treeB},
+		},
+		Verdicts: []Verdict{
+			{Repo: "", TaskID: "task-a", Tree: treeA, Status: " pass "},
+			{Repo: "   ", TaskID: "task-b", Tree: treeB, Status: "accepted"},
+		},
+		Sessions: []Session{
+			{ID: "a", Repo: "", Pull: 1, CostUSD: "2"},
+			{ID: "b", Repo: "", Pull: 2, CostUSD: "4"},
+		},
+	})
+	if got.Status != "known" || got.Outcomes != 2 || got.CostUSD != "6" || got.USD != "3" {
+		t.Fatalf("repo-less %+v", got)
+	}
+	dup := Cost(Input{
+		Pulls: []Pull{
+			{Number: 7, Merged: true, TaskID: "task-a", Tree: treeA},
+			{Repo: "", Number: 7, Merged: true, TaskID: "task-b", Tree: treeB},
+		},
+		Verdicts: []Verdict{{TaskID: "task-a", Tree: treeA, Status: "PASS"}},
+		Sessions: []Session{{ID: "s", Pull: 7, CostUSD: "1"}},
+	})
+	if dup.Status != "unknown" || dup.USD != "" || dup.Outcomes != 0 || !strings.Contains(dup.Reason, "pull request 7") {
+		t.Fatalf("duplicate unnamed %+v", dup)
+	}
+	scoped := Cost(Input{
+		Pulls: []Pull{
+			pullRepo("acme/one", 1, "task-a", treeA, sha1, true),
+			pullRepo("acme/two", 1, "task-a", treeA, sha2, true),
+		},
+		Verdicts: []Verdict{{
+			Repo: "acme/one", TaskID: "task-a", Tree: treeA, Status: "PASS",
+		}},
+		Sessions: []Session{
+			{ID: "one", Repo: "acme/one", Pull: 1, CostUSD: "2"},
+			{ID: "two", Repo: "acme/two", Pull: 1, CostUSD: "9"},
+		},
+	})
+	if scoped.Status != "known" || scoped.Outcomes != 1 || scoped.USD != "2" || scoped.CostUSD != "2" {
+		t.Fatalf("scoped verdict counted the other repo %+v", scoped)
 	}
 }
 

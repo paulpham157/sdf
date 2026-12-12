@@ -364,6 +364,73 @@ func TestSnapshotKeepsACPAO(t *testing.T) {
 	}
 }
 
+func TestSnapshotCPAOJSONFields(t *testing.T) {
+	cases := []struct {
+		name string
+		in   summary.CPAO
+		want map[string]any
+		gone []string
+	}{
+		{
+			name: "none",
+			in:   summary.CPAO{Status: "none", Reason: "no acceptance evidence supplied", Policy: "github_merge_tree", Sessions: 1},
+			want: map[string]any{"status": "none", "reason": "no acceptance evidence supplied", "policy": "github_merge_tree", "unknown_count": float64(0), "sessions": float64(1)},
+			gone: []string{"usd", "partial_usd", "cost_usd", "outcomes"},
+		},
+		{
+			name: "partial",
+			in:   summary.CPAO{Status: "partial", PartialUSD: "3", Policy: "github_merge_tree", Outcomes: 1, UnknownCount: 1, Sessions: 2, Reason: "1 accepted session has unknown computed cost; partial total only"},
+			want: map[string]any{"status": "partial", "partial_usd": "3", "policy": "github_merge_tree", "outcomes": float64(1), "unknown_count": float64(1), "sessions": float64(2)},
+			gone: []string{"usd"},
+		},
+		{
+			name: "known",
+			in:   summary.CPAO{Status: "known", USD: "5", Policy: "github_merge_tree", Outcomes: 1, CostUSD: "5", Sessions: 2},
+			want: map[string]any{"status": "known", "usd": "5", "policy": "github_merge_tree", "outcomes": float64(1), "cost_usd": "5", "unknown_count": float64(0), "sessions": float64(2)},
+			gone: []string{"partial_usd"},
+		},
+	}
+	for _, tc := range cases {
+		report := summary.Report{
+			Sessions: []summary.SessionSummary{{SessionID: "s", Tool: "pi"}},
+			CPAO:     &tc.in,
+		}
+		snap := ui.BuildSnapshot(report, ui.SnapshotMeta{})
+		raw, err := json.Marshal(snap)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Fatal(err)
+		}
+		cpao, ok := body["cpao"].(map[string]any)
+		if !ok {
+			t.Fatalf("%s cpao %#v", tc.name, body["cpao"])
+		}
+		for key, want := range tc.want {
+			if cpao[key] != want {
+				t.Fatalf("%s cpao[%s]=%#v want %#v in %s", tc.name, key, cpao[key], want, raw)
+			}
+		}
+		for _, key := range tc.gone {
+			if _, present := cpao[key]; present {
+				t.Fatalf("%s cpao should omit %s: %s", tc.name, key, raw)
+			}
+		}
+	}
+	script := readAsset(t, "app.js")
+	for _, want := range []string{
+		`"data-metric": "cpao"`,
+		`"data-status": status || ""`,
+		`h("span", { lang: "vi" }, ["chưa có"])`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("app.js missing %q", want)
+		}
+	}
+}
+
 func TestPageRendersDecisionsAndBudget(t *testing.T) {
 	db := openDB(t)
 	if _, err := db.Insert([]record.Record{{

@@ -125,25 +125,31 @@ the trees differ, the pull request is not counted, including when the merge
 SHA equals `submitted_sha`.
 
 A pull request's identity is its repository plus its number. The repository
-is folded to lowercase `host/owner/name`. A `www.` host prefix is dropped.
+is folded to lowercase. A `www.` host prefix is dropped, `ssh.github.com`
+is `github.com`, and a host port is dropped. A nested path is kept, so
+`gitlab.com/group/subgroup/repo` is not `gitlab.com/group/subgroup/other`.
+A resource suffix (`/pull/N`, `/pulls/N`, `/merge_requests/N`, `/-/`,
+`/issues/`, `/commit/`, `/tree/`, `/blob/`) is dropped.
 `api.github.com/repos/owner/name` is the same repository as
-`github.com/owner/name`. A `/pull/N` or `/pulls/N` suffix is dropped, with
-or without a scheme, and a trailing `.git` is dropped on `owner/name` and
-on a URL. `owner/name` with no host stays `owner/name` and does not match
-`github.com/owner/name`. An empty repository is the single unnamed
-repository and matches only another empty one. Pull request 12 in
-`acme/one` is not pull request 12 in `acme/two`.
+`github.com/owner/name`. A trailing `.git` is dropped on the last segment
+and on `owner/name`, and trailing slashes are dropped, so `owner/name/`
+and `owner/name.git/` are `owner/name`. `owner/name` with no host stays
+`owner/name` and does not match `github.com/owner/name`. An empty
+repository is the single unnamed repository and matches only another empty
+one. Pull request 12 in `acme/one` is not pull request 12 in `acme/two`.
 
 Matching is fail-closed. A missing tree, a tree that is not a 40- or
 64-character git object id, an empty `task_id`, or a verdict whose status
-is not exactly `PASS` is not a match. A `FAIL` verdict for the same
-`task_id` and `tree` blocks that pair even when a `PASS` verdict for the
-pair is also present. A `FAIL` for a different task or a different tree
-does not block the other pair. The same tree on two pull requests counts
-only the pull request whose own `task_id` is the one on that PASS verdict.
-The other pull request is not counted, even though the trees are equal. A
-missing match is left out. A shared tree does not spread one verdict onto
-another task.
+is not a pass (`pass`, `passed`, `accepted`, in any case) is not a match.
+A fail (`fail`, `failed`, `rejected`, in any case) for the same `task_id`
+and `tree` blocks that pair even when a pass for the pair is also present.
+A fail for a different task or a different tree does not block the other
+pair. A verdict that names a repository matches only that repository. A
+verdict with no repository is not scoped to one, and it does not merge two
+tasks. The same tree on two pull requests counts only the pull request
+whose own `task_id` is the one on that pass verdict. The other pull
+request is not counted, even though the trees are equal. A missing match
+is left out. A shared tree does not spread one verdict onto another task.
 
 `outcome.Attach` fills `cpao` from the pulls and verdicts it was given.
 With none supplied (`Acceptance` nil), sessions exist and the status is

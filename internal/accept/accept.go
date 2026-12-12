@@ -19,6 +19,7 @@ package accept
 import (
 	"fmt"
 	"math/big"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -63,8 +64,13 @@ type Pull struct {
 
 // Verdict is one verifier result. Tree, SubmittedSHA, TaskID, and Status
 // are the fields a PASS verdict carries. SubmittedSHA is not the match key.
-// Cost does not read SubmittedSHA.
+// Cost does not read SubmittedSHA. Status is matched without regard to
+// case: pass, passed, and accepted are PASS; fail, failed, and rejected
+// are FAIL. Repo scopes the verdict to one repository. Empty Repo is not
+// scoped to a repository: it matches any pull request with the same task
+// and tree, and it does not merge two different tasks into one outcome.
 type Verdict struct {
+	Repo         string
 	TaskID       string
 	Tree         string
 	SubmittedSHA string
@@ -240,16 +246,21 @@ func (id pullID) label() string {
 
 // acceptedPulls returns the accepted pull requests. A pull request is
 // accepted when it is merged, a PASS verdict has the same task_id and the
-// same tree, and no FAIL verdict has that same pair. Matching is
-// fail-closed: an empty task id, a tree that is not a git object id, a
-// verdict that is not exactly PASS, a FAIL beside that PASS, or a tree that
-// only matches a different task is not a match. The second result is a pull
-// request listed more than once in one repository, or the zero id.
+// same tree, and no FAIL verdict has that same pair. A verdict with a
+// repository matches only that repository. A verdict with an empty
+// repository is not scoped. Matching is fail-closed: an empty task id, a
+// tree that is not a git object id, a status that is not pass or fail, a
+// FAIL beside that PASS, or a tree that only matches a different task is
+// not a match. The second result is a pull request listed more than once
+// in one repository, or the zero id.
 func acceptedPulls(pulls []Pull, verdicts []Verdict) (map[pullID]string, pullID) {
-	pass := map[string]struct{}{}
-	fail := map[string]struct{}{}
+	passOpen := map[string]struct{}{}
+	failOpen := map[string]struct{}{}
+	passRepo := map[string]struct{}{}
+	failRepo := map[string]struct{}{}
 	for _, verdict := range verdicts {
-		if verdict.Status != "PASS" && verdict.Status != "FAIL" {
+		class := verdictClass(verdict.Status)
+		if class == "" {
 			continue
 		}
 		task, ok := taskID(verdict.TaskID)
@@ -261,11 +272,20 @@ func acceptedPulls(pulls []Pull, verdicts []Verdict) (map[pullID]string, pullID)
 			continue
 		}
 		key := outcomeKey(task, tree)
-		if verdict.Status == "FAIL" {
-			fail[key] = struct{}{}
+		repo := canonicalRepo(verdict.Repo)
+		if class == "fail" {
+			if repo == "" {
+				failOpen[key] = struct{}{}
+			} else {
+				failRepo[scopedKey(repo, key)] = struct{}{}
+			}
 			continue
 		}
-		pass[key] = struct{}{}
+		if repo == "" {
+			passOpen[key] = struct{}{}
+		} else {
+			passRepo[scopedKey(repo, key)] = struct{}{}
+		}
 	}
 	counts := map[pullID]int{}
 	for _, pull := range pulls {
@@ -293,24 +313,52 @@ func acceptedPulls(pulls []Pull, verdicts []Verdict) (map[pullID]string, pullID)
 			continue
 		}
 		key := outcomeKey(task, tree)
-		if _, blocked := fail[key]; blocked {
+		repo := canonicalRepo(pull.Repo)
+		id := pullID{repo: repo, number: pull.Number}
+		if _, blocked := failOpen[key]; blocked {
 			continue
 		}
-		if _, ok := pass[key]; !ok {
+		if _, blocked := failRepo[scopedKey(repo, key)]; blocked {
 			continue
 		}
-		byPull[pullID{repo: canonicalRepo(pull.Repo), number: pull.Number}] = key
+		_, open := passOpen[key]
+		_, scoped := passRepo[scopedKey(repo, key)]
+		if !open && !scoped {
+			continue
+		}
+		byPull[id] = key
 	}
 	return byPull, pullID{}
 }
 
+func scopedKey(repo, outcome string) string {
+	return repo + "\x00" + outcome
+}
+
+// verdictClass folds a verdict status. pass, passed, and accepted are a
+// pass. fail, failed, and rejected are a fail. Anything else, including
+// an empty status, is not a verdict this package counts.
+func verdictClass(status string) string {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "pass", "passed", "accepted":
+		return "pass"
+	case "fail", "failed", "rejected":
+		return "fail"
+	default:
+		return ""
+	}
+}
+
 // canonicalRepo folds a repository identity so spellings of one repository
-// compare equal. The result is lowercase. A www. host prefix is dropped.
-// api.github.com/repos/owner/name is github.com/owner/name. A /pull/N or
-// /pulls/N suffix is dropped, with or without a scheme. A trailing .git is
-// dropped on owner/name and on a URL. An owner/name with no host stays
-// owner/name. Empty stays empty. A local checkout path is compared as
-// given after trimming.
+// compare equal. The result is lowercase. A www. host prefix is dropped,
+// ssh.github.com is github.com, and a host port is dropped. A nested path
+// such as gitlab.com/group/subgroup/repo is kept. Resource suffixes
+// (/pull/N, /pulls/N, /merge_requests/N, /-/ , /issues/, /commit/, /tree/,
+// /blob/) are dropped. api.github.com/repos/owner/name is
+// github.com/owner/name. A trailing .git is dropped on the last path
+// segment and on owner/name. Trailing slashes are dropped. An owner/name
+// with no host stays owner/name. Empty stays empty. A local checkout path
+// is compared as given after trimming space.
 func canonicalRepo(s string) string {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -318,61 +366,195 @@ func canonicalRepo(s string) string {
 	}
 	if strings.Contains(s, "://") {
 		parsed, err := url.Parse(s)
-		if err != nil || parsed.Host == "" {
-			return strings.ToLower(s)
+		if err != nil || parsed.Hostname() == "" {
+			return strings.ToLower(strings.TrimRight(s, "/"))
 		}
-		return hostRepo(parsed.Host, parsed.EscapedPath())
+		return hostRepo(parsed.Hostname(), parsed.EscapedPath())
 	}
-	if rest, ok := strings.CutPrefix(s, "git@"); ok {
-		host, path, found := strings.Cut(rest, ":")
-		if found && host != "" && path != "" {
-			return hostRepo(host, path)
+	if len(s) >= 4 && strings.EqualFold(s[:4], "git@") {
+		return scpRepo(s[4:])
+	}
+	trimmed := strings.TrimRight(s, "/")
+	if trimmed == "" || strings.HasPrefix(trimmed, "/") || strings.ContainsAny(trimmed, " \t") {
+		return trimmed
+	}
+	if strings.Count(trimmed, "/") == 1 {
+		head, _, _ := strings.Cut(trimmed, "/")
+		if head != "" && !strings.Contains(head, ".") && !strings.HasPrefix(head, "[") {
+			return strings.TrimSuffix(strings.ToLower(trimmed), ".git")
 		}
 	}
-	if strings.HasPrefix(s, "/") || strings.ContainsAny(s, " \t") {
-		return s
-	}
-	if strings.Count(s, "/") == 1 {
-		return strings.TrimSuffix(strings.ToLower(s), ".git")
-	}
-	host, path, ok := strings.Cut(s, "/")
-	if ok && strings.Contains(host, ".") {
+	if host, path, ok := splitSchemeLess(trimmed); ok {
 		return hostRepo(host, path)
 	}
-	return s
+	if strings.Count(trimmed, "/") == 0 {
+		return strings.TrimSuffix(strings.ToLower(trimmed), ".git")
+	}
+	return trimmed
+}
+
+// scpRepo reads git@host:path. A colon introduces the path. host:443/path
+// is a port, not a path whose first segment is 443. host:Name/path is a path.
+func scpRepo(rest string) string {
+	rest = strings.TrimRight(rest, "/")
+	host, path, ok := strings.Cut(rest, ":")
+	if !ok || host == "" {
+		return strings.ToLower(rest)
+	}
+	if i := strings.IndexByte(path, '/'); i >= 0 && isPort(path[:i]) {
+		path = path[i+1:]
+	} else if isPort(path) {
+		path = ""
+	}
+	return hostRepo(host, path)
+}
+
+// splitSchemeLess splits host/path and host:port/path. An IPv6 host is in
+// brackets. A colon that is not a numeric port stays with the path, so this
+// is not the SCP form.
+func splitSchemeLess(s string) (host, path string, ok bool) {
+	if strings.HasPrefix(s, "[") {
+		end := strings.IndexByte(s, ']')
+		if end < 0 {
+			return "", "", false
+		}
+		host = s[1:end]
+		rest := s[end+1:]
+		if strings.HasPrefix(rest, ":") {
+			rest = rest[1:]
+			if i := strings.IndexByte(rest, '/'); i >= 0 && isPort(rest[:i]) {
+				return host, rest[i+1:], host != ""
+			}
+			if rest == "" || isPort(rest) {
+				return host, "", host != ""
+			}
+		}
+		return host, strings.TrimPrefix(rest, "/"), host != ""
+	}
+	head, path, found := strings.Cut(s, "/")
+	if h, port, err := net.SplitHostPort(head); err == nil && isPort(port) && h != "" {
+		return h, path, strings.Contains(h, ".") || strings.Contains(h, ":")
+	}
+	if strings.Contains(head, ".") {
+		if !found {
+			path = ""
+		}
+		return head, path, true
+	}
+	return "", "", false
 }
 
 func hostRepo(host, path string) string {
+	host = normalizeHost(host)
+	if host == "" {
+		return ""
+	}
+	parts := pathParts(path)
+	if host == "api.github.com" && len(parts) > 0 && parts[0] == "repos" {
+		host = "github.com"
+		parts = parts[1:]
+	}
+	parts = cutResourceSuffix(parts)
+	if n := len(parts); n > 0 {
+		parts[n-1] = strings.TrimSuffix(parts[n-1], ".git")
+		if parts[n-1] == "" {
+			parts = parts[:n-1]
+		}
+	}
+	if len(parts) == 0 {
+		return host
+	}
+	return host + "/" + strings.Join(parts, "/")
+}
+
+func normalizeHost(host string) string {
 	host = strings.ToLower(strings.TrimSpace(host))
+	host = strings.Trim(host, "[]")
 	if rest, ok := strings.CutPrefix(host, "www."); ok && strings.Contains(rest, ".") {
 		host = rest
 	}
+	if host == "ssh.github.com" {
+		host = "github.com"
+	}
+	if strings.Contains(host, ":") {
+		return "[" + host + "]"
+	}
+	return host
+}
+
+func pathParts(path string) []string {
 	path = strings.ToLower(strings.Trim(path, "/"))
+	if path == "" {
+		return nil
+	}
 	var parts []string
 	for _, part := range strings.Split(path, "/") {
 		if part != "" {
 			parts = append(parts, part)
 		}
 	}
-	if host == "api.github.com" {
-		host = "github.com"
-		if len(parts) > 0 && parts[0] == "repos" {
-			parts = parts[1:]
+	return parts
+}
+
+// cutResourceSuffix keeps the repository path and drops a resource suffix.
+// The suffix is /-/ , or /pull/, /pulls/, /merge_requests/, /issues/,
+// /commit/, /tree/, or /blob/ once a repository name is already in the path.
+// A segment named pull that is itself part of a nested project is kept.
+func cutResourceSuffix(parts []string) []string {
+	for i, part := range parts {
+		if part == "-" {
+			return parts[:i]
+		}
+		if i < 2 || !resourceSuffix(part) {
+			continue
+		}
+		if i+1 == len(parts) || resourceID(parts[i+1], part) {
+			return parts[:i]
 		}
 	}
-	if len(parts) >= 3 && (parts[2] == "pull" || parts[2] == "pulls") {
-		parts = parts[:2]
+	return parts
+}
+
+func resourceSuffix(part string) bool {
+	switch part {
+	case "pull", "pulls", "merge_requests", "issues", "commit", "commits", "tree", "blob":
+		return true
+	default:
+		return false
 	}
-	if len(parts) >= 2 {
-		parts[1] = strings.TrimSuffix(parts[1], ".git")
-		if parts[0] != "" && parts[1] != "" {
-			return host + "/" + parts[0] + "/" + parts[1]
+}
+
+func resourceID(next, kind string) bool {
+	switch kind {
+	case "tree", "blob", "commit", "commits":
+		return true
+	default:
+		return isDigits(next)
+	}
+}
+
+func isDigits(s string) bool {
+	if s == "" || len(s) > 12 {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
 		}
 	}
-	if len(parts) == 1 {
-		parts[0] = strings.TrimSuffix(parts[0], ".git")
+	return true
+}
+
+func isPort(s string) bool {
+	if s == "" || len(s) > 5 {
+		return false
 	}
-	return host + "/" + strings.Join(parts, "/")
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func outcomeKey(task, tree string) string {

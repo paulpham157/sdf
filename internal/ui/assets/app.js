@@ -160,12 +160,21 @@
     return "partial sum $" + amount + ", not CPAO";
   }
 
+  function cpaoFigure(className, status, kids) {
+    return h("p", { class: className, "data-metric": "cpao", "data-status": status || "" }, kids);
+  }
+
   function cpaoCost(cost) {
     const policy = cpaoPolicy(cost);
+    const status = cost && cost.status;
     if (cost && cost.status === "none") {
       const note = cost.reason === "no acceptance evidence supplied" ? "not computed in this view" : "no accepted outcomes";
       return {
-        value: chuaCo("cpao-value", policy),
+        value: cpaoFigure("cpao-value", status, [
+          h("span", { lang: "vi" }, ["chưa có"]),
+          " ",
+          h("span", { class: "detail" }, [policy]),
+        ]),
         note: note,
       };
     }
@@ -173,13 +182,13 @@
       const n = cost.unknown_count || 0;
       const amount = partialAmount(cost.partial_usd);
       return {
-        value: h("p", { class: "cpao-value" }, [partialCPAO(amount), " ", h("span", { class: "detail" }, [policy])]),
+        value: cpaoFigure("cpao-value", status, [partialCPAO(amount), " ", h("span", { class: "detail" }, [policy])]),
         note: withoutPrice(n),
       };
     }
     if (!cost || cost.status !== "known" || cost.usd == null || cost.usd === "" || badQuotient(cost.usd)) {
       return {
-        value: h("p", { class: "cpao-value unknown" }, ["unknown"]),
+        value: cpaoFigure("cpao-value unknown", status, ["unknown"]),
         note: ((cost && cost.reason) || "unknown") + " · " + policy,
       };
     }
@@ -188,7 +197,7 @@
     if (cost.cost_usd) note += " · cost " + cost.cost_usd + " USD";
     if (cost.note) note += " · " + cost.note;
     return {
-      value: h("p", { class: "cpao-value" }, [cost.usd, " ", h("span", { class: "detail" }, [policy])]),
+      value: cpaoFigure("cpao-value", status, [cost.usd, " ", h("span", { class: "detail" }, [policy])]),
       note: note,
     };
   }
