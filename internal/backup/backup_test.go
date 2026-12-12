@@ -197,6 +197,9 @@ func TestBackupSetInterrupted(t *testing.T) {
 		if len(list) != 1 || list[0].State != backup.StateOpen || len(list[0].Files) != 2 {
 			t.Fatalf("sets = %+v, want one open set with two files", list)
 		}
+		// The run is still in this process. A command that died would have
+		// dropped the set lock with its file descriptors.
+		backup.ReleaseProcessHolds()
 		rollback(t, j, list[0].ID, backup.RollbackOptions{})
 		wantBody(t, a, "a = 1\n")
 		wantGone(t, b)
