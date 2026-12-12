@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -143,6 +144,9 @@ func (j Journal) Rollback(id SetID, opt RollbackOptions) (RollbackResult, error)
 	if err != nil {
 		return res, err
 	}
+	if err := j.inUse(id); err != nil {
+		return res, fmt.Errorf("%w; it was not rolled back", err)
+	}
 	if by, done := j.marker(id); done {
 		if !j.wasPruned(by) {
 			return res, j.alreadyErr(id, by)
@@ -152,6 +156,10 @@ func (j Journal) Rollback(id SetID, opt RollbackOptions) (RollbackResult, error)
 		}
 	}
 	steps, err := planRollback(m, look)
+	if err != nil {
+		return res, fmt.Errorf("backup set %s was not rolled back: %w", id, err)
+	}
+	usage, err := j.usageExcept(id)
 	if err != nil {
 		return res, fmt.Errorf("backup set %s was not rolled back: %w", id, err)
 	}
@@ -177,10 +185,14 @@ func (j Journal) Rollback(id SetID, opt RollbackOptions) (RollbackResult, error)
 			drifts = append(drifts, Drift{Path: s.entry.Path, Backup: j.fileView(id, s.entry).Backup, Reason: s.reason})
 			continue
 		}
+		if s.kind == stepDelete && !s.entry.Before.Exists && (usage.used[s.entry.Target] || usage.used[s.entry.Path]) {
+			s.kind = stepSkip
+		}
 		if s.kind != stepSkip {
 			changes++
 		}
 	}
+	removing := usage.pathsToDrop(m.Uses)
 	if len(drifts) > 0 {
 		return res, &DriftError{Set: id, Files: drifts}
 	}
@@ -199,7 +211,7 @@ func (j Journal) Rollback(id SetID, opt RollbackOptions) (RollbackResult, error)
 
 	run := j.Begin(opt.Command)
 	run.m.RollbackOf = string(id)
-	if changes > 0 {
+	if changes > 0 || len(removing) > 0 {
 		if err := run.open(); err != nil {
 			return res, fmt.Errorf("cannot back up the files of set %s before rolling it back: %w; no file was changed", id, err)
 		}
@@ -238,6 +250,9 @@ func (j Journal) Rollback(id SetID, opt RollbackOptions) (RollbackResult, error)
 			return RollbackResult{Set: id}, j.abandon(id, run, err)
 		}
 	}
+	if err := j.dropUnused(run, &res, removing, usage.dirs); err != nil {
+		return RollbackResult{Set: id}, j.abandon(id, run, err)
+	}
 	for i := len(m.Dirs) - 1; i >= 0; i-- {
 		_ = run.RemoveDir(m.Dirs[i])
 	}
@@ -275,6 +290,119 @@ func (j Journal) markChain(m manifest, undone, by SetID) {
 		}
 		m, inEffect = next, !inEffect
 	}
+}
+
+// journalUsage is how the other sets in the journal relate to a path.
+// used is a file some other set that is still in effect kept without
+// changing it. owned is a file some other set that is still in effect
+// wrote and has not removed. created is a file some set, including a
+// rolled-back one, created. dirs are directories some set created.
+type journalUsage struct {
+	used    map[string]bool
+	owned   map[string]bool
+	created map[string]bool
+	dirs    map[string]struct{}
+}
+
+func markUsage(dst map[string]bool, paths ...string) {
+	for _, path := range paths {
+		if path != "" {
+			dst[path] = true
+		}
+	}
+}
+
+func (j Journal) usageExcept(self SetID) (journalUsage, error) {
+	ids, err := j.ids()
+	if err != nil {
+		return journalUsage{}, err
+	}
+	u := journalUsage{
+		used:    map[string]bool{},
+		owned:   map[string]bool{},
+		created: map[string]bool{},
+		dirs:    map[string]struct{}{},
+	}
+	for _, id := range ids {
+		m, err := j.read(id)
+		if err != nil {
+			continue
+		}
+		for _, dir := range m.Dirs {
+			u.dirs[dir] = struct{}{}
+		}
+		for _, e := range m.Files {
+			if !e.Before.Exists {
+				markUsage(u.created, e.Path, e.Target)
+			}
+		}
+		if id == self {
+			continue
+		}
+		if _, rolled := j.marker(id); rolled {
+			continue
+		}
+		for _, e := range m.Files {
+			if e.action() == ActionRemoved {
+				continue
+			}
+			markUsage(u.owned, e.Path, e.Target)
+		}
+		markUsage(u.used, m.Uses...)
+	}
+	return u, nil
+}
+
+func (u journalUsage) pathsToDrop(uses []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, path := range uses {
+		if path == "" || seen[path] || u.used[path] || u.owned[path] || !u.created[path] {
+			continue
+		}
+		seen[path] = true
+		out = append(out, path)
+	}
+	return out
+}
+
+// dropUnused removes skill files this set kept using once no set still in
+// effect uses them and some set created them. Empty directories those sets
+// created go with the files. A file the user already had is left alone.
+func (j Journal) dropUnused(run *Run, res *RollbackResult, paths []string, dirs map[string]struct{}) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	var parents []string
+	seen := map[string]bool{}
+	for _, path := range paths {
+		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		if err := run.Remove(path); err != nil {
+			return err
+		}
+		res.Removed = append(res.Removed, File{Path: path, Target: path, Action: ActionRemoved})
+		for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+			if _, ok := dirs[dir]; !ok || seen[dir] {
+				break
+			}
+			seen[dir] = true
+			parents = append(parents, dir)
+			if filepath.Dir(dir) == dir {
+				break
+			}
+		}
+	}
+	slices.SortFunc(parents, func(a, b string) int { return len(b) - len(a) })
+	for _, dir := range parents {
+		if err := run.RemoveDir(dir); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // wasPruned reports whether the rollback set a marker names is gone from the

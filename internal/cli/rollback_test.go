@@ -320,6 +320,9 @@ func TestRollbackLastTakesAnOpenSet(t *testing.T) {
 	if sets[0].State != "open" {
 		t.Fatalf("newest set %+v, want open", sets[0])
 	}
+	// The write never closed, and this process still holds its lock. A dead
+	// command does not. Drop the lock so --last sees a stale open set.
+	backup.ReleaseProcessHolds()
 	code, out, errOut := runSDF("rollback", "--last")
 	if code != 0 || errOut != "" || !strings.Contains(out, "restored "+config+"\nrolled back "+sets[0].ID+";") {
 		t.Fatalf("%d %q %q", code, out, errOut)
@@ -614,7 +617,7 @@ func refuseRunning(t *testing.T, args []string, id backup.SetID, command string)
 	t.Helper()
 	code, stdout, errOut := runSDF(args...)
 	if code == 0 || !strings.Contains(errOut, string(id)) || !strings.Contains(errOut, command) {
-		t.Fatalf("sdf rollback %s = %d\nstdout: %s\nstderr: %s\nwant a refusal naming %s and %s", strings.Join(args, " "), code, stdout, errOut, id, command)
+		t.Fatalf("sdf %s = %d\nstdout: %s\nstderr: %s\nwant a refusal naming %s and %s", strings.Join(args, " "), code, stdout, errOut, id, command)
 	}
 }
 

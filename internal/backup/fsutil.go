@@ -26,8 +26,10 @@ func digest(body []byte) string {
 // does not exist yet (a stow-style dotfile) resolves to the file to create.
 // A link is walked as the kernel walks it, from the link's directory one
 // component at a time: a ".." after a symlinked directory, in the path or in
-// the link, leaves the directory that symlink leads to. The result is a
-// clean path, kept as spelled when that names the same file.
+// the link, leaves the directory that symlink leads to. A ".." that the
+// kernel cannot apply because a directory on the way does not exist is
+// refused; it is not cancelled as text. The result is a clean path, kept as
+// spelled when that names the same file.
 func ResolveTarget(path string) (string, error) {
 	current := path
 	for range 40 {
@@ -48,33 +50,104 @@ func ResolveTarget(path string) (string, error) {
 		if !filepath.IsAbs(link) {
 			link = filepath.Dir(current) + string(filepath.Separator) + link
 		}
-		current = filepath.Clean(link)
-		if real := realPath(link); realPath(current) != real {
-			current = real
+		real, err := realPath(link)
+		if err != nil {
+			return "", refuseDanglingDotDot(path, err)
+		}
+		current = real
+		cleaned := filepath.Clean(link)
+		if other, oerr := realPath(cleaned); oerr == nil && other == real {
+			current = cleaned
 		}
 	}
 	return "", fmt.Errorf("%s is a symlink loop (or a chain of more than 40 links); fix or remove the link and rerun; it was not changed", path)
 }
 
+type missingDirError struct{ Dir string }
+
+func (e *missingDirError) Error() string { return e.Dir + " does not exist" }
+
+func refuseDanglingDotDot(link string, err error) error {
+	var missing *missingDirError
+	if errors.As(err, &missing) {
+		return fmt.Errorf("%s is a symlink through %s, which does not exist; the kernel does not follow this link; it was not changed", link, missing.Dir)
+	}
+	return err
+}
+
 // realPath resolves the longest part of path that exists the way the kernel
 // does, each ".." applied to the directory a symlink led to, and joins the
-// rest on as spelled. filepath.Dir would cancel "link/.." before link is
-// followed, so the walk up cuts path at its last separator instead.
-func realPath(path string) string {
+// rest on as spelled. filepath.Join would cancel "nodir/.." before nodir is
+// known to exist, so a ".." in the part that does not exist is an error.
+// The walk up cuts path at its last separator instead of using filepath.Dir.
+func realPath(path string) (string, error) {
 	missing := ""
 	for {
 		if real, err := filepath.EvalSymlinks(path); err == nil {
-			return filepath.Join(real, missing)
+			if dir, ok := dotDotInMissing(path, missing); ok {
+				return "", &missingDirError{Dir: dir}
+			}
+			return filepath.Join(real, missing), nil
 		}
 		i := len(path) - 1
 		for i > 0 && !os.IsPathSeparator(path[i]) {
 			i--
 		}
 		if i <= len(filepath.VolumeName(path)) {
-			return filepath.Join(path, missing)
+			if dir, ok := dotDotInMissing(path, missing); ok {
+				return "", &missingDirError{Dir: dir}
+			}
+			return filepath.Join(path, missing), nil
 		}
-		path, missing = path[:i], filepath.Join(path[i+1:], missing)
+		missing = prefixComponent(path[i+1:], missing)
+		path = path[:i]
 	}
+}
+
+func prefixComponent(component, missing string) string {
+	if missing == "" {
+		return component
+	}
+	return component + string(filepath.Separator) + missing
+}
+
+// dotDotInMissing reports the first missing directory when the not-yet-existing
+// suffix walks through ".." . The kernel refuses that path.
+func dotDotInMissing(prefix, missing string) (string, bool) {
+	sawDotDot := false
+	for _, p := range splitComponents(missing) {
+		if p == ".." {
+			sawDotDot = true
+			break
+		}
+	}
+	if !sawDotDot {
+		return "", false
+	}
+	for _, p := range splitComponents(missing) {
+		if p == "" || p == "." {
+			continue
+		}
+		if p == ".." {
+			return prefix, true
+		}
+		return filepath.Join(prefix, p), true
+	}
+	return prefix, true
+}
+
+func splitComponents(path string) []string {
+	var out []string
+	start := 0
+	for i := 0; i <= len(path); i++ {
+		if i == len(path) || os.IsPathSeparator(path[i]) {
+			if i > start {
+				out = append(out, path[start:i])
+			}
+			start = i + 1
+		}
+	}
+	return out
 }
 
 func stateOf(target string) (fileState, []byte, error) {

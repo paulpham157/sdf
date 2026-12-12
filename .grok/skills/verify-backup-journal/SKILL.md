@@ -62,7 +62,7 @@ Scope of `TestJournalInvariantsTwoCommands`: two runs, two writes each, all six 
 
 ## Assumptions and limits
 
-- A death is modelled as a panic at `backup.RenameFile`, the step that replaces a user file. Deaths between taking the copy and writing `set.json`, or inside the write of `set.json`, are not played. `TestBackupSetInterrupted` kills a real process at two of those points.
+- A death is modelled as a panic at `backup.RenameFile`, the step that replaces a user file. Deaths between taking the copy and writing `set.json`, or inside the write of `set.json`, are not played. `TestBackupSetInterrupted` kills a real process at two of those points. The check then closes the advisory locks that command held. The kernel releases those locks when the process dies; a recovered panic would otherwise keep them, and a later rollback would treat the dead command as still running.
 - `fsync` is switched off in the check (`backup.SkipSync`). The check is about order, not about what survives power loss.
 - The two-commands check interleaves whole writes in one process. `TestBackupSetConcurrent` races real processes for the set id.
 - Symlinks, `Run.External`, `Run.UndoSince`, `Run.RemoveDir`, prune, a rollback of a rollback of a rollback, and more than two files are outside this check. They have ordinary tests in `backup_test.go` and `edge_test.go`.
