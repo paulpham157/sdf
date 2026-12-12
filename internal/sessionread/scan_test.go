@@ -62,6 +62,18 @@ func TestScanDropsTokenShapedValues(t *testing.T) {
 		assistant("session-claude-c", "2026-12-12T14:59:00Z", "Edit", map[string]any{"file_path": "keep.go", "branch": "github_pat_syntheticToken"}),
 		assistant("session-claude-d", "2026-12-12T14:59:00Z", "Delete", map[string]any{"path": "AKIAIOSFODNN7EXAMPLE"}),
 		assistant("session-claude-e", "2026-12-12T14:59:00Z", "Write", map[string]any{"file_path": "/tmp/proj/internal/cli/serve.go"}),
+		mustJSON(map[string]any{
+			"type":      "assistant",
+			"sessionId": "session-claude-f",
+			"timestamp": "2026-12-12T14:59:00Z",
+			"gitBranch": "github_pat_syntheticToken",
+			"message": map[string]any{
+				"role": "assistant",
+				"content": []any{
+					map[string]any{"type": "tool_use", "name": "Write", "input": map[string]any{"file_path": "dropped-branch.go"}},
+				},
+			},
+		}),
 	))
 	got, err := Scan(home)
 	if err != nil {
@@ -79,7 +91,7 @@ func TestScanDropsTokenShapedValues(t *testing.T) {
 	if !paths["receiver.go"] || !paths["/tmp/proj/internal/cli/serve.go"] || !paths["keep.go"] {
 		t.Fatalf("kept paths %+v", paths)
 	}
-	if paths["dropped-session.go"] || paths["ghp_syntheticTokenValue"] || paths["AKIAIOSFODNN7EXAMPLE"] {
+	if paths["dropped-session.go"] || paths["ghp_syntheticTokenValue"] || paths["AKIAIOSFODNN7EXAMPLE"] || paths["dropped-branch.go"] {
 		t.Fatalf("dropped paths were stored: %+v", paths)
 	}
 	for _, w := range got {
@@ -123,6 +135,70 @@ func TestScanBranchFromRecordField(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Branch != "feature" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestScanGrokStrReplaceUsesPrecedingUserTimestamp(t *testing.T) {
+	home := t.TempDir()
+	user := `{"role":"user","message":{"content":[{"type":"text","text":"<timestamp>Saturday, Dec 12, 2026, 10:00 PM (UTC+7)</timestamp>\n<user_query>\nPlease edit receiver.go. Do not store this query.\n</user_query>"}]}}`
+	edit := grokAssistant("", "StrReplace", map[string]any{"path": "receiver.go", "old_string": "before", "new_string": "after"})
+	read := grokAssistant("", "Read", map[string]any{"path": "only-read.go"})
+	grep := grokAssistant("", "Grep", map[string]any{"path": "searched.go"})
+	glob := grokAssistant("", "Glob", map[string]any{"path": "matched.go"})
+	shell := grokAssistant("", "Shell", map[string]any{"command": "echo receiver.go"})
+	writeFile(t, filepath.Join(home, ".grok", "agent-host", "projects", "tmp-proj", "agent-transcripts", "session-grok-a", "session-grok-a.jsonl"), grokLines(user, read, grep, glob, shell, edit))
+	writeFile(t, filepath.Join(home, ".grok", "agent-host", "projects", "tmp-proj", "agent-transcripts", "session-grok-b", "session-grok-b.jsonl"),
+		grokAssistant("", "StrReplace", map[string]any{"path": "alone.go", "old_string": "before", "new_string": "after"}))
+	got, err := Scan(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("writes %d, want a timed StrReplace and an untimed one: %+v", len(got), got)
+	}
+	var timed, untimed *Write
+	for i := range got {
+		switch got[i].Path {
+		case "receiver.go":
+			timed = &got[i]
+		case "alone.go":
+			untimed = &got[i]
+		}
+		if containsText(got[i], "old_string", "new_string", "before", "after", "user_query", "Please edit", "Saturday") {
+			t.Fatalf("stored transcript text: %+v", got[i])
+		}
+	}
+	if timed == nil || timed.Agent != "grok" || timed.SessionID != "session-grok-a" {
+		t.Fatalf("StrReplace was not stored: %+v", got)
+	}
+	want := time.Date(2026, 12, 12, 15, 0, 0, 0, time.UTC)
+	if timed.Written == nil || !timed.Written.Equal(want) {
+		t.Fatalf("written %+v, want %s", timed.Written, want)
+	}
+	if untimed == nil || untimed.Written != nil || untimed.SessionID != "session-grok-b" {
+		t.Fatalf("untimed write %+v", untimed)
+	}
+}
+
+func TestParseGrokClockZones(t *testing.T) {
+	got, ok := parseGrokClock("Wednesday, Dec 9, 2026, 8:35 PM (UTC+7)")
+	if !ok || !got.Equal(time.Date(2026, 12, 9, 13, 35, 0, 0, time.UTC)) {
+		t.Fatalf("%v %v", got, ok)
+	}
+	got, ok = parseGrokClock("Saturday, Dec 12, 2026, 3:00 PM (UTC)")
+	if !ok || !got.Equal(time.Date(2026, 12, 12, 15, 0, 0, 0, time.UTC)) {
+		t.Fatalf("UTC %v %v", got, ok)
+	}
+	got, ok = parseGrokClock("Saturday, Dec 12, 2026, 10:30 AM (UTC-5)")
+	if !ok || !got.Equal(time.Date(2026, 12, 12, 15, 30, 0, 0, time.UTC)) {
+		t.Fatalf("UTC-5 %v %v", got, ok)
+	}
+	got, ok = parseGrokClock("Saturday, Dec 12, 2026, 10:30 PM (UTC+05:30)")
+	if !ok || !got.Equal(time.Date(2026, 12, 12, 17, 0, 0, 0, time.UTC)) {
+		t.Fatalf("UTC+05:30 %v %v", got, ok)
+	}
+	if _, ok := parseGrokClock("not a clock"); ok {
+		t.Fatal("unparsed clock accepted")
 	}
 }
 

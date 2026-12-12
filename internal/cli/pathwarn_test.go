@@ -266,6 +266,52 @@ func TestServeJSONReadSessionsPassesThrough(t *testing.T) {
 	}
 }
 
+func TestSummaryWarnsForClaudeAndGrokUserTimestamp(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	claude := filepath.Join(home, ".claude", "projects", "-tmp-proj", "session-claude-a.jsonl")
+	timed := filepath.Join(home, ".grok", "agent-host", "projects", "tmp-proj", "agent-transcripts", "session-grok-a", "session-grok-a.jsonl")
+	untimed := filepath.Join(home, ".grok", "agent-host", "projects", "tmp-proj", "agent-transcripts", "session-grok-b", "session-grok-b.jsonl")
+	writeLines(t, claude, `{"type":"assistant","sessionId":"session-claude-a","timestamp":"2026-12-12T14:59:00Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"Write","input":{"file_path":"receiver.go"}}]}}`)
+	writeLines(t, timed, strings.Join([]string{
+		`{"role":"user","message":{"content":[{"type":"text","text":"<timestamp>Saturday, Dec 12, 2026, 10:00 PM (UTC+7)</timestamp>\n<user_query>\nPlease edit receiver.go. Do not store this query.\n</user_query>"}]}}`,
+		`{"role":"assistant","message":{"content":[{"type":"tool_use","name":"StrReplace","input":{"path":"receiver.go","old_string":"before","new_string":"after"}}]}}`,
+	}, "\n"))
+	writeLines(t, untimed, `{"role":"assistant","message":{"content":[{"type":"tool_use","name":"StrReplace","input":{"path":"receiver.go","old_string":"before","new_string":"after"}}]}}`)
+
+	dbPath := filepath.Join(home, "telemetry.sqlite")
+	db, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writes, err := sessionread.Scan(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range writes {
+		if err := db.PutPathWrite(store.PathWrite{
+			Agent: w.Agent, SessionID: w.SessionID, Repo: w.Repo, Branch: w.Branch, Path: w.Path, Written: w.Written,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = db.Close()
+
+	out := run(t, "summary", "--db", dbPath)
+	if out.code != 0 {
+		t.Fatalf("%d %s %s", out.code, out.stdout, out.stderr)
+	}
+	if strings.Count(out.stdout, "warning:") != 1 {
+		t.Fatalf("warnings:\n%s", out.stdout)
+	}
+	if !strings.Contains(out.stdout, "receiver.go") || !strings.Contains(out.stdout, "session-claude-a") || !strings.Contains(out.stdout, "session-grok-a") {
+		t.Fatalf("%s", out.stdout)
+	}
+	if strings.Contains(out.stdout, "session-grok-b") || strings.Contains(out.stdout, "old_string") || strings.Contains(out.stdout, "Please edit") || strings.Contains(out.stdout, "Saturday") {
+		t.Fatalf("untimed session or transcript text leaked:\n%s", out.stdout)
+	}
+}
+
 func plantSessionFiles(t *testing.T, home string) {
 	t.Helper()
 	writes := []sessionread.Write{}

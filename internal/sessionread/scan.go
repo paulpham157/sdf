@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -43,10 +44,12 @@ const (
 var pathFields = []string{"file_path", "path", "filePath", "target_file", "notebook_path"}
 
 // writeTools change a file. A read-only tool that only names a path does not.
+// strreplace is Grok Build's edit tool. search_replace is the same action.
 var writeTools = map[string]bool{
 	"write":          true,
 	"edit":           true,
 	"search_replace": true,
+	"strreplace":     true,
 	"delete":         true,
 	"notebookedit":   true,
 	"create":         true,
@@ -211,6 +214,7 @@ func readFile(path, agent, repo string, session sessionOf) ([]Write, error) {
 	}
 	defer f.Close()
 	var out []Write
+	var grokTime *time.Time
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 8*1024*1024)
 	for sc.Scan() {
@@ -222,7 +226,12 @@ func readFile(path, agent, repo string, session sessionOf) ([]Write, error) {
 		if err := json.Unmarshal([]byte(line), &rec); err != nil {
 			continue
 		}
-		out = append(out, writesFrom(path, agent, repo, rec, session)...)
+		out = append(out, writesFrom(path, agent, repo, rec, session, grokTime)...)
+		if agent == agentGrok {
+			if when, ok := grokUserTime(rec); ok {
+				grokTime = when
+			}
+		}
 	}
 	if err := sc.Err(); err != nil && err != io.EOF {
 		return nil, err
@@ -230,7 +239,7 @@ func readFile(path, agent, repo string, session sessionOf) ([]Write, error) {
 	return out, nil
 }
 
-func writesFrom(path, agent, repo string, rec map[string]any, session sessionOf) []Write {
+func writesFrom(path, agent, repo string, rec map[string]any, session sessionOf, grokTime *time.Time) []Write {
 	if !assistantRecord(agent, rec) {
 		return nil
 	}
@@ -245,6 +254,9 @@ func writesFrom(path, agent, repo string, rec map[string]any, session sessionOf)
 	sid := session(path, rec)
 	branch := recordBranch(rec)
 	when := recordTime(rec)
+	if agent == agentGrok && when == nil {
+		when = grokTime
+	}
 	var out []Write
 	for _, item := range content {
 		block, ok := item.(map[string]any)
@@ -321,6 +333,135 @@ func recordTime(rec map[string]any) *time.Time {
 		}
 	}
 	return &t
+}
+
+// grokUserTime reads a Grok user line's <timestamp> tag. ok is false when
+// the line is not a user line or the tag is absent. A tag that does not
+// parse returns ok with a nil time, so a later write does not keep an
+// older stamp. The user text is not returned.
+func grokUserTime(rec map[string]any) (*time.Time, bool) {
+	if !grokUserRecord(rec) {
+		return nil, false
+	}
+	raw, found := timestampTag(messageText(rec))
+	if !found {
+		return nil, false
+	}
+	when, ok := parseGrokClock(raw)
+	if !ok {
+		return nil, true
+	}
+	return &when, true
+}
+
+func grokUserRecord(rec map[string]any) bool {
+	if rec["role"] == "user" {
+		return true
+	}
+	msg, _ := rec["message"].(map[string]any)
+	return msg != nil && msg["role"] == "user"
+}
+
+func messageText(rec map[string]any) string {
+	msg, _ := rec["message"].(map[string]any)
+	if msg == nil {
+		return ""
+	}
+	switch content := msg["content"].(type) {
+	case string:
+		return content
+	case []any:
+		var b strings.Builder
+		for _, item := range content {
+			block, ok := item.(map[string]any)
+			if !ok || block["type"] != "text" {
+				continue
+			}
+			text, _ := block["text"].(string)
+			b.WriteString(text)
+			b.WriteByte('\n')
+		}
+		return b.String()
+	default:
+		return ""
+	}
+}
+
+func timestampTag(s string) (string, bool) {
+	const open, close = "<timestamp>", "</timestamp>"
+	i := strings.Index(s, open)
+	if i < 0 {
+		return "", false
+	}
+	rest := s[i+len(open):]
+	j := strings.Index(rest, close)
+	if j < 0 {
+		return "", true
+	}
+	return strings.TrimSpace(rest[:j]), true
+}
+
+// parseGrokClock parses a Grok user clock such as
+// "Saturday, Dec 12, 2026, 10:00 PM (UTC+7)". The zone is UTC, UTC+H,
+// UTC-H, or UTC±HH:MM. The clock is that zone's wall time.
+func parseGrokClock(raw string) (time.Time, bool) {
+	raw = strings.TrimSpace(raw)
+	open := strings.LastIndex(raw, "(UTC")
+	if open < 0 || !strings.HasSuffix(raw, ")") {
+		return time.Time{}, false
+	}
+	clock := strings.TrimSpace(raw[:open])
+	zone := strings.TrimSuffix(raw[open+1:], ")")
+	wall, err := time.Parse("Monday, Jan 2, 2006, 3:04 PM", clock)
+	if err != nil {
+		return time.Time{}, false
+	}
+	loc, ok := parseUTCZone(zone)
+	if !ok {
+		return time.Time{}, false
+	}
+	local := time.Date(wall.Year(), wall.Month(), wall.Day(), wall.Hour(), wall.Minute(), 0, 0, loc)
+	return local.UTC(), true
+}
+
+func parseUTCZone(zone string) (*time.Location, bool) {
+	if zone == "UTC" {
+		return time.UTC, true
+	}
+	if len(zone) < 5 || !strings.HasPrefix(zone, "UTC") {
+		return nil, false
+	}
+	sign := 1
+	switch zone[3] {
+	case '+':
+	case '-':
+		sign = -1
+	default:
+		return nil, false
+	}
+	rest := zone[4:]
+	hours, mins := 0, 0
+	if colon := strings.IndexByte(rest, ':'); colon >= 0 {
+		if len(rest[:colon]) == 0 || len(rest[:colon]) > 2 || len(rest[colon+1:]) != 2 {
+			return nil, false
+		}
+		h, errH := strconv.Atoi(rest[:colon])
+		m, errM := strconv.Atoi(rest[colon+1:])
+		if errH != nil || errM != nil || h > 14 || m > 59 {
+			return nil, false
+		}
+		hours, mins = h, m
+	} else {
+		if len(rest) == 0 || len(rest) > 2 {
+			return nil, false
+		}
+		h, err := strconv.Atoi(rest)
+		if err != nil || h > 14 {
+			return nil, false
+		}
+		hours = h
+	}
+	return time.FixedZone(zone, sign*(hours*3600+mins*60)), true
 }
 
 // secretValue reports whether v matches a token or key shape. The value

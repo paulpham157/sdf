@@ -489,15 +489,21 @@ Grok Build is `~/.grok/agent-host/projects/**/agent-transcripts/**/*.jsonl`.
 The project slug drops the leading `/` and replaces each `/` with `-`. That
 directory is the repo. The session id is the session directory name. sdf
 does not read `session.sqlite`, `prompt_history.jsonl`,
-`chat_history.jsonl`, or `~/.grok/agent-host/sessions/`.
+`chat_history.jsonl`, or `~/.grok/agent-host/sessions/`. A Grok line has no
+JSON timestamp. The write time is the nearest preceding user `<timestamp>`
+in that file, a wall clock such as `Saturday, Dec 12, 2026, 10:00 PM (UTC+7)`,
+parsed to an absolute time. The user text is not stored. A missing or
+unparsed stamp stores the write with no time. Claude Code keeps the JSON
+`timestamp` field on its own record.
 
 A path counts when an assistant `tool_use` input already carries it as a
 structured string (`file_path`, `path`, `filePath`, `target_file`, or
-`notebook_path`) on a write, edit, create, or delete. A read-only tool that
-only names a file does not. sdf does not recover a path from a shell
-command, a diff, or stdout. The branch is stored when the record already
-has `branch`, `gitBranch`, or `git_branch`. Otherwise the branch is empty.
-sdf does not run git to find one.
+`notebook_path`) on a write, edit, create, or delete. Grok Build names that
+edit `StrReplace`. A read-only tool that only names a file does not. sdf
+does not recover a path from a shell command, a diff, or stdout. The branch
+is stored when the record already has `branch`, `gitBranch`, or
+`git_branch`. Otherwise the branch is empty. sdf does not run git to find
+one.
 
 Before a row is stored, the whole row is dropped when the agent, session
 id, repo, branch, or path matches a token or key shape: `sk-` plus a token
