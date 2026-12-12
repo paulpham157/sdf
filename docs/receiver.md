@@ -1038,17 +1038,19 @@ posts both edges and reads `GROK_SESSION_ID`, then `sessionId`.
 
 For Claude Code and Codex, `--write` also appends a SessionStart hook that
 runs `sdf decision brief` with no flags, a 2 second timeout, and fail-open
-exit. Claude Code and Codex inject the brief from stdout. For Grok Build,
-`--write` adds a PreToolUse command in `$GROK_HOME/hooks/sdf-session.json`.
-That command prints one JSON object.
-`hookSpecificOutput.additionalContext` is the unchanged stdout of `sdf decision brief`, once per `GROK_SESSION_ID`.
-Grok places that text beside the tool result. A session that never calls a
-tool does not see the brief. Each hook reads
+exit. Claude Code and Codex inject the brief from stdout. The hook reads
 `sdf-telemetry.sqlite` in the session
-working directory (there is no environment variable, and the command does
-not pass `--db`); start the session
+working directory (there is no environment variable); start the session
 from the directory that holds the store, or the hook injects nothing.
-Pi, Qwen Code, and Cursor do not get that hook; run the command or use the skill. See
+Grok Build does not get that SessionStart stdout hook. `sdf init grok
+--write` adds a PreToolUse hook that injects the same brief as
+`hookSpecificOutput.additionalContext` (2 second timeout, fail-open) after
+the first tool call finishes. The hook changes to the session directory on
+the event before it reads the store. A denied or rejected first call tries
+again. Compact delivers the brief again. Resume does not, because the
+resumed history still holds it. A session that never calls a tool does not
+see the brief. Pi, Qwen Code, and Cursor do not get a brief hook;
+run the command or use the skill. See
 [Decisions at session start](agents.md#decisions-at-session-start).
 
 For Grok Build, `--write` writes `$GROK_HOME/hooks/sdf-session.json` (default
@@ -1078,13 +1080,36 @@ substitutes `$VAR` in a hook command from its own
 environment when it loads the file, and refuses a command with a `$VAR` it
 cannot resolve unless the command assigns it; the sdf command uses
 `sdf_`-prefixed local names, `${PATH:-}`, `${GROK_SESSION_ID:-}`,
-`${SDF_OTLP_TOKEN:-}`, and `${SDF_OTLP_TOKEN_FILE:-}` for that reason. `SessionEnd`
-hooks get 1.5 seconds by default, so the post uses `curl -m 1`. Sources:
-grok-build `user-guide/10-hooks.md` ("Hook Locations", "Hook Events"),
+`${SDF_OTLP_TOKEN:-}`, and `${SDF_OTLP_TOKEN_FILE:-}` for that reason.
+`SessionEnd` hooks get 1.5 seconds by default, so the post uses `curl -m 1`.
+Sources: grok-build `user-guide/10-hooks.md` ("Hook Locations", "Hook Events"),
 `docs/custom-hooks.md` ("Variable Substitution"), and
 `xai-grok-hooks/src/event.rs` (`HookEventEnvelope`, `HookPayload`) at
 `2bdd1d6`, read 2026-11-23. Checked live with `grok` 1.0.92 on 2026-11-23
-(see [docs/agents.md](agents.md#grok-build)).
+(see [docs/agents.md](agents.md#grok-build)). That live check covers the
+open and close hook.
+
+The same file also has one PreToolUse hook (2 second timeout) that runs
+`sdf decision brief` with no flags. It changes to the first `cwd` on the
+event, the directory the session was started in, and reads
+`sdf-telemetry.sqlite` there. It prints that stdout unchanged as
+`hookSpecificOutput.additionalContext`. The session id is `GROK_SESSION_ID`,
+else the first `sessionId` or `session_id` on the event. A non-empty brief
+writes a pending file under the temp directory, not in the project and not
+in the sqlite store. PostToolUse writes the done marker only when that
+pending file exists. A tool denied by another hook, or rejected at the
+approval prompt, has no PostToolUse, so the next tool call prints the brief
+again. An empty brief from an existing store writes the done marker
+immediately. When the session directory has no store, the hook writes
+neither file, so a later tool call reads a store created there. A missing
+`sdf` writes neither file. A missing session id delivers on every tool call and
+writes no file. PostCompact removes both files for that session id. A
+resume (`SessionStart` with `source` `load`) keeps them, because the
+restored history still holds the brief. A session with no tool call does
+not see the brief. A host
+trial of unified `grok` 2.0.20 on 2026-12-11 showed that this PreToolUse
+channel reaches the model beside the tool result, and that a SessionStart
+`systemMessage` or plain stdout does not.
 
 Grok also runs the hooks in `~/.claude/settings.json` by default (Claude
 Code compatibility). The Claude Code hook sdf writes therefore starts with

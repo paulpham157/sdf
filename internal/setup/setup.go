@@ -578,7 +578,7 @@ func grok(req Request) (Result, error) {
 	if !req.Write {
 		fmt.Fprintf(&b, "not written (pass --write to append this block to %s; an existing [telemetry] table is left unchanged)\n", path)
 		fmt.Fprintf(&b, "not written (pass --write to install %s)\n", hookPath)
-		b.WriteString(decisionBriefStoreNote())
+		b.WriteString(grokBriefNote)
 		return Result{Text: b.String()}, nil
 	}
 	configStatus, configWrote, err := writeGrokConfig(req.Backup, path, hookPath, block)
@@ -587,17 +587,24 @@ func grok(req Request) (Result, error) {
 	}
 	b.WriteString(configStatus)
 	// writeBytes replaces sdf-session.json, including a file an older sdf
-	// wrote. The new file has one SessionStart, one SessionEnd, one Stop,
-	// and one PreToolUse that injects the decision brief once per session.
+	// wrote. The new file has one SessionStart open, one SessionEnd, one
+	// PreToolUse decision brief, one PostToolUse settle, one PostCompact
+	// clear, and one Stop.
 	hookStatus, err := writeBytes(req.Backup, hookPath, []byte(grokHooks(req.Endpoint.base()+"/v1/sessions")), true)
 	if err != nil {
 		return Result{}, err
 	}
 	b.WriteString(hookStatus)
 	b.WriteString(hookTokenNoteFor(req.Endpoint))
-	b.WriteString(decisionBriefStoreNote())
+	b.WriteString(grokBriefNote)
 	return Result{Text: b.String(), Wrote: configWrote || strings.HasPrefix(hookStatus, "wrote ")}, nil
 }
+
+// grokBriefNote tells the user what the Grok brief hook reads and when it
+// injects. Claude and Codex use decisionBriefStoreNote; Grok changes to the
+// session directory on the event before it reads the store, and it waits
+// until a tool call finishes.
+const grokBriefNote = "The decision brief hook changes to the session directory on the hook event and reads sdf-telemetry.sqlite there (no --db). It injects that brief after the first tool call finishes. A denied or rejected call tries again on the next call. Compact delivers the brief again. Resume does not, because the resumed history still holds it. A session that never calls a tool does not see it.\n"
 
 // hookTokenNote follows a written session hook. The hook reads the token
 // when it runs; init never copies it into the file.
