@@ -21,12 +21,18 @@ func setTableBools(body []byte, table string, keys []string, on bool) ([]byte, e
 	if !has {
 		return nil, fmt.Errorf("no [%s] table", table)
 	}
-	lines, nl := splitTOMLLines(string(body))
+	text := string(body)
+	bom := ""
+	if strings.HasPrefix(text, "\uFEFF") {
+		bom = "\uFEFF"
+		text = strings.TrimPrefix(text, bom)
+	}
+	lines, nl := splitTOMLLines(text)
 	edited, err := editTOMLTable(lines, table, keys, on)
 	if err != nil {
 		return nil, err
 	}
-	out := strings.Join(edited, nl)
+	out := bom + strings.Join(edited, nl)
 	if err := verifyTableBools(out, table, keys, on); err != nil {
 		return nil, err
 	}
@@ -72,8 +78,14 @@ func editTOMLTable(lines []string, table string, keys []string, on bool) ([]stri
 	direct := map[string]int{}
 	dotted := map[string]int{}
 	section := "root"
+	inside := multilineLines(lines)
 
 	for i, line := range lines {
+		if inside[i] {
+			// A line inside a multi-line string or array is content, not a
+			// header or an assignment, even when it looks like one.
+			continue
+		}
 		if name, array, ok := tomlHeader(line); ok {
 			parts, err := tableParts(name)
 			if err != nil {
@@ -584,4 +596,61 @@ func stripTOMLComment(line string) string {
 		}
 	}
 	return line
+}
+
+// multilineLines marks each line that begins inside a multi-line basic or
+// literal string, or inside an array or inline table that is still open from
+// an earlier line. Such a line can hold text that looks like "[telemetry]"
+// or "otel_log_user_prompts = false" without being either.
+func multilineLines(lines []string) []bool {
+	inside := make([]bool, len(lines))
+	depth := 0
+	ml := byte(0)
+	for i, line := range lines {
+		inside[i] = depth > 0 || ml != 0
+		j := 0
+		for j < len(line) {
+			if ml != 0 {
+				if ml == '"' && line[j] == '\\' {
+					j += 2
+					continue
+				}
+				if line[j] == ml && j+2 < len(line)+1 && strings.HasPrefix(line[j:], strings.Repeat(string(ml), 3)) {
+					ml = 0
+					j += 3
+					continue
+				}
+				j++
+				continue
+			}
+			c := line[j]
+			switch {
+			case c == '#':
+				j = len(line)
+			case c == '"' || c == '\'':
+				if strings.HasPrefix(line[j:], strings.Repeat(string(c), 3)) {
+					ml = c
+					j += 3
+					continue
+				}
+				end, ok := endSimpleString(line, j)
+				if !ok {
+					j = len(line)
+					continue
+				}
+				j = end
+			case c == '[' || c == '{':
+				depth++
+				j++
+			case c == ']' || c == '}':
+				if depth > 0 {
+					depth--
+				}
+				j++
+			default:
+				j++
+			}
+		}
+	}
+	return inside
 }
