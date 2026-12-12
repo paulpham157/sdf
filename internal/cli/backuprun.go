@@ -74,9 +74,8 @@ func redactURLSecrets(arg string) string {
 	if err != nil || u.Host == "" {
 		return flag + redactedValue
 	}
-	out := u.Scheme + "://" + u.Host
 	if u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		out += "/" + redactedValue
+		return flag + u.Scheme + "://" + u.Host + "/" + redactedValue
 	}
-	return flag + out
+	return arg
 }
