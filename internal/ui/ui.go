@@ -24,7 +24,7 @@
 // path does not supply acceptance evidence yet, so the status is none, the
 // reason is that evidence was not supplied, and the page shows "chưa có"
 // next to the policy name with the note that it is not computed in this
-// view. The producer lands with issue 414. GET /api/decisions reads the append-only
+// view. GET /api/decisions reads the append-only
 // decision records; it is empty when none have been recorded, and it is
 // not part of the summary. GET /api/decisions/graph arranges those records
 // into chapters for the Decisions tab (see package decisiongraph), over

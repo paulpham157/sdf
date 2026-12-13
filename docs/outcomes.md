@@ -156,9 +156,9 @@ With none supplied (`Acceptance` nil), sessions exist and the status is
 `none` with reason `no acceptance evidence supplied`. That is not the same
 as a supplied set that matched nothing, whose reason is
 `no accepted outcomes`. `sdf summary` and the UI do not read a ledger on
-their own. The live acceptance producer lands with
-[#414](https://github.com/paulpham157/sdf/issues/414). Until then the
-overview shows `chưa có` beside the policy name, and the note under it is
+their own. `sdf report` prints an acceptance object when a verdict stored
+one, and that print does not feed this overview. The overview shows
+`chưa có` beside the policy name, and the note under it is
 `not computed in this view`.
 
 Status `known` means every session on an accepted outcome has a known
