@@ -1,13 +1,19 @@
 # Receiver
 
 `./sdf serve` (foreground) and `sdf start` (daemon mode on macOS/Linux) listen
-for OTLP/HTTP on `http://127.0.0.1:4318` and OTLP/gRPC on `127.0.0.1:4317`, and
-write `~/.sdf/data/sdf-telemetry.sqlite` by default. 4318 is the OTLP/HTTP
-default. 4317 is the OTLP/gRPC default, which is where pi-otel exports unless
-you change it. Authentication is off by default; keep the bind address on
-localhost. Override with `--host`, `--port` (HTTP), `--grpc-port`, and `--db`.
-`--otlp-token`, `--otlp-token-file`, `SDF_OTLP_TOKEN`, or `SDF_OTLP_TOKEN_FILE`
-is optional bearer authentication, described below.
+for OTLP/HTTP on `http://127.0.0.1:4318` and write
+`~/.sdf/data/sdf-telemetry.sqlite` by default. They do not listen for gRPC
+and they do not serve the UI or `/api`. The foreground `sdf-server` binary
+listens for that same OTLP/HTTP port, for OTLP/gRPC on `127.0.0.1:4317`, and
+serves the UI at `http://127.0.0.1:4320/`. 4318 is the OTLP/HTTP default.
+4317 is the OTLP/gRPC default, which is where pi-otel exports unless you
+change it. Authentication is off by default; keep the bind address on
+localhost. On `sdf` override with `--host`, `--port` (HTTP), and `--db`.
+`--grpc-port` and `--ui-addr` on `sdf serve` or `sdf start` exit 2 and name
+`sdf-server`. `sdf-server` accepts `--host`, `--port`, `--grpc-port`,
+`--ui-addr`, `--db`, and the token flags. `--otlp-token`,
+`--otlp-token-file`, `SDF_OTLP_TOKEN`, or `SDF_OTLP_TOKEN_FILE` is optional
+bearer authentication, described below.
 
 ### SDF home and daemon mode
 
@@ -72,13 +78,15 @@ written. That stops a page that rebinds its own name onto 127.0.0.1.
 `--host` set to a non-loopback address does not apply this list. A remote
 exporter sends whatever address it was given, and that bind is already an
 exposure; `Origin` and the media-type check still apply. gRPC on 4317 is
-unchanged. Browsers do not speak that protocol.
+`sdf-server`, and that listener has no `Host` check. Browsers do not speak
+that protocol.
 
-The same process serves a read-only UI at `http://127.0.0.1:4320/` unless
+`sdf-server` serves a read-only UI at `http://127.0.0.1:4320/` unless
 you pass `--no-ui`. `--ui-addr` moves the UI. `--host` does not: the page
 stays on localhost when the receivers are bound wider. `--prices`, `--repo`,
 `--github`, and `--budget` match `sdf summary` and apply to the page. `--budget`
-names one local ceiling file; without it the page has no budget.
+names one local ceiling file; without it the page has no budget. `sdf serve`
+and `sdf start` do not serve this page.
 
 `GET /health` on the OTLP/HTTP port (`http://127.0.0.1:4318/health`)
 returns `{"status":"ok"}`. The UI port does not serve it. HTTP exports are
@@ -95,8 +103,8 @@ gRPC clients call the OTLP `TraceService`,
 
 ### Resource limits
 
-Each listener (OTLP/HTTP, OTLP/gRPC, and the UI) has its own connection
-cap. The numbers below are the defaults. They are large enough for several
+Each listener has its own connection cap. `sdf` has the OTLP/HTTP listener.
+`sdf-server` has that listener, the OTLP/gRPC listener, and the UI. The numbers below are the defaults. They are large enough for several
 local agents and small enough that a client cannot open connections, or
 hold request bytes, without bound. A flag overrides the matching
 environment variable. Leaving both unset uses the default. `0` and a
@@ -134,7 +142,8 @@ timeout. A connection that sends nothing still holds its slot until the
 header timeout (default 5s, `--read-header-timeout`). That is one slot
 per silent connection.
 
-On a loopback `--host`, the OTLP/HTTP and OTLP/gRPC listeners do not
+On a loopback `--host`, the OTLP/HTTP listener (`sdf` and `sdf-server`)
+and the OTLP/gRPC listener (`sdf-server`) do not
 apply the per-address cap unless `--max-conns-per-ip` or
 `SDF_MAX_CONNS_PER_IP` is set. A value that is only whitespace is unset.
 Only the exact bind strings `127.0.0.1`, `localhost`, and `::1` are
@@ -700,8 +709,8 @@ on localhost unless you trust the network.
 
 ## The UI
 
-The process prints `UI listening on http://127.0.0.1:4320/` (the default).
-Open that URL on the same machine.
+`sdf-server` prints `UI listening on http://127.0.0.1:4320/` (the default).
+Open that URL on the same machine. `sdf serve` does not print that line.
 
 The UI checks `Host` before every route, including the HTML, the
 stylesheets (`/tokens.css` and `/app.css`), the script, and the favicons.
@@ -781,12 +790,13 @@ every outcome is known and nothing merged, the status is `none`, not zero.
 A merged session with no price makes the status `partial` and keeps the sum
 of the costs that are known. The number is not yet checked against a verdict.
 
-The UI is on by default, so `sdf serve` and a browser are all it takes.
-`--no-ui` leaves the OTLP ports only. It is a second listener, embedded in
-the sdf binary (HTML, CSS, and script). The page does not load fonts,
-scripts, or anything else from the network.
+The UI is on by default in `sdf-server`, so that binary and a browser are
+all it takes. `--no-ui` leaves the OTLP ports only. It is a second listener,
+embedded in the `sdf-server` binary (HTML, CSS, and script). The page does
+not load fonts, scripts, or anything else from the network. `sdf` does not
+embed that page.
 
-`sdf serve --host 0.0.0.0` exposes the OTLP receivers on every interface.
+`sdf-server --host 0.0.0.0` exposes the OTLP receivers on every interface.
 Those payloads can include prompts and filesystem paths when the agent is
 opted in. A bearer token is a shared secret, not a substitute for a trusted
 network. On that bind the HTTP receiver still rejects an `Origin` and a
@@ -1032,8 +1042,10 @@ sdf init --check
 counts as reachable. With an agent name it also prints whether that agent's
 config or environment already points at this receiver. `--check` together
 with `--write` prints that again after the write, from the files just
-written. The receiver probe still runs once, before the write. `--host`,
-`--port`, and `--grpc-port` match `sdf serve`.
+written. The receiver probe still runs once, before the write. `--host`
+and `--port` match `sdf serve`. `--grpc-port` is the port `sdf init` writes
+into an agent config and the port `sdf-server` listens on. `sdf serve`
+does not accept `--grpc-port`.
 `--host` must be a host name (a fully qualified name may end in one dot,
 `example.com.`; `localhost.` is written as `localhost`), a dotted-decimal
 IPv4 address (short, hex, and octal forms such as `127.1`, `0x7f.0.0.1`, or
@@ -1287,7 +1299,7 @@ Environment overrides both. Either write copies an existing file into the
 command's backup set first and leaves a file that is not valid JSON
 untouched. The
 protocol in that file is `http/json`. pi-otel's own default is gRPC on port
-4317, which this receiver also accepts. `sdf init --check pi` reports whether
+4317, which `sdf-server` accepts. `sdf serve` does not. `sdf init --check pi` reports whether
 the process environment, the project file, and the global file point at this
 receiver.
 

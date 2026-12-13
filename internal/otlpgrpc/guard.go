@@ -1,10 +1,7 @@
-package server
+package otlpgrpc
 
 import (
 	"context"
-	"errors"
-	"net"
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -17,15 +14,10 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/paulpham157/sdf/internal/netlimit"
+	"github.com/paulpham157/sdf/internal/server"
 )
 
 const (
-	msgTooLarge     = "payload too large"
-	msgInFlight     = "inflight limit"
-	msgTooManyToken = "too many requests"
-	msgReadTimeout  = "read timeout"
-	msgStopping     = "server stopping"
-
 	// maxConcurrentStreams bounds HTTP/2 streams on one gRPC connection.
 	// OTLP exports are unary; a local agent uses a few at a time. The
 	// in-flight byte budget is the memory cap. This stops one connection
@@ -53,44 +45,6 @@ const (
 	maxHeaderListSize uint32 = 1 << 20
 )
 
-var (
-	errStopping  = errors.New("server stopping")
-	errQueueFull = errors.New("write queue full")
-)
-
-func isTimeout(err error) bool {
-	if err == nil {
-		return false
-	}
-	if errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
-		return true
-	}
-	var ne net.Error
-	return errors.As(err, &ne) && ne.Timeout()
-}
-
-// beforeInsert runs after a body has been accepted and before the SQLite
-// commit. A shutdown that has already started does not begin a new
-// commit. The optional test hook can hold the request open; it must not
-// be set in production.
-func (s *Server) beforeInsert() error {
-	// A nil context means the server has not been started. Shutdown is
-	// a cancelled context, not a nil one. The direct ingest tests and
-	// the benchmark call in without Start.
-	if s.ctx != nil && s.ctx.Err() != nil {
-		return errStopping
-	}
-	if s.blockInsert != nil {
-		if err := s.blockInsert(s.ctx); err != nil {
-			return errStopping
-		}
-	}
-	if s.ctx != nil && s.ctx.Err() != nil {
-		return errStopping
-	}
-	return nil
-}
-
 // admitRPC runs before gRPC reads the message body. It rejects a bad
 // token, a token cap, or an in-flight byte cap without buffering the
 // payload. Auth runs before any per-stream state is kept. An admitted
@@ -115,29 +69,29 @@ func (s *Server) beforeInsert() error {
 // Oversized messages are still RESOURCE_EXHAUSTED from the transport
 // and carry no RetryInfo, so a client must not retry them. A cap
 // rejection carries RetryInfo, so it is retryable.
-func (s *Server) admitRPC(ctx context.Context, _ *tap.Info) (context.Context, error) {
-	if err := s.checkGRPCAuth(ctx); err != nil {
+func (g *Side) admitRPC(ctx context.Context, _ *tap.Info) (context.Context, error) {
+	if err := g.checkGRPCAuth(ctx); err != nil {
 		return nil, err
 	}
 	// A finished call may still be in the map: its context was cancelled
 	// on the handler goroutine, and the release callback has not run.
-	s.reapFinishedReads()
+	g.reapFinishedReads()
 	var releaseToken func()
-	if s.Token != "" {
-		rel, ok := s.tokens.Acquire()
+	if g.srv.Token != "" {
+		rel, ok := g.srv.Tokens().Acquire()
 		if !ok {
-			return nil, retryExhausted(msgTooManyToken)
+			return nil, retryExhausted(server.MsgTooManyToken)
 		}
 		releaseToken = rel
 	}
-	hold, ok := s.budget.ReserveGrpc(int64(s.lim.MaxBodyBytes))
+	hold, ok := g.srv.Budget().ReserveGrpc(int64(g.srv.ResolvedLimits().MaxBodyBytes))
 	if !ok {
 		if releaseToken != nil {
 			releaseToken()
 		}
-		return nil, retryExhausted(msgInFlight)
+		return nil, retryExhausted(server.MsgInFlight)
 	}
-	wait := s.lim.ReadTimeout
+	wait := g.srv.ResolvedLimits().ReadTimeout
 	if wait <= 0 {
 		wait = netlimit.DefaultReadTimeout
 	}
@@ -149,7 +103,7 @@ func (s *Server) admitRPC(ctx context.Context, _ *tap.Info) (context.Context, er
 		hold:         hold,
 		stop:         live.stop,
 		releaseToken: releaseToken,
-		untrack:      func() { s.untrackRead(live) },
+		untrack:      func() { g.untrackRead(live) },
 	}
 	live.rh = rh
 	stopAfter := context.AfterFunc(live, func() {
@@ -159,12 +113,12 @@ func (s *Server) admitRPC(ctx context.Context, _ *tap.Info) (context.Context, er
 		rh.release()
 	})
 	rh.stopAfter.Store(&stopAfter)
-	s.trackRead(live)
+	g.trackRead(live)
 	// AfterFunc may have already run release when the stream context was
 	// done. That release untracked before this insert, so drop the entry
 	// again or the call stays in the map with nothing left to release it.
 	if rh.released.Load() {
-		s.untrackRead(live)
+		g.untrackRead(live)
 	}
 	return context.WithValue(live, rpcHoldKey{}, rh), nil
 }
@@ -230,7 +184,7 @@ type rpcHoldKey struct{}
 // A missing hold (ingest called without the tap) does nothing. The
 // timer is stopped before the commit, so SQLite is not under the
 // read deadline.
-func (s *Server) noteGRPCBody(ctx context.Context, n int64) error {
+func (g *Side) noteGRPCBody(ctx context.Context, n int64) error {
 	rh, _ := ctx.Value(rpcHoldKey{}).(*rpcHold)
 	if rh == nil {
 		return nil
@@ -247,16 +201,16 @@ func (s *Server) noteGRPCBody(ctx context.Context, n int64) error {
 // enterGRPCCommit counts a handler that is about to commit. The stats
 // End event is the only thing that drops the count, after gRPC has
 // accepted the status for writing. Shutdown waits on that count.
-func (s *Server) enterGRPCCommit(ctx context.Context) {
-	if s == nil || s.commits == nil {
+func (g *Side) enterGRPCCommit(ctx context.Context) {
+	if g == nil || g.commits == nil {
 		return
 	}
 	rh, _ := ctx.Value(rpcHoldKey{}).(*rpcHold)
 	if rh == nil {
 		return
 	}
-	s.commits.add()
-	rh.commitDone = s.commits.done
+	g.commits.add()
+	rh.commitDone = g.commits.done
 }
 
 func releaseGRPCCommit(ctx context.Context) {
@@ -365,25 +319,25 @@ func (c *readCtx) failIfReading() {
 	close(c.done)
 }
 
-func (s *Server) trackRead(c *readCtx) {
-	if s == nil || c == nil {
+func (g *Side) trackRead(c *readCtx) {
+	if g == nil || c == nil {
 		return
 	}
-	s.phaseMu.Lock()
-	if s.reads == nil {
-		s.reads = map[*readCtx]struct{}{}
+	g.mu.Lock()
+	if g.reads == nil {
+		g.reads = map[*readCtx]struct{}{}
 	}
-	s.reads[c] = struct{}{}
-	s.phaseMu.Unlock()
+	g.reads[c] = struct{}{}
+	g.mu.Unlock()
 }
 
-func (s *Server) untrackRead(c *readCtx) {
-	if s == nil || c == nil {
+func (g *Side) untrackRead(c *readCtx) {
+	if g == nil || c == nil {
 		return
 	}
-	s.phaseMu.Lock()
-	delete(s.reads, c)
-	s.phaseMu.Unlock()
+	g.mu.Lock()
+	delete(g.reads, c)
+	g.mu.Unlock()
 }
 
 // reapFinishedReads releases admissions whose RPC has already ended and
@@ -393,18 +347,18 @@ func (s *Server) untrackRead(c *readCtx) {
 // on the goroutine that is about to take a new slot, closes that gap.
 // The scan is bounded by the listener cap and the per-connection stream
 // cap (<= 128*32).
-func (s *Server) reapFinishedReads() {
-	if s == nil {
+func (g *Side) reapFinishedReads() {
+	if g == nil {
 		return
 	}
-	s.phaseMu.Lock()
+	g.mu.Lock()
 	var done []*readCtx
-	for c := range s.reads {
+	for c := range g.reads {
 		if c.finished() {
 			done = append(done, c)
 		}
 	}
-	s.phaseMu.Unlock()
+	g.mu.Unlock()
 	for _, c := range done {
 		if c == nil || c.rh == nil || c.rh.entered.Load() {
 			continue
@@ -429,13 +383,13 @@ func (c *readCtx) finished() bool {
 	return c.Context != nil && c.Context.Err() != nil
 }
 
-func (s *Server) cancelReadingRPCs() {
-	s.phaseMu.Lock()
-	reading := make([]*readCtx, 0, len(s.reads))
-	for c := range s.reads {
+func (g *Side) cancelReadingRPCs() {
+	g.mu.Lock()
+	reading := make([]*readCtx, 0, len(g.reads))
+	for c := range g.reads {
 		reading = append(reading, c)
 	}
-	s.phaseMu.Unlock()
+	g.mu.Unlock()
 	for _, c := range reading {
 		c.failIfReading()
 	}
@@ -531,13 +485,13 @@ func (g *commitGate) wait(d time.Duration) {
 }
 
 // TagRPC keeps the stream context, including the reservation.
-func (s *Server) TagRPC(ctx context.Context, _ *stats.RPCTagInfo) context.Context {
+func (g *Side) TagRPC(ctx context.Context, _ *stats.RPCTagInfo) context.Context {
 	return ctx
 }
 
 // HandleRPC releases the commit count after gRPC has accepted the status
 // for writing. That is the only release. Shutdown waits on the count.
-func (s *Server) HandleRPC(ctx context.Context, rs stats.RPCStats) {
+func (g *Side) HandleRPC(ctx context.Context, rs stats.RPCStats) {
 	if _, ok := rs.(*stats.End); ok {
 		releaseGRPCCommit(ctx)
 	}
@@ -545,9 +499,9 @@ func (s *Server) HandleRPC(ctx context.Context, rs stats.RPCStats) {
 
 // TagConn is part of the stats handler. Per-stream state is created in
 // admitRPC, after auth, not from the connection.
-func (s *Server) TagConn(ctx context.Context, _ *stats.ConnTagInfo) context.Context {
+func (g *Side) TagConn(ctx context.Context, _ *stats.ConnTagInfo) context.Context {
 	return ctx
 }
 
 // HandleConn is part of the stats handler.
-func (s *Server) HandleConn(context.Context, stats.ConnStats) {}
+func (g *Side) HandleConn(context.Context, stats.ConnStats) {}

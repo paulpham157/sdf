@@ -133,7 +133,6 @@ func TestStoreErrorRequestLineOmitsBody(t *testing.T) {
 	srv := &server.Server{
 		Host:     "127.0.0.1",
 		HTTPPort: 0,
-		GRPCPort: 0,
 		Store:    db,
 		Log:      &logBuf,
 	}
@@ -188,7 +187,6 @@ func startAuth(t *testing.T, token string, logBuf io.Writer) (string, *store.Sto
 	srv := &server.Server{
 		Host:     "127.0.0.1",
 		HTTPPort: 0,
-		GRPCPort: 0,
 		Store:    db,
 		Quiet:    false,
 		Token:    token,
@@ -216,7 +214,7 @@ func startAuth(t *testing.T, token string, logBuf io.Writer) (string, *store.Sto
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	return base, db, srv.GRPCAddress()
+	return base, db, grpcAddr(t, srv)
 }
 
 func postAuth(t *testing.T, url, authorization string, body []byte) response {

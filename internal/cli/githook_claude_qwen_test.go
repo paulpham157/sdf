@@ -32,7 +32,7 @@ func TestSummaryLinksClaudeAndQwenGitHookCommits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true}
+	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true}
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
 	}

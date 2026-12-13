@@ -1,4 +1,4 @@
-// Package server is the local OTLP receiver.
+// Package server is the local OTLP/HTTP receiver.
 //
 // HTTP listens for JSON and protobuf on /v1/traces, /v1/metrics, and /v1/logs.
 // The media type has to be application/json or application/x-protobuf.
@@ -13,14 +13,13 @@
 // At most one non-identity coding is accepted. Any other content encoding
 // is rejected with 415.
 //
-// gRPC listens on a separate port for the OTLP TraceService, MetricsService,
-// and LogsService Export RPCs. pi-otel's default endpoint is this port.
-// The gzip compressor is registered so clients can send grpc-encoding: gzip.
+// OTLP/gRPC is a separate listener in internal/otlpgrpc. This package does
+// not import it. sdf-server attaches that listener to a started Server.
 //
 // When Token is set, POST /v1/traces, /v1/metrics, /v1/logs, and
-// /v1/sessions require Authorization: Bearer <token>, and gRPC Export
-// RPCs require the same value in the authorization metadata. GET /health
-// stays unauthenticated. An unset Token leaves the receiver open.
+// /v1/sessions require Authorization: Bearer <token>. GET /health stays
+// unauthenticated. An unset Token leaves the receiver open. The same token
+// is what otlpgrpc checks on Export RPCs.
 //
 // Limits bound connections, header and body time, and bytes buffered at
 // once. Zero fields use defaults. A request is acknowledged only after
@@ -39,29 +38,20 @@ import (
 	"net"
 	"os"
 	"sync"
-	"time"
-
-	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
-	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
-	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
-	"google.golang.org/grpc"
-	_ "google.golang.org/grpc/encoding/gzip"
-	"google.golang.org/grpc/keepalive"
 
 	"github.com/paulpham157/sdf/internal/httphost"
 	"github.com/paulpham157/sdf/internal/netlimit"
 	"github.com/paulpham157/sdf/internal/store"
 )
 
-// Server accepts OTLP/HTTP and OTLP/gRPC on two listeners.
+// Server accepts OTLP/HTTP on one listener.
 type Server struct {
 	Host     string
 	HTTPPort int
-	GRPCPort int
 	Store    *store.Store
 	Quiet    bool
 	// Token, when non-empty, requires a matching Bearer token on write
-	// paths and gRPC Export RPCs. It is never written to the request log.
+	// paths. It is never written to the request log.
 	Token string
 	// Log receives request lines when Quiet is false. When nil, stderr is used.
 	Log io.Writer
@@ -71,10 +61,7 @@ type Server struct {
 	Limits netlimit.Limits
 
 	httpLn   net.Listener
-	grpcLn   net.Listener
 	httpLim  *netlimit.Listener
-	grpcLim  *netlimit.Listener
-	grpcSrv  *grpc.Server
 	log      io.Writer
 	httpHost string
 	httpPort string
@@ -99,20 +86,19 @@ type Server struct {
 	blockCommit func()
 	writer      *committer
 
-	commits *commitGate
-
 	phaseMu sync.Mutex
 	// reading is the HTTP connections still in a read. Shutdown closes
 	// these and leaves a connection that has started its commit alone,
 	// so the client receives the 200 for a row that was stored.
 	reading map[net.Conn]struct{}
-	// reads is the gRPC calls still waiting for a message. Shutdown
-	// cancels them so GracefulStop can finish a commit that already
-	// started instead of closing that connection.
-	reads map[*readCtx]struct{}
+	// onShutdown runs after HTTP handlers are asked to finish and before
+	// the writer closes. otlpgrpc registers it to stop its listener.
+	onShutdown func()
 }
 
-// Start binds both listeners and serves until Shutdown.
+// Start binds the HTTP listener and serves until Shutdown. It does not
+// open a gRPC port. Call otlpgrpc.Attach after Start when that listener
+// is wanted.
 func (s *Server) Start() error {
 	if s.Store == nil {
 		return fmt.Errorf("store is required")
@@ -131,15 +117,6 @@ func (s *Server) Start() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.lim = lim
 	s.budget = netlimit.NewBudget(lim.MaxInFlightBytes)
-	// gRPC may hold at most half the budget, and always enough for one
-	// body. When the in-flight budget is a single body, that share is
-	// the whole budget: one accepted message has to fit, and HTTP is
-	// not left a separate remainder.
-	grpcMax := lim.MaxInFlightBytes / 2
-	if grpcMax < int64(lim.MaxBodyBytes) {
-		grpcMax = int64(lim.MaxBodyBytes)
-	}
-	s.budget.SetGrpcMax(grpcMax)
 	s.tokens = netlimit.NewGate(lim.MaxConnsPerToken)
 	s.ctx = ctx
 	s.cancel = cancel
@@ -152,70 +129,25 @@ func (s *Server) Start() error {
 		cancel()
 		return err
 	}
-	grpcLn, err := net.Listen("tcp", net.JoinHostPort(host, fmt.Sprint(s.GRPCPort)))
-	if err != nil {
-		_ = httpLn.Close()
-		cancel()
-		return err
-	}
 	httpHost, httpPort, err := net.SplitHostPort(httpLn.Addr().String())
 	if err != nil {
 		_ = httpLn.Close()
-		_ = grpcLn.Close()
 		cancel()
 		return err
 	}
 	s.httpLim = netlimit.Wrap(httpLn, lim.MaxConns, lim.MaxConnsPerIP)
-	s.grpcLim = netlimit.Wrap(grpcLn, lim.MaxConns, lim.MaxConnsPerIP)
 	// The exemption keys on the bind host the operator set, not on the
 	// peer and not on the address Listen resolved. 0.0.0.0 stays capped
 	// even when ExemptPerIP was set and the peer is 127.0.0.1.
 	if lim.ExemptPerIP && httphost.ServeLoopback(host) {
 		s.httpLim.ExemptPerIP()
-		s.grpcLim.ExemptPerIP()
 	}
-	// An over-limit gRPC connection is closed with no bytes. Writing an
-	// HTTP status here would block Accept on a client that does not read.
-	s.grpcLim.Silent = true
 	s.httpLn = s.httpLim
-	s.grpcLn = s.grpcLim
 	s.httpHost = httpHost
 	s.httpPort = httpPort
-	s.commits = newCommitGate()
 	s.startWriter()
-	// OTLP Export RPCs are unary. The stream interceptor is defense in depth
-	// if a streaming method is added later. admitRPC runs before the body
-	// is read.
-	s.grpcSrv = grpc.NewServer(
-		grpc.MaxRecvMsgSize(lim.MaxBodyBytes),
-		grpc.MaxSendMsgSize(lim.MaxBodyBytes),
-		grpc.MaxConcurrentStreams(maxConcurrentStreams),
-		grpc.MaxHeaderListSize(maxHeaderListSize),
-		grpc.ConnectionTimeout(lim.ReadHeaderTimeout),
-		grpc.KeepaliveParams(keepalive.ServerParameters{
-			MaxConnectionIdle:     lim.IdleTimeout,
-			MaxConnectionAge:      maxConnectionAge,
-			MaxConnectionAgeGrace: maxConnectionAgeGrace,
-			Time:                  keepaliveTime,
-			Timeout:               keepaliveTimeout,
-		}),
-		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
-			MinTime:             minPingInterval,
-			PermitWithoutStream: true,
-		}),
-		grpc.UnaryInterceptor(s.authInterceptor),
-		grpc.StreamInterceptor(s.streamAuthInterceptor),
-		grpc.InTapHandle(s.admitRPC),
-		grpc.StatsHandler(s),
-	)
-	coltracepb.RegisterTraceServiceServer(s.grpcSrv, traceService{srv: s})
-	colmetricspb.RegisterMetricsServiceServer(s.grpcSrv, metricsService{srv: s})
-	collogspb.RegisterLogsServiceServer(s.grpcSrv, logsService{srv: s})
 	s.httpWG.Add(1)
 	go s.serveHTTP(s.httpLim)
-	go func() {
-		_ = s.grpcSrv.Serve(s.grpcLim)
-	}()
 	return nil
 }
 
@@ -227,27 +159,11 @@ func (s *Server) HTTPAddress() string {
 	return s.httpLn.Addr().String()
 }
 
-// GRPCAddress is the bound gRPC host:port.
-func (s *Server) GRPCAddress() string {
-	if s.grpcLn == nil {
-		return ""
-	}
-	return s.grpcLn.Addr().String()
-}
-
-// grpcGraceTimeout is one slice of the shutdown wait. GracefulStop gets
-// one slice, a commit already in progress gets another, and then Stop
-// runs if the server is still waiting. The three slices are about 6s.
-const grpcGraceTimeout = 2 * time.Second
-
-// Shutdown stops both listeners. It cancels the server context, closes
+// Shutdown stops the HTTP listener. It cancels the server context, closes
 // HTTP connections that are still reading, and leaves a connection that
 // has started its commit to finish and write the 200. It then waits for
-// those handlers and gracefully stops gRPC. If that stop is still waiting
-// after grpcGraceTimeout, streams that have not finished their message
-// are cancelled and a commit already in progress gets another slice to
-// write its status. Stop then closes whatever is still open. The whole
-// wait is about 6s. A second call does nothing.
+// those handlers and runs the OnShutdown hook, which is how a gRPC
+// listener attached later stops. A second call does nothing.
 func (s *Server) Shutdown() {
 	s.stopOnce.Do(func() {
 		s.phaseMu.Lock()
@@ -258,6 +174,7 @@ func (s *Server) Shutdown() {
 		for c := range s.reading {
 			reading = append(reading, c)
 		}
+		hook := s.onShutdown
 		s.phaseMu.Unlock()
 		if s.httpLn != nil {
 			_ = s.httpLn.Close()
@@ -266,33 +183,8 @@ func (s *Server) Shutdown() {
 			_ = c.Close()
 		}
 		s.httpWG.Wait()
-		if s.grpcSrv != nil {
-			done := make(chan struct{})
-			go func() {
-				s.grpcSrv.GracefulStop()
-				close(done)
-			}()
-			select {
-			case <-done:
-			case <-time.After(grpcGraceTimeout):
-				// Header-only and stalled reads are what hold GracefulStop.
-				// Cancelling them lets a commit already in progress write
-				// its status on an open connection. Stop is the fallback
-				// when that still does not return.
-				s.cancelReadingRPCs()
-				if s.commits != nil {
-					s.commits.wait(grpcGraceTimeout)
-				}
-				select {
-				case <-done:
-				case <-time.After(grpcGraceTimeout):
-					s.grpcSrv.Stop()
-					<-done
-				}
-			}
-		}
-		if s.grpcLn != nil {
-			_ = s.grpcLn.Close()
+		if hook != nil {
+			hook()
 		}
 		// Handlers have been asked to finish, including a commit they
 		// already queued. Drain what is left and wait until the writer
@@ -329,7 +221,7 @@ func (s *Server) trackReading(c net.Conn) error {
 	s.phaseMu.Lock()
 	defer s.phaseMu.Unlock()
 	if s.ctx != nil && s.ctx.Err() != nil {
-		return errStopping
+		return ErrStopping
 	}
 	if s.reading == nil {
 		s.reading = map[net.Conn]struct{}{}
@@ -353,7 +245,7 @@ func (s *Server) beginHTTPCommit(c net.Conn) error {
 	stopped := s.ctx != nil && s.ctx.Err() != nil
 	s.phaseMu.Unlock()
 	if stopped {
-		return errStopping
+		return ErrStopping
 	}
 	return s.beforeInsert()
 }

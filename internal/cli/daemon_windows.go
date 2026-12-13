@@ -40,7 +40,7 @@ func stopDaemon(pid int) error {
 	return fmt.Errorf("daemon mode is not supported on Windows")
 }
 
-func startDaemon(home string, opts serveOpts) (int, error) {
+func startDaemon(home string, opts ServeOpts) (int, error) {
 	return 0, fmt.Errorf("daemon mode is not supported on Windows")
 }
 

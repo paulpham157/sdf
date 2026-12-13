@@ -1,4 +1,4 @@
-package server
+package otlpgrpc
 
 import (
 	"context"
@@ -12,6 +12,7 @@ import (
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
 
+	"github.com/paulpham157/sdf/internal/server"
 	"github.com/paulpham157/sdf/internal/store"
 )
 
@@ -27,10 +28,11 @@ func BenchmarkIngest(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			srv := &Server{Store: db, Quiet: true}
-			srv.startWriter()
+			httpSrv := &server.Server{Store: db, Quiet: true}
+			httpSrv.StartWriter()
+			side := &Side{srv: httpSrv}
 			b.Cleanup(func() {
-				srv.writer.Close()
+				httpSrv.CloseWriter()
 				_ = db.Close()
 			})
 			req := ingestBenchRequest()
@@ -53,7 +55,7 @@ func BenchmarkIngest(b *testing.B) {
 				go func() {
 					defer wg.Done()
 					for j := 0; j < n; j++ {
-						if err := ingest(context.Background(), srv, "logs", req); err != nil {
+						if err := ingest(context.Background(), side, "logs", req); err != nil {
 							errc <- err
 							return
 						}

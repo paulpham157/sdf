@@ -1,4 +1,4 @@
-package server
+package otlpgrpc
 
 import (
 	"context"
@@ -8,6 +8,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+
+	"github.com/paulpham157/sdf/internal/server"
 )
 
 type stubStream struct {
@@ -18,7 +20,7 @@ type stubStream struct {
 func (s stubStream) Context() context.Context { return s.ctx }
 
 func TestStreamAuthInterceptor(t *testing.T) {
-	s := &Server{Token: "test-otlp-token"}
+	s := &Side{srv: &server.Server{Token: "test-otlp-token"}}
 	handlerRan := false
 	handler := func(any, grpc.ServerStream) error {
 		handlerRan = true

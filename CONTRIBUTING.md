@@ -31,7 +31,7 @@ Or build from source (no C compiler needed):
 git clone https://github.com/paulpham157/sdf && cd sdf && make build
 ```
 
-`make build` writes a static `./sdf`. The SQLite driver is pure Go
+`make build` writes static `./sdf` and `./sdf-server`. The SQLite driver is pure Go
 (`modernc.org/sqlite`), so the build keeps `CGO_ENABLED=0`. Other targets
 are in [AGENTS.md](AGENTS.md). Pull-request and post-merge checks are
 [below](#checks).
@@ -47,7 +47,7 @@ Every command prints its flags with `--help` (or `sdf help <command>`).
 | `sdf stop` | Stop the daemon recorded in `~/.sdf/sdf.pid` |
 | `sdf status` | Show whether the daemon is running and where PID, DB, and logs live |
 | `sdf restart` | Stop then start the daemon |
-| `sdf serve` | Receive OTLP in the foreground, store it in local SQLite, and serve the UI |
+| `sdf serve` | Receive OTLP/HTTP in the foreground and store it in local SQLite. gRPC and the UI are `sdf-server` |
 | `sdf init` | Print or write the settings that point an agent at the receiver |
 | `sdf summary` | Print sessions: duration, tokens, tool calls, and cost |
 | `sdf decision` | Record, link, list, graph, brief, check, retract, audit, scope, check path touches, or pre-push decisions (`add`, `link`, `list`, `graph`, `brief`, `check`, `retract`, `audit`, `scope`, `touches`, `pre-push`) |
@@ -104,7 +104,7 @@ the default branch, so it stays stale until that pull request merges.
 | Workflow | When | Why |
 | --- | --- | --- |
 | PR CI (`.github/workflows/pr.yml`) | `pull_request` opened, new commits (`synchronize`), or reopened | Fast feedback before merge: `gofmt` and staticcheck on the stable Go toolchain, `go vet` and `go test` on oldstable and stable, a `release toolchain (go.mod)` job that checks the `toolchain` line against the Go binary goreleaser would use, and a gitleaks scan of the commits in the pull request. |
-| Main CI (`.github/workflows/main.yml`) | `push` to `main` | Fuller check of the merged tree: one stable `go test` (a squash of a stale branch can fail even when each side passed), `go test -race`, build `sdf` with `CGO_ENABLED=0` and run `tests/samples` through `sdf serve` over HTTP and gRPC then `sdf summary`, a Goreleaser snapshot uploaded as a workflow artifact, CodeQL, and gitleaks over main's history. |
+| Main CI (`.github/workflows/main.yml`) | `push` to `main` | Fuller check of the merged tree: one stable `go test` (a squash of a stale branch can fail even when each side passed), `go test -race`, build `sdf` and `sdf-server` with `CGO_ENABLED=0` and run `tests/samples` through `sdf serve` over HTTP and through `sdf-server` over gRPC then `sdf summary`, a Goreleaser snapshot uploaded as a workflow artifact, CodeQL, and gitleaks over main's history. |
 | Release (`.github/workflows/release.yml`) | `push` of a tag matching `v[0-9]+.[0-9]+.[0-9]+*`, nothing else | `go test`, then `goreleaser release --clean`: archives for linux, darwin, and windows on amd64 and arm64 plus `checksums.txt`, uploaded to a draft GitHub Release that a maintainer publishes by hand. This job has `contents: write` to upload the draft. |
 | Citation (`.github/workflows/citation.yml`, `.github/workflows/citation-gitleaks.yml`) | a GitHub Release is published, and it is not a draft or prerelease | Opens `citation/vMAJOR.MINOR.PATCH` from the default branch and a pull request that sets `version` (no leading `v`), `date-released` (the UTC calendar date of `published_at`), and the release tag's peeled commit in `CITATION.cff`. Skips drafts, prereleases, tags that are not `vMAJOR.MINOR.PATCH`, a file that already matches, and a release older than the version already in the file. The release tag is not moved. A `GITHUB_TOKEN` pull request does not start PR CI, so the Citation job dispatches `citation-gitleaks.yml` on that branch. The scan is the same `base..head` range as PR CI, not a scan of every branch. GitHub does not count a `workflow_dispatch` job check toward a ruleset. The ruleset check is named `gitleaks (full history)` because that is the PR CI job name. The job posts a commit status of that name and merges only when the repository variable `CITATION_AUTOMERGE` is exactly `true`. Otherwise it leaves the pull request for a human. Cite this repository stays stale until that merge; confirm the pull request merged before sending people to Cite. `contents: write` on that job is repo-wide. The updater refuses to point the contents API at the default branch; the permission itself does not. `pull-requests: write`, `actions: write`, and `statuses: write` are the other permissions on that job. The token is not left in git config. A merge made with `GITHUB_TOKEN` does not start Main CI or the push gitleaks job. The concurrency group cancels a queued citation job and does not cancel one that has already started. If opening the pull request returns 403, turn on Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests, then re-run; the branch is already written. |
 | Scheduled (`.github/workflows/schedule.yml`) | Mondays 03:17 UTC | Depends on time, not on a new commit: `govulncheck` (new advisories) and a gitleaks scan of every branch. |
@@ -180,7 +180,7 @@ make race
 make e2e
 ```
 
-`make e2e` builds the static binary and runs `tests/e2e` (`go test -tags e2e`).
+`make e2e` builds the static `./sdf` and `./sdf-server` binaries and runs `tests/e2e` (`go test -tags e2e`).
 Plain `go test ./...` does not build that package. The same run includes the
 Declare, Verify, Record baseline in `tests/e2e/dvr_loop_test.go` (scenarios
 A–K, N, and one subtest each for F2/P1 and K2/P2). A hole is recorded as

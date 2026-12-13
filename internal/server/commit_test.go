@@ -34,7 +34,7 @@ func TestQueuedExportsStayContiguousAndOrdered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true}
+	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true}
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	var once sync.Once
@@ -114,7 +114,7 @@ func TestConcurrentExportsDoNotInterleave(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := &server.Server{
-		Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true,
+		Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true,
 		Limits: netlimit.Limits{MaxConns: 64, MaxConnsPerIP: 64, ExemptPerIP: true},
 	}
 	if err := srv.Start(); err != nil {
@@ -175,7 +175,7 @@ func TestDedupKeysKeepTheFirstQueuedCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true}
+	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true}
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestDedupKeysKeepTheFirstQueuedCopy(t *testing.T) {
 		srv.Shutdown()
 		_ = db.Close()
 	})
-	client := logsClient(t, srv.GRPCAddress())
+	client := logsClient(t, grpcAddr(t, srv))
 	ctx := context.Background()
 	for _, note := range []string{"first", "second"} {
 		if _, err := client.Export(ctx, apiRequestLog(note)); err != nil {
@@ -216,7 +216,7 @@ func TestNaNExportDoesNotPoisonAValidOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true}
+	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true}
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestNaNExportDoesNotPoisonAValidOne(t *testing.T) {
 		srv.Shutdown()
 		_ = db.Close()
 	})
-	client := logsClient(t, srv.GRPCAddress())
+	client := logsClient(t, grpcAddr(t, srv))
 	errc := make(chan error, 1)
 	go func() {
 		_, err := client.Export(context.Background(), nanLog())
@@ -250,7 +250,7 @@ func TestExecFailureIsNot200(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.SetInsertStmtHook(func() error { return errors.New("forced exec") })
-	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true}
+	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true}
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,7 @@ func TestExecFailureIsNot200(t *testing.T) {
 	if resp.StatusCode != 500 || resp.body != "store error" {
 		t.Fatalf("%d %q", resp.StatusCode, resp.body)
 	}
-	client := logsClient(t, srv.GRPCAddress())
+	client := logsClient(t, grpcAddr(t, srv))
 	_, err = client.Export(context.Background(), apiRequestLog("x"))
 	if status.Code(err) != codes.Internal {
 		t.Fatalf("grpc %v", err)
@@ -278,7 +278,7 @@ func TestLockIsRetryable(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.SetInsertStmtHook(func() error { return codedLock{} })
-	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true}
+	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true}
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func TestLockIsRetryable(t *testing.T) {
 	if resp.StatusCode != 503 || resp.body != "database is locked" || resp.Header.Get("Retry-After") != "1" || !resp.Close {
 		t.Fatalf("%d %q retry %q close %v", resp.StatusCode, resp.body, resp.Header.Get("Retry-After"), resp.Close)
 	}
-	client := logsClient(t, srv.GRPCAddress())
+	client := logsClient(t, grpcAddr(t, srv))
 	_, err = client.Export(context.Background(), apiRequestLog("x"))
 	st, ok := status.FromError(err)
 	if !ok || st.Code() != codes.Unavailable || st.Message() != "database is locked" {
@@ -335,7 +335,7 @@ func TestBeginImmediateLockTimeoutIsRetryable(t *testing.T) {
 		hold.Close()
 		t.Fatal(err)
 	}
-	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true}
+	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true}
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +355,7 @@ func TestBeginImmediateLockTimeoutIsRetryable(t *testing.T) {
 		t.Fatalf("%d %q retry %q close %v", resp.StatusCode, resp.body, resp.Header.Get("Retry-After"), resp.Close)
 	}
 	start = time.Now()
-	client := logsClient(t, srv.GRPCAddress())
+	client := logsClient(t, grpcAddr(t, srv))
 	_, err = client.Export(context.Background(), apiRequestLog("x"))
 	if time.Since(start) < 4*time.Second {
 		t.Fatalf("grpc returned in %s, want the busy_timeout", time.Since(start))
@@ -397,7 +397,7 @@ func TestRowsAreVisibleBefore200(t *testing.T) {
 	}
 	path := db.Path()
 	seen := make(chan struct{})
-	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true}
+	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true}
 	srv.SetBlockAfterInsert(func(context.Context) {
 		ro, err := store.OpenReadOnly(path)
 		if err != nil {
@@ -442,7 +442,7 @@ func TestWriteQueueFullReleasesBudget(t *testing.T) {
 	entered := make(chan struct{})
 	var once sync.Once
 	srv := &server.Server{
-		Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true,
+		Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true,
 		Limits: netlimit.Limits{
 			MaxConns:          400,
 			MaxConnsPerIP:     400,
@@ -508,7 +508,7 @@ func TestWriteQueueFullReleasesBudget(t *testing.T) {
 	if rows := mustLoad(t, db); len(rows) != 0 {
 		t.Fatalf("stored %d before the commit", len(rows))
 	}
-	client := traceClient(t, srv.GRPCAddress())
+	client := traceClient(t, grpcAddr(t, srv))
 	_, err = client.Export(context.Background(), spanReq(0))
 	assertExhausted(t, err, true)
 	if st, _ := status.FromError(err); st.Message() != "write queue full" {
@@ -545,7 +545,7 @@ func TestSessionInsertUsesTheCommitter(t *testing.T) {
 	release := make(chan struct{})
 	entered := make(chan struct{})
 	var once sync.Once
-	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true}
+	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true}
 	srv.SetBlockCommit(func() {
 		once.Do(func() { close(entered) })
 		<-release
@@ -601,7 +601,7 @@ func TestShutdownDrainsQueuedExports(t *testing.T) {
 	release := make(chan struct{})
 	entered := make(chan struct{})
 	var once sync.Once
-	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true}
+	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true}
 	srv.SetBlockCommit(func() {
 		once.Do(func() { close(entered) })
 		<-release
@@ -659,7 +659,7 @@ func TestSubmitAfterCloseIs503(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true}
+	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true}
 	var once sync.Once
 	srv.SetBlockInsert(func(context.Context) error {
 		once.Do(func() { srv.CloseCommitter() })
@@ -676,7 +676,7 @@ func TestSubmitAfterCloseIs503(t *testing.T) {
 	if resp.StatusCode != 503 || resp.body != "server stopping" || resp.Header.Get("Retry-After") != "1" {
 		t.Fatalf("http %d %q", resp.StatusCode, resp.body)
 	}
-	client := traceClient(t, srv.GRPCAddress())
+	client := traceClient(t, grpcAddr(t, srv))
 	_, err = client.Export(context.Background(), spanReq(0))
 	assertExhausted(t, err, true)
 	if st, _ := status.FromError(err); st.Message() != "server stopping" {
@@ -699,7 +699,7 @@ func TestOrderedFallbackKeepsValidExports(t *testing.T) {
 		}
 		return nil
 	})
-	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true}
+	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true}
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	var once sync.Once

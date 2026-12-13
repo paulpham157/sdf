@@ -34,10 +34,10 @@ go install github.com/paulpham157/sdf/cmd/sdf@main
 sdf serve
 ```
 
-It listens for OTLP/HTTP on `127.0.0.1:4318` and OTLP/gRPC on
-`127.0.0.1:4317`, writes `~/.sdf/data/sdf-telemetry.sqlite`,
-and serves the UI at <http://127.0.0.1:4320/>. Leave it running. In
-another terminal:
+`sdf serve` listens for OTLP/HTTP on `127.0.0.1:4318` and writes
+`~/.sdf/data/sdf-telemetry.sqlite`. `sdf-server` listens for that HTTP
+port, for OTLP/gRPC on `127.0.0.1:4317`, and serves the UI at
+<http://127.0.0.1:4320/>. Leave the receiver running. In another terminal:
 
 ```bash
 sdf init claude-code --write   # or codex, pi, qwen, grok

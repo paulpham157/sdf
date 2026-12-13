@@ -1,5 +1,6 @@
-# Build a static sdf binary. CGO is off so the SQLite driver stays pure Go.
+# Build static sdf and sdf-server binaries. CGO is off so the SQLite driver stays pure Go.
 BINARY ?= sdf
+SERVER_BINARY ?= sdf-server
 
 # staticcheck 2026.2.2. CI installs that GitHub release and checks its sha256;
 # this target runs the same release as a module.
@@ -9,6 +10,7 @@ STATICCHECK_MODULE := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o $(BINARY) ./cmd/sdf
+	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o $(SERVER_BINARY) ./cmd/sdf-server
 
 test:
 	go test ./...
@@ -38,15 +40,16 @@ race:
 bench-concurrency:
 	CGO_ENABLED=0 go run ./bench/concurrency -duration 3s
 
-# Post-merge check. Builds the static binary, then receives tests/samples.
+# Post-merge check. Builds both static binaries, then receives tests/samples.
+# ./sdf is the HTTP path. ./sdf-server is gRPC and the UI.
 e2e: build
-	SDF_BIN=$(abspath $(BINARY)) go test -tags e2e -count=1 -timeout 5m ./tests/e2e
+	SDF_BIN=$(abspath $(BINARY)) SDF_SERVER_BIN=$(abspath $(SERVER_BINARY)) go test -tags e2e -count=1 -timeout 5m ./tests/e2e
 
 vuln:
 	go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
 clean:
-	rm -f $(BINARY)
+	rm -f $(BINARY) $(SERVER_BINARY)
 	rm -rf site .mkdocs-gen
 
 # Documentation site (MkDocs Material). Requires:

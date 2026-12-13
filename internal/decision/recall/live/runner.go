@@ -282,14 +282,9 @@ func runOnce(ctx context.Context, opt Options, a agent, bin string, fx recall.Fi
 	if err != nil {
 		return onceResult{}, err
 	}
-	grpcPort, err := freePort()
-	if err != nil {
-		return onceResult{}, err
-	}
 	cmdServe := exec.Command(sdfBin, "serve",
 		"--host", "127.0.0.1",
 		"--port", strconv.Itoa(otlpPort),
-		"--grpc-port", strconv.Itoa(grpcPort),
 		"--db", db,
 		"--no-ui",
 	)

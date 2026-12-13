@@ -52,9 +52,10 @@ sdf start                 # background daemon (macOS/Linux)
 `~/.sdf/bin/sdf`, and migrates known files from `~/.config/sdf`. It prints
 PATH guidance and does not edit shell rc files. `sdf start` self-daemonizes
 and writes rotating logs under `~/.sdf/log/`. Both `serve` and `start`
-default the store to `~/.sdf/data/sdf-telemetry.sqlite`. The receiver
-listens for OTLP/HTTP on `127.0.0.1:4318` and OTLP/gRPC on `127.0.0.1:4317`,
-and serves the UI at <http://127.0.0.1:4320/>. In another terminal:
+default the store to `~/.sdf/data/sdf-telemetry.sqlite`. `sdf serve` and
+`sdf start` listen for OTLP/HTTP on `127.0.0.1:4318`. `sdf-server` listens
+for that HTTP port, for OTLP/gRPC on `127.0.0.1:4317`, and serves the UI at
+<http://127.0.0.1:4320/>. In another terminal:
 
 ```bash
 sdf init claude-code --write   # or codex, pi, qwen, grok

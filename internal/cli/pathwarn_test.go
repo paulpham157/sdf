@@ -245,9 +245,8 @@ func TestServeJSONReadSessionsPassesThrough(t *testing.T) {
 	plantSessionFiles(t, home)
 	bin := daemonBinary(t)
 	httpPort := freePort(t)
-	grpcPort := freePort(t)
 	env := append(os.Environ(), "HOME="+home)
-	start := exec.Command(bin, "start", "--no-ui", "--port", httpPort, "--grpc-port", grpcPort)
+	start := exec.Command(bin, "start", "--port", httpPort)
 	start.Env = env
 	out, err := start.CombinedOutput()
 	if err != nil {

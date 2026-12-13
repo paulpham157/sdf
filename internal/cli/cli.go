@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -27,7 +26,6 @@ import (
 	"github.com/paulpham157/sdf/internal/setup"
 	"github.com/paulpham157/sdf/internal/store"
 	"github.com/paulpham157/sdf/internal/summary"
-	"github.com/paulpham157/sdf/internal/ui"
 	"github.com/paulpham157/sdf/internal/version"
 )
 
@@ -119,68 +117,49 @@ func cmdServe(args []string, stdout, stderr io.Writer) int {
 	if code != 0 {
 		return code
 	}
-	if opts.writeConfig {
+	if opts.WriteConfig {
 		fmt.Fprintln(stderr, "sdf serve: --write-config is for sdf start; use sdf start --write-config")
 		return 2
 	}
 	return runServe(opts, stdout, stderr)
 }
 
-func runServe(opts serveOpts, stdout, stderr io.Writer) int {
+func runServe(opts ServeOpts, stdout, stderr io.Writer) int {
 	host := opts.Host
 	port := opts.Port
-	grpcPort := opts.GRPCPort
 	dbPath := opts.DBPath
-	uiOn := opts.UIOn
-	uiAddr := opts.UIAddr
-	pricesSpec := opts.Prices
-	repoPath := opts.Repo
-	github := opts.GitHub
-	budgetPath := opts.Budget
-	limits := opts.limits
 
-	token, code := resolveServeOTLPToken(opts.OTLPToken, opts.tokenSet, opts.OTLPTokenFile, opts.tokenFileSet, os.Getenv, stderr)
+	token, code := resolveServeOTLPToken(opts.OTLPToken, opts.TokenSet, opts.OTLPTokenFile, opts.TokenFileSet, os.Getenv, stderr)
 	if code != 0 {
 		return code
 	}
-	lim, err := limits.resolve(os.Getenv)
+	lim, err := opts.Limits.resolve(os.Getenv)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf serve: %s\n", err.Error())
 		return 2
 	}
 	// Per-address exemption keys on this bind host. A peer of 127.0.0.1
 	// does not exempt a 0.0.0.0 listener. An explicit per-address flag or
-	// SDF_MAX_CONNS_PER_IP is kept, including on loopback. The UI keeps
-	// the resolved per-address number either way.
-	if httphost.ServeLoopback(host) && !limits.perIPExplicit(os.Getenv) {
+	// SDF_MAX_CONNS_PER_IP is kept, including on loopback.
+	if httphost.ServeLoopback(host) && !opts.Limits.perIPExplicit(os.Getenv) {
 		lim.ExemptPerIP = true
 	}
 	if !httphost.ServeLoopback(host) {
 		if token == "" {
-			fmt.Fprintln(stderr, "warning: this receiver has no authentication; binding beyond localhost exposes telemetry that can include prompts and paths. The UI does not follow --host.")
+			fmt.Fprintln(stderr, "warning: this receiver has no authentication; binding beyond localhost exposes telemetry that can include prompts and paths.")
 		} else {
-			fmt.Fprintln(stderr, "warning: a shared bearer token is not a substitute for a trusted network; binding beyond localhost still exposes telemetry that can include prompts and paths. The UI does not follow --host.")
+			fmt.Fprintln(stderr, "warning: a shared bearer token is not a substitute for a trusted network; binding beyond localhost still exposes telemetry that can include prompts and paths.")
 		}
 	}
 	contentFlag := opts.StoreContent
 	contentSource := "--store-content"
-	if !opts.contentSet {
+	if !opts.ContentSet {
 		contentFlag, contentSource = os.Getenv("SDF_STORE_CONTENT"), "SDF_STORE_CONTENT"
 	}
 	content, err := parseStoreContent(contentFlag)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf serve: %s: %s\n", contentSource, displayErr(err))
 		return 2
-	}
-	if _, err := summary.LoadBudget(budgetPath); err != nil {
-		fmt.Fprintf(stderr, "sdf serve: %s\n", displayErr(err))
-		return 1
-	}
-	if uiOn {
-		if _, err := pricing.ResolveCatalog(pricesSpec); err != nil {
-			fmt.Fprintf(stderr, "sdf serve: %s\n", displayErr(err))
-			return 1
-		}
 	}
 	// Held shared until serve exits, so sdf redact refuses to rewrite the
 	// file under it, and serve refuses to start while redact runs.
@@ -217,7 +196,6 @@ func runServe(opts serveOpts, stdout, stderr io.Writer) int {
 	srv := &server.Server{
 		Host:     host,
 		HTTPPort: port,
-		GRPCPort: grpcPort,
 		Store:    db,
 		Token:    token,
 		Limits:   lim,
@@ -234,38 +212,10 @@ func runServe(opts serveOpts, stdout, stderr io.Writer) int {
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sig)
 	if err := srv.Start(); err != nil {
-		fmt.Fprintln(stderr, serveListenError(err, port, grpcPort, uiAddr))
+		fmt.Fprintln(stderr, serveListenError(err, port))
 		return 1
 	}
 	defer srv.Shutdown()
-	var uiSrv *ui.Server
-	if uiOn {
-		uiSrv, err = ui.Start(ui.Config{
-			Addr:              uiAddr,
-			Store:             db,
-			Prices:            pricesSpec,
-			Repo:              repoPath,
-			GitHub:            github,
-			Budget:            budgetPath,
-			MaxConns:          lim.MaxConns,
-			MaxConnsPerIP:     lim.MaxConnsPerIP,
-			ReadHeaderTimeout: lim.ReadHeaderTimeout,
-			ReadTimeout:       lim.ReadTimeout,
-			IdleTimeout:       lim.IdleTimeout,
-		})
-		if err != nil {
-			fmt.Fprintln(stderr, serveListenError(err, port, grpcPort, uiAddr))
-			return 1
-		}
-		defer func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			_ = uiSrv.Shutdown(ctx)
-		}()
-		if warning := uiSrv.BindWarning(); warning != "" {
-			fmt.Fprintln(stderr, "warning: "+warning)
-		}
-	}
 	select {
 	case <-sig:
 		fmt.Fprintln(stderr, "\nstopped")
@@ -273,28 +223,9 @@ func runServe(opts serveOpts, stdout, stderr io.Writer) int {
 	default:
 	}
 	fmt.Fprintf(stdout, "OTLP/HTTP listening on http://%s db=%s\n", srv.HTTPAddress(), store.AbsPath(dbPath))
-	fmt.Fprintf(stdout, "OTLP/gRPC listening on %s\n", srv.GRPCAddress())
-	if uiSrv != nil {
-		fmt.Fprintf(stdout, "UI listening on %s\n", uiSrv.URL())
-	}
 	<-sig
 	fmt.Fprintln(stderr, "\nstopped")
 	return 0
-}
-
-func parseUIAddr(v string) (string, error) {
-	host, port, err := net.SplitHostPort(strings.TrimSpace(v))
-	if err != nil {
-		return "", err
-	}
-	n, err := strconv.Atoi(port)
-	if err != nil || n < 0 || n > 65535 {
-		return "", strconv.ErrSyntax
-	}
-	if host == "" {
-		host = "127.0.0.1"
-	}
-	return net.JoinHostPort(host, strconv.Itoa(n)), nil
 }
 
 func cmdSummary(args []string, stdout, stderr io.Writer) int {

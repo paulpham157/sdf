@@ -30,15 +30,10 @@ func startServe(bin, dbPath string, raised bool) (*serveProc, error) {
 		if err != nil {
 			return nil, err
 		}
-		grpcPort, err := freePort()
-		if err != nil {
-			return nil, err
-		}
 		args := []string{
-			"serve", "--no-ui",
+			"serve",
 			"--host", "127.0.0.1",
 			"--port", httpPort,
-			"--grpc-port", grpcPort,
 			"--db", dbPath,
 		}
 		if raised {

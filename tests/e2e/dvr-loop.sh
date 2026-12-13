@@ -99,8 +99,8 @@ N)
 	sha=$(git_repo rev-parse HEAD)
 	db=${WORK}/decisions.sqlite
 	serve_log=${WORK}/serve.log
-	# --no-ui: the UI otherwise binds the fixed 127.0.0.1:4320.
-	"$SDF_BIN" serve --host 127.0.0.1 --port 0 --grpc-port 0 --no-ui --db "$db" >"$serve_log" 2>&1 &
+	# sdf serve is HTTP only. gRPC and the UI are sdf-server.
+	"$SDF_BIN" serve --host 127.0.0.1 --port 0 --db "$db" >"$serve_log" 2>&1 &
 	SERVE_PID=$!
 	cleanup() {
 		if [[ -n "${SERVE_PID:-}" ]]; then
