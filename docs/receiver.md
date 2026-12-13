@@ -6,9 +6,11 @@ for OTLP/HTTP on `http://127.0.0.1:4318` and write
 and they do not serve the UI or `/api`. The foreground `sdf-server` binary
 listens for that same OTLP/HTTP port, for OTLP/gRPC on `127.0.0.1:4317`, and
 serves the UI at `http://127.0.0.1:4320/`. 4318 is the OTLP/HTTP default.
-4317 is the OTLP/gRPC default, which is where pi-otel exports unless you
-change it. Authentication is off by default; keep the bind address on
-localhost. On `sdf` override with `--host`, `--port` (HTTP), and `--db`.
+4317 is the OTLP/gRPC default. pi-otel exports there unless you change it,
+and that default reaches `sdf-server`, not `sdf serve`. `sdf init pi` writes
+http/json on 4318 for `sdf serve`. Authentication is off by default; keep
+the bind address on localhost. On `sdf` override with `--host`, `--port`
+(HTTP), and `--db`.
 `--grpc-port` and `--ui-addr` on `sdf serve` or `sdf start` exit 2 and name
 `sdf-server`. `sdf-server` accepts `--host`, `--port`, `--grpc-port`,
 `--ui-addr`, `--db`, and the token flags. `--otlp-token`,
@@ -55,9 +57,9 @@ the daemon is not running and creates nothing. Optional OS logrotate and newsysl
 [examples/sdf.logrotate](examples/sdf.logrotate) and
 [examples/sdf.newsyslog.conf](examples/sdf.newsyslog.conf).
 
-[![sdf serve: agent exporters, session hooks, and git hooks each POST to HTTP :4318 on their own (OTLP, JSON /v1/sessions, and /v1/logs); agents may also use gRPC :4317; an optional bearer token applies to both listeners; both paths run record.Redact inside Store.Insert before the row is written to local SQLite; the UI and read-only commands read that store.](diagrams/02-receiver.png)](diagrams/02-receiver.png)
+[![sdf serve: agent exporters, session hooks, and git hooks each POST to HTTP :4318 on their own (OTLP, JSON /v1/sessions, and /v1/logs); agents may also use gRPC :4317 on sdf-server; an optional bearer token applies to both listeners; both paths run record.Redact inside Store.Insert before the row is written to local SQLite; the UI and read-only commands read that store.](diagrams/02-receiver.png)](diagrams/02-receiver.png)
 
-Source: [02-receiver.tldr](diagrams/02-receiver.tldr) (open in [tldraw](https://www.tldraw.com); the official file extension is `.tldr`).
+Source: [02-receiver.excalidraw](diagrams/02-receiver.excalidraw) (open in [Excalidraw](https://excalidraw.com); PNG from `npm run render` under `docs/diagrams`).
 
 The HTTP receiver stores a body only for `Content-Type: application/json`
 or `application/x-protobuf`. The type match is case-insensitive, and

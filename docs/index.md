@@ -45,7 +45,7 @@ sdf init --check
 ```
 
 Restart the agent so it reads the new settings, use it as usual, then
-open <http://127.0.0.1:4320/> or run
+open the UI served by `sdf-server` at <http://127.0.0.1:4320/>, or run
 `sdf summary`. The default store is `~/.sdf/data/sdf-telemetry.sqlite`,
 the same file `sdf serve` writes. `SDF_DB` or `--db` selects another file.
 When `~/.sdf/config/serve.json` sets `db`, that path is the default.

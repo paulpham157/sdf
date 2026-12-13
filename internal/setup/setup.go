@@ -11,8 +11,9 @@
 //
 // Pi has no built-in OTLP exporter. pi-otel 0.3.0 reads .pi/settings.json in
 // the project and ~/.pi/agent/settings.json, then OTEL_* and PI_OTEL_* env.
-// Its default protocol is grpc at 127.0.0.1:4317. This setup uses http/json
-// on the receiver's HTTP port. grpc on 4317 also reaches sdf serve.
+// Its default protocol is grpc at 127.0.0.1:4317, which needs sdf-server.
+// sdf serve does not listen for gRPC. This setup uses http/json on the
+// receiver's HTTP port.
 // https://github.com/NikiforovAll/pi-otel
 //
 // Grok Build exports metrics and logs (no traces) when GROK_EXTERNAL_OTEL=1
@@ -598,7 +599,7 @@ func pi(req Request) (Result, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Pi does not export OTLP. Install the community extension pi-otel (the setup checked here is 0.3.0):\n\n")
 	fmt.Fprintf(&b, "pi install npm:pi-otel\n\n")
-	fmt.Fprintf(&b, "pi-otel defaults to grpc at http://127.0.0.1:4317. sdf serve accepts that.\n")
+	fmt.Fprintf(&b, "pi-otel defaults to grpc at http://127.0.0.1:4317, which needs sdf-server. sdf serve does not listen for gRPC.\n")
 	fmt.Fprintf(&b, "The variables below select http/json on the HTTP receiver instead.\n")
 	fmt.Fprintf(&b, "Metrics and logs are off unless PI_OTEL_METRICS and PI_OTEL_LOGS are set.\n")
 	fmt.Fprintf(&b, "Project config is %s. Global config is %s. pi-otel reads the project file first, then the global file. Environment overrides both.\n", path, global)
