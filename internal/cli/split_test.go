@@ -133,7 +133,7 @@ func TestServerKeepsHTTPGRPCAndUI(t *testing.T) {
 	uiAddr := "127.0.0.1:" + uiPort
 	done := make(chan int, 1)
 	go func() {
-		var stdout, stderr bytes.Buffer
+		var stdout, stderr syncBuffer
 		done <- sdfserver.Run([]string{
 			"--host", "127.0.0.1",
 			"--port", httpPort,

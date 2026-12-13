@@ -443,7 +443,7 @@ func startServerArgs(t *testing.T, extra ...string) (string, <-chan int) {
 	args = append(args, extra...)
 	done := make(chan int, 1)
 	go func() {
-		var stdout, stderr bytes.Buffer
+		var stdout, stderr syncBuffer
 		done <- sdfserver.Run(args, &stdout, &stderr)
 	}()
 	registerServeStop(done)
@@ -987,7 +987,7 @@ func TestServeBudgetReachesTheSummaryAPI(t *testing.T) {
 	// write never returns. The UI listener starts only after those writes.
 	done := make(chan int, 1)
 	go func() {
-		var stdout, stderr bytes.Buffer
+		var stdout, stderr syncBuffer
 		done <- sdfserver.Run([]string{"--db", dbPath, "--prices", "bundled", "--budget", budgetPath, "--ui-addr", uiAddr, "--port", "0", "--grpc-port", "0"}, &stdout, &stderr)
 	}()
 	// An unrecognized --budget returns before the UI listens. Stop there,
