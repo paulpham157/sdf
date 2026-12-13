@@ -134,21 +134,32 @@ func buildCase(b *sessionBucket, commits []string, g decision.Graph, content boo
 		return nanoOf(logs[i]) < nanoOf(logs[j])
 	})
 	truncated := false
-	if len(logs) > maxTurns {
-		logs = logs[len(logs)-maxTurns:]
-		truncated = true
+	if !content {
+		if len(logs) > maxTurns {
+			logs = logs[len(logs)-maxTurns:]
+			truncated = true
+		}
+	} else if len(logs) > maxTurns {
+		logs, truncated = keepTextLogs(logs)
 	}
 	turns := make([]Turn, 0, len(logs))
 	for _, rec := range logs {
-		turn := Turn{Time: formatNano(nanoOf(rec)), Name: eventName(rec), Role: roleOf(rec)}
-		if content && rec.Body != nil && *rec.Body != "" {
-			body := scrubText(*rec.Body)
-			short, cut := trimRunes(body, maxBodyRunes)
-			if cut {
-				truncated = true
+		role := roleOf(rec)
+		turn := Turn{Time: formatNano(nanoOf(rec)), Name: eventName(rec)}
+		if content {
+			if text, inferred, ok := contentText(rec); ok {
+				body := scrubText(text)
+				short, cut := trimRunes(body, maxBodyRunes)
+				if cut {
+					truncated = true
+				}
+				turn.Body = short
+				if role == "" {
+					role = inferred
+				}
 			}
-			turn.Body = short
 		}
+		turn.Role = role
 		turns = append(turns, turn)
 	}
 	if commits == nil {
@@ -239,6 +250,53 @@ func roleOf(rec record.Record) string {
 		}
 	}
 	return ""
+}
+
+func contentText(rec record.Record) (text, role string, ok bool) {
+	if rec.Body != nil && *rec.Body != "" {
+		return *rec.Body, "", true
+	}
+	if s, ok := attrString(rec, "prompt"); ok && s != "" {
+		return s, "user", true
+	}
+	if s, ok := attrString(rec, "response"); ok && s != "" {
+		return s, "assistant", true
+	}
+	return "", "", false
+}
+
+func attrString(rec record.Record, key string) (string, bool) {
+	s, ok := rec.Attributes[key].(string)
+	return s, ok
+}
+
+func keepTextLogs(logs []record.Record) ([]record.Record, bool) {
+	keep := make([]bool, len(logs))
+	textN := 0
+	for i, rec := range logs {
+		if _, _, ok := contentText(rec); ok {
+			keep[i] = true
+			textN++
+		}
+	}
+	slots := maxTurns - textN
+	if slots < 0 {
+		slots = 0
+	}
+	for i := len(logs) - 1; i >= 0 && slots > 0; i-- {
+		if keep[i] {
+			continue
+		}
+		keep[i] = true
+		slots--
+	}
+	out := make([]record.Record, 0, len(logs))
+	for i, rec := range logs {
+		if keep[i] {
+			out = append(out, rec)
+		}
+	}
+	return out, len(out) < len(logs)
 }
 
 func nanoOf(rec record.Record) int64 {

@@ -488,21 +488,30 @@ greatest record id. The directory is mode 0700 and each file is mode
 0600. `sdf-recall-sessions/` is gitignored. Do not commit another path
 either.
 
-Bodies are omitted unless `--content` is set. The flag copies log bodies
-the store still holds. A store collected without `sdf serve
---store-content` has already dropped them, and the flag cannot recover
-that text. The agent exports that text only after its own gates are on.
-`sdf init <agent> --content` turns those gates on. That flag is not this
-`--content`: this one only copies bodies the store still holds, and the
-init flag does not start the daemon with `--store-content`. Pi has no
-content gate in `sdf init`. Restart the agent after that write. With or without the flag, `Bearer` tokens and `sk-` tokens in
-exported text are replaced with `[redacted]`. That is not a general
+Bodies are omitted unless `--content` is set. With that flag, a turn's
+text is the log body when the body is not empty, and otherwise the
+`prompt` attribute, then the `response` attribute. A store collected
+without `sdf serve --store-content` has already dropped that text, and
+the flag cannot recover it. The agent exports that text only after its
+own gates are on. `sdf init <agent> --content` turns those gates on.
+That flag is not this `--content`: this one only copies text the store
+still holds, and the init flag does not start the daemon with
+`--store-content`. Pi has no content gate in `sdf init`. Restart the
+agent after that write. A `prompt` with no `recall.role` or `role` is
+role `user`, and a `response` used that way is role `assistant`. An
+existing role attribute wins. Turns that carry text are all kept. Other
+events fill the remaining slots up to 40, newest first. When text turns
+alone are 40 or more, only those turns are exported. `truncated` is set
+when any log was left out. Without `--content`, no text is exported and
+the cap stays the last 40 logs. A copied text is cut at 2000 characters,
+and that cut sets `truncated` too. With or without the flag, `Bearer`
+tokens and `sk-` tokens
+in exported text are replaced with `[redacted]`. That is not a general
 secret scanner. Decision statements and commit SHAs from the ledger are
 included either way, because scoring needs the stored graph. Attributes
 other than the event name, a short role, and the commit SHA are not
-copied. At most 40 log lines are kept, and a body is cut at 2000
-characters. The manifest records `content` and, when bodies were copied,
-a note not to commit the directory.
+copied onto the turn. The manifest records `content` and, when text was
+copied, a note not to commit the directory.
 
 `--propose-sessions` sends each case to the judge and writes
 `review.json` in that directory (schema
