@@ -133,21 +133,23 @@ func buildCase(b *sessionBucket, commits []string, g decision.Graph, content boo
 	sort.SliceStable(logs, func(i, j int) bool {
 		return nanoOf(logs[i]) < nanoOf(logs[j])
 	})
-	truncated := false
-	if len(logs) > maxTurns {
-		logs = logs[len(logs)-maxTurns:]
-		truncated = true
-	}
+	logs, truncated := selectLogs(logs, content)
 	turns := make([]Turn, 0, len(logs))
 	for _, rec := range logs {
 		turn := Turn{Time: formatNano(nanoOf(rec)), Name: eventName(rec), Role: roleOf(rec)}
-		if content && rec.Body != nil && *rec.Body != "" {
-			body := scrubText(*rec.Body)
-			short, cut := trimRunes(body, maxBodyRunes)
-			if cut {
-				truncated = true
+		if content {
+			raw, inferredRole := turnText(rec)
+			if raw != "" {
+				body := scrubText(raw)
+				short, cut := trimRunes(body, maxBodyRunes)
+				if cut {
+					truncated = true
+				}
+				turn.Body = short
+				if turn.Role == "" {
+					turn.Role = inferredRole
+				}
 			}
-			turn.Body = short
 		}
 		turns = append(turns, turn)
 	}
@@ -239,6 +241,59 @@ func roleOf(rec record.Record) string {
 		}
 	}
 	return ""
+}
+
+func turnText(rec record.Record) (string, string) {
+	if rec.Body != nil && *rec.Body != "" {
+		return *rec.Body, ""
+	}
+	if p, ok := rec.Attributes["prompt"].(string); ok && p != "" {
+		return p, "user"
+	}
+	if r, ok := rec.Attributes["response"].(string); ok && r != "" {
+		return r, "assistant"
+	}
+	return "", ""
+}
+
+func selectLogs(logs []record.Record, content bool) ([]record.Record, bool) {
+	if !content {
+		if len(logs) > maxTurns {
+			return logs[len(logs)-maxTurns:], true
+		}
+		return logs, false
+	}
+	hasText := make([]bool, len(logs))
+	textCount := 0
+	for i, rec := range logs {
+		if text, _ := turnText(rec); text != "" {
+			hasText[i] = true
+			textCount++
+		}
+	}
+	remaining := maxTurns - textCount
+	if remaining < 0 {
+		remaining = 0
+	}
+	keep := make([]bool, len(logs))
+	dropped := false
+	for i := len(logs) - 1; i >= 0; i-- {
+		if hasText[i] {
+			keep[i] = true
+		} else if remaining > 0 {
+			keep[i] = true
+			remaining--
+		} else {
+			dropped = true
+		}
+	}
+	selected := make([]record.Record, 0, len(logs))
+	for i, rec := range logs {
+		if keep[i] {
+			selected = append(selected, rec)
+		}
+	}
+	return selected, dropped
 }
 
 func nanoOf(rec record.Record) int64 {

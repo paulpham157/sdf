@@ -486,7 +486,10 @@ go run ./cmd/sdf-recall --score-review sdf-recall-sessions/review.json
 that has a log or a commit. Order is the latest log time, then the
 greatest record id. The directory is mode 0700 and each file is mode
 0600. `sdf-recall-sessions/` is gitignored. Do not commit another path
-either.
+either. When `--content` is set, turn text is read from the log body
+or, when empty, from the `prompt` (`user` role) and `response`
+(`assistant` role) attributes, and all text-bearing turns survive the
+40-turn cap.
 
 Bodies are omitted unless `--content` is set. The flag copies log bodies
 the store still holds. A store collected without `sdf serve
