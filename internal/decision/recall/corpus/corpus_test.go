@@ -88,6 +88,55 @@ func TestExportRedactsAndKeepsTheNewest(t *testing.T) {
 	}
 }
 
+func TestExportKeepsGrokPromptTextPastTheTurnCap(t *testing.T) {
+	db := openDB(t)
+	db.KeepContent(func(record.Record) bool { return true })
+	insertAttrLog(t, db, "grok", 1_000, "grok_code.user_prompt", map[string]any{
+		"event.name": "grok_code.user_prompt",
+		"prompt":     "Use the prompt. Bearer " + secret,
+	})
+	insertAttrLog(t, db, "grok", 2_000, "grok_code.assistant_response", map[string]any{
+		"event.name": "grok_code.assistant_response",
+		"response":   "The reply stays.",
+	})
+	for i := 0; i < 60; i++ {
+		insertAttrLog(t, db, "grok", 3_000+int64(i), "grok_code.tool_decision", map[string]any{
+			"event.name": "grok_code.tool_decision",
+		})
+	}
+
+	full, err := Export(db, ExportOptions{Content: true})
+	if err != nil || len(full) != 1 {
+		t.Fatalf("export %+v err %v", ids(full), err)
+	}
+	if !full[0].Content || !full[0].Truncated {
+		t.Fatalf("content %v truncated %v", full[0].Content, full[0].Truncated)
+	}
+	var text []Turn
+	for _, turn := range full[0].Turns {
+		if turn.Body != "" {
+			text = append(text, turn)
+		}
+	}
+	if len(text) != 2 || text[0].Name != "grok_code.user_prompt" || text[0].Role != "user" {
+		t.Fatalf("prompt turns %+v", text)
+	}
+	if !strings.Contains(text[0].Body, "Use the prompt.") || strings.Contains(text[0].Body, secret) || !strings.Contains(text[0].Body, "[redacted]") {
+		t.Fatalf("prompt body %q", text[0].Body)
+	}
+	if text[1].Name != "grok_code.assistant_response" || text[1].Role != "assistant" || text[1].Body != "The reply stays." {
+		t.Fatalf("response %+v", text[1])
+	}
+
+	hidden, err := Export(db, ExportOptions{})
+	if err != nil || len(hidden) != 1 {
+		t.Fatalf("hidden %+v err %v", ids(hidden), err)
+	}
+	if body := turnBody(hidden[0]); body != "" || strings.Contains(body, "Use the prompt") || strings.Contains(body, secret) {
+		t.Fatalf("content flag off still copied %q", body)
+	}
+}
+
 func TestProposeReviewAndScore(t *testing.T) {
 	cas := SessionCase{
 		Schema: SchemaSession, SessionID: "new", Content: true,
@@ -210,6 +259,18 @@ func openDB(t *testing.T) *store.Store {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	return s
+}
+
+func insertAttrLog(t *testing.T, db *store.Store, session string, nano int64, name string, attrs map[string]any) {
+	t.Helper()
+	if _, err := db.Insert([]record.Record{{
+		Signal: "logs", SessionID: record.Str(session), Name: record.Str(name),
+		TimeUnixNano: record.Int64(nano),
+		Attributes:   attrs,
+		Resource:     map[string]any{},
+	}}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func insertLog(t *testing.T, db *store.Store, session string, nano int64, body string) {
