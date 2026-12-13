@@ -1,6 +1,6 @@
 # Report
 
-`sdf report` prints one task from the ledger, the criteria stored in that task record, the evidence for that task, and each verdict's payload hash. It only reads the ledger. It does not open the telemetry store, and it does not append. Cost and acceptance are not in this report.
+`sdf report` prints one task from the ledger, the criteria stored in that task record, the evidence for that task, and each verdict's payload hash. It only reads the ledger. It does not open the telemetry store, and it does not append. A verdict's cost prints with its basis, `computed` or `agent_reported`. A verdict with no cost prints `usd` and `basis` as `unknown`. Acceptance is the object stored on that verdict.
 
 ```bash
 sdf report --task ID [--format md|json] [--ledger PATH]
@@ -34,7 +34,7 @@ Every scalar is the JSON value and the ledger seq it was read from. In JSON that
 
 `messages` is status text, not a ledger field. It names a task with no attempt, an attempt with no verdict, and a row that could not be attributed. An empty list means every attempt has a verdict and every evidence and verdict row could be read.
 
-Payload keys `cost`, `acceptance`, `agent_reported`, and `computed` are omitted, including when a stored row has them.
+Payload keys `cost`, `acceptance`, `agent_reported`, and `computed` are printed when the row stored them. Each scalar cites that row's ledger seq. A verdict with no `cost` key, or a `cost` of null, prints `usd: unknown` and `basis: unknown` at that verdict's seq. A cost object that omits `usd` or `basis` prints `unknown` for the missing field at the same seq. The report does not read another store to fill those fields. Decision edges are not ledger entries, so this report does not print one.
 
 ## Exit codes
 

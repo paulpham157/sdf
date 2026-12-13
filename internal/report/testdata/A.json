@@ -172,6 +172,16 @@
           "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "seq": 5
         },
+        "cost": {
+          "basis": {
+            "value": "unknown",
+            "seq": 5
+          },
+          "usd": {
+            "value": "unknown",
+            "seq": 5
+          }
+        },
         "ended_at": {
           "value": "2026-12-06T00:00:01.000000000Z",
           "seq": 5

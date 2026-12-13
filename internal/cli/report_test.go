@@ -76,6 +76,46 @@ func TestReportNoAttemptAndNoVerdict(t *testing.T) {
 	}
 }
 
+func TestReportPrintsCostBasisAndUnknown(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ledger.db")
+	l, err := ledger.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendKind := func(kind, id, payload string) {
+		t.Helper()
+		p := []byte(payload)
+		if _, err := l.Append(context.Background(), ledger.Kind(kind), id, p, ledger.PayloadHash(ledger.Kind(kind), p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appendKind("sdf.task/v1", "fixture-cost", `{"id":"fixture-cost"}`)
+	appendKind("sdf.evidence/v1", "ev-cost", `{"task_id":"fixture-cost","verification_id":"attempt-cost","agent_reported":"9"}`)
+	appendKind("sdf.verdict/v1", "attempt-cost", `{"task_id":"fixture-cost","cost":{"usd":"1.00","basis":"computed"},"acceptance":{"by":"henry"},"computed":"1.00"}`)
+	appendKind("sdf.task/v1", "fixture-bare", `{"id":"fixture-bare"}`)
+	appendKind("sdf.verdict/v1", "attempt-bare", `{"task_id":"fixture-bare","status":"PASS"}`)
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	with := run(t, "report", "--task", "fixture-cost", "--ledger", path)
+	if with.code != 0 || with.stderr != "" ||
+		!strings.Contains(with.stdout, "basis: computed (seq 3)") ||
+		!strings.Contains(with.stdout, "usd: 1.00 (seq 3)") ||
+		!strings.Contains(with.stdout, "by: henry (seq 3)") ||
+		!strings.Contains(with.stdout, "agent_reported: 9 (seq 2)") ||
+		!strings.Contains(with.stdout, "computed: 1.00 (seq 3)") {
+		t.Fatalf("cost report: %d\nstderr %q\n%s", with.code, with.stderr, with.stdout)
+	}
+	bare := run(t, "report", "--task", "fixture-bare", "--ledger", path)
+	if bare.code != 0 || bare.stderr != "" ||
+		!strings.Contains(bare.stdout, "basis: unknown (seq 5)") ||
+		!strings.Contains(bare.stdout, "usd: unknown (seq 5)") ||
+		strings.Contains(bare.stdout, "fixture-cost") {
+		t.Fatalf("bare report: %d\nstderr %q\n%s", bare.code, bare.stderr, bare.stdout)
+	}
+}
+
 func TestReportMarkdownMatchesGolden(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	l, err := ledger.Open(path)

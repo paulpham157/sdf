@@ -19,7 +19,7 @@ import (
 )
 
 func TestGoldenFixturesAtoD(t *testing.T) {
-	for _, name := range []string{"A", "B", "C", "D"} {
+	for _, name := range []string{"A", "B", "C", "D", "cost"} {
 		t.Run(name, func(t *testing.T) {
 			s, id := buildFixture(t, name)
 			rep := mustBuild(t, s, id)
@@ -58,7 +58,7 @@ func TestMessages(t *testing.T) {
 }
 
 func TestEveryFieldTracesToLedgerSeq(t *testing.T) {
-	for _, name := range []string{"A", "B", "C", "D"} {
+	for _, name := range []string{"A", "B", "C", "D", "cost"} {
 		t.Run(name, func(t *testing.T) {
 			s, id := buildFixture(t, name)
 			rep := mustBuild(t, s, id)
@@ -121,53 +121,97 @@ func TestFixtureAOmitsOtherTask(t *testing.T) {
 	}
 }
 
-func TestCostAndAcceptanceAreOmitted(t *testing.T) {
+func TestMissingCostPrintsUnknown(t *testing.T) {
 	s := ledgertest.New(t)
-	task := taskBody("fixture-cost", "Leave cost out")
-	payload := canon(t, task)
-	hash := ledger.PayloadHash(ledger.Kind("sdf.task/v1"), payload)
-	appendRaw(t, s, "sdf.task/v1", "fixture-cost", payload)
-	ev := map[string]any{
-		"schema": "sdf.evidence/v1", "id": "attempt-cost.01.criterion",
-		"verification_id": "attempt-cost", "kind": "criterion", "name": "unit",
-		"task_id": "fixture-cost", "task_hash": hash, "status": "pass",
-		"agent_reported": "9",
-	}
-	evRaw := canon(t, ev)
-	evHash := ledger.PayloadHash(ledger.Kind("sdf.evidence/v1"), evRaw)
-	appendRaw(t, s, "sdf.evidence/v1", "attempt-cost.01.criterion", evRaw)
-	verdict := map[string]any{
-		"schema": "sdf.verdict/v1", "id": "attempt-cost", "task_id": "fixture-cost",
-		"task_hash": hash, "status": "PASS",
-		"evidence":   []any{map[string]any{"id": "attempt-cost.01.criterion", "hash": evHash}},
-		"cost":       map[string]any{"usd": "1.00", "basis": "computed"},
-		"acceptance": map[string]any{"by": "henry"},
-		"computed":   "1.00",
-	}
-	appendRaw(t, s, "sdf.verdict/v1", "attempt-cost", canon(t, verdict))
-	rep := mustBuild(t, s, "fixture-cost")
+	appendRaw(t, s, "sdf.task/v1", "fixture-bare", canon(t, taskBody("fixture-bare", "No cost")))
+	appendRaw(t, s, "sdf.verdict/v1", "attempt-bare", canon(t, map[string]any{
+		"schema": "sdf.verdict/v1", "id": "attempt-bare", "task_id": "fixture-bare", "status": "PASS",
+	}))
+	verdict := verdictJSON(t, mustBuild(t, s, "fixture-bare"))
+	cost, _ := verdict["cost"].(map[string]any)
+	assertLeaf(t, cost["usd"], "unknown", 2)
+	assertLeaf(t, cost["basis"], "unknown", 2)
+
+	s = ledgertest.New(t)
+	appendRaw(t, s, "sdf.task/v1", "fixture-null", canon(t, taskBody("fixture-null", "Null cost")))
+	appendRaw(t, s, "sdf.verdict/v1", "attempt-null", canon(t, map[string]any{
+		"schema": "sdf.verdict/v1", "id": "attempt-null", "task_id": "fixture-null",
+		"status": "PASS", "cost": nil,
+	}))
+	verdict = verdictJSON(t, mustBuild(t, s, "fixture-null"))
+	cost, _ = verdict["cost"].(map[string]any)
+	assertLeaf(t, cost["usd"], "unknown", 2)
+	assertLeaf(t, cost["basis"], "unknown", 2)
+
+	s = ledgertest.New(t)
+	appendRaw(t, s, "sdf.task/v1", "fixture-part", canon(t, taskBody("fixture-part", "Usd only")))
+	appendRaw(t, s, "sdf.verdict/v1", "attempt-part", canon(t, map[string]any{
+		"schema": "sdf.verdict/v1", "id": "attempt-part", "task_id": "fixture-part",
+		"status": "PASS", "cost": map[string]any{"usd": "1.00"},
+	}))
+	verdict = verdictJSON(t, mustBuild(t, s, "fixture-part"))
+	cost, _ = verdict["cost"].(map[string]any)
+	assertLeaf(t, cost["usd"], "1.00", 2)
+	assertLeaf(t, cost["basis"], "unknown", 2)
+
+	s = ledgertest.New(t)
+	appendRaw(t, s, "sdf.task/v1", "fixture-agent", canon(t, taskBody("fixture-agent", "Agent basis")))
+	appendRaw(t, s, "sdf.verdict/v1", "attempt-agent", canon(t, map[string]any{
+		"schema": "sdf.verdict/v1", "id": "attempt-agent", "task_id": "fixture-agent",
+		"status": "PASS", "cost": map[string]any{"usd": "2.50", "basis": "agent_reported"},
+	}))
+	verdict = verdictJSON(t, mustBuild(t, s, "fixture-agent"))
+	cost, _ = verdict["cost"].(map[string]any)
+	assertLeaf(t, cost["usd"], "2.50", 2)
+	assertLeaf(t, cost["basis"], "agent_reported", 2)
+
+	s = ledgertest.New(t)
+	appendRaw(t, s, "sdf.task/v1", "fixture-scalar", canon(t, taskBody("fixture-scalar", "Scalar cost")))
+	appendRaw(t, s, "sdf.verdict/v1", "attempt-scalar", canon(t, map[string]any{
+		"schema": "sdf.verdict/v1", "id": "attempt-scalar", "task_id": "fixture-scalar",
+		"status": "PASS", "cost": "1.00",
+	}))
+	verdict = verdictJSON(t, mustBuild(t, s, "fixture-scalar"))
+	assertLeaf(t, verdict["cost"], "1.00", 2)
+}
+
+func verdictJSON(t *testing.T, rep report.Report) map[string]any {
+	t.Helper()
 	var js bytes.Buffer
 	if err := report.Write(&js, rep, "json"); err != nil {
 		t.Fatal(err)
 	}
 	dec := json.NewDecoder(&js)
 	dec.UseNumber()
-	var doc any
+	var doc map[string]any
 	if err := dec.Decode(&doc); err != nil {
 		t.Fatal(err)
 	}
-	var banned []string
-	walkKeys(doc, func(k string) {
-		switch k {
-		case "cost", "acceptance", "agent_reported", "computed":
-			banned = append(banned, k)
-		}
-	})
-	if len(banned) > 0 {
-		t.Fatalf("report included %s\n%s", strings.Join(banned, ", "), js.String())
+	attempts, _ := doc["attempts"].([]any)
+	if len(attempts) != 1 {
+		t.Fatalf("attempts %d\n%s", len(attempts), js.String())
 	}
-	if len(rep.Messages) != 0 {
-		t.Fatalf("messages %#v", rep.Messages)
+	att, _ := attempts[0].(map[string]any)
+	verdict, _ := att["verdict"].(map[string]any)
+	if verdict == nil {
+		t.Fatalf("no verdict\n%s", js.String())
+	}
+	return verdict
+}
+
+func assertLeaf(t *testing.T, v any, value string, seq int64) {
+	t.Helper()
+	m, ok := v.(map[string]any)
+	if !ok {
+		t.Fatalf("leaf %#v", v)
+	}
+	got, _ := m["value"].(string)
+	if got != value {
+		t.Fatalf("value %#v, want %s", m["value"], value)
+	}
+	n, err := number(m["seq"])
+	if err != nil || n != seq {
+		t.Fatalf("seq %#v, want %d", m["seq"], seq)
 	}
 }
 
@@ -369,7 +413,7 @@ func valueAtPath(t *testing.T, row ledgerRow, rest string, got any) bool {
 		var found bool
 		want, found = walkPath(row.payload, rest)
 		if !found {
-			return false
+			return absentUnknown(rest, got)
 		}
 	}
 	return bytes.Equal(canon(t, want), canon(t, got))
@@ -433,17 +477,12 @@ func cutPath(path string) (name, rest string, index int, hasIndex, ok bool) {
 	}
 }
 
-func walkKeys(v any, fn func(string)) {
-	switch n := v.(type) {
-	case map[string]any:
-		for k, child := range n {
-			fn(k)
-			walkKeys(child, fn)
-		}
-	case []any:
-		for _, child := range n {
-			walkKeys(child, fn)
-		}
+func absentUnknown(rest string, got any) bool {
+	switch rest {
+	case "cost.usd", "cost.basis":
+		return got == "unknown"
+	default:
+		return false
 	}
 }
 
@@ -493,6 +532,9 @@ func buildFixture(t *testing.T, name string) (*ledger.Store, string) {
 	case "D":
 		appendRaw(t, s, "sdf.task/v1", "fixture-d", canon(t, taskBody("fixture-d", "Declare only")))
 		return s, "fixture-d"
+	case "cost":
+		buildCost(t, s)
+		return s, "fixture-cost"
 	default:
 		t.Fatalf("unknown fixture %s", name)
 		return nil, ""
@@ -560,6 +602,31 @@ func buildB(t *testing.T, s *ledger.Store) {
 			map[string]any{"id": "attempt-b.01.criterion", "hash": ledger.PayloadHash(ledger.Kind("sdf.evidence/v1"), unitRaw)},
 			map[string]any{"id": "attempt-b.02.secret_scan", "hash": ledger.PayloadHash(ledger.Kind("sdf.evidence/v1"), secretRaw)},
 		},
+	}))
+}
+
+func buildCost(t *testing.T, s *ledger.Store) {
+	t.Helper()
+	task := taskBody("fixture-cost", "Leave cost out")
+	payload := canon(t, task)
+	hash := ledger.PayloadHash(ledger.Kind("sdf.task/v1"), payload)
+	appendRaw(t, s, "sdf.task/v1", "fixture-cost", payload)
+	ev := map[string]any{
+		"schema": "sdf.evidence/v1", "id": "attempt-cost.01.criterion",
+		"verification_id": "attempt-cost", "kind": "criterion", "name": "unit",
+		"task_id": "fixture-cost", "task_hash": hash, "status": "pass",
+		"agent_reported": "9",
+	}
+	evRaw := canon(t, ev)
+	evHash := ledger.PayloadHash(ledger.Kind("sdf.evidence/v1"), evRaw)
+	appendRaw(t, s, "sdf.evidence/v1", "attempt-cost.01.criterion", evRaw)
+	appendRaw(t, s, "sdf.verdict/v1", "attempt-cost", canon(t, map[string]any{
+		"schema": "sdf.verdict/v1", "id": "attempt-cost", "task_id": "fixture-cost",
+		"task_hash": hash, "status": "PASS",
+		"evidence":   []any{map[string]any{"id": "attempt-cost.01.criterion", "hash": evHash}},
+		"cost":       map[string]any{"usd": "1.00", "basis": "computed"},
+		"acceptance": map[string]any{"by": "henry"},
+		"computed":   "1.00",
 	}))
 }
 
