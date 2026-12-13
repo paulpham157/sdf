@@ -15,8 +15,8 @@ import (
 	"github.com/paulpham157/sdf/internal/store"
 )
 
-// ExportOptions selects how many sessions to keep and whether log bodies
-// are copied. Content is off unless set. Limit 0 means DefaultLimit.
+// ExportOptions selects how many sessions to keep and whether log text
+// is copied. Content is off unless set. Limit 0 means DefaultLimit.
 type ExportOptions struct {
 	Limit   int
 	Content bool
@@ -134,15 +134,23 @@ func buildCase(b *sessionBucket, commits []string, g decision.Graph, content boo
 		return nanoOf(logs[i]) < nanoOf(logs[j])
 	})
 	truncated := false
-	if len(logs) > maxTurns {
+	if content {
+		var dropped bool
+		logs, dropped = keepTextTurns(logs)
+		truncated = dropped
+	} else if len(logs) > maxTurns {
 		logs = logs[len(logs)-maxTurns:]
 		truncated = true
 	}
 	turns := make([]Turn, 0, len(logs))
 	for _, rec := range logs {
-		turn := Turn{Time: formatNano(nanoOf(rec)), Name: eventName(rec), Role: roleOf(rec)}
-		if content && rec.Body != nil && *rec.Body != "" {
-			body := scrubText(*rec.Body)
+		text, source := "", ""
+		if content {
+			text, source = turnText(rec)
+		}
+		turn := Turn{Time: formatNano(nanoOf(rec)), Name: eventName(rec), Role: roleFor(rec, source)}
+		if text != "" {
+			body := scrubText(text)
 			short, cut := trimRunes(body, maxBodyRunes)
 			if cut {
 				truncated = true
@@ -239,6 +247,85 @@ func roleOf(rec record.Record) string {
 		}
 	}
 	return ""
+}
+
+// roleFor keeps an attribute role. Text taken from prompt or response
+// is user or assistant when neither attribute is set. A log body does
+// not invent a role, and neither does an export without content.
+func roleFor(rec record.Record, source string) string {
+	if role := roleOf(rec); role != "" {
+		return role
+	}
+	switch source {
+	case "prompt":
+		return "user"
+	case "response":
+		return "assistant"
+	default:
+		return ""
+	}
+}
+
+// turnText is the log body when it is non-empty, otherwise the string
+// attribute prompt, then response. The source is empty when there is
+// no text. A non-string attribute is not text.
+func turnText(rec record.Record) (string, string) {
+	if rec.Body != nil && *rec.Body != "" {
+		return *rec.Body, "body"
+	}
+	if s, ok := stringAttr(rec, "prompt"); ok {
+		return s, "prompt"
+	}
+	if s, ok := stringAttr(rec, "response"); ok {
+		return s, "response"
+	}
+	return "", ""
+}
+
+func stringAttr(rec record.Record, key string) (string, bool) {
+	s, ok := rec.Attributes[key].(string)
+	if !ok || s == "" {
+		return "", false
+	}
+	return s, true
+}
+
+// keepTextTurns keeps every log that carries text, in log order. Logs
+// with no text fill the remaining slots up to maxTurns, newest first.
+// When the text logs are already maxTurns or more, only those are kept.
+// dropped is true when any log was left out.
+func keepTextTurns(logs []record.Record) ([]record.Record, bool) {
+	text := make([]bool, len(logs))
+	nText := 0
+	for i, rec := range logs {
+		if _, source := turnText(rec); source != "" {
+			text[i] = true
+			nText++
+		}
+	}
+	keepNon := maxTurns - nText
+	if keepNon < 0 {
+		keepNon = 0
+	}
+	keptNon := 0
+	keep := make([]bool, len(logs))
+	for i := len(logs) - 1; i >= 0; i-- {
+		if text[i] {
+			keep[i] = true
+			continue
+		}
+		if keptNon < keepNon {
+			keep[i] = true
+			keptNon++
+		}
+	}
+	out := make([]record.Record, 0, nText+keptNon)
+	for i, rec := range logs {
+		if keep[i] {
+			out = append(out, rec)
+		}
+	}
+	return out, len(out) < len(logs)
 }
 
 func nanoOf(rec record.Record) int64 {
