@@ -489,7 +489,8 @@ greatest record id. The directory is mode 0700 and each file is mode
 either.
 
 Bodies are omitted unless `--content` is set. The flag copies log bodies
-the store still holds. A store collected without `sdf serve
+the store still holds. An empty body is filled from the string attribute
+`prompt`, then `response`. A store collected without `sdf serve
 --store-content` has already dropped them, and the flag cannot recover
 that text. The agent exports that text only after its own gates are on.
 `sdf init <agent> --content` turns those gates on. That flag is not this
@@ -500,9 +501,12 @@ exported text are replaced with `[redacted]`. That is not a general
 secret scanner. Decision statements and commit SHAs from the ledger are
 included either way, because scoring needs the stored graph. Attributes
 other than the event name, a short role, and the commit SHA are not
-copied. At most 40 log lines are kept, and a body is cut at 2000
-characters. The manifest records `content` and, when bodies were copied,
-a note not to commit the directory.
+copied. The text of `prompt` and `response` is copied into the body.
+Without `--content`, at most 40 log lines are kept. With `--content`,
+every log that has text is kept, and logs with no text fill the remaining
+slots up to 40, newest first. A body is cut at 2000 characters. The
+manifest records `content` and, when bodies were copied, a note not to
+commit the directory.
 
 `--propose-sessions` sends each case to the judge and writes
 `review.json` in that directory (schema
