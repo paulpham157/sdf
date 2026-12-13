@@ -1,6 +1,7 @@
 package main
 
 import (
+	"sync/atomic"
 	"time"
 
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
@@ -160,7 +161,10 @@ func metricExport() *colmetricspb.ExportMetricsServiceRequest {
 
 // benchRecords is one in-process insert of recordsPerExport log rows,
 // including prompt text so Insert redacts before the commit.
+var benchSeq atomic.Uint64
+
 func benchRecords() []record.Record {
+	seq := benchSeq.Add(1)
 	recs := make([]record.Record, recordsPerExport)
 	prompt := "user text that is dropped before the row is stored"
 	for i := range recs {
@@ -169,7 +173,7 @@ func benchRecords() []record.Record {
 			ServiceName:  strPtr("claude-code"),
 			SessionID:    strPtr("bench-session"),
 			Name:         strPtr("claude_code.api_request"),
-			TimeUnixNano: i64Ptr(1_700_000_000_000_000_000 + int64(i)),
+			TimeUnixNano: i64Ptr(1_700_000_000_000_000_000 + int64(seq)*100 + int64(i)),
 			Attributes: map[string]any{
 				"session.id":                 "bench-session",
 				"event.name":                 "claude_code.api_request",

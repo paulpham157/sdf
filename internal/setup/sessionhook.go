@@ -122,7 +122,7 @@ func sessionHookCommand(tool, edge, url string) string {
 		`reason=$(printf '%%s' "$json" | %s); `+
 		`[ -n "$reason" ] || reason=$(printf '%%s' "$json" | %s); `+
 		`payload=$(printf '%s' "$sid" "$reason"); %s`+
-		`printf '%%s\n' "$sdf_auth" | curl -sf -m 1 -X POST -H 'content-type: application/json' -H @- `+
+		`printf '%%s\n' "$sdf_auth" | curl -sf -m 1 --noproxy '*' -X POST -H 'content-type: application/json' -H @- `+
 		`--data "$payload" %s >/dev/null 2>&1 || true`,
 		fieldExpr("session_id"), fieldExpr("source"), fieldExpr("reason"), body, hookTokenShFor(url), shQuote(url))
 }
@@ -474,7 +474,7 @@ func grokSessionHookCommand(edge, url string) string {
 		`sdf_cwd=$(printf '%%s' "$sdf_json" | %s); `+
 		`[ -n "$sdf_cwd" ] || sdf_cwd=$(printf '%%s' "$sdf_json" | %s); `+
 		`sdf_payload=$(printf '%s' "$sdf_sid" "$sdf_reason" "$sdf_cwd"); %s`+
-		`printf '%%s\n' "$sdf_auth" | curl -sf -m 1 -X POST -H 'content-type: application/json' -H @- `+
+		`printf '%%s\n' "$sdf_auth" | curl -sf -m 1 --noproxy '*' -X POST -H 'content-type: application/json' -H @- `+
 		`--data "$sdf_payload" %s >/dev/null 2>&1 || true`,
 		fieldExpr("sessionId"), fieldExpr("session_id"), fieldExpr("source"), fieldExpr("reason"),
 		jsonStringExpr("workspaceRoot"), jsonStringExpr("cwd"), body, hookTokenShFor(url), shQuote(url))
@@ -510,6 +510,7 @@ export default function sdfSession(pi) {
     const timer = setTimeout(() => ctrl.abort(), 1000)
     return fetch(%q, {
       method: "POST",
+      redirect: "error",
       headers: sdfHeaders(),
       body: JSON.stringify({ tool: "pi", session_id: id, edge, reason: reason || "" }),
       signal: ctrl.signal,

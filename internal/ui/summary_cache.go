@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/paulpham157/sdf/internal/outcome"
 	"github.com/paulpham157/sdf/internal/pricing"
@@ -145,7 +146,26 @@ func (h *handler) finish(base summary.Report, cat *pricing.Catalog) (summary.Rep
 		}
 	}
 	outcome.Attach(&report, opt)
+	report.PathWarnings = h.pathWarnings()
 	return report, cat
+}
+
+// pathWarnings reads local path-write rows after the summary cache, so a
+// new write shows up without a new telemetry snapshot.
+func (h *handler) pathWarnings() []summary.PathWarning {
+	st, err := h.reader()
+	if err != nil {
+		return nil
+	}
+	rows, err := st.PathWriteWarnings(time.Hour)
+	if err != nil || len(rows) == 0 {
+		return nil
+	}
+	out := make([]summary.PathWarning, len(rows))
+	for i, row := range rows {
+		out[i] = summary.PathWarning{Repo: row.Repo, Path: row.Path, SessionIDs: append([]string(nil), row.SessionIDs...)}
+	}
+	return out
 }
 
 // readRecords reads every record and the snapshot of that read. A file

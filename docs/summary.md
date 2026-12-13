@@ -16,19 +16,37 @@ Source: [15-summary-cost.tldr](diagrams/15-summary-cost.tldr) (open in [tldraw](
 ./sdf summary --budget PATH
 ```
 
-`sdf summary` reads `sdf-telemetry.sqlite` in the current directory, or
-`--db PATH`. It never creates the file: a missing file in an existing
-directory reads as an empty store (exit 0; see
-[docs/receiver.md](receiver.md)), and stderr names the absolute path it
-looked at. A missing directory exits 1. `sdf serve` and `sdf start` write
-`~/.sdf/data/sdf-telemetry.sqlite` by default and print that absolute path
-after `db=`. This command does not follow that default; pass the printed
-path to `--db`.
+`sdf summary` reads `~/.sdf/data/sdf-telemetry.sqlite` by default, the same
+file `sdf serve` and `sdf start` write (they print that absolute path after
+`db=`). `SDF_DB` or `--db PATH` selects another file. When
+`~/.sdf/config/serve.json` sets `db`, that path is the default. A
+`sdf-telemetry.sqlite` in the current directory is not used unless one of
+those names it.
+The command never creates the file: a missing file in an existing directory
+reads as an empty store (exit 0; see [docs/receiver.md](receiver.md)), and
+stderr names the absolute path it looked at. A missing directory exits 1.
 
 `--budget` reads one local ceiling and compares it with computed session cost.
 The report then has a `budget` with status `within`, `over`, or `unknown`.
 Without the flag the field is absent. A file that fails to load exits non-zero
 and prints no report. The comparison itself is in [docs/outcomes.md](outcomes.md).
+
+When `sdf serve` or `sdf start` was run with `--read-sessions` (see
+[receiver.md](receiver.md#local-session-writes)), the text report and `--json`
+add one warning per repository and path that two different sessions wrote
+within one hour:
+
+```text
+warning: /tmp/proj receiver.go written by sessions session-claude-a, session-grok-a
+```
+
+`--json` puts the same warning in `path_warnings`: `repo`, `path`, and
+`session_ids`. The line names the repository, the path, and the session ids.
+A write with no timestamp is stored and does not pair. Writes more than one
+hour apart do not warn. The same session writing the same path twice does
+not warn. The same path on two branches still warns. A different path stays
+quiet. The UI overview shows the same lines. `sdf redact` deletes the rows,
+and the warning is gone after that. `sdf audit` does not print it.
 
 One block per real session (`session.id`, `conversation.id`,
 `pi.session.id`, or `gen_ai.conversation.id`), then an `unattributed` block

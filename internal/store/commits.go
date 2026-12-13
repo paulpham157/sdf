@@ -81,6 +81,35 @@ func (s *Store) LoadCommitEvents() ([]CommitEvent, error) {
 	return out, rows.Err()
 }
 
+// LoadRealSessionIDs returns session ids that appear on a stored row that
+// is not an sdf.git.commit log. A commit event can name any session id;
+// that row alone is not a session. The caller uses this to tell a hook
+// event on a real session from a forged commit event. It only reads.
+func (s *Store) LoadRealSessionIDs() (map[string]bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(`
+		SELECT DISTINCT session_id FROM records
+		WHERE session_id IS NOT NULL AND session_id != ''
+		  AND NOT (signal = 'logs' AND name = 'sdf.git.commit')
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		if id != "" {
+			out[id] = true
+		}
+	}
+	return out, rows.Err()
+}
+
 func commitOfEvent(name string, attrs map[string]any) (string, bool) {
 	var candidates []string
 	switch name {

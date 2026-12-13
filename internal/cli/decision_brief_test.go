@@ -252,7 +252,10 @@ func TestDecisionBriefUsage(t *testing.T) {
 	}
 }
 
-func TestDecisionBriefDefaultPathIsCwdFile(t *testing.T) {
+func TestDecisionBriefDefaultPathIsTheServeStore(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	dir := t.TempDir()
 	wd, err := os.Getwd()
 	if err != nil {
@@ -270,8 +273,14 @@ func TestDecisionBriefDefaultPathIsCwdFile(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "sdf-telemetry.sqlite")); !os.IsNotExist(err) {
 		t.Fatal("default brief created sdf-telemetry.sqlite")
 	}
+	if err := os.WriteFile(filepath.Join(dir, "sdf-telemetry.sqlite"), []byte("not a database"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
-	dbPath := filepath.Join(dir, "sdf-telemetry.sqlite")
+	dbPath := filepath.Join(home, ".sdf", "data", "sdf-telemetry.sqlite")
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	seedBrief(t, dbPath)
 	start := time.Now()
 	out := run(t, "decision", "brief")

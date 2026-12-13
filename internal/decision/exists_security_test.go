@@ -2,6 +2,7 @@ package decision
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -155,8 +156,8 @@ func TestAutoLinkDoesNotPromoteAManualLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	postCommit(t, db, sha, dir, "use-sqlite")
-	if flag := edgeExists(t, db, sha, "use-sqlite"); flag != nil {
-		t.Fatalf("manual link exists=%v", *flag)
+	if flag := edgeExists(t, db, sha, "use-sqlite"); flag != nil || edgeUnchecked(t, db, sha, "use-sqlite") {
+		t.Fatalf("manual link exists=%v unchecked=%v", boolText(flag), edgeUnchecked(t, db, sha, "use-sqlite"))
 	}
 }
 
@@ -188,8 +189,8 @@ func TestAutoLinkCapsAndCachesExistsChecks(t *testing.T) {
 	if flag := edgeExists(t, db, first, "one"); flag == nil || !*flag {
 		t.Fatalf("first check exists=%v", boolText(flag))
 	}
-	if flag := edgeExists(t, db, second, "one"); flag == nil || *flag {
-		t.Fatalf("check past the cap exists=%v", boolText(flag))
+	if flag := edgeExists(t, db, second, "one"); flag == nil || *flag || !edgeUnchecked(t, db, second, "one") {
+		t.Fatalf("check past the cap exists=%v unchecked=%v", boolText(flag), edgeUnchecked(t, db, second, "one"))
 	}
 	if flag := edgeExists(t, db, first, "two"); flag == nil || !*flag {
 		t.Fatalf("cached check exists=%v", boolText(flag))
@@ -276,17 +277,27 @@ func postCommit(t *testing.T, db *store.Store, sha, repo, id string) string {
 
 func edgeExists(t *testing.T, db *store.Store, sha, id string) *bool {
 	t.Helper()
+	return findEdge(t, db, sha, id).Exists
+}
+
+func edgeUnchecked(t *testing.T, db *store.Store, sha, id string) bool {
+	t.Helper()
+	return findEdge(t, db, sha, id).ExistsUnchecked
+}
+
+func findEdge(t *testing.T, db *store.Store, sha, id string) Edge {
+	t.Helper()
 	g, err := Load(db)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range g.Edges {
 		if e.Relation == RelImplements && e.From.Kind == KindCommit && e.From.Ref == sha && e.To.Ref == id {
-			return e.Exists
+			return e
 		}
 	}
 	t.Fatalf("no implements edge for %s -> %s", sha, id)
-	return nil
+	return Edge{}
 }
 
 func TestAutoLinkSkipsGitForUnknownAndRetracted(t *testing.T) {
@@ -374,9 +385,172 @@ func TestAutoLinkGitBudgetBoundsTheBatch(t *testing.T) {
 		t.Fatalf("first check exists=%s", boolText(flag))
 	}
 	for _, ev := range events[1:] {
-		if flag := edgeExists(t, db, ev.sha, ev.id); flag == nil || *flag {
-			t.Fatalf("%s exists=%s", ev.id, boolText(flag))
+		if flag := edgeExists(t, db, ev.sha, ev.id); flag == nil || *flag || !edgeUnchecked(t, db, ev.sha, ev.id) {
+			t.Fatalf("%s exists=%s unchecked=%v", ev.id, boolText(flag), edgeUnchecked(t, db, ev.sha, ev.id))
 		}
+	}
+}
+
+func TestGitInvocationLimitsReserveWaitDelay(t *testing.T) {
+	timeout, wait, ok := gitInvocationLimits(context.Background())
+	if !ok || timeout != commitExistsTimeout || wait != commitExistsWaitDelay {
+		t.Fatalf("unbounded timeout=%s wait=%s ok=%v", timeout, wait, ok)
+	}
+	wide, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	timeout, wait, ok = gitInvocationLimits(wide)
+	if !ok || timeout != commitExistsTimeout || wait != commitExistsWaitDelay {
+		t.Fatalf("wide deadline timeout=%s wait=%s ok=%v", timeout, wait, ok)
+	}
+	tight, cancelTight := context.WithTimeout(context.Background(), 800*time.Millisecond)
+	defer cancelTight()
+	timeout, wait, ok = gitInvocationLimits(tight)
+	if !ok || wait != commitExistsWaitDelay || timeout <= 0 || timeout+wait > 820*time.Millisecond {
+		t.Fatalf("tight timeout=%s wait=%s ok=%v", timeout, wait, ok)
+	}
+	short, cancelShort := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancelShort()
+	if _, _, ok = gitInvocationLimits(short); ok {
+		t.Fatal("deadline shorter than WaitDelay still starts git")
+	}
+}
+
+func TestAutoLinkGitBudgetStartsAtFirstLookup(t *testing.T) {
+	prevHook := beforePrepareImplements
+	prevStart := onExistsBudgetStart
+	prevRun := runCommitExists
+	t.Cleanup(func() {
+		beforePrepareImplements = prevHook
+		onExistsBudgetStart = prevStart
+		runCommitExists = prevRun
+	})
+
+	started := 0
+	onExistsBudgetStart = func() { started++ }
+	runCommitExists = func(context.Context, string, string) error {
+		t.Fatal("git ran for an unknown decision")
+		return nil
+	}
+	db := openDecisionDB(t)
+	postCommit(t, db, strings.Repeat("a", 40), "/tmp/stall-408", "missing-decision")
+	if started != 0 {
+		t.Fatalf("budget started %d times before a real lookup", started)
+	}
+
+	if _, err := Add(db, RecordInput{ID: "keep", Statement: "Keep it.", Status: StatusDecision}); err != nil {
+		t.Fatal(err)
+	}
+	beforePrepareImplements = func() { time.Sleep(800 * time.Millisecond) }
+	var remain time.Duration
+	calls := 0
+	runCommitExists = func(ctx context.Context, _, _ string) error {
+		calls++
+		dl, ok := ctx.Deadline()
+		if !ok {
+			t.Fatal("git context has no deadline")
+		}
+		remain = time.Until(dl)
+		return nil
+	}
+	postCommit(t, db, strings.Repeat("b", 40), "/tmp/stall-408", "keep")
+	if calls != 1 || started != 1 {
+		t.Fatalf("calls %d budget starts %d", calls, started)
+	}
+	if remain < 4500*time.Millisecond {
+		t.Fatalf("git budget remaining %s; the clock started before the lookup", remain)
+	}
+}
+
+func TestAutoLinkUncheckedIsDistinctAndUpgradeable(t *testing.T) {
+	prevCap := maxCommitExistsChecks
+	prevRun := runCommitExists
+	t.Cleanup(func() {
+		maxCommitExistsChecks = prevCap
+		runCommitExists = prevRun
+	})
+
+	db := openDecisionDB(t)
+	for _, id := range []string{"one", "two", "three"} {
+		if _, err := Add(db, RecordInput{ID: id, Statement: "Keep " + id + ".", Status: StatusDecision}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const (
+		capped = "1111111111111111111111111111111111111111"
+		first  = "2222222222222222222222222222222222222222"
+		miss   = "3333333333333333333333333333333333333333"
+	)
+	maxCommitExistsChecks = 1
+	calls := 0
+	runCommitExists = func(context.Context, string, string) error {
+		calls++
+		return nil
+	}
+	postCommits(t, db, []commitEvent{
+		{first, "/tmp/stall-408", "one"},
+		{capped, "/tmp/stall-408", "two"},
+	})
+	if calls != 1 {
+		t.Fatalf("git calls %d", calls)
+	}
+	if flag := edgeExists(t, db, first, "one"); flag == nil || !*flag || edgeUnchecked(t, db, first, "one") {
+		t.Fatalf("checked edge exists=%s unchecked=%v", boolText(flag), edgeUnchecked(t, db, first, "one"))
+	}
+	if flag := edgeExists(t, db, capped, "two"); flag == nil || *flag || !edgeUnchecked(t, db, capped, "two") {
+		t.Fatalf("cap-cut exists=%s unchecked=%v", boolText(flag), edgeUnchecked(t, db, capped, "two"))
+	}
+
+	maxCommitExistsChecks = 32
+	postCommit(t, db, capped, "/tmp/stall-408", "two")
+	if flag := edgeExists(t, db, capped, "two"); flag == nil || !*flag || edgeUnchecked(t, db, capped, "two") {
+		t.Fatalf("upgraded cap-cut exists=%s unchecked=%v", boolText(flag), edgeUnchecked(t, db, capped, "two"))
+	}
+
+	runCommitExists = func(context.Context, string, string) error {
+		return errors.New("not a commit")
+	}
+	postCommit(t, db, miss, "/tmp/stall-408", "three")
+	if flag := edgeExists(t, db, miss, "three"); flag == nil || *flag || edgeUnchecked(t, db, miss, "three") {
+		t.Fatalf("git miss exists=%s unchecked=%v", boolText(flag), edgeUnchecked(t, db, miss, "three"))
+	}
+	maxCommitExistsChecks = 0
+	runCommitExists = func(context.Context, string, string) error {
+		t.Fatal("cap-cut retry asked git")
+		return nil
+	}
+	postCommit(t, db, miss, "/tmp/stall-408", "three")
+	if flag := edgeExists(t, db, miss, "three"); flag == nil || *flag || edgeUnchecked(t, db, miss, "three") {
+		t.Fatalf("git miss rewritten exists=%s unchecked=%v", boolText(flag), edgeUnchecked(t, db, miss, "three"))
+	}
+
+	if _, err := Add(db, RecordInput{ID: "four", Statement: "Keep four.", Status: StatusDecision}); err != nil {
+		t.Fatal(err)
+	}
+	const held = "4444444444444444444444444444444444444444"
+	maxCommitExistsChecks = 0
+	runCommitExists = func(context.Context, string, string) error {
+		t.Fatal("not-checked insert asked git")
+		return nil
+	}
+	postCommit(t, db, held, "/tmp/stall-408", "four")
+	if flag := edgeExists(t, db, held, "four"); flag == nil || *flag || !edgeUnchecked(t, db, held, "four") {
+		t.Fatalf("budget-style cap exists=%s unchecked=%v", boolText(flag), edgeUnchecked(t, db, held, "four"))
+	}
+	maxCommitExistsChecks = 32
+	runCommitExists = func(context.Context, string, string) error {
+		return errors.New("not a commit")
+	}
+	postCommit(t, db, held, "/tmp/stall-408", "four")
+	if flag := edgeExists(t, db, held, "four"); flag == nil || *flag || edgeUnchecked(t, db, held, "four") {
+		t.Fatalf("not-checked settled to a git miss exists=%s unchecked=%v", boolText(flag), edgeUnchecked(t, db, held, "four"))
+	}
+	runCommitExists = func(context.Context, string, string) error {
+		t.Fatal("stored true asked git")
+		return nil
+	}
+	postCommit(t, db, first, "/tmp/real", "one")
+	if flag := edgeExists(t, db, first, "one"); flag == nil || !*flag || edgeUnchecked(t, db, first, "one") {
+		t.Fatalf("stored true exists=%s unchecked=%v", boolText(flag), edgeUnchecked(t, db, first, "one"))
 	}
 }
 

@@ -3,6 +3,7 @@ package store_test
 import (
 	"bytes"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -308,7 +309,7 @@ func TestOpenReadOnlyReadersAlongsideWriter(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for i := 0; i < inserts; i++ {
-			insertSession(t, w, "w")
+			insertSession(t, w, fmt.Sprintf("w-%d", i))
 		}
 	}()
 	for r := 0; r < readers; r++ {

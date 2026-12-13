@@ -70,7 +70,7 @@ func TestDecisionEdgeExistsRoundTripAndOldFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(legacy) != 1 || legacy[0].Exists != nil {
+	if len(legacy) != 1 || legacy[0].Exists != nil || legacy[0].ExistsUnchecked {
 		t.Fatalf("migrated legacy row %+v", legacy)
 	}
 	no := false
@@ -79,6 +79,7 @@ func TestDecisionEdgeExistsRoundTripAndOldFile(t *testing.T) {
 		{Relation: "implements", FromKind: "commit", FromRef: "no", ToKind: "decision", ToRef: "d", RecordedAt: "2026-01-02T00:00:00.000000+00:00", Exists: &no},
 		{Relation: "implements", FromKind: "commit", FromRef: "yes", ToKind: "decision", ToRef: "d", RecordedAt: "2026-01-03T00:00:00.000000+00:00", Exists: &yes},
 		{Relation: "implements", FromKind: "session", FromRef: "s", ToKind: "decision", ToRef: "d", RecordedAt: "2026-01-04T00:00:00.000000+00:00"},
+		{Relation: "implements", FromKind: "commit", FromRef: "skip", ToKind: "decision", ToRef: "d", RecordedAt: "2026-01-05T00:00:00.000000+00:00", Exists: &no, ExistsUnchecked: true},
 	} {
 		if err := s.AppendDecisionEdge(e, func(store.DecisionGraph) error { return nil }); err != nil {
 			t.Fatal(err)
@@ -88,16 +89,19 @@ func TestDecisionEdgeExistsRoundTripAndOldFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 4 {
+	if len(got) != 5 {
 		t.Fatalf("%d edges", len(got))
 	}
-	if got[1].Exists == nil || *got[1].Exists {
+	if got[1].Exists == nil || *got[1].Exists || got[1].ExistsUnchecked {
 		t.Fatalf("false flag %+v", got[1])
 	}
-	if got[2].Exists == nil || !*got[2].Exists {
+	if got[2].Exists == nil || !*got[2].Exists || got[2].ExistsUnchecked {
 		t.Fatalf("true flag %+v", got[2])
 	}
-	if got[3].Exists != nil {
+	if got[3].Exists != nil || got[3].ExistsUnchecked {
 		t.Fatalf("unset flag %+v", got[3])
+	}
+	if got[4].Exists == nil || *got[4].Exists || !got[4].ExistsUnchecked {
+		t.Fatalf("not-checked flag %+v", got[4])
 	}
 }

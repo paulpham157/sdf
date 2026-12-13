@@ -151,7 +151,7 @@ func rollbackFiles(req Request) ([]rollbackFile, error) {
 }
 
 func claudeRollbackFiles(req Request) []rollbackFile {
-	env := claudeEnv(req.Endpoint)
+	env := claudeEnv(req.Endpoint, false)
 	path := filepath.Join(req.Home, ".claude", "settings.json")
 	return []rollbackFile{{
 		path: path,
@@ -176,7 +176,7 @@ func codexRollbackFiles(req Request) []rollbackFile {
 		{
 			path:  filepath.Join(req.CodexHome, "config.toml"),
 			kind:  rollbackAppend,
-			block: codexBlock(req.Endpoint),
+			block: codexBlock(req.Endpoint, false),
 			key:   "otel",
 		},
 		{
@@ -223,7 +223,7 @@ func grokRollbackFiles(req Request) []rollbackFile {
 		{
 			path:  filepath.Join(req.GrokHome, "config.toml"),
 			kind:  rollbackAppend,
-			block: grokBlock(req.Endpoint),
+			block: grokBlock(req.Endpoint, false),
 			key:   "telemetry",
 		},
 		{
@@ -460,7 +460,7 @@ func planQwenRollback(file rollbackFile, current []byte, plain *rollbackBackup, 
 	if err != nil {
 		return rollbackStep{}, false, "", fmt.Errorf("%s: %w", file.path, err)
 	}
-	_, _, _, changed, err := qwenMerge(current, true, ep)
+	_, _, _, changed, err := qwenMerge(current, true, ep, false)
 	if err != nil {
 		return rollbackStep{}, false, "", fmt.Errorf("%s: %w", file.path, err)
 	}
@@ -555,7 +555,7 @@ func mergeWouldChange(existing []byte, merge func(map[string]any) (bool, error))
 }
 
 func qwenRollbackBytes(existing []byte, exists bool, ep Endpoint) ([]byte, error) {
-	merged, _, _, _, err := qwenMerge(existing, exists, ep)
+	merged, _, _, _, err := qwenMerge(existing, exists, ep, false)
 	return merged, err
 }
 

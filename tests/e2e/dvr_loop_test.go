@@ -24,15 +24,13 @@ import (
 // internal/cli/verify_test.go.
 //
 //	scenario  exit  status  reason                      flips
-//	I         0     pre-push block trusts the trailer   #409
+//	I         1     block rejects a trailer-only commit locked (#409)
 //	J         0     link of a commit that exists        locked
 //	K         brief: quoted statement, notice, no lock  locked
 //	K2_P2     brief: source=git, quoted, no authority   locked
-//	N         forged commit edge is unverified         locked (#408)
+//	N         forged commit event does not cover block locked (#409)
 //
 // K2 and P2 are one subtest: git config github.user, then decision add.
-// knownGap names the issue and the verdict that issue should produce, so a
-// flip does not fail as a bare comparison.
 func TestDVRLoop(t *testing.T) {
 	start := time.Now()
 	t.Cleanup(func() {
@@ -88,9 +86,28 @@ func TestDVRLoop(t *testing.T) {
 
 	t.Run("I", func(t *testing.T) {
 		work := runScenario(t, "dvr-loop.sh", "I")
-		knownGap(t, "#409", "exit 1", checkExit(t, filepath.Join(work, "prepush.exit"), 0))
+		sha := strings.TrimSpace(readFile(t, filepath.Join(work, "prepush.sha")))
+		if err := checkExit(t, filepath.Join(work, "prepush.exit"), 1); err != nil {
+			t.Fatal(err)
+		}
+		if errText := readFile(t, filepath.Join(work, "prepush.err")); !strings.Contains(errText, sha) {
+			t.Fatalf("block stderr did not name %s\n%s", sha, errText)
+		}
+		if err := checkExit(t, filepath.Join(work, "prepush-warn.exit"), 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkExit(t, filepath.Join(work, "prepush-legacy.exit"), 0); err != nil {
+			t.Fatal(err)
+		}
+		if legacy := readFile(t, filepath.Join(work, "prepush-legacy.err")); !strings.Contains(legacy, "trailer claim") {
+			t.Fatalf("--trust-trailers did not keep the old block rules:\n%s", legacy)
+		}
+		unknown := strings.TrimSpace(readFile(t, filepath.Join(work, "prepush-unknown.sha")))
 		if err := checkExit(t, filepath.Join(work, "prepush-unknown.exit"), 1); err != nil {
 			t.Fatal(err)
+		}
+		if errText := readFile(t, filepath.Join(work, "prepush-unknown.err")); !strings.Contains(errText, unknown) {
+			t.Fatalf("unknown trailer stderr did not name %s\n%s", unknown, errText)
 		}
 	})
 	t.Run("J", func(t *testing.T) {
@@ -218,17 +235,6 @@ func runScenario(t *testing.T, script, scenario string) string {
 		t.Log(buf.String())
 	}
 	return work
-}
-
-// knownGap records a hole. want is the verdict the named issue should produce.
-// When the tree no longer matches the hole, the failure names that issue
-// instead of stopping at the comparison.
-func knownGap(t *testing.T, issue, want string, err error) {
-	t.Helper()
-	if err != nil {
-		t.Fatalf("%s: recorded hole no longer matches. Expected after the flip: %s.\n%v", issue, want, err)
-	}
-	t.Logf("open today; %s flips to %s", issue, want)
 }
 
 func checkExit(t *testing.T, path string, want int) error {
@@ -373,7 +379,21 @@ func checkForgedCommitUnverified(t *testing.T, work string) error {
 	if !strings.Contains(recall, "Unverified edges: 1") || !strings.Contains(recall, "unverified (exists=false)") || !strings.Contains(recall, sha) {
 		return fmt.Errorf("recall did not surface the unverified edge\n%s", recall)
 	}
-	t.Logf("HTTP 200 implements commit:%s decision:cover-n exists=false, audit and recall say unverified", sha)
+	if got := readExit(t, filepath.Join(work, "prepush.exit")); got != 1 {
+		return fmt.Errorf("block exit %d, want 1\n%s", got, readFile(t, filepath.Join(work, "prepush.err")))
+	}
+	prepush := readFile(t, filepath.Join(work, "prepush.err"))
+	if !strings.Contains(prepush, sha) || !strings.Contains(prepush, "not covered") {
+		return fmt.Errorf("block did not reject the forged commit %s\n%s", sha, prepush)
+	}
+	if got := readExit(t, filepath.Join(work, "prepush-legacy.exit")); got != 0 {
+		return fmt.Errorf("trust-trailers exit %d\n%s", got, readFile(t, filepath.Join(work, "prepush-legacy.err")))
+	}
+	legacy := readFile(t, filepath.Join(work, "prepush-legacy.err"))
+	if !strings.Contains(legacy, "trailer claim") && !strings.Contains(legacy, "stored decision link") {
+		return fmt.Errorf("--trust-trailers did not cover the forged edge the way main did:\n%s", legacy)
+	}
+	t.Logf("HTTP 200 implements commit:%s decision:cover-n exists=false; block rejects it and --trust-trailers does not", sha)
 	return nil
 }
 

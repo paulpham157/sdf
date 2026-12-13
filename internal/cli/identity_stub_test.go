@@ -19,7 +19,10 @@ func TestMain(m *testing.M) {
 		return "", errors.New("os user disabled in tests")
 	})
 	// Clear any developer SDF_LEDGER and point HOME and XDG_DATA_HOME at
-	// temporary directories before a test can resolve the ledger.
+	// temporary directories before a test can resolve the ledger. SDF_DB
+	// would override the implicit store, so the baseline is unset; a test
+	// that needs it uses t.Setenv.
+	os.Unsetenv("SDF_DB")
 	isolateCLILedger()
 	code := m.Run()
 	if err := cleanupCLILedger(); err != nil {

@@ -281,6 +281,16 @@ type Report struct {
 	// Budget is set only when a budget file was passed in. Nil leaves the
 	// report identical to a report with no budget configured.
 	Budget *BudgetStatus `json:"budget,omitempty"`
+	// PathWarnings names a repo and a path written by two sessions inside
+	// one hour. Empty leaves the report identical to a report with none.
+	PathWarnings []PathWarning `json:"path_warnings,omitempty"`
+}
+
+// PathWarning is one path two sessions wrote in overlapping time.
+type PathWarning struct {
+	Repo       string   `json:"repo"`
+	Path       string   `json:"path"`
+	SessionIDs []string `json:"session_ids"`
 }
 
 // OrderedFloats is a JSON object that keeps insertion order. Python dicts

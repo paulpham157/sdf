@@ -37,7 +37,7 @@ const (
 // query fails) prints the unavailable line and exits 0. A stdout write
 // error exits 0 with nothing on stderr. A usage error still exits 2.
 func cmdDecisionBrief(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	maxItems := defaultBriefItems
 	maxBytes := defaultBriefBytes
 	format := "text"
@@ -108,10 +108,11 @@ func cmdDecisionBrief(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	// Same default as the other sdf decision commands: a path relative to the
-	// process working directory, no environment variable. Stat before open
-	// so a missing file is not created and a FIFO, directory, or device is
-	// never opened. A path whose parent is a file, such as
+	// Same default as the other sdf decision commands (implicitStorePath):
+	// SDF_DB, else serve.json's db, else ~/.sdf/data/sdf-telemetry.sqlite.
+	// A database file in the working directory is not opened. Stat before
+	// open so a missing file is not created and a FIFO, directory, or device
+	// is never opened. A path whose parent is a file, such as
 	// existing-file/x.sqlite, fails Stat with ENOTDIR and prints the
 	// unavailable line. A 0-byte or non-sdf file that cannot be opened does
 	// too. A file that opens and has no decision rows prints nothing when
@@ -139,7 +140,7 @@ func cmdDecisionBrief(args []string, stdout, stderr io.Writer) int {
 	if !info.Mode().IsRegular() {
 		return writeBrief(stdout, briefWithConstraints(sentences, brief.Result{}, asJSON, true))
 	}
-	db, err := store.OpenReadOnlyBusy(dbPath, int(briefBusyTimeout/time.Millisecond))
+	db, err := openReadOnlyBusy(dbPath, int(briefBusyTimeout/time.Millisecond))
 	if err != nil {
 		return writeBrief(stdout, briefWithConstraints(sentences, brief.Result{}, asJSON, true))
 	}

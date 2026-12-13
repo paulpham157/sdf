@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"math"
 	"net"
 	"path/filepath"
@@ -467,10 +468,13 @@ func TestWriteQueueFullReleasesBudget(t *testing.T) {
 		srv.Shutdown()
 		_ = db.Close()
 	})
-	body := traceBody("q", 1)
+	// Each accepted export is a different span. The bodies are the same
+	// length, so the in-flight byte budget is still one body times the
+	// number of accepted requests. Identical span ids would store one row.
+	bodyLen := len(traceBody("q", 1))
 	addr := srv.HTTPAddress()
 	errc := make(chan error, srv.CommitQueueCap()+1)
-	go postRaw(addr, body, errc)
+	go postRaw(addr, traceBody("q", 1), errc)
 	select {
 	case <-entered:
 	case err := <-errc:
@@ -483,15 +487,15 @@ func TestWriteQueueFullReleasesBudget(t *testing.T) {
 	for i := 0; i < srv.CommitQueueCap(); i++ {
 		go func() {
 			defer wg.Done()
-			postRaw(addr, body, errc)
+			postRaw(addr, traceBody("q", 1), errc)
 		}()
 	}
-	wantHeld := int64(len(body)) * int64(srv.CommitQueueCap()+1)
+	wantHeld := int64(bodyLen) * int64(srv.CommitQueueCap()+1)
 	waitBudget(t, srv, int(wantHeld))
 	time.Sleep(150 * time.Millisecond)
 	refused := exchange(t, addr, rawRequest("/v1/traces", addr, map[string]string{
 		"Content-Type": "application/json",
-	}, body))
+	}, traceBody("q", 1)))
 	if refused.StatusCode != 429 || refused.body != "write queue full" || !refused.Close {
 		t.Fatalf("http %d %q close %v", refused.StatusCode, refused.body, refused.Close)
 	}
@@ -824,10 +828,18 @@ func waitBudget(t *testing.T, srv *server.Server, n int) {
 	}
 }
 
+// traceSpanSeq gives each test span its own span id. A repeated span id is
+// one record, so a test that counts stored exports has to send different spans.
+var traceSpanSeq atomic.Uint64
+
+func nextSpanID() string {
+	return fmt.Sprintf("%016x", traceSpanSeq.Add(1))
+}
+
 func traceBody(marker string, spans int) string {
 	parts := make([]string, spans)
 	for i := 0; i < spans; i++ {
-		parts[i] = `{"name":"n","traceId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","spanId":"bbbbbbbbbbbbbbbb","startTimeUnixNano":"10","endTimeUnixNano":"20","attributes":[{"key":"batch","value":{"stringValue":"` + marker + `"}}]}`
+		parts[i] = `{"name":"n","traceId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","spanId":"` + nextSpanID() + `","startTimeUnixNano":"10","endTimeUnixNano":"20","attributes":[{"key":"batch","value":{"stringValue":"` + marker + `"}}]}`
 	}
 	return `{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"pi"}},{"key":"sdf.fixture","value":{"stringValue":"sample"}}]},"scopeSpans":[{"spans":[` + strings.Join(parts, ",") + `]}]}]}`
 }

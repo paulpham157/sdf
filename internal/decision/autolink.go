@@ -74,20 +74,78 @@ func WithoutGitDecisionAttributes(records []record.Record) []record.Record {
 // an edge will be written or a stored false can be upgraded. True means
 // CommitExists confirmed the full id in the event's sdf.git.repo checkout,
 // a directory on this machine. False (unverified) is a missing checkout, a
-// short id, an object that is not a commit in that checkout, a check that
-// could not be run, or a check this call did not start because it was past
-// the per-request cap or the batch's git budget. The check's error is not
-// returned and is not logged. One call caches each (checkout, sha) pair
-// and spends at most commitExistsBudget in git. A later event that
-// confirms the object upgrades a stored false to true. A stored true is
-// left true.
+// short id, or an object that is not a commit in that checkout. A pair
+// this call does not ask git about, because it is past the per-request cap
+// or the batch's git budget, is stored as not-checked. Readers still
+// report that as unverified. It is not a git miss and it is not NULL.
+// The check's error is not returned and is not logged. One call caches
+// each (checkout, sha) pair and spends at most commitExistsBudget in git.
+// That clock starts at the first git lookup. A later event that confirms
+// the object upgrades a stored false or a not-checked row to true. A
+// stored true is left true. NULL is left NULL.
 func AutoLinkGitCommits(s *store.Store, records []record.Record, log io.Writer) error {
+	return autoLink(s, records, log)
+}
+
+// LinkPlan is the git work for one gathered ingest, computed before the
+// write transaction. Apply writes edges from those results and does not
+// call git, including when a statement error replays one export.
+type LinkPlan struct {
+	batches [][]record.Record
+	log     io.Writer
+	frozen  *frozenExists
+}
+
+// PlanAutoLink checks decisions and runs git before any BEGIN IMMEDIATE.
+// Reads take the store lock only for the decision lookup, then release it.
+// One cache covers every batch, so the 32-call and 5 second limits are
+// shared. An unknown or retracted id does not start git. log may be nil.
+func PlanAutoLink(s *store.Store, batches [][]record.Record, log io.Writer) (*LinkPlan, error) {
+	cache := &commitExistsCache{}
+	defer cache.stop()
+	copied := make([][]record.Record, len(batches))
+	for i, batch := range batches {
+		if err := collectGitOutcomes(s, batch, cache); err != nil {
+			return nil, err
+		}
+		copied[i] = append([]record.Record(nil), batch...)
+	}
+	return &LinkPlan{batches: copied, log: log, frozen: cache.freeze()}, nil
+}
+
+// Apply writes the edges for batch inside tx. It re-reads the decision
+// graph, so an id that is unknown or retracted by then is still rejected
+// without git. The exists result is the one PlanAutoLink stored.
+func (p *LinkPlan) Apply(tx *store.Tx, batch int) error {
+	if p == nil || batch < 0 || batch >= len(p.batches) {
+		return nil
+	}
+	return autoLinkWith(tx, p.batches[batch], p.log, p.frozen)
+}
+
+// AutoLinkGitCommitsTx applies a plan on an open ingest transaction. The
+// commit events are already in that transaction, so KnownCommit sees them
+// before the commit. It does not call git.
+func AutoLinkGitCommitsTx(tx *store.Tx, plan *LinkPlan, batch int) error {
+	return plan.Apply(tx, batch)
+}
+
+func autoLink(s graphStore, records []record.Record, log io.Writer) error {
+	cache := &commitExistsCache{}
+	defer cache.stop()
+	return autoLinkWith(s, records, log, cache)
+}
+
+// existsLookup is how linkCommit learns a git result. The live cache calls
+// git. A frozen plan only returns what was already computed.
+type existsLookup interface {
+	lookup(record.Record, string) existsOutcome
+}
+
+func autoLinkWith(s graphStore, records []record.Record, log io.Writer, cache existsLookup) error {
 	if log == nil {
 		log = io.Discard
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), commitExistsBudget)
-	defer cancel()
-	cache := &commitExistsCache{ctx: ctx}
 	for _, rec := range records {
 		if !isGitHookCommit(rec) {
 			continue
@@ -103,60 +161,219 @@ func AutoLinkGitCommits(s *store.Store, records []record.Record, log io.Writer) 
 	return nil
 }
 
+// collectGitOutcomes runs the same pre-check as linkCommit and records git
+// results, without writing an edge. Unknown and retracted ids return before
+// lookup, so they do not start the budget clock.
+func collectGitOutcomes(s graphStore, records []record.Record, cache *commitExistsCache) error {
+	for _, rec := range records {
+		if !isGitHookCommit(rec) {
+			continue
+		}
+		sha := hookCommitSHA(rec)
+		if sha == "" {
+			continue
+		}
+		ids := decisionIDsFrom(rec)
+		if len(ids) == 0 {
+			var session string
+			if rec.SessionID != nil {
+				session = *rec.SessionID
+			}
+			if session == "" {
+				continue
+			}
+			targets, err := sessionImplementTargets(s, session)
+			if err != nil {
+				return err
+			}
+			if len(targets) != 1 {
+				continue
+			}
+			ids = targets[:1]
+		}
+		for _, id := range ids {
+			if err := considerGit(s, rec, sha, id, cache); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func considerGit(s graphStore, rec record.Record, sha, id string, cache *commitExistsCache) error {
+	if !idPattern.MatchString(id) {
+		return nil
+	}
+	flag, present, err := prepareImplements(s, sha, id)
+	if err != nil {
+		if errors.Is(err, ErrUnknownRef) || errors.Is(err, ErrRetracted) {
+			return nil
+		}
+		return err
+	}
+	if present && (flag == nil || *flag) {
+		return nil
+	}
+	cache.lookup(rec, sha)
+	return nil
+}
+
 // maxCommitExistsChecks is how many distinct (checkout, sha) pairs one
 // AutoLinkGitCommits call will ask git about. A batch of events that name
 // no decision, or only an unknown or retracted one, never asks. Pairs past
-// the cap are stored unverified and do not start git.
+// the cap are stored not-checked and do not start git.
 var maxCommitExistsChecks = 32
 
 // commitExistsBudget is the total time one AutoLinkGitCommits call may
-// spend inside git. Each command still has its own shorter deadline, and
-// that deadline is the time remaining in this budget when it is shorter.
+// spend inside git. The clock starts at the first lookup, after the
+// decision id has been accepted. Each command still has its own shorter
+// deadline, and that deadline leaves room for WaitDelay inside the time
+// still left on this clock.
 const commitExistsBudget = 5 * time.Second
 
 // runCommitExists is CommitExists bound to the batch context. Tests replace
 // it. A canceled context must return before git runs.
 var runCommitExists = commitExistsContext
 
-// commitExistsCache remembers CommitExists results for one ingest.
-type commitExistsCache struct {
-	ctx  context.Context
-	done map[string]bool
-	n    int
+// TestingSetRunCommitExists replaces the git check. The returned function
+// restores the previous one. A nil fn restores the real check.
+func TestingSetRunCommitExists(fn func(context.Context, string, string) error) func() {
+	prev := runCommitExists
+	if fn == nil {
+		runCommitExists = commitExistsContext
+	} else {
+		runCommitExists = fn
+	}
+	return func() { runCommitExists = prev }
 }
 
-func (c *commitExistsCache) confirmed(rec record.Record, sha string) bool {
+// beforePrepareImplements runs at the start of the decision-id check.
+// Tests spend time here to show the git budget has not started yet.
+var beforePrepareImplements func()
+
+// onExistsBudgetStart runs once, when the git budget clock starts.
+var onExistsBudgetStart func()
+
+type existsOutcome int
+
+const (
+	existsSkip existsOutcome = iota // git was not asked
+	existsNo                        // git, or a check that does not need git, said no
+	existsYes
+)
+
+// commitExistsCache remembers CommitExists results for one ingest.
+type commitExistsCache struct {
+	ctx     context.Context
+	cancel  context.CancelFunc
+	done    map[string]bool
+	skipped map[string]bool
+	n       int
+}
+
+func (c *commitExistsCache) stop() {
+	if c.cancel != nil {
+		c.cancel()
+	}
+}
+
+func (c *commitExistsCache) ensureBudget() bool {
+	if c.ctx == nil {
+		c.ctx, c.cancel = context.WithTimeout(context.Background(), commitExistsBudget)
+		if onExistsBudgetStart != nil {
+			onExistsBudgetStart()
+		}
+	}
+	return c.ctx.Err() == nil
+}
+
+func (c *commitExistsCache) lookup(rec record.Record, sha string) existsOutcome {
 	if _, ok := FullCommitSHA(sha); !ok {
-		return false
+		return existsNo
 	}
 	checkout := eventCheckout(rec)
 	if checkout == "" {
-		return false
+		return existsNo
 	}
 	if c.done == nil {
 		c.done = map[string]bool{}
 	}
 	key := checkout + "\x00" + sha
 	if v, ok := c.done[key]; ok {
-		return v
+		if v {
+			return existsYes
+		}
+		return existsNo
 	}
-	if c.ctx != nil && c.ctx.Err() != nil {
-		return false
+	if c.skipped != nil && c.skipped[key] {
+		return existsSkip
 	}
 	if c.n >= maxCommitExistsChecks {
-		return false
+		return existsSkip
+	}
+	if !c.ensureBudget() {
+		return existsSkip
 	}
 	c.n++
-	ctx := c.ctx
-	if ctx == nil {
-		ctx = context.Background()
+	err := runCommitExists(c.ctx, checkout, sha)
+	if err == nil {
+		c.done[key] = true
+		return existsYes
 	}
-	v := runCommitExists(ctx, checkout, sha) == nil
-	c.done[key] = v
-	return v
+	if errors.Is(err, errExistsNotRun) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		if c.skipped == nil {
+			c.skipped = map[string]bool{}
+		}
+		c.skipped[key] = true
+		return existsSkip
+	}
+	c.done[key] = false
+	return existsNo
 }
 
-func autoLinkOne(s *store.Store, rec record.Record, sha string, ids []string, cache *commitExistsCache, log io.Writer) error {
+func (c *commitExistsCache) freeze() *frozenExists {
+	f := &frozenExists{yes: map[string]bool{}, skip: map[string]bool{}}
+	for k, v := range c.done {
+		f.yes[k] = v
+	}
+	for k := range c.skipped {
+		f.skip[k] = true
+	}
+	return f
+}
+
+// frozenExists is a git result computed before the write transaction.
+// lookup does not call git. A pair that was not asked is existsSkip.
+type frozenExists struct {
+	yes  map[string]bool
+	skip map[string]bool
+}
+
+func (f *frozenExists) lookup(rec record.Record, sha string) existsOutcome {
+	if f == nil {
+		return existsSkip
+	}
+	if _, ok := FullCommitSHA(sha); !ok {
+		return existsNo
+	}
+	checkout := eventCheckout(rec)
+	if checkout == "" {
+		return existsNo
+	}
+	key := checkout + "\x00" + sha
+	if v, ok := f.yes[key]; ok {
+		if v {
+			return existsYes
+		}
+		return existsNo
+	}
+	if f.skip[key] {
+		return existsSkip
+	}
+	return existsSkip
+}
+
+func autoLinkOne(s graphStore, rec record.Record, sha string, ids []string, cache existsLookup, log io.Writer) error {
 	if len(ids) > 0 {
 		for _, id := range ids {
 			if !idPattern.MatchString(id) {
@@ -193,7 +410,7 @@ func autoLinkOne(s *store.Store, rec record.Record, sha string, ids []string, ca
 	}
 }
 
-func linkCommit(s *store.Store, rec record.Record, sha, id string, cache *commitExistsCache, log io.Writer) error {
+func linkCommit(s graphStore, rec record.Record, sha, id string, cache existsLookup, log io.Writer) error {
 	flag, present, err := prepareImplements(s, sha, id)
 	if err != nil {
 		if errors.Is(err, ErrUnknownRef) || errors.Is(err, ErrRetracted) {
@@ -208,9 +425,10 @@ func linkCommit(s *store.Store, rec record.Record, sha, id string, cache *commit
 		fmt.Fprintf(log, "sdf: git.commit: rejected auto-link of commit:%s to decision:%s: %v\n", sha, id, duplicateImplements(sha, id))
 		return nil
 	}
-	exists := cache.confirmed(rec, sha)
+	outcome := cache.lookup(rec, sha)
 	if present {
-		if exists {
+		switch outcome {
+		case existsYes:
 			updated, upErr := s.PromoteDecisionEdgeExists(RelImplements, KindCommit, sha, KindDecision, id)
 			if upErr != nil {
 				return upErr
@@ -218,26 +436,40 @@ func linkCommit(s *store.Store, rec record.Record, sha, id string, cache *commit
 			if updated {
 				return nil
 			}
+		case existsNo:
+			if _, upErr := s.RecordDecisionEdgeCheckedMiss(RelImplements, KindCommit, sha, KindDecision, id); upErr != nil {
+				return upErr
+			}
 		}
 		fmt.Fprintf(log, "sdf: git.commit: rejected auto-link of commit:%s to decision:%s: %v\n", sha, id, duplicateImplements(sha, id))
 		return nil
 	}
-	_, err = Link(s, EdgeInput{
-		Relation:     RelImplements,
-		From:         Endpoint{Kind: KindCommit, Ref: sha},
-		To:           Endpoint{Kind: KindDecision, Ref: id},
-		CommitExists: &exists,
+	exists := outcome == existsYes
+	_, _, err = linkOn(s, EdgeInput{
+		Relation:        RelImplements,
+		From:            Endpoint{Kind: KindCommit, Ref: sha},
+		To:              Endpoint{Kind: KindDecision, Ref: id},
+		CommitExists:    &exists,
+		ExistsUnchecked: outcome == existsSkip,
+		ExistsSource:    ExistsSourceAuto,
 	})
 	if err == nil {
 		return nil
 	}
-	if errors.Is(err, ErrDuplicateEdge) && exists {
-		updated, upErr := s.PromoteDecisionEdgeExists(RelImplements, KindCommit, sha, KindDecision, id)
-		if upErr != nil {
-			return upErr
-		}
-		if updated {
-			return nil
+	if errors.Is(err, ErrDuplicateEdge) {
+		switch outcome {
+		case existsYes:
+			updated, upErr := s.PromoteDecisionEdgeExists(RelImplements, KindCommit, sha, KindDecision, id)
+			if upErr != nil {
+				return upErr
+			}
+			if updated {
+				return nil
+			}
+		case existsNo:
+			if _, upErr := s.RecordDecisionEdgeCheckedMiss(RelImplements, KindCommit, sha, KindDecision, id); upErr != nil {
+				return upErr
+			}
 		}
 	}
 	if errors.Is(err, ErrUnknownRef) || errors.Is(err, ErrRetracted) || errors.Is(err, ErrDuplicateEdge) {
@@ -257,9 +489,13 @@ func duplicateImplements(sha, id string) error {
 // prepareImplements reports whether an implements edge from sha to id may
 // be written. An unknown or retracted decision is an error and does not
 // start git. present is true when that edge is already stored; flag is its
-// exists value, nil when the edge did not record a check.
-func prepareImplements(s *store.Store, sha, id string) (flag *bool, present bool, err error) {
-	g, err := Load(s)
+// exists value, nil when the edge did not record a check. s may be the
+// open ingest transaction, so the read sees rows that transaction inserted.
+func prepareImplements(s graphStore, sha, id string) (flag *bool, present bool, err error) {
+	if beforePrepareImplements != nil {
+		beforePrepareImplements()
+	}
+	g, err := loadGraph(context.Background(), s)
 	if err != nil {
 		return nil, false, err
 	}
@@ -286,8 +522,8 @@ func prepareImplements(s *store.Store, sha, id string) (flag *bool, present bool
 	return nil, false, nil
 }
 
-func sessionImplementTargets(s *store.Store, session string) ([]string, error) {
-	g, err := Load(s)
+func sessionImplementTargets(s graphStore, session string) ([]string, error) {
+	g, err := loadGraph(context.Background(), s)
 	if err != nil {
 		return nil, err
 	}

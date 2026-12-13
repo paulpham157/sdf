@@ -92,7 +92,10 @@ while an agent works; stop it with Ctrl-C.
   --host HOST            OTLP bind host (default 127.0.0.1; keep it on localhost)
   --port PORT            OTLP/HTTP port (default 4318)
   --grpc-port PORT       OTLP/gRPC port (default 4317)
-  --db PATH              SQLite file (default ~/.sdf/data/sdf-telemetry.sqlite)
+  --db PATH              SQLite file (default ~/.sdf/data/sdf-telemetry.sqlite;
+                         an explicit --db wins, then SDF_DB, then serve.json
+                         db. A sdf-telemetry.sqlite in the current directory
+                         is not used unless one of those names it)
   --ui-addr HOST:PORT    UI address (default 127.0.0.1:4320)
   --no-ui                OTLP ports only
   --otlp-token TOKEN     require Authorization: Bearer TOKEN on OTLP writes
@@ -127,9 +130,10 @@ func secondsLabel(d time.Duration) string {
 
 const summaryHelp = `Prints one block per stored session, then the unattributed records.
 
-  --db PATH              SQLite file to read (default sdf-telemetry.sqlite
-                         in the current directory; sdf serve and sdf start
-                         write ~/.sdf/data/sdf-telemetry.sqlite)
+  --db PATH              SQLite file to read (default ~/.sdf/data/sdf-telemetry.sqlite,
+                         the same file sdf serve writes; SDF_DB or --db selects
+                         another file; serve.json db is used when those are
+                         unset)
   --session ID           only that session
   --json                 machine-readable output
   --all-spans            also print the internal spans the tree hides
@@ -149,6 +153,12 @@ without --write. Agents: claude-code, codex, pi, qwen, grok.
   --write                write the settings to the agent's file; every file it changes
                          is first backed up to a backup set in ~/.sdf/backups, which
                          sdf rollback undoes; see docs/receiver.md
+  --content              turn on this agent's export of prompt, response, and tool text
+                         (claude-code, codex, qwen, grok). Off unless this flag is set.
+                         A later init without --content does not turn those keys back off.
+                         Pi has no content gate. The daemon still drops that text unless
+                         it was started with --store-content. Does not edit serve.json
+                         and does not restart the daemon. Restart the agent after --write
   --rollback             undo that agent's newest --write that is not rolled back: roll
                          back its whole backup set, git hooks the same command installed
                          included. A file changed since then refuses the command and
@@ -223,7 +233,7 @@ pull requests in the same SQLite file as sdf serve.
   recall   sdf decision recall [--json] [--since DURATION|RFC3339] [--until RFC3339]
   scope    sdf decision scope --id ID --path GLOB...
   touches  sdf decision touches (--range A..B | --paths -)
-  pre-push run by the git pre-push hook: warns about pushed commits with no decision, and about changed file names that match an active decision's paths
+  pre-push run by the git pre-push hook: warns about pushed commits with no decision. --mode block does not trust an SDF-Decision trailer or an auto-link the hook stored from one, does not skip a commit the hook never saw, and fails closed when the store or git cannot be read. sdf decision link from the checkout covers that commit. A path match warns and does not block
 Run sdf decision <add|link|list|graph|brief|check|retract|audit|recall|scope|touches|pre-push> --help for the flags.`
 
 const auditHelp = `Checks the hash-chained ledger. An older file may still hold an sdf.task/v1

@@ -984,7 +984,7 @@ func TestVerifyDoesNotScoreItsOwnDatabaseSidecars(t *testing.T) {
 		t.Fatalf("tree is not clean before verify: %q", status)
 	}
 	t.Chdir(repo)
-	got := run(t, "verify", "--decision", "live")
+	got := run(t, "verify", "--decision", "live", "--db", db)
 	if got.code != 0 || got.stdout != "decision: active\n" {
 		t.Fatalf("%d %q %q", got.code, got.stdout, got.stderr)
 	}

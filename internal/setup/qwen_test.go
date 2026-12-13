@@ -80,9 +80,9 @@ func TestQwenPrintShowsOnlyTelemetryAndDoesNotWrite(t *testing.T) {
 		t.Fatal(err, res.Text)
 	}
 	mustContain(t, res.Text,
-		`"logPrompts": false`, `"otlpEndpoint": "http://127.0.0.1:4318"`, `"otlpProtocol": "http"`, `"enabled": true`,
+		`"logPrompts": true`, `"otlpEndpoint": "http://127.0.0.1:4318"`, `"otlpProtocol": "http"`, `"enabled": true`,
 		"other keys, including 2 other telemetry keys, are kept as they are and not shown",
-		`warning: telemetry.logPrompts was true; sdf init qwen sets it to false`,
+		"telemetry.logPrompts is already true; sdf init qwen leaves it on",
 		`warning: replacing telemetry.otlpEndpoint="http://collector:4317"`,
 		"not written (pass --write)")
 	if strings.Contains(res.Text, "s3cret") || strings.Contains(res.Text, "mcpServers") || strings.Contains(res.Text, "resourceAttributes") || strings.Contains(res.Text, `"target"`) {
@@ -113,7 +113,7 @@ func TestQwenWriteMergesInPlaceAndBacksUp(t *testing.T) {
     },
     "telemetry": {
         "target": "local",
-        "logPrompts": false,
+        "logPrompts": true,
         "otlpEndpoint": "http://127.0.0.1:4318",
         "resourceAttributes": {
             "team": "a&b"

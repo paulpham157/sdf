@@ -28,6 +28,14 @@ type Record struct {
 	// not a span. A missing column in an older database is UNSET.
 	StatusCode    string
 	StatusMessage *string
+	// DedupKey is the idempotency key for this row. Nil when the row was
+	// stored before the column existed, or when no key could be derived.
+	// A nil key is not unique: several such rows may coexist.
+	DedupKey *string
+	// EventTime is the client timestamp in Unix nanoseconds, when the
+	// export carried one. It is independent of the server received_at.
+	// Nil when the client did not stamp a time.
+	EventTime *int64
 }
 
 // WithSession returns a copy tagged with sessionID. Maps are shared.

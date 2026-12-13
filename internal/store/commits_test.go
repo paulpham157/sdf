@@ -3,6 +3,7 @@ package store_test
 import (
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -73,5 +74,40 @@ func TestLoadCommitEventsMatchesKnownCommit(t *testing.T) {
 		if ok, err := s.KnownCommit(ev.SHA); err != nil || !ok {
 			t.Fatalf("KnownCommit(%s) = %v, %v", ev.SHA, ok, err)
 		}
+	}
+}
+
+func TestLoadRealSessionIDsIgnoresCommitOnlyRows(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "t.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	recs := []record.Record{
+		{Signal: "logs", Name: record.Str("sdf.git.commit"), SessionID: record.Str("only-commit"),
+			Attributes: map[string]any{"vcs.ref.head.revision": strings.Repeat("a", 40)}},
+		{Signal: "logs", Name: record.Str("sdf.git.commit"), SessionID: record.Str(""),
+			Attributes: map[string]any{"vcs.ref.head.revision": strings.Repeat("b", 40)}},
+		{Signal: "logs", Name: record.Str("sdf.git.commit"),
+			Attributes: map[string]any{"vcs.ref.head.revision": strings.Repeat("c", 40)}},
+		{Signal: "logs", Name: record.Str("sdf.session.open"), SessionID: record.Str("real"),
+			Attributes: map[string]any{"session.id": "real"}},
+		{Signal: "logs", Name: record.Str("sdf.git.commit"), SessionID: record.Str("real"),
+			Attributes: map[string]any{"vcs.ref.head.revision": strings.Repeat("d", 40)}},
+		{Signal: "traces", Name: record.Str("span"), SessionID: record.Str("traced"),
+			Attributes: map[string]any{}},
+	}
+	for i := range recs {
+		recs[i].Resource = map[string]any{}
+	}
+	if _, err := s.Insert(recs); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.LoadRealSessionIDs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got["real"] || !got["traced"] || got["only-commit"] || got[""] || len(got) != 2 {
+		t.Fatalf("%v", got)
 	}
 }

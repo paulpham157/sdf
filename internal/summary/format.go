@@ -12,12 +12,21 @@ import (
 
 // Format renders the text summary. It always ends with a newline.
 func Format(report Report) string {
-	if len(report.Sessions) == 0 && len(report.Unattributed) == 0 {
+	if len(report.Sessions) == 0 && len(report.Unattributed) == 0 && len(report.PathWarnings) == 0 {
 		text := "No telemetry sessions in the store.\n"
 		if report.Budget != nil {
 			text += "budget: " + formatBudget(report.Budget) + "\n"
 		}
 		return text
+	}
+	if len(report.Sessions) == 0 && len(report.Unattributed) == 0 {
+		var lines []string
+		lines = append(lines, "No telemetry sessions in the store.")
+		lines = append(lines, formatPathWarnings(report.PathWarnings)...)
+		if report.Budget != nil {
+			lines = append(lines, "budget: "+formatBudget(report.Budget))
+		}
+		return strings.Join(lines, "\n") + "\n"
 	}
 	var lines []string
 	for _, session := range report.Sessions {
@@ -119,7 +128,19 @@ func Format(report Report) string {
 	if report.Budget != nil {
 		lines = append(lines, "budget: "+formatBudget(report.Budget))
 	}
+	lines = append(lines, formatPathWarnings(report.PathWarnings)...)
 	return strings.Join(lines, "\n") + "\n"
+}
+
+func formatPathWarnings(warns []PathWarning) []string {
+	if len(warns) == 0 {
+		return nil
+	}
+	lines := make([]string, 0, len(warns))
+	for _, w := range warns {
+		lines = append(lines, "warning: "+w.Repo+" "+w.Path+" written by sessions "+strings.Join(w.SessionIDs, ", "))
+	}
+	return lines
 }
 
 // WriteJSON writes the summary as indented JSON, with a trailing newline.

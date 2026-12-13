@@ -252,9 +252,9 @@ func startDaemon(home string, opts serveOpts) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	args := append([]string{"__daemon"}, opts.argv()...)
+	args, env := daemonChild(opts, os.Environ())
 	cmd := exec.Command(exe, args...)
-	cmd.Env = os.Environ()
+	cmd.Env = env
 	cmd.Dir = home
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Stdin = nil
@@ -349,6 +349,10 @@ func cmdDaemon(args []string, stdout, stderr io.Writer) int {
 	if code != 0 {
 		return code
 	}
+	// The token is already on opts. Drop it so git, gh, and any other
+	// child of this process do not inherit the receiver bearer.
+	os.Unsetenv("SDF_OTLP_TOKEN")
+	os.Unsetenv("SDF_OTLP_TOKEN_FILE")
 	return runServe(opts, tee, tee)
 }
 

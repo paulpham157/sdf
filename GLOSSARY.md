@@ -5,7 +5,7 @@ Shared language for the SDF collector and the coding agents it observes.
 ## Language
 
 **SDF home**:
-The per-user directory `~/.sdf` that holds `bin/`, `config/`, `log/`, and `data/` after `sdf install`. Default daemon PID is `~/.sdf/sdf.pid`, serve settings are `~/.sdf/config/serve.json`, and the default telemetry store for `serve`/`start` is `~/.sdf/data/sdf-telemetry.sqlite`.
+The per-user directory `~/.sdf` that holds `bin/`, `config/`, `log/`, and `data/` after `sdf install`. Default daemon PID is `~/.sdf/sdf.pid`, serve settings are `~/.sdf/config/serve.json`, and the default telemetry store for `serve`, `start`, and the other commands is `~/.sdf/data/sdf-telemetry.sqlite` (`SDF_DB` or `--db` overrides; an existing `./sdf-telemetry.sqlite` is still used when neither is set).
 _Avoid_: XDG config alone, `/var/log` as the default process log location
 
 **Daemon mode**:
@@ -52,5 +52,5 @@ A recorded fact that a commit object is present in the checkout an **implements*
 _Avoid_: verified
 
 **Unverified**:
-An **implements** edge whose **exists** flag is false, because the commit object was not confirmed in that checkout.
+An **implements** edge whose **exists** flag is false, because the commit object was not confirmed in that checkout. A row git was not asked about is still unverified, and it is not the NULL of a manual link.
 _Avoid_: verified, inauthentic

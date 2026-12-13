@@ -116,14 +116,14 @@ func TestGitHookSessionIDsAndSilence(t *testing.T) {
 		"CODEX_THREAD_ID=019d2bae-7c39-7c73-b058-7b45e6aabef7",
 		"CODEX_SESSION_ID=root-session-not-the-thread",
 	)
-	commitIn(t, dir, "human subject")
-	commitIn(t, dir, "two agents",
+	humanSHA := commitIn(t, dir, "human subject")
+	bothSHA := commitIn(t, dir, "two agents",
 		"CLAUDE_CODE_SESSION_ID=ses_one",
 		"CODEX_THREAD_ID=019d2bae-7c39-7c73-b058-7b45e6aabef7",
 	)
 	bodies := got.all()
-	if len(bodies) != 2 {
-		t.Fatalf("want pi and codex only, got %d", len(bodies))
+	if len(bodies) != 4 {
+		t.Fatalf("want pi, codex, the human commit, and the unattributed commit, got %d", len(bodies))
 	}
 	pi := payloadAttrs(t, bodies[0])
 	if pi["session.id"] != stem || pi["pi.session.id"] != stem || pi["gen_ai.conversation.id"] != stem || pi["sdf.git.agent"] != "pi" || pi["gen_ai.system"] != "pi" || pi["resource.service.name"] != "pi" {
@@ -139,14 +139,22 @@ func TestGitHookSessionIDsAndSilence(t *testing.T) {
 	if strings.Contains(string(bodies[1]), "root-session-not-the-thread") {
 		t.Fatal("sent CODEX_SESSION_ID")
 	}
+	human := payloadAttrs(t, bodies[2])
+	if human["session.id"] != "" || human["sdf.git.agent"] != "" || human["vcs.ref.head.revision"] != humanSHA || human["resource.service.name"] != "sdf" {
+		t.Fatalf("human %+v", human)
+	}
+	unattributed := payloadAttrs(t, bodies[3])
+	if unattributed["session.id"] != "" || unattributed["vcs.ref.head.revision"] != bothSHA {
+		t.Fatalf("unattributed %+v", unattributed)
+	}
 	for _, body := range bodies {
 		if strings.Contains(string(body), "subject") {
 			t.Fatalf("payload contained a subject: %s", body)
 		}
 	}
-	human := commitLog(t, dir, "HEAD~1")
-	if strings.Contains(human, "SDF-Session:") {
-		t.Fatalf("human commit gained a trailer: %s", human)
+	humanMsg := commitLog(t, dir, "HEAD~1")
+	if strings.Contains(humanMsg, "SDF-Session:") {
+		t.Fatalf("human commit gained a trailer: %s", humanMsg)
 	}
 	both := commitLog(t, dir, "HEAD")
 	if strings.Contains(both, "SDF-Session:") {
@@ -166,7 +174,7 @@ func TestGitHookSessionIDsAndSilence(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("post-rewrite: %v %s", err, out)
 	}
-	rewritten := payloadAttrs(t, got.all()[2])
+	rewritten := payloadAttrs(t, got.all()[4])
 	if rewritten["session.id"] != "ses_rewrite" || rewritten["vcs.ref.head.revision"] != next || rewritten["sdf.git.rewritten_from"] != old {
 		t.Fatalf("%+v", rewritten)
 	}
@@ -206,14 +214,18 @@ func TestGitHookGrok2CursorConversationIDIsAnAlias(t *testing.T) {
 	}
 	id := "c292fc01-234c-4a0b-a6c3-2b7bc88132e6"
 	both := commitIn(t, dir, "grok 2", "GROK_SESSION_ID="+id, "CURSOR_CONVERSATION_ID="+id, "GROK_AGENT=1")
-	commitIn(t, dir, "cursor id only", "CURSOR_CONVERSATION_ID="+id)
+	cursorOnly := commitIn(t, dir, "cursor id only", "CURSOR_CONVERSATION_ID="+id)
 	bodies := got.all()
-	if len(bodies) != 1 {
-		t.Fatalf("want the commit with GROK_SESSION_ID only, got %d", len(bodies))
+	if len(bodies) != 2 {
+		t.Fatalf("want the grok commit and a sessionless event for CURSOR_CONVERSATION_ID alone, got %d", len(bodies))
 	}
 	attrs := payloadAttrs(t, bodies[0])
 	if attrs["session.id"] != id || attrs["sdf.git.agent"] != "grok" || attrs["vcs.ref.head.revision"] != both {
 		t.Fatalf("%+v", attrs)
+	}
+	plain := payloadAttrs(t, bodies[1])
+	if plain["session.id"] != "" || plain["sdf.git.agent"] != "" || plain["vcs.ref.head.revision"] != cursorOnly {
+		t.Fatalf("cursor id alone %+v", plain)
 	}
 	if msg := commitLog(t, dir, both); !strings.Contains(msg, "SDF-Session: "+id) || strings.Count(msg, "SDF-Session:") != 1 {
 		t.Fatalf("trailer %q", msg)
@@ -235,11 +247,11 @@ func TestGitHookGrokSessionID(t *testing.T) {
 	}
 	id := "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
 	sha := commitIn(t, dir, "grok subject", "GROK_SESSION_ID="+id)
-	commitIn(t, dir, "grok and codex", "GROK_SESSION_ID="+id, "CODEX_THREAD_ID=019d2bae-7c39-7c73-b058-7b45e6aabef7")
-	commitIn(t, dir, "bad id", "GROK_SESSION_ID=has space")
+	ambiguous := commitIn(t, dir, "grok and codex", "GROK_SESSION_ID="+id, "CODEX_THREAD_ID=019d2bae-7c39-7c73-b058-7b45e6aabef7")
+	badSHA := commitIn(t, dir, "bad id", "GROK_SESSION_ID=has space")
 	bodies := got.all()
-	if len(bodies) != 1 {
-		t.Fatalf("want the grok commit only, got %d", len(bodies))
+	if len(bodies) != 3 {
+		t.Fatalf("want the grok commit and sessionless events for the unattributed commits, got %d", len(bodies))
 	}
 	attrs := payloadAttrs(t, bodies[0])
 	if attrs["session.id"] != id || attrs["sdf.git.agent"] != "grok" || attrs["resource.service.name"] != "grok" || attrs["vcs.ref.head.revision"] != sha {
@@ -250,6 +262,15 @@ func TestGitHookGrokSessionID(t *testing.T) {
 	}
 	if strings.Contains(string(bodies[0]), "subject") {
 		t.Fatalf("payload contained the subject: %s", bodies[0])
+	}
+	for i, wantSHA := range []string{ambiguous, badSHA} {
+		got := payloadAttrs(t, bodies[i+1])
+		if got["session.id"] != "" || got["vcs.ref.head.revision"] != wantSHA {
+			t.Fatalf("unattributed %d %+v", i, got)
+		}
+		if strings.Contains(string(bodies[i+1]), "subject") {
+			t.Fatalf("payload contained the subject: %s", bodies[i+1])
+		}
 	}
 	if msg := commitLog(t, dir, sha); !strings.Contains(msg, "SDF-Session: "+id) || strings.Count(msg, "SDF-Session:") != 1 {
 		t.Fatalf("trailer %q", msg)
@@ -301,8 +322,8 @@ func TestGitHookClaudeAndQwenSessionIDs(t *testing.T) {
 	commitIn(t, dir, "bad claude id", "CLAUDE_CODE_SESSION_ID=has space")
 	commitIn(t, dir, "bad qwen id", "QWEN_CODE_SESSION_ID=semi;colon")
 	bodies := got.all()
-	if len(bodies) != 2 {
-		t.Fatalf("want the claude and qwen commits only, got %d", len(bodies))
+	if len(bodies) != 8 {
+		t.Fatalf("want the claude and qwen commits plus sessionless events for the six unattributed commits, got %d", len(bodies))
 	}
 	for i, want := range []struct{ id, agent, sha, subject string }{
 		{claudeID, "claude-code", claudeSHA, "claude subject"},
@@ -322,6 +343,15 @@ func TestGitHookClaudeAndQwenSessionIDs(t *testing.T) {
 			t.Fatalf("%s trailer %q", want.agent, msg)
 		}
 	}
+	for i, body := range bodies[2:] {
+		attrs := payloadAttrs(t, body)
+		if attrs["session.id"] != "" || attrs["sdf.git.agent"] != "" {
+			t.Fatalf("unattributed %d %+v", i, attrs)
+		}
+		if strings.Contains(string(body), "subject") || strings.Contains(string(body), "ambiguous") || strings.Contains(string(body), "bad claude") {
+			t.Fatalf("unattributed payload contained the message: %s", body)
+		}
+	}
 	for _, rev := range []string{"HEAD", "HEAD~1"} {
 		if bad := commitLog(t, dir, rev); strings.Contains(bad, "SDF-Session:") {
 			t.Fatalf("an invalid id gained a trailer: %s", bad)
@@ -337,7 +367,7 @@ func TestGitHookClaudeAndQwenSessionIDs(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("post-rewrite: %v %s", err, out)
 	}
-	rewritten := payloadAttrs(t, got.all()[2])
+	rewritten := payloadAttrs(t, got.all()[8])
 	if rewritten["session.id"] != qwenID || rewritten["resource.service.name"] != "qwen-code" || rewritten["vcs.ref.head.revision"] != next || rewritten["sdf.git.rewritten_from"] != old {
 		t.Fatalf("%+v", rewritten)
 	}
@@ -666,6 +696,33 @@ func TestGitHookPostsDecisionTrailerWithoutASession(t *testing.T) {
 	}
 	if ids := payloadDecisionIDs(t, body); strings.Join(ids, ",") != "store-columns" {
 		t.Fatalf("decision ids %v", ids)
+	}
+}
+
+func TestGitHookPostsACommitWithNoSessionAndNoTrailer(t *testing.T) {
+	isolateGit(t)
+	dir := testRepo(t)
+	srv, got := recordingServer(t)
+	if _, err := InstallGitHooks(dir, endpointOf(t, srv)); err != nil {
+		t.Fatal(err)
+	}
+	sha := commitIn(t, dir, "human subject not sent")
+	bodies := got.all()
+	if len(bodies) != 1 {
+		t.Fatalf("posts %d, want 1", len(bodies))
+	}
+	if strings.Contains(string(bodies[0]), "human subject not sent") {
+		t.Fatalf("payload contained the subject: %s", bodies[0])
+	}
+	attrs := payloadAttrs(t, bodies[0])
+	if attrs["session.id"] != "" || attrs["sdf.git.agent"] != "" || attrs["vcs.ref.head.revision"] != sha || attrs["event.name"] != "sdf.git.commit" || attrs["resource.service.name"] != "sdf" {
+		t.Fatalf("%+v", attrs)
+	}
+	if ids := payloadDecisionIDs(t, bodies[0]); len(ids) != 0 {
+		t.Fatalf("decision ids %v", ids)
+	}
+	if msg := commitLog(t, dir, sha); strings.Contains(msg, "SDF-Session:") {
+		t.Fatalf("human commit gained a trailer: %s", msg)
 	}
 }
 

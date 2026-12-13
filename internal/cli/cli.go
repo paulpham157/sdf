@@ -204,6 +204,16 @@ func runServe(opts serveOpts, stdout, stderr io.Writer) int {
 		db.KeepContent(content.keep())
 		fmt.Fprintf(stderr, "sdf serve: storing prompt, response, tool, and error text for %s (%s); rows are marked sdf.content=kept\n", content.describe(), contentSource)
 	}
+	readSessions, readErr, code := resolveReadSessions(opts, os.Getenv)
+	if code != 0 {
+		fmt.Fprintf(stderr, "sdf serve: %s\n", readErr)
+		return 2
+	}
+	var stopSessions func()
+	if readSessions {
+		stopSessions = startSessionReader(db, stderr)
+		defer stopSessions()
+	}
 	srv := &server.Server{
 		Host:     host,
 		HTTPPort: port,
@@ -288,7 +298,7 @@ func parseUIAddr(v string) (string, error) {
 }
 
 func cmdSummary(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	dbPathSet := false
 	var session *string
 	asJSON := false
@@ -372,19 +382,26 @@ func cmdSummary(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf summary: %s\n", displayErr(err))
 		return 1
 	}
-	db, err := store.OpenReadOnly(dbPath)
+	db, err := openReadOnly(dbPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf summary: %s\n", displayErr(err))
 		return 1
 	}
 	summaryMissingHint(dbPath, dbPathSet, stderr)
 	records, err := db.Load()
+	if err != nil {
+		_ = db.Close()
+		fmt.Fprintf(stderr, "sdf summary: %s\n", displayErr(err))
+		return 1
+	}
+	pathWarns, err := db.PathWriteWarnings(time.Hour)
 	_ = db.Close()
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf summary: %s\n", displayErr(err))
 		return 1
 	}
 	report := summary.SummarizeWith(records, allSpans, prices)
+	report.PathWarnings = pathWarningsOf(pathWarns)
 	gitOpt := outcome.Options{Repo: repoPath}
 	if github {
 		lookup, err := outcome.NewGitHub()
@@ -408,7 +425,7 @@ func cmdSummary(args []string, stdout, stderr io.Writer) int {
 		}
 		rolled := outcome.MergedSessionCost(filtered)
 		cpao := accept.ForSessions(filtered, gitOpt.Acceptance)
-		report = summary.Report{Sessions: filtered, Unattributed: []summary.Unattributed{}, MergedSessionCost: &rolled, CPAO: &cpao}
+		report = summary.Report{Sessions: filtered, Unattributed: []summary.Unattributed{}, MergedSessionCost: &rolled, CPAO: &cpao, PathWarnings: report.PathWarnings}
 	}
 	summary.ApplyBudget(&report, budget)
 	if asJSON {
@@ -497,7 +514,7 @@ func SetIdentityRunner(run decision.CommandRunner) func() {
 }
 
 func cmdDecisionAdd(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	id := ""
 	statement := ""
 	status := ""
@@ -655,7 +672,7 @@ func cmdDecisionAdd(args []string, stdout, stderr io.Writer) int {
 const decisionLinkUsage = "usage: sdf decision link --relation REL --from KIND:REF --to KIND:REF [--db PATH] [--repo PATH]"
 
 func cmdDecisionLink(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	relation := ""
 	from := ""
 	to := ""
@@ -747,12 +764,36 @@ func cmdDecisionLink(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	defer db.Close()
-	_, warnings, err := decision.LinkWithWarnings(db, decision.EdgeInput{
+	input := decision.EdgeInput{
 		Relation: relation,
 		From:     fromEnd,
 		To:       toEnd,
 		Exists:   exists,
-	})
+	}
+	if relation == decision.RelImplements && fromEnd.Kind == decision.KindCommit {
+		if sha, ok := decision.FullCommitSHA(fromEnd.Ref); ok {
+			for _, have := range exists {
+				if have == sha {
+					yes := true
+					input.CommitExists = &yes
+					input.ExistsSource = decision.ExistsSourceManual
+					fromEnd.Ref = sha
+					break
+				}
+			}
+		}
+	}
+	_, warnings, err := decision.LinkWithWarnings(db, input)
+	if errors.Is(err, decision.ErrDuplicateEdge) && input.ExistsSource == decision.ExistsSourceManual {
+		marked, merr := db.MarkDecisionEdgeVerified(decision.RelImplements, fromEnd.Kind, fromEnd.Ref, toEnd.Kind, toEnd.Ref)
+		if merr != nil {
+			fmt.Fprintf(stderr, "sdf decision link: %s\n", displayErr(merr))
+			return 1
+		}
+		if marked {
+			return 0
+		}
+	}
 	if err != nil {
 		// The current directory is only a guess. It must not hide a SHA
 		// telemetry already named. When telemetry has not named it either,
@@ -830,7 +871,7 @@ const decisionListUsage = "usage: sdf decision list [--db PATH] [--json] [--sess
 // and an older file is read without being migrated (a file without
 // decision_retractions reads as having no retractions).
 func cmdDecisionList(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	asJSON := false
 	session := ""
 	sessionSet := false
@@ -888,7 +929,7 @@ func cmdDecisionList(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "sdf decision list: --category must be architecture, policy, product, implementation, operations, or none")
 		return 2
 	}
-	db, err := store.OpenReadOnly(dbPath)
+	db, err := openReadOnly(dbPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf decision list: %s\n", displayErr(err))
 		return 1
@@ -932,7 +973,7 @@ const decisionGraphUsage = "usage: sdf decision graph [--db PATH] [--json] [--pr
 // same --db, --prices, --repo, and --github; without it, one headline line
 // per chapter. It opens the store read-only.
 func cmdDecisionGraph(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	asJSON := false
 	pricesSpec := ""
 	repoPath := ""
@@ -977,7 +1018,7 @@ func cmdDecisionGraph(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf decision graph: %s\n", displayErr(err))
 		return 1
 	}
-	db, err := store.OpenReadOnly(dbPath)
+	db, err := openReadOnly(dbPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf decision graph: %s\n", displayErr(err))
 		return 1
@@ -1022,7 +1063,7 @@ const decisionRetractUsage = "usage: sdf decision retract --id ID [--reason TEXT
 // nothing on success, exits 1 when the store refuses (unknown or already
 // retracted id), and 2 on a usage error.
 func cmdDecisionRetract(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	id, reason, by := "", "", ""
 	idSet := false
 	for i := 0; i < len(args); i++ {
@@ -1119,7 +1160,7 @@ command and keeps its exit code.`
 // push, merge, release, deploy, or any other text, which is an architecture
 // change. Matching is decision.CheckAction.
 func cmdDecisionCheck(args []string, stdout, stderr io.Writer) int {
-	dbPath := "sdf-telemetry.sqlite"
+	dbPath := implicitStorePath()
 	asJSON := false
 	var action string
 	actionSet := false
@@ -1160,7 +1201,7 @@ func cmdDecisionCheck(args []string, stdout, stderr io.Writer) int {
 	// Same default path as sdf decision brief, and the same read: a 200ms
 	// busy timeout, then LoadContext. A missing file in an existing
 	// directory is an empty store and is not created.
-	db, err := store.OpenReadOnlyBusy(dbPath, int(briefBusyTimeout/time.Millisecond))
+	db, err := openReadOnlyBusy(dbPath, int(briefBusyTimeout/time.Millisecond))
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf decision check: %v\n", err)
 		return 3
@@ -1327,13 +1368,14 @@ func cmdPrices(args []string, stdout, stderr io.Writer) int {
 	return closeBackup(run, "prices refresh", 0, stdout, stderr)
 }
 
-const initUsage = "usage: sdf init [--check] [--host HOST] [--port PORT] [--grpc-port PORT] [--git-hooks | --uninstall-git-hooks] [--db PATH] [--git-template [--set-template-dir] | --uninstall-git-template [--unset-template-dir]] [claude-code|codex|pi|qwen|grok] [--write | --rollback] [--global] [--install]"
+const initUsage = "usage: sdf init [--check] [--host HOST] [--port PORT] [--grpc-port PORT] [--git-hooks | --uninstall-git-hooks] [--db PATH] [--git-template [--set-template-dir] | --uninstall-git-template [--unset-template-dir]] [claude-code|codex|pi|qwen|grok] [--content] [--write | --rollback] [--global] [--install]"
 
 func cmdInit(args []string, stdout, stderr io.Writer) (code int) {
 	host := "127.0.0.1"
 	port := 4318
 	grpcPort := 4317
 	write := false
+	content := false
 	rollback := false
 	install := false
 	global := false
@@ -1356,6 +1398,8 @@ func cmdInit(args []string, stdout, stderr io.Writer) (code int) {
 			return 0
 		case arg == "--write":
 			write = true
+		case arg == "--content":
+			content = true
 		case arg == "--rollback":
 			rollback = true
 		case arg == "--install":
@@ -1474,6 +1518,18 @@ func cmdInit(args []string, stdout, stderr io.Writer) (code int) {
 		fmt.Fprintln(stderr, "sdf init: --global applies to pi")
 		return 2
 	}
+	if content && agent == "" {
+		fmt.Fprintln(stderr, "sdf init: --content requires an agent")
+		return 2
+	}
+	if content && agent == "pi" {
+		fmt.Fprintln(stderr, "sdf init: --content does not apply to pi")
+		return 2
+	}
+	if rollback && content {
+		fmt.Fprintln(stderr, "sdf init: --rollback and --content cannot be combined")
+		return 2
+	}
 	if rollback && write {
 		fmt.Fprintln(stderr, "sdf init: --rollback and --write cannot be combined")
 		return 2
@@ -1550,7 +1606,7 @@ func cmdInit(args []string, stdout, stderr io.Writer) (code int) {
 			return 1
 		}
 	} else if agent != "" {
-		res, err := setup.Run(setup.Request{Agent: agent, Endpoint: ep, Write: write, Install: install, Global: global, Backup: run})
+		res, err := setup.Run(setup.Request{Agent: agent, Endpoint: ep, Write: write, Install: install, Global: global, Content: content, Backup: run})
 		if res.Text != "" {
 			fmt.Fprint(stdout, res.Text)
 		}

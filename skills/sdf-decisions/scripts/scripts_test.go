@@ -62,6 +62,18 @@ func runCmd(t *testing.T, dir string, env []string, stdin string, name string, a
 	return result{stdout: stdout.String(), stderr: stderr.String(), code: code}
 }
 
+func withoutEnv(env []string, key string) []string {
+	prefix := key + "="
+	out := make([]string, 0, len(env))
+	for _, item := range env {
+		if strings.HasPrefix(item, prefix) {
+			continue
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
 func envWithPath(t *testing.T, binDir string, extra ...string) []string {
 	t.Helper()
 	env := os.Environ()
@@ -298,7 +310,9 @@ func TestBriefAndCheckAgainstATempStore(t *testing.T) {
 	if err := os.Symlink(bin, filepath.Join(binDir, "sdf")); err != nil {
 		t.Fatal(err)
 	}
-	env := envWithPath(t, binDir)
+	home := t.TempDir()
+	env := withoutEnv(withoutEnv(envWithPath(t, binDir), "SDF_DB"), "HOME")
+	env = append(env, "HOME="+home)
 	dir := t.TempDir()
 	brief := scriptPath(t, "brief")
 	check := scriptPath(t, "check")
@@ -345,8 +359,12 @@ func TestBriefAndCheckAgainstATempStore(t *testing.T) {
 		t.Fatalf("check merge: %+v", merge)
 	}
 
+	if _, err := os.Stat(filepath.Join(dir, "sdf-telemetry.sqlite")); !os.IsNotExist(err) {
+		t.Fatal("add created a cwd store")
+	}
+	storePath := filepath.Join(home, ".sdf", "data", "sdf-telemetry.sqlite")
 	other := t.TempDir()
-	viaDB := runCmd(t, other, env, "", check, "--db", filepath.Join(dir, "sdf-telemetry.sqlite"), "push")
+	viaDB := runCmd(t, other, env, "", check, "--db", storePath, "push")
 	if viaDB.code != 1 || !strings.Contains(viaDB.stdout, "forbidden: push\n") {
 		t.Fatalf("check --db: %+v", viaDB)
 	}

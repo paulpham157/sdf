@@ -343,7 +343,9 @@ func runOnce(ctx context.Context, opt Options, a agent, bin string, fx recall.Fi
 	isolateAgentCommand(cmd)
 	cmd.WaitDelay = 3 * time.Second
 	cmd.Dir = repo
-	cmd.Env = agentEnv(opt, home, filepath.Dir(sdfBin), a.Support().Protocol, inv, px.gate)
+	// The repo database is not adopted from the working directory. Name it
+	// so sdf decision add and link use the same file sdf serve is writing.
+	cmd.Env = append(agentEnv(opt, home, filepath.Dir(sdfBin), a.Support().Protocol, inv, px.gate), "SDF_DB="+db)
 	var stderrTail tailWriter
 	stderrTail.max = 64 << 10
 	logPath, logFile := openRunLog(opt, a.ID(), fx.Name, runIndex, px.gate)

@@ -642,7 +642,7 @@ func TestRollbackRefusesAMatchingFileWithNoProof(t *testing.T) {
 		grokHome := filepath.Join(home, ".grok")
 		config := filepath.Join(grokHome, "config.toml")
 		hook := filepath.Join(grokHome, "hooks", "sdf-session.json")
-		block := grokBlock(endpoint())
+		block := grokBlock(endpoint(), false)
 		writeFileMode(t, config, block, 0o600)
 		res := legacyWrite(t, homeReq("grok", home, true))
 		if !strings.Contains(res.Text, "already has a [telemetry] table") {
@@ -955,7 +955,7 @@ func assertRollbackRefuses(t *testing.T, req Request, paths ...string) {
 func claudeFresh(t *testing.T) string {
 	t.Helper()
 	ep := endpoint()
-	env := claudeEnv(ep)
+	env := claudeEnv(ep, false)
 	body, err := mergeInitBytes(nil, func(root map[string]any) (bool, error) {
 		envChanged, err := mergeStringMap(root, "env", env)
 		if err != nil {

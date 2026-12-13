@@ -237,8 +237,14 @@ only after the SQLite commit, with HTTP 200 and `partial_success` left
 unset (JSON `{}`, or an empty protobuf). The caller goroutine redacts and
 marshals the rows, then waits on one writer. That writer groups exports
 already sitting on its queue into one `BEGIN IMMEDIATE` transaction. It
-does not wait an idle interval for more. Every row in that transaction
-shares one `received_at`, the time the writer starts the commit. A
+does not wait an idle interval for more. Git existence checks for an
+auto-linked commit run before that transaction, outside the store lock,
+once for the gathered exports, under one 5 second and 32 call budget. The
+transaction performs SQL only. A per-export replay after a statement error
+reuses those results and does not call git again, so the drain stays one
+`busy_timeout` per commit rather than one timeout per git call. Every row
+in that transaction shares one `received_at`, the time the writer starts
+the commit. A
 request that does not fit a cap is not queued and is not acknowledged
 early. A commit that cannot take the write lock is HTTP **503** with
 `Retry-After: 1`, and gRPC `UNAVAILABLE` with `RetryInfo`. A lock, a full
@@ -396,6 +402,14 @@ is copied to `sdf.git_commit_id` first, so commit links still work. Span
 events and metric exemplars are never stored. Content under a key sdf does
 not know is stored; see [known gaps](https://github.com/paulpham157/sdf/blob/main/dev-docs/gaps.md).
 
+`sdf init <agent> --content` is the other switch: it turns that agent's own
+export gates on (Grok's four `otel_log_*` keys, Codex `log_user_prompt`, Qwen
+`logPrompts`, Claude Code's `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS`,
+and `OTEL_LOG_TOOL_CONTENT`, each `1`). It does not turn on `--store-content`,
+it does not edit `serve.json`, and it does not restart the daemon. Restart
+the agent after `--write`. A fresh `sdf init <agent> --write` without
+`--content` still leaves the gates off. Pi has no content gate in `sdf init`.
+
 To keep the text, opt in when starting the receiver:
 
 ```bash
@@ -427,7 +441,9 @@ sdf redact --db sdf-telemetry.sqlite
 
 `sdf redact` applies the same rules to every stored row, including rows kept
 with `--store-content` (their `sdf.content` mark goes too), including a log
-name that is a copy of its body. It reads the rows in batches inside one
+name that is a copy of its body. It also deletes every local path-write row
+from `--read-sessions` in that same transaction, so the overlapping-write
+warning is gone after it finishes. It reads the rows in batches inside one
 transaction (a crash leaves the file as it was), rewrites the rows that
 changed with `secure_delete` on, runs `VACUUM` so the old text does not stay
 in free pages, and stamps the file. `sdf serve` switches the telemetry database to WAL
@@ -450,6 +466,76 @@ Running it again changes nothing.
   it with no warning; run `sdf redact` again after one has.
 - Copies of the file elsewhere (backups, Time Machine) are not touched. The
   backup journal never holds the database.
+
+## Local session writes
+
+`--read-sessions` is off unless you set it. With the flag, `sdf serve` and
+`sdf start` read local transcripts on this machine and store one row per
+tool write: the agent, the session id, the repo, the branch, the path, and
+the time. The row does not hold prompt text, response text, tool stdout, a
+diff, or the command string. The flag does not turn on `--store-content`.
+
+```bash
+sdf serve --read-sessions
+SDF_READ_SESSIONS=1 sdf serve
+sdf start --read-sessions
+```
+
+An explicit flag wins over `SDF_READ_SESSIONS`. Empty, `0`, `false`, `off`,
+and `no` are off. `sdf start` also reads `read_sessions` in
+`~/.sdf/config/serve.json`. Foreground `sdf serve` does not read that file.
+The default stays off. While serve is running, a transcript that appears or
+grows is read on a short poll, so a restart is not required. A later poll
+reads only the new bytes. A file that did not grow is not opened. A file
+that shrank is read from the start. A line counts once it ends with a
+newline, so a line that is still being written waits until the next poll.
+Stopping serve returns without reading the rest of the current file. A
+missing transcript directory stores nothing and is not an error.
+
+Claude Code is `~/.claude/projects/**/*.jsonl`. The project directory is the
+working directory with each `/` replaced by `-`, including the leading `/`.
+sdf walks that name from `/` and keeps the longest directory that exists,
+so a directory named `sdf-core` stays `sdf-core`. When the next piece
+matches no directory, the remaining `-` characters are `/`. That directory
+is the repo. The session id is the record's `sessionId` when it is a
+string, otherwise the file name without `.jsonl`.
+
+Grok Build is `~/.grok/agent-host/projects/**/agent-transcripts/**/*.jsonl`.
+The project slug drops the leading `/` and replaces each `/` with `-`. sdf
+walks that name the same way, so a hyphen in a directory name stays a
+hyphen when that directory exists. That directory is the repo. The session
+id is the session directory name. sdf
+does not read `session.sqlite`, `prompt_history.jsonl`,
+`chat_history.jsonl`, or `~/.grok/agent-host/sessions/`. A Grok line has no
+JSON timestamp. The write time is the nearest preceding user `<timestamp>`
+in that file, a wall clock such as `Saturday, Dec 12, 2026, 10:00 PM (UTC+7)`,
+parsed to an absolute time. The user text is not stored. The clock is kept
+for the next poll, so a line added later in that file still uses it. A
+missing or unparsed stamp stores the write with no time. Claude Code keeps the JSON
+`timestamp` field on its own record.
+
+A path counts when an assistant `tool_use` input already carries it as a
+structured string (`file_path`, `path`, `filePath`, `target_file`, or
+`notebook_path`) on a write, edit, create, or delete. Grok Build names that
+edit `StrReplace`. A read-only tool that only names a file does not. sdf
+does not recover a path from a shell command, a diff, or stdout. The branch
+is stored when the record already has `branch`, `gitBranch`, or
+`git_branch`. Otherwise the branch is empty. sdf does not run git to find
+one.
+
+Before a row is stored, the whole row is dropped when the agent, session
+id, repo, branch, or path matches a token or key shape: `sk-` plus a token
+body, `ghp_`, `github_pat_`, or an AWS access key id (`AKIA` plus 16
+uppercase letters or digits). The value is not stored and is not logged.
+A normal path such as `receiver.go` or `/tmp/proj/internal/cli/serve.go` is
+kept.
+
+`sdf summary` (text and `--json`) and the UI overview warn once when two
+different session ids wrote the same path in the same repo and both
+timestamps are at most one hour apart. A write with no timestamp is stored
+and does not pair. The warning names the repo, the path, and the session
+ids. `sdf redact` deletes the rows. `sdf audit` does not print the warning.
+Commit and push are unchanged.
 
 ## Optional token authentication
 
@@ -921,7 +1007,10 @@ not write. A file, or a link that does not lead to a directory, in place of
 that directory is refused the same way and named as such. A symlink loop is refused
 with a message saying so. Without `--write`, the JSON agents print only the
 keys sdf would set, not the rest of the file. A file that is not valid JSON is
-left untouched. An existing Codex `[otel]` table is left untouched.
+left untouched. An existing Codex `[otel]` table is left untouched, except
+`sdf init codex --content`, which sets `log_user_prompt = true` in that table
+and leaves the other keys. A later init without `--content` does not turn it
+back off.
 
 ```bash
 sdf init claude-code
@@ -975,9 +1064,12 @@ is single-quoted.
 `sdf init qwen` (alias `qwen-code`) merges `enabled: true`, `otlpEndpoint`
 (the HTTP receiver), `otlpProtocol: "http"`, and `logPrompts: false` into
 the `telemetry` object of `$QWEN_HOME/settings.json` or
-`~/.qwen/settings.json`. Qwen Code's own default for `logPrompts` is true,
-so sdf turns it off even when the file says `true`, and warns. It does the
-same for `includeSensitiveSpanAttributes`. A workspace or system file can
+`~/.qwen/settings.json`. Qwen Code's own default for `logPrompts` is true.
+A fresh init sets `logPrompts` to false. When the file already says `true`,
+init leaves it on and says so. `sdf init qwen --content` sets it to true,
+including when the `telemetry` object already exists, and a later init
+without `--content` does not set it back to false. It still turns
+`includeSensitiveSpanAttributes` off when it finds that key on. A workspace or system file can
 still turn them back on (see below); the receiver drops that content before
 storing anything, whatever the settings ([content storage](#content-storage)). Key order, indentation, a UTF-8
 BOM, big integers, and `&`, `<`, `>` in strings are kept; other keys are not
@@ -1047,6 +1139,13 @@ not a transaction. If `config.toml` is written and `hooks/sdf-session.json`
 then fails, the `config.toml` this run created is removed, and one this run
 overwrote is restored from the backup set. An existing
 `[telemetry]` table is left unchanged; add the printed keys to it by hand.
+`sdf init grok --content` is the exception for the four content gates: it
+sets them to `true` in that table (comments and unrelated keys stay) and
+prints that the daemon still drops the text unless it was started with
+`--store-content`, and that grok has to be started again. It does not edit
+`serve.json` and does not restart the daemon. A later `sdf init grok --write`
+without `--content` does not set the gates back to false. A fresh init still
+writes them false.
 The file is parsed as TOML, so a `[ telemetry ]` header with spaces, an
 inline `telemetry = {...}`, dotted `telemetry.x = ...` keys, and a quoted
 `"telemetry"` key all count as an existing table (appending a second one
@@ -1092,10 +1191,12 @@ posts both edges and reads `GROK_SESSION_ID`, then `sessionId`.
 
 For Claude Code and Codex, `--write` also appends a SessionStart hook that
 runs `sdf decision brief` with no flags, a 2 second timeout, and fail-open
-exit. Claude Code and Codex inject the brief from stdout. The hook reads
-`sdf-telemetry.sqlite` in the session
-working directory (there is no environment variable); start the session
-from the directory that holds the store, or the hook injects nothing.
+exit. Claude Code and Codex inject the brief from stdout. The hook reads the same store as `sdf serve`:
+`~/.sdf/data/sdf-telemetry.sqlite` by default. `SDF_DB` or `--db` selects
+another file. When `~/.sdf/config/serve.json` sets `db`, that path is the
+default. A `sdf-telemetry.sqlite` in the session working
+directory is not used unless one of those names it. Point the daemon at that same
+store, or the hook injects nothing.
 Grok Build does not get that SessionStart stdout hook. `sdf init grok
 --write` adds a PreToolUse hook that injects the same brief as
 `hookSpecificOutput.additionalContext` (2 second timeout, fail-open) after
@@ -1305,32 +1406,43 @@ logged (SHA and id only) and never become ghost edges. The id is not stored
 as a trailer record: only the implements edge is persisted. Each of those
 edges records `exists`. The check runs only when that edge will be
 written or a stored false can be upgraded. An unknown or retracted id is
-rejected first and does not start git. One ingest spends at most 5 seconds
-in git. It is `git cat-file -t` and `git rev-parse --verify <sha>^{commit}`
-in the checkout `sdf.git.repo` names, with the id and the path as separate
-arguments, each limited to 2 seconds. That checkout has to be on the same
+rejected first and does not start git. One gathered commit spends at most
+5 seconds in git, and that work finishes before the write lock is taken.
+That clock starts when the first git lookup runs, after the
+decision is known to exist and is not retracted. It is `git cat-file -t`
+and `git rev-parse --verify <sha>^{commit}` in the checkout `sdf.git.repo`
+names, with the id and the path as separate arguments. Each command is
+limited to 2 seconds, and its pipe wait is reserved inside the time still
+left on the 5 second clock. That checkout has to be on the same
 machine as `sdf serve`. `sdf.git.repo` is a path the client chose, and
 `exists` true only means this process found that full commit object in
-that local directory. A missing checkout, a short SHA, a ref name, an
-object that exists only in another repository, or any check that cannot
-be run stores `exists` false. Git is invoked with `GIT_NO_LAZY_FETCH=1`
-(added in git 2.44) and `-c protocol.allow=never -c core.fsmonitor=false
--c core.hooksPath=/dev/null`, so a git that ignores the environment
-variable still cannot fetch or run a hook from the checkout's config.
-`sdf decision audit` and `sdf decision recall` call that false flag
-unverified. `exists` does not mean the commit is authentic. A later event
-for the same edge that does confirm the object upgrades a stored false to
-true. A stored true stays true. A 200 is not returned until that write
-has committed. A repeated event for the same SHA does not create a
-duplicate edge.
+that local directory. A missing checkout, a short SHA, a ref name, or an
+object that exists only in another repository stores `exists` false. A
+pair this ingest does not ask git about, because it is past 32 checks or
+past those 5 seconds, is stored as not-checked rather than as a git miss.
+Readers still report that row as unverified. It is not NULL. Git is
+invoked with `GIT_NO_LAZY_FETCH=1` (added in git 2.44) and
+`-c protocol.allow=never -c core.fsmonitor=false -c core.hooksPath=/dev/null`,
+so a git that ignores the environment variable still cannot fetch or run
+a hook from the checkout's config. `sdf decision audit` and
+`sdf decision recall` call that false flag unverified. `exists` does not
+mean the commit is authentic. A later event for the same edge that does
+confirm the object upgrades a stored false or a not-checked row to true.
+A stored true stays true. A 200 is not returned until that write has
+committed. A repeated event for the same SHA does not create a duplicate
+edge.
 
 `prepare-commit-msg` appends an `SDF-Session: <id>` trailer only when a
-session id is present. It does not write an `SDF-Decision` trailer. A
-commit made outside an agent gets no `SDF-Session` trailer, but it still
-gets an `sdf.git.commit` event when it carries a valid `SDF-Decision`
-trailer. If two agents' ids are set at once, the commit is not
-attributed (a trailer can still produce an event). Hooks installed by an older sdf do not read the Claude Code or
-Qwen Code variables; re-run `sdf init --git-hooks` to replace them in place.
+session id is present. It does not write an `SDF-Decision` trailer.
+`post-commit` and `post-rewrite` post `sdf.git.commit` for every commit,
+including one with no session and no trailer. A commit made outside an
+agent gets no `SDF-Session` trailer and the event has no session id, so
+it is recorded and not attributed. If two agents' ids are set at once,
+the commit is not attributed and the event is still posted, with no
+session id. Hooks installed by an older sdf post a commit with no
+session only when it carries a valid `SDF-Decision` trailer, and they
+do not read the Claude Code or Qwen Code variables; re-run
+`sdf init --git-hooks` to replace them in place.
 
 The id has to be the one the agent's telemetry already uses:
 
@@ -1390,7 +1502,8 @@ live-verified on the same Codex. The banner listed the `.git` path as
 writable, the commit succeeded, and sdf linked it with match `hook`. The
 `SDF-Session` trailer matched `CODEX_THREAD_ID` and `conversation.id`.
 `CODEX_SESSION_ID` equaled `CODEX_THREAD_ID`. A human commit with no agent
-session variables set stayed unlinked.
+session variables set stayed unlinked. The current hook still posts
+`sdf.git.commit` for that commit, with no session id.
 
 ```bash
 codex exec -C <repo> -s workspace-write \
@@ -1448,34 +1561,66 @@ non-merge commits the push sends: `local_sha ^remote_sha` for an update; for
 a new branch (`remote_sha` all zeros), or a `remote_sha` this clone does not
 have, the commits not on any `refs/remotes/<remote>/*` branch (all
 remote-tracking branches when the remote is a URL). A delete (`local_sha`
-all zeros) sends nothing and is not checked. At most the newest 1000
-commits are checked.
+all zeros) sends nothing and is not checked. Merge commits are left
+out before either check (`git log --no-merges`). At most the newest 1000
+commits are checked. In strict `--mode block`, a push of more than that
+exits 1. `warn` and `--trust-trailers` print the note and still exit 0.
 
-**What counts as "has a decision".** Pre-push judges only commits SDF
-recorded. The SHA is named by a stored event (an `sdf.git.commit` hook
-event or a Claude Code tool result), or the commit has an `SDF-Decision:
-<id>` trailer. A commit SDF never saw is not judged, including one linked
-by hand because it exists in a checkout: `sdf decision link` can store
-that edge without an event, and this check does not look for it. A judged
-commit is treated as having a decision when an `implements` edge runs from
-`commit:SHA` to a recorded decision, or its `SDF-Decision` trailer claims
-one, and that decision is not retracted (a superseded one still counts). A link from the
-commit's session alone does not count, but the warning names the session's
-active decisions as the likely `--to`. A trailer that names no recorded
-decision, or a retracted one, is reported.
+**What counts as covered.** `warn` (the default) judges a pushed commit
+SDF recorded (a stored `sdf.git.commit` or a Claude Code tool result
+names the SHA) or that carries an `SDF-Decision: <id>` trailer. The hook
+posts `sdf.git.commit` for every commit, including one with no session,
+so warn names those commits once the current hook is installed. A commit
+with no stored event and no trailer is not judged. A judged commit is
+covered when an `implements` edge runs from `commit:SHA` to a recorded
+decision that is not retracted (a superseded one still counts), or when
+the trailer names such a decision. The `exists` flag is not read. A link
+from the commit's session alone does not count, but the warning names
+the session's active decisions as the likely `--to`. A trailer that names
+no recorded decision, or a retracted one, is reported. The trailer is a
+claim in the commit message.
 
-**Modes.** `warn` (default) prints and exits 0. `block` makes the push fail
-when a judged commit has no decision. `off` skips the check, including the
-path warning. Set the mode per repository with `git config sdf.prePush block`,
-or per command with `SDF_PRE_PUSH=block|warn|off`, which wins over git config.
+`--mode block` judges every pushed commit. It does not treat a bare
+`SDF-Decision` trailer as covered, and it does not skip a commit the hook
+never saw. A commit is covered when an `sdf.git.commit` event names a
+session id that also appears on some other stored row (a real session,
+not that commit event alone), or when an `implements` edge has `exists`
+true, points at a decision that is not retracted, and was stored by
+`sdf decision link` after that command confirmed the commit in a checkout.
+An auto-link `exists` flag, including one the hook stored from an
+`SDF-Decision` trailer, does not cover without that real session. An edge
+with `exists` false, unset, or with no recorded source does not cover on
+its own. A forged `sdf.git.commit` posted to the unauthenticated receiver
+does not cover when it has no real session, even if it names this checkout
+and auto-link then stores `exists` true. Reusing a session id that is
+already real does cover: the receiver does not authenticate that id.
+Stderr names each uncovered SHA, prints `sdf decision link`, and the
+command exits 1. Running that link in the checkout records the
+confirmation and then covers the commit. `--trust-trailers` with
+`--mode block` keeps the warn rules above, and exits 1 when one of those
+judged commits is not covered. Because the hook now records every commit,
+a human commit with no trailer is judged under warn and under
+`--trust-trailers`. It does not change warn. Store, git, and timeout
+failures still exit 0 with `--trust-trailers`.
+
+**Modes.** `warn` (default) prints and exits 0. `block` makes the push
+fail when a pushed commit is not covered by the block rules above. `off`
+skips the check, including the path warning. Set the mode per repository
+with `git config sdf.prePush block`, or per command with
+`SDF_PRE_PUSH=block|warn|off`, which wins over git config.
 `git push --no-verify` skips every pre-push hook.
 
-**Limits.** `--mode block` is advisory because of these four limits:
+**Limits.** Local pre-push is still advisory. It cannot stop
+`git push --no-verify`. An unauthenticated receiver can still accept a
+forged event that reuses a real session id already in the store, and
+that event covers strict block. CI
+([#406](https://github.com/paulpham157/sdf/issues/406)) is the
+authoritative gate.
 
-- An `SDF-Decision` trailer is a claim in the commit message, not a verified `implements` edge (`internal/decision/prepush.go:137`).
-- A commit with no stored event and no `SDF-Decision` trailer is not examined (`internal/decision/prepush.go:121`).
-- When the check runs longer than 5 seconds, the push continues (`internal/cli/decision_prepush.go:32`).
-- `git push --no-verify` skips the pre-push hook (`internal/setup/githook_script.go:42`).
+- In `warn`, and in `--mode block --trust-trailers`, an `SDF-Decision` trailer is a claim, and a commit with no stored event and no trailer is not examined. The current hook stores an event for every commit, so a human commit with no trailer is examined.
+- In `--mode block` without `--trust-trailers`, a trailer alone is not covered, a commit the hook never saw is not covered, and an auto-link `exists` true written from that trailer is not covered without a real session. `exists` true means this process found that full commit object in the checkout the event or `sdf decision link` named. It is not authenticity.
+- In strict `--mode block`, a missing, unreadable, or corrupt store, a git error, a check longer than 5 seconds, and a push of more than 1000 commits exit 1. `warn` and `--trust-trailers` still print a warning and exit 0. A missing `sdf` binary, before the command runs, still lets the push go on. A branch delete sends no commits and exits 0.
+- `git push --no-verify` skips the pre-push hook.
 
 **Paths on a decision.** `sdf decision add --path GLOB` (repeatable) and
 `sdf decision scope --id ID --path GLOB` record path globs on a decision.

@@ -18,7 +18,13 @@ func cloneReport(r summary.Report) summary.Report {
 	out.MergedSessionCost = cloneVal(r.MergedSessionCost)
 	out.CPAO = cloneVal(r.CPAO)
 	out.Budget = cloneVal(r.Budget)
+	out.PathWarnings = cloneSlice(r.PathWarnings, clonePathWarning)
 	return out
+}
+
+func clonePathWarning(w summary.PathWarning) summary.PathWarning {
+	w.SessionIDs = slices.Clone(w.SessionIDs)
+	return w
 }
 
 func cloneSession(s summary.SessionSummary) summary.SessionSummary {

@@ -527,7 +527,9 @@ at least one of its decision endpoints survived the filter. `--session` is
 applied first, then `--category`. When the store has records and
 `--category` keeps none of them, the text is `No decisions match.` and
 `--json` is the empty lists. That is not the empty-store line. Like `sdf summary`, it reads
-`sdf-telemetry.sqlite` unless `--db` names another file, and it opens the file
+`~/.sdf/data/sdf-telemetry.sqlite` unless `SDF_DB` or `--db` names another
+file. When `~/.sdf/config/serve.json` sets `db`, that path is the default.
+It opens the file
 read-only: it never writes, never migrates, and never creates a file. With no
 records and no edges it prints `No decisions in the store.`, and `--json`
 prints empty lists. A file that does not exist, in a directory that does, reads
@@ -557,7 +559,7 @@ sdf decision audit [--db PATH] [--json] [--since RFC3339] [--until RFC3339]
 sdf decision recall [--db PATH] [--json] [--since DURATION|RFC3339] [--until RFC3339]
 sdf decision scope --id ID --path GLOB... [--db PATH]
 sdf decision touches [--db PATH] (--range A..B | --paths -)
-sdf decision pre-push [--db PATH] [--remote NAME] [--mode warn|block|off] < pre-push lines
+sdf decision pre-push [--db PATH] [--remote NAME] [--mode warn|block|off] [--trust-trailers] < pre-push lines
 ```
 
 `--decided-by` is the responsible person's GitHub login. Omit the flag to
@@ -834,11 +836,12 @@ sdf decision brief [--db PATH] [--max-items N] [--max-bytes N] [--format text|js
 
 `--max-items` defaults to 15, `--max-bytes` to 2048, and `--format` to `text`.
 `--max-items` and `--max-bytes` are non-negative decimals with no sign and no
-leading zero. Like `sdf decision list`, it reads `sdf-telemetry.sqlite` in the
-working directory unless `--db` names another file, and it opens the file
+leading zero. Like `sdf decision list`, it reads
+`~/.sdf/data/sdf-telemetry.sqlite` unless `SDF_DB` or `--db` names another
+file. When `~/.sdf/config/serve.json` sets `db`, that path is the default.
+It opens the file
 read-only (`busy_timeout` 200ms, query deadline 500ms). It never writes, never
-migrates, and never creates a file. There is no environment variable for the
-path.
+migrates, and never creates a file.
 
 The list is built from the same graph `sdf decision list` and
 `GET /api/decisions` load, then narrowed to records whose
@@ -1078,11 +1081,15 @@ It reports four kinds of finding:
    edge whose stored `exists` flag is false. Git did not confirm that the
    full commit id is a commit object in the checkout the event named
    (`sdf.git.repo`): the checkout is missing, the id is abbreviated, the
-   object exists only in some other repository, or the check could not be
-   run. `exists` false is what the text calls unverified. It is not a
+   object exists only in some other repository, or git was not asked
+   because the batch was past its cap or its git budget. A cap or budget
+   skip is stored apart from a git miss. Both are reported here as
+   unverified. `exists` false is what the text calls unverified. It is not a
    claim about authenticity; a true flag only means the object is a commit
-   in that checkout. A manual link, and a row written before the column,
-   leave `exists` unset and are not listed here.
+   in that checkout. A link that did not confirm the commit, and a row
+   written before the column, leave `exists` unset and are not listed
+   here. `sdf decision link` stores `exists` true when it confirmed the
+   commit in the checkout.
 
 Exit codes: **0** no findings, **1** at least one finding, **2** usage error
 (unknown flag, a time that is not RFC3339, `--since` not before `--until`),
@@ -1186,16 +1193,24 @@ a change that removes or renames one gets a new `schema` value. Every list is
 | `stale_edges[]` | `relation`, `from`, `to`, `recorded_at`, and `stale[]`: each decision end that is stale, with `end` (`from` or `to`), `id`, `effective_status`, and `superseded_by` when superseded |
 | `unverified_edges[]` | `relation`, `from`, `to`, `recorded_at`, and `exists` (false). Text calls the row unverified. `exists` means the commit object was in the event's checkout; it does not mean the commit is authentic |
 
-`sdf decision pre-push`, which the `pre-push` git hook runs, applies the
-same rules to the commits a push sends and warns (or, with
-`sdf.prePush=block`, blocks) when one SDF recorded has no `implements` edge
-to a decision that is not retracted. Unlike audit, a session link does not
-satisfy it, and it also accepts an `SDF-Decision: <id>` trailer. It also
-warns, without blocking, when a changed file name matches a path glob on an
-active decision. It reads file names of pushed commits only, never content.
-A trailing `/` matches paths inside that directory, not a file of the same
-name. A store read that uses the 5 second budget, or a git listing larger
-than 32 MiB, skips the check and the push continues.
+`sdf decision pre-push`, which the `pre-push` git hook runs, warns by
+default. Warn judges a commit SDF recorded or that carries an
+`SDF-Decision: <id>` trailer, and treats an `implements` edge or that
+trailer as coverage when the decision is not retracted. The `exists` flag
+is not read. A commit with no stored event and no trailer is not judged.
+`--mode block` judges every pushed commit. A trailer alone is not
+coverage, and a commit the hook never saw is not skipped. Coverage is an
+`implements` edge whose `exists` flag is true, or an `sdf.git.commit`
+event whose session id also appears on some other stored row.
+`--trust-trailers` keeps the warn rules under `--mode block`. Unlike
+audit, a session link alone does not satisfy either mode. The check also
+warns, without blocking, when a changed file name matches a path glob on
+an active decision. It reads file names of pushed commits only, never
+content. A trailing `/` matches paths inside that directory, not a file
+of the same name. A store read that uses the 5 second budget, or a git
+listing larger than 32 MiB, skips the check and the push continues.
+Local pre-push cannot stop `git push --no-verify` or a forged event at
+an unauthenticated receiver. CI is the authoritative gate.
 See [Pre-push decision check](receiver.md#pre-push-decision-check).
 
 The totals are denominators, counted over the same window as `commits[]`:

@@ -113,7 +113,7 @@ var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 // that is not JSON (planMerge): Qwen Code itself fails to load it
 // (JSON.parse("") throws), and an empty file may be a truncated one, which
 // sdf should not quietly replace. A missing file is created from {}.
-func qwenMerge(existing []byte, exists bool, ep Endpoint) ([]byte, *qwenObject, []string, bool, error) {
+func qwenMerge(existing []byte, exists bool, ep Endpoint, content bool) ([]byte, *qwenObject, []string, bool, error) {
 	bom := bytes.HasPrefix(existing, utf8BOM)
 	body := bytes.TrimPrefix(existing, utf8BOM)
 	if exists && len(bytes.TrimSpace(body)) == 0 {
@@ -167,12 +167,28 @@ func qwenMerge(existing []byte, exists bool, ep Endpoint) ([]byte, *qwenObject, 
 	set("enabled", true, replacing("enabled"))
 	set("otlpEndpoint", ep.base(), replacing("otlpEndpoint"))
 	set("otlpProtocol", "http", replacing("otlpProtocol"))
-	set("logPrompts", false, func(old any) string {
-		if old == true {
-			return "telemetry.logPrompts was true; sdf init qwen sets it to false so prompts, API request text, and response text are not exported"
-		}
-		return replacing("logPrompts")(old)
-	})
+	// A fresh file gets logPrompts false. An existing true is left true:
+	// a later init without --content must not turn the gate back off.
+	// --content sets it true even when the telemetry object already exists.
+	wantPrompts := false
+	if content {
+		wantPrompts = true
+	}
+	oldPrompts, hadPrompts := tel.get("logPrompts")
+	switch {
+	case hadPrompts && oldPrompts == wantPrompts:
+	case hadPrompts && oldPrompts == true && !wantPrompts:
+		warnings = append(warnings, "telemetry.logPrompts is already true; sdf init qwen leaves it on")
+	case !hadPrompts:
+		set("logPrompts", wantPrompts, nil)
+	default:
+		set("logPrompts", wantPrompts, func(old any) string {
+			if content {
+				return fmt.Sprintf("telemetry.logPrompts was %s; sdf init qwen --content sets it to true", qwenShow(old))
+			}
+			return replacing("logPrompts")(old)
+		})
+	}
 	if v, ok := tel.get(qwenSensitive); ok && v != false {
 		set(qwenSensitive, false, func(old any) string {
 			return fmt.Sprintf("telemetry.%s was %s; set to false so messages, tool arguments, and tool results are not copied into spans", qwenSensitive, qwenShow(old))
@@ -349,19 +365,30 @@ func qwen(req Request) (Result, error) {
 	if err != nil && !os.IsNotExist(err) {
 		return Result{}, readErr(path, err)
 	}
+	merged, tel, warnings, changed, mergeErr := qwenMerge(existing, exists, req.Endpoint, req.Content)
+	promptNote := "logPrompts (default true) is set to false."
+	promptExport := "false"
+	if req.Content {
+		promptNote = "logPrompts is set to true (--content)."
+		promptExport = "true"
+	} else if tel != nil {
+		if v, ok := tel.get("logPrompts"); ok && v == true {
+			promptNote = "logPrompts is already true and is left on."
+			promptExport = "true"
+		}
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Qwen Code exports traces, logs, and metrics when telemetry.enabled is true and an OTLP endpoint is set.\n")
-	fmt.Fprintf(&b, "otlpProtocol \"http\" sends OTLP/JSON to the HTTP receiver; logPrompts (default true) is set to false.\n")
+	fmt.Fprintf(&b, "otlpProtocol \"http\" sends OTLP/JSON to the HTTP receiver; %s\n", promptNote)
 	fmt.Fprintf(&b, "Checked against qwen-code v0.28.4. Docs: https://github.com/QwenLM/qwen-code/blob/v0.28.4/docs/developers/development/telemetry.md\n")
 	fmt.Fprintf(&b, "Qwen Code always sends tool arguments (shell commands, write_file and edit content) and tool error text on qwen-code.tool_call, whatever logPrompts says; sdf discards them before storing.\n")
 	fmt.Fprintf(&b, "Overrides, highest first: CLI flags, QWEN_TELEMETRY_* and OTEL_EXPORTER_OTLP_ENDPOINT, system settings %s, a trusted workspace .qwen/settings.json, then this file.\n\n", qwenSystemSettingsPath())
-	merged, tel, warnings, changed, mergeErr := qwenMerge(existing, exists, req.Endpoint)
 	fmt.Fprintf(&b, "export %s=%s\nexport %s=%s\nexport %s=%s\nexport %s=%s\n\n",
 		qwenEnabledEnv, shQuote("true"), qwenEndpointEnv, shQuote(req.Endpoint.base()),
-		qwenProtocolEnv, shQuote("http"), qwenPromptsEnv, shQuote("false"))
+		qwenProtocolEnv, shQuote("http"), qwenPromptsEnv, shQuote(promptExport))
 	if mergeErr != nil {
 		fmt.Fprintf(&b, "%s was not changed: %v\n", path, mergeErr)
-		fmt.Fprintf(&b, "Put these keys in its \"telemetry\" object, or use the variables above:\n  \"enabled\": true, \"otlpEndpoint\": %q, \"otlpProtocol\": \"http\", \"logPrompts\": false\n", req.Endpoint.base())
+		fmt.Fprintf(&b, "Put these keys in its \"telemetry\" object, or use the variables above:\n  \"enabled\": true, \"otlpEndpoint\": %q, \"otlpProtocol\": \"http\", \"logPrompts\": %s\n", req.Endpoint.base(), promptExport)
 		if req.Write {
 			// --write asked for a change that did not happen: fail, as
 			// sdf init claude-code does for a settings file it cannot parse.

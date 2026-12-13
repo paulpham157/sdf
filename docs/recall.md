@@ -491,7 +491,11 @@ either.
 Bodies are omitted unless `--content` is set. The flag copies log bodies
 the store still holds. A store collected without `sdf serve
 --store-content` has already dropped them, and the flag cannot recover
-that text. With or without the flag, `Bearer` tokens and `sk-` tokens in
+that text. The agent exports that text only after its own gates are on.
+`sdf init <agent> --content` turns those gates on. That flag is not this
+`--content`: this one only copies bodies the store still holds, and the
+init flag does not start the daemon with `--store-content`. Pi has no
+content gate in `sdf init`. Restart the agent after that write. With or without the flag, `Bearer` tokens and `sk-` tokens in
 exported text are replaced with `[redacted]`. That is not a general
 secret scanner. Decision statements and commit SHAs from the ledger are
 included either way, because scoring needs the stored graph. Attributes

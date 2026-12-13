@@ -157,19 +157,22 @@
   and source, not a live commit; a hook installed by an older sdf does not
   read them, or send `SDF-Decision` values, until `sdf init --git-hooks` is
   run again.
-- The pre-push decision check ([#286](https://github.com/paulpham157/sdf/issues/286))
-  warns by default and never fails a push because SDF is unavailable, so it
-  is a reminder, not enforcement: `git push --no-verify`, `SDF_PRE_PUSH=off`,
-  a missing store, or pushing from a clone without the hooks skips it, and
-  `block` is opt-in per repository. It judges only commits SDF recorded (a
-  hook event or an `SDF-Decision` trailer); a commit made where the hooks did
-  not run (Codex's read-only `.git`, a GitHub web edit, a clone without the
-  hooks) is not judged. When the post-commit hook can reach the receiver, an
+- The pre-push decision check ([#286](https://github.com/paulpham157/sdf/issues/286), [#409](https://github.com/paulpham157/sdf/issues/409))
+  warns by default. `warn` and `--trust-trailers` still continue when the
+  store cannot be read. Strict `block` exits 1 in that case, and it does
+  not treat an `SDF-Decision` trailer, or the auto-link the hook stored
+  from one, as coverage. It is still not enforcement: `git push --no-verify`,
+  `SDF_PRE_PUSH=off`, a missing `sdf` binary, or pushing from a clone
+  without the hooks skips it, and an unauthenticated receiver still accepts
+  a forged event that reuses a real session id. `block` is opt-in per
+  repository. `warn` judges commits SDF recorded (a hook event or an
+  `SDF-Decision` trailer). The current hook records every commit, so a
+  human commit is judged. Strict block also judges a commit the hook never
+  saw. When the post-commit hook can reach the receiver, an
   `SDF-Decision` trailer or a session that already implements exactly one
   active decision also appends an `implements` edge, so `sdf decision audit`
-  sees the link. Nothing adds the trailer automatically. If the hook could
-  not post (receiver down, no token, older hook), pre-push still accepts the
-  trailer locally, and audit will not until the edge exists. The check reads
+  sees the link. That edge does not cover strict block without a real
+  session. Nothing adds the trailer automatically. The check reads
   that one trailer from the commit message locally, the same way post-commit
   does, and file names of pushed commits only, never content
   ([#305](https://github.com/paulpham157/sdf/issues/305)). A path match warns

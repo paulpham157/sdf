@@ -374,10 +374,24 @@
     return snapshot && snapshot.sessions.length === 0 && (!snapshot.unattributed || snapshot.unattributed.length === 0);
   }
 
+  function pathWarningBlock(warnings) {
+    if (!warnings || !warnings.length) return null;
+    const lines = warnings.map(function (w) {
+      const ids = (w.session_ids || []).join(", ");
+      return "warning: " + (w.repo || "") + " " + (w.path || "") + " written by sessions " + ids;
+    });
+    return h("section", { class: "section" }, [
+      h("h2", null, ["Overlapping writes"]),
+      h("pre", null, [lines.join("\n")]),
+    ]);
+  }
+
   function overview() {
     const kids = [
       budgetSection(),
     ];
+    const pathWarn = pathWarningBlock(snapshot.path_warnings);
+    if (pathWarn) kids.push(pathWarn);
     if (isEmpty()) {
       kids.push(emptyState());
     } else {
