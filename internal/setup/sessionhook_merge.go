@@ -406,8 +406,10 @@ func isSdfSessionHook(hook map[string]any, tool string) bool {
 		}
 		for _, post := range sdfHookPosts {
 			if url, ok := strings.CutPrefix(rest, post); ok {
-				if url, ok := strings.CutSuffix(url, sdfHookEnd); ok && sdfHookURL(url) {
-					return true
+				for _, end := range sdfHookEnds {
+					if url, ok := strings.CutSuffix(url, end); ok && sdfHookURL(url) {
+						return true
+					}
 				}
 			}
 		}
@@ -520,11 +522,17 @@ const sdfHookPost = `printf '%s\n' "$sdf_auth" | curl -sf -m 1 -X POST -H 'conte
 // hook does not send the payload through an ambient proxy.
 const sdfHookPostNoProxy = `printf '%s\n' "$sdf_auth" | curl -sf -m 1 --noproxy '*' -X POST -H 'content-type: application/json' -H @- --data "$payload" `
 
+// sdfHookEmitPost is the current post: sdf hook emit reads the token
+// itself, so the command line carries only the URL.
+const sdfHookEmitPost = `command -v sdf >/dev/null 2>&1 || exit 0; printf '%s' "$payload" | sdf hook emit session --url `
+
 // sdfHookPosts is the text between the payload assignment and the URL, in
-// every form sdf has written, newest first.
+// every form sdf has written, newest first. The curl and wget-era strings
+// stay so a later sdf init replaces them in place.
 var sdfHookPosts = []string{
-	hookTokenSh + sdfHookPostNoProxy,   // loopback receiver, current
-	`sdf_auth=; ` + sdfHookPostNoProxy, // other receiver, current
+	sdfHookEmitPost,                    // current, sdf hook emit
+	hookTokenSh + sdfHookPostNoProxy,   // loopback receiver, curl --noproxy
+	`sdf_auth=; ` + sdfHookPostNoProxy, // other receiver, curl --noproxy
 	hookTokenSh + sdfHookPost,          // loopback receiver, #206
 	`sdf_auth=; ` + sdfHookPost,        // other receiver, since #206
 	`sdf_tok=$(printf '%s' "${SDF_OTLP_TOKEN:-}" | tr -d '[:space:]'); if [ -z "$sdf_tok" ] && [ -n "${SDF_OTLP_TOKEN_FILE:-}" ]; then sdf_tok=$(tr -d '[:space:]' < "${SDF_OTLP_TOKEN_FILE:-}" 2>/dev/null); fi; sdf_auth=; [ -z "$sdf_tok" ] || sdf_auth="Authorization: Bearer $sdf_tok"; ` + sdfHookPost, // loopback, #206
@@ -532,7 +540,13 @@ var sdfHookPosts = []string{
 	`curl -sf -m 2 -X POST -H 'content-type: application/json' --data "$payload" `, // the first hook
 }
 
-const sdfHookEnd = ` >/dev/null 2>&1 || true`
+// sdfHookEnds is how an sdf hook finishes the post. The current command
+// discards stdout only, so a both-set token warning still reaches the
+// agent. The older form discarded stderr too.
+var sdfHookEnds = []string{
+	` >/dev/null || true`,
+	` >/dev/null 2>&1 || true`,
+}
 
 // sdfHookURL accepts the URL argument of an sdf hook: an http URL to
 // /v1/sessions, single-quoted as shQuote writes it, or bare as the first

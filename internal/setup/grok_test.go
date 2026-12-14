@@ -429,7 +429,7 @@ func TestGrokConfigPinsOtelLogGatesOff(t *testing.T) {
 // grokSessionHookCommand single-quotes the receiver URL with shQuote.
 // checkEndpoint already keeps --host inert, so this pins the second layer:
 // a URL that reached the hook with shell syntax in it (a quote, $(...), a
-// backtick, ;) stays one curl argument and runs nothing.
+// backtick, ;) stays one argument of sdf hook emit and runs nothing.
 func TestGrokHookQuotesTheURL(t *testing.T) {
 	clearGrokEnv(t)
 	dir := t.TempDir()

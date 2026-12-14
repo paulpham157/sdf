@@ -132,13 +132,18 @@ func hookCommand(t *testing.T, path, event string) string {
 }
 
 // cleanEnv is the process environment without agent session ids, receiver
-// tokens, or Grok's hook marker, plus extra.
+// tokens, or Grok's hook marker, plus extra. The directory of the sdf under
+// test comes first on PATH, as it does for a user who installed sdf: the
+// session hooks find sdf with command -v, and SDF_BIN is an absolute path.
 func cleanEnv(extra ...string) []string {
 	var out []string
+	if abs, err := filepath.Abs(os.Getenv("SDF_BIN")); err == nil && os.Getenv("SDF_BIN") != "" {
+		out = append(out, "PATH="+filepath.Dir(abs)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
 	for _, item := range os.Environ() {
 		key, _, _ := strings.Cut(item, "=")
 		switch key {
-		case "HOME", "GROK_HOME", "SDF_OTLP_TOKEN", "SDF_OTLP_TOKEN_FILE", "GROK_HOOK_EVENT", "GROK_SESSION_ID",
+		case "PATH", "HOME", "GROK_HOME", "SDF_OTLP_TOKEN", "SDF_OTLP_TOKEN_FILE", "GROK_HOOK_EVENT", "GROK_SESSION_ID",
 			"CODEX_THREAD_ID", "CODEX_SESSION_ID", "PI_SESSION_FILE", "PI_SESSION_ID", "AI_AGENT",
 			"CLAUDE_CODE_SESSION_ID", "QWEN_CODE_SESSION_ID":
 			continue

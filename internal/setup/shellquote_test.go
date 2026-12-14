@@ -96,7 +96,7 @@ func TestShellQuoteRoundTripsInSh(t *testing.T) {
 }
 
 // The session hook command quotes its URL too, so even a value that skipped
-// checkEndpoint reaches curl as one argument and runs nothing.
+// checkEndpoint reaches sdf hook emit as one argument and runs nothing.
 func TestSessionHookCommandQuotesTheURL(t *testing.T) {
 	sh, err := exec.LookPath("sh")
 	if err != nil {
@@ -105,13 +105,13 @@ func TestSessionHookCommandQuotesTheURL(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "PWNED")
 	args := filepath.Join(dir, "args")
-	stub := filepath.Join(dir, "curl")
+	stub := filepath.Join(dir, "sdf")
 	if err := os.WriteFile(stub, []byte("#!/bin/sh\nfor a; do printf '%s\\n' \"$a\"; done > \""+args+"\"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	url := "http://127.0.0.1:4318/v1/sessions; touch " + marker + " $(touch " + marker + ")"
 	cmd := exec.Command(sh, "-c", sessionHookCommand("claude-code", "open", url))
-	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
+	cmd.Env = append(os.Environ(), "PATH="+dir)
 	cmd.Stdin = strings.NewReader(`{"session_id":"s1","source":"startup"}`)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatal(err, string(out))
@@ -124,8 +124,8 @@ func TestSessionHookCommandQuotesTheURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimRight(string(got), "\n"), "\n")
-	if lines[len(lines)-1] != url {
-		t.Fatalf("curl got %q", lines)
+	if len(lines) < 5 || lines[0] != "hook" || lines[1] != "emit" || lines[2] != "session" || lines[3] != "--url" || lines[4] != url {
+		t.Fatalf("sdf got %q", lines)
 	}
 }
 

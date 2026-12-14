@@ -6,12 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
-	"time"
 )
 
 // authServer records the Authorization header of every request.
@@ -155,8 +152,9 @@ func TestGitHookSendsTheReceiverTokenFromTheEnvironment(t *testing.T) {
 	}
 }
 
-// The Pi extension reads the token this way. node
-// runs the generated module with fetch replaced, when node is installed.
+// The Pi extension posts through sdf hook emit. node runs the generated
+// module, and a stub sdf records the arguments and the environment the
+// child inherited. The token is not in the file or on the argument list.
 func TestJSHooksSendTheReceiverToken(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -167,14 +165,23 @@ func TestJSHooksSendTheReceiverToken(t *testing.T) {
 	if err := os.WriteFile(module, []byte(piExtension("http://127.0.0.1:1/v1/sessions")), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if strings.Contains(piExtension("http://127.0.0.1:1/v1/sessions"), "js-tok") {
+		t.Fatal("pi extension contains the token")
+	}
+	bin := filepath.Join(dir, "bin")
+	if err := os.Mkdir(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	record := filepath.Join(dir, "record")
+	stub := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + shQuote(record) + "\nprintf '%s\\n' \"SDF_OTLP_TOKEN=${SDF_OTLP_TOKEN-}\" >> " + shQuote(record) + "\nprintf '%s\\n' \"SDF_OTLP_TOKEN_FILE=${SDF_OTLP_TOKEN_FILE-}\" >> " + shQuote(record) + "\n"
+	if err := os.WriteFile(filepath.Join(bin, "sdf"), []byte(stub), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	driver := filepath.Join(dir, "run.mjs")
-	script := `const calls = []
-globalThis.fetch = (url, opts) => { calls.push(opts.headers.authorization || ""); return Promise.resolve() }
-const mod = await import(process.argv[2])
+	script := `const mod = await import(process.argv[2])
 const handlers = {}
 mod.default({ sessionManager: { getSessionId: () => "s1" }, on: (name, fn) => { handlers[name] = fn } })
 handlers.session_start({ reason: "startup" })
-console.log(JSON.stringify(calls))
 `
 	if err := os.WriteFile(driver, []byte(script), 0o600); err != nil {
 		t.Fatal(err)
@@ -183,80 +190,44 @@ console.log(JSON.stringify(calls))
 	if err := os.WriteFile(file, []byte("js-tok\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	inner := filepath.Join(dir, "inner")
-	if err := os.WriteFile(inner, []byte("\r\n js tok \r\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	for _, tc := range []struct {
-		env  []string
-		want string
+		env      []string
+		wantTok  string
+		wantFile string
 	}{
-		{[]string{"SDF_OTLP_TOKEN=js-tok"}, `["Bearer js-tok"]`},
-		{[]string{"SDF_OTLP_TOKEN=  js-tok \t"}, `["Bearer js-tok"]`},
-		{[]string{"SDF_OTLP_TOKEN_FILE=" + file}, `["Bearer js-tok"]`},
-		{[]string{"SDF_OTLP_TOKEN_FILE=" + inner}, `["Bearer js tok"]`},
-		{[]string{"SDF_OTLP_TOKEN="}, `[""]`},
-		// Both set: refused like sdf serve; the warning goes to stderr.
-		{[]string{"SDF_OTLP_TOKEN=js-tok", "SDF_OTLP_TOKEN_FILE=" + file}, `[""]`},
+		{[]string{"SDF_OTLP_TOKEN=js-tok"}, "js-tok", ""},
+		{[]string{"SDF_OTLP_TOKEN=  js-tok \t"}, "  js-tok \t", ""},
+		{[]string{"SDF_OTLP_TOKEN_FILE=" + file}, "", file},
+		{[]string{"SDF_OTLP_TOKEN="}, "", ""},
+		{[]string{"SDF_OTLP_TOKEN=js-tok", "SDF_OTLP_TOKEN_FILE=" + file}, "js-tok", file},
 	} {
+		_ = os.Remove(record)
 		cmd := exec.Command(node, driver, module)
-		cmd.Env = hookEnv(tc.env...)
+		cmd.Env = hookEnv(append(tc.env, "PATH="+bin)...)
 		var stderr strings.Builder
 		cmd.Stderr = &stderr
-		out, err := cmd.Output()
+		if out, err := cmd.Output(); err != nil {
+			t.Fatalf("%v: %v %s", tc.env, err, out)
+		}
+		body, err := os.ReadFile(record)
 		if err != nil {
-			t.Fatalf("%v: %v %s", tc.env, err, stderr.String())
+			t.Fatal(err)
 		}
-		if got := strings.TrimSpace(string(out)); got != tc.want {
-			t.Fatalf("%v: got %s want %s", tc.env, got, tc.want)
+		lines := strings.Split(strings.TrimRight(string(body), "\n"), "\n")
+		if len(lines) != 7 || lines[0] != "hook" || lines[1] != "emit" || lines[2] != "session" || lines[3] != "--url" || lines[4] != "http://127.0.0.1:1/v1/sessions" {
+			t.Fatalf("%v: args %q", tc.env, lines)
 		}
-		if both := len(tc.env) == 2; both != strings.Contains(stderr.String(), "both set") {
+		for _, line := range lines[:5] {
+			if strings.Contains(line, "js-tok") {
+				t.Fatalf("%v: token on the argument list %q", tc.env, lines)
+			}
+		}
+		if lines[5] != "SDF_OTLP_TOKEN="+tc.wantTok || lines[6] != "SDF_OTLP_TOKEN_FILE="+tc.wantFile {
+			t.Fatalf("%v: inherited %q", tc.env, lines[5:])
+		}
+		if stderr.Len() != 0 {
 			t.Fatalf("%v: stderr %q", tc.env, stderr.String())
 		}
-	}
-}
-
-// Without curl the git hook posts with wget, and the token goes through a
-// temporary wgetrc that is removed afterwards.
-func TestGitHookSendsTheReceiverTokenWithWget(t *testing.T) {
-	if _, err := exec.LookPath("wget"); err != nil {
-		t.Skip("wget is not installed")
-	}
-	isolateGit(t)
-	t.Setenv("SDF_OTLP_TOKEN", "")
-	t.Setenv("SDF_OTLP_TOKEN_FILE", "")
-	bin := t.TempDir()
-	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
-		entries, _ := os.ReadDir(dir)
-		for _, e := range entries {
-			if e.Name() == "curl" {
-				continue
-			}
-			link := filepath.Join(bin, e.Name())
-			if _, err := os.Lstat(link); err == nil {
-				continue
-			}
-			_ = os.Symlink(filepath.Join(dir, e.Name()), link)
-		}
-	}
-	tmp := t.TempDir()
-	dir := testRepo(t)
-	srv, seen := authServer(t)
-	if _, err := InstallGitHooks(dir, endpointOf(t, srv)); err != nil {
-		t.Fatal(err)
-	}
-	id := "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
-	for _, tc := range []struct{ env, want string }{
-		{"SDF_OTLP_TOKEN=wget-tok", "Bearer wget-tok"},
-		{"SDF_OTLP_TOKEN=", ""},
-	} {
-		commitIn(t, dir, "c", "PATH="+bin, "TMPDIR="+tmp, "GROK_SESSION_ID="+id, tc.env)
-		if got := seen(); len(got) != 1 || got[0] != tc.want {
-			t.Fatalf("%s: Authorization %q, want %q", tc.env, got, tc.want)
-		}
-	}
-	if left, _ := os.ReadDir(tmp); len(left) != 0 {
-		t.Fatalf("temporary wgetrc left behind: %v", left)
 	}
 }
 
@@ -295,11 +266,14 @@ func TestHooksNeverSendTheTokenToANonLoopbackHost(t *testing.T) {
 		"grok":        grokHooks(local),
 		"pi":          piExtension(local),
 	} {
-		if !strings.Contains(text, "SDF_OTLP_TOKEN_FILE") {
-			t.Errorf("%s hook for loopback does not read the token", name)
+		if strings.Contains(text, "SDF_OTLP_TOKEN") || strings.Contains(text, "Bearer") {
+			t.Errorf("%s hook source still names the token:\n%s", name, text)
+		}
+		if !strings.Contains(text, "hook") || !strings.Contains(text, "emit") {
+			t.Errorf("%s hook does not call sdf hook emit:\n%s", name, text)
 		}
 	}
-	if note := hookTokenNoteFor(Endpoint{Host: "collector.example", HTTPPort: 4318}); !strings.Contains(note, "does not send") {
+	if note := hookTokenNoteFor(Endpoint{Host: "collector.example", HTTPPort: 4318}); !strings.Contains(note, "sends nothing") {
 		t.Errorf("note %q", note)
 	}
 	if note := hookTokenNoteFor(Endpoint{Host: "127.0.0.1", HTTPPort: 4318}); note != hookTokenNote {
@@ -364,67 +338,5 @@ func TestHookTokensAreTrimmedLikeSdfServe(t *testing.T) {
 				t.Errorf("%s: unexpected stderr %q", name, stderr.String())
 			}
 		}
-	}
-}
-
-// A git hook killed (SIGTERM) while wget runs still removes the temporary
-// wgetrc that holds the token. wget is a stub that records the hook shell's
-// pid and sleeps; curl is hidden so the wget path is taken.
-func TestGitHookWgetrcIsRemovedWhenTheHookIsKilled(t *testing.T) {
-	isolateGit(t)
-	t.Setenv("SDF_OTLP_TOKEN", "")
-	t.Setenv("SDF_OTLP_TOKEN_FILE", "")
-	bin := t.TempDir()
-	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
-		entries, _ := os.ReadDir(dir)
-		for _, e := range entries {
-			if e.Name() == "curl" || e.Name() == "wget" {
-				continue
-			}
-			link := filepath.Join(bin, e.Name())
-			if _, err := os.Lstat(link); err == nil {
-				continue
-			}
-			_ = os.Symlink(filepath.Join(dir, e.Name()), link)
-		}
-	}
-	state := t.TempDir()
-	pidFile := filepath.Join(state, "hook.pid")
-	stub := "#!/bin/sh\necho $PPID > " + shQuote(pidFile) + "\nsleep 2\n"
-	if err := os.WriteFile(filepath.Join(bin, "wget"), []byte(stub), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	tmp := t.TempDir()
-	dir := testRepo(t)
-	srv, _ := authServer(t)
-	if _, err := InstallGitHooks(dir, endpointOf(t, srv)); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command("git", "-C", dir, "commit", "--allow-empty", "-m", "c")
-	cmd.Env = gitEnv("PATH="+bin, "TMPDIR="+tmp, "SDF_OTLP_TOKEN=kill-tok", "GROK_SESSION_ID=0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(10 * time.Second)
-	var pid int
-	for pid == 0 && time.Now().Before(deadline) {
-		if b, err := os.ReadFile(pidFile); err == nil {
-			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if pid == 0 {
-		_ = cmd.Process.Kill()
-		t.Fatal("the wget stub never ran")
-	}
-	if left, _ := os.ReadDir(tmp); len(left) != 1 {
-		t.Fatalf("want the wgetrc in TMPDIR while wget runs, have %v", left)
-	}
-	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
-	_ = cmd.Wait()
-	if left, _ := os.ReadDir(tmp); len(left) != 0 {
-		t.Fatalf("temporary wgetrc left behind after SIGTERM: %v", left)
 	}
 }

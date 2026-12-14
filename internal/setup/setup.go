@@ -370,7 +370,7 @@ func claude(req Request) (Result, error) {
 		if err != nil {
 			return false, err
 		}
-		hooksChanged, err := mergeInitHooks(root, "claude-code", claudeHooks(req.Endpoint.base()+"/v1/sessions"))
+		hooksChanged, err := mergeInitHooks(root, "claude-code", claudeHooks(sessionsURL(req.Endpoint)))
 		if err != nil {
 			return false, err
 		}
@@ -385,7 +385,7 @@ func claude(req Request) (Result, error) {
 		for key, value := range env {
 			envShape[key] = value
 		}
-		status = previewJSON(path, merge, map[string]any{"env": envShape, "hooks": claudeHooks(req.Endpoint.base() + "/v1/sessions")})
+		status = previewJSON(path, merge, map[string]any{"env": envShape, "hooks": claudeHooks(sessionsURL(req.Endpoint))})
 	}
 	b.WriteString("\n")
 	b.WriteString(status)
@@ -454,7 +454,7 @@ func codex(req Request) (Result, error) {
 	fmt.Fprintf(&b, "https://github.com/openai/codex/blob/main/codex-rs/otel/README.md\n\n")
 	b.WriteString(block)
 	hooks := filepath.Join(req.CodexHome, "hooks.json")
-	hookURL := req.Endpoint.base() + "/v1/sessions"
+	hookURL := sessionsURL(req.Endpoint)
 	if !req.Write {
 		if req.Content {
 			b.WriteString("\nnot written (pass --write to set log_user_prompt = true in " + path + ", including an existing [otel] table)\n")
@@ -635,7 +635,7 @@ func pi(req Request) (Result, error) {
 		status = previewJSON(target, merge, map[string]any{"otel": piOtel(req.Endpoint)})
 	}
 	b.WriteString(status)
-	extStatus, err := writeBytes(req.Backup, extension, []byte(piExtension(req.Endpoint.base()+"/v1/sessions")), req.Write)
+	extStatus, err := writeBytes(req.Backup, extension, []byte(piExtension(sessionsURL(req.Endpoint))), req.Write)
 	if err != nil {
 		// settings.json was written; the extension was not. Run undoes the
 		// settings file this run wrote.
@@ -713,7 +713,7 @@ func grok(req Request) (Result, error) {
 	// wrote. The new file has one SessionStart open, one SessionEnd, one
 	// PreToolUse decision brief, one PostToolUse settle, one PostCompact
 	// clear, and one Stop.
-	hookStatus, err := writeBytes(req.Backup, hookPath, []byte(grokHooks(req.Endpoint.base()+"/v1/sessions")), true)
+	hookStatus, err := writeBytes(req.Backup, hookPath, []byte(grokHooks(sessionsURL(req.Endpoint))), true)
 	if err != nil {
 		return Result{}, err
 	}
@@ -733,13 +733,15 @@ const grokBriefNote = "The decision brief hook changes to the session directory 
 // when it runs; init never copies it into the file.
 const hookTokenNote = "If sdf serve requires a token, the session hook sends it when SDF_OTLP_TOKEN or SDF_OTLP_TOKEN_FILE is set where the agent starts; the token is not written to the hook.\n"
 
-// hookTokenNoteFor is hookTokenNote for a loopback endpoint. For any other
-// host the hook never sends the token (hookTokenShFor), and says so.
+// hookTokenNoteFor is hookTokenNote for an endpoint the session hook can
+// post to. sdf hook emit posts only to the literal hosts 127.0.0.1 and [::1]
+// (sessionsURL rewrites localhost and any 127/8 address to 127.0.0.1), so for
+// any other host the hook sends nothing, event or token, and the note says so.
 func hookTokenNoteFor(ep Endpoint) string {
-	if loopbackURL(ep.base()) {
+	if literalLoopbackHost(sessionsHost(ep.Host)) {
 		return hookTokenNote
 	}
-	return "The session hook does not send a receiver token: " + ep.Host + " is not loopback, and the token is only sent to localhost, 127.0.0.1, or ::1 over plain HTTP.\n"
+	return "The session hook sends nothing to " + ep.Host + ": sdf hook emit posts only to the literal hosts 127.0.0.1 and [::1] over plain HTTP, so this hook sends no session event and no token. Use --host 127.0.0.1, or leave --host off.\n"
 }
 
 // grokContentGates are the environment variables that put prompt text,
@@ -986,6 +988,34 @@ func runPiInstall(req Request) (string, error) {
 
 func (e Endpoint) base() string {
 	return "http://" + net.JoinHostPort(e.Host, fmt.Sprint(e.HTTPPort))
+}
+
+// sessionsURL is the URL a session hook posts to. sdf hook emit accepts only
+// the literal hosts 127.0.0.1 and [::1], so localhost and any 127.0.0.0/8
+// address become 127.0.0.1, as hookLogsURL does for git hooks. Every writer
+// of a session hook, and rollback, which rebuilds what init wrote, use it.
+func sessionsURL(e Endpoint) string {
+	e.Host = sessionsHost(e.Host)
+	return e.base() + "/v1/sessions"
+}
+
+// sessionsHost maps localhost and 127.0.0.0/8 to 127.0.0.1. Any other host,
+// including ::1, is returned as it is.
+func sessionsHost(host string) string {
+	if strings.EqualFold(strings.TrimSuffix(host, "."), "localhost") {
+		return "127.0.0.1"
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if v4 := ip.To4(); v4 != nil && v4[0] == 127 {
+			return "127.0.0.1"
+		}
+	}
+	return host
+}
+
+// literalLoopbackHost reports whether sdf hook emit accepts host.
+func literalLoopbackHost(host string) bool {
+	return host == "127.0.0.1" || host == "::1"
 }
 
 // Check reports whether the HTTP health URL and the gRPC port answer.
