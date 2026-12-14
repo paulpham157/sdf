@@ -142,7 +142,7 @@ func TestCommitErrorIsReturnedToEveryCaller(t *testing.T) {
 
 func TestSubmitDuringShutdownDoesNotPanic(t *testing.T) {
 	db := openCommitDB(t)
-	srv := &Server{Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true}
+	srv := &Server{Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true}
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestSubmitDuringShutdownDoesNotPanic(t *testing.T) {
 	}
 	srv.Shutdown()
 	wg.Wait()
-	if err := srv.submit(p); !errors.Is(err, errStopping) {
+	if err := srv.submit(p); !errors.Is(err, ErrStopping) {
 		t.Fatalf("submit after close: %v", err)
 	}
 }
@@ -224,7 +224,7 @@ func TestWriterPanicFailsCallers(t *testing.T) {
 			t.Fatal("caller blocked after the writer panic")
 		}
 	}
-	if err := c.Submit(p); !errors.Is(err, errStopping) {
+	if err := c.Submit(p); !errors.Is(err, ErrStopping) {
 		t.Fatalf("submit after panic: %v", err)
 	}
 }

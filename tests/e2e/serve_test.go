@@ -55,18 +55,19 @@ func TestCheckRunsFromADirectoryThatIsNotTheSourceTree(t *testing.T) {
 }
 
 func TestBinaryIsStatic(t *testing.T) {
-	bin := binPath(t)
-	info, err := exec.Command("go", "version", "-m", bin).CombinedOutput()
-	if err != nil {
-		t.Fatalf("go version -m: %v\n%s", err, info)
-	}
-	if !bytes.Contains(info, []byte("\tbuild\tCGO_ENABLED=0\n")) && !bytes.Contains(info, []byte("CGO_ENABLED=0")) {
-		t.Fatalf("SDF_BIN was not built with CGO_ENABLED=0:\n%s", info)
-	}
-	out, err := exec.Command("ldd", bin).CombinedOutput()
-	text := string(out)
-	if !strings.Contains(text, "not a dynamic executable") && !strings.Contains(text, "statically linked") {
-		t.Fatalf("ldd (%v) did not report a static binary:\n%s", err, text)
+	for _, bin := range []string{binPath(t), serverBinPath(t)} {
+		info, err := exec.Command("go", "version", "-m", bin).CombinedOutput()
+		if err != nil {
+			t.Fatalf("go version -m %s: %v\n%s", bin, err, info)
+		}
+		if !bytes.Contains(info, []byte("\tbuild\tCGO_ENABLED=0\n")) && !bytes.Contains(info, []byte("CGO_ENABLED=0")) {
+			t.Fatalf("%s was not built with CGO_ENABLED=0:\n%s", bin, info)
+		}
+		out, err := exec.Command("ldd", bin).CombinedOutput()
+		text := string(out)
+		if !strings.Contains(text, "not a dynamic executable") && !strings.Contains(text, "statically linked") {
+			t.Fatalf("ldd %s (%v) did not report a static binary:\n%s", bin, err, text)
+		}
 	}
 }
 
@@ -127,11 +128,13 @@ func ingestAndSummarize(t *testing.T, files []string, protocol string) (string, 
 
 func ingest(t *testing.T, files []string, protocol string) string {
 	t.Helper()
-	srv := startServe(t)
+	var srv *serveProc
 	switch protocol {
 	case "http":
+		srv = startServe(t)
 		postSamples(t, srv.httpBase, files)
 	case "grpc":
+		srv = startServer(t)
 		exportSamples(t, srv.grpcAddr, files)
 	default:
 		t.Fatalf("protocol %s", protocol)
@@ -172,19 +175,34 @@ func startServe(t *testing.T) *serveProc {
 	return startServeArgs(t)
 }
 
-// startServeArgs starts sdf serve on free ports with extra flags, such as
-// --otlp-token-file. The UI stays off unless extra names --ui-addr: the
-// default UI port is 127.0.0.1:4320, which a developer's own sdf serve
-// already holds. Same default as the cli tests' startServeArgs.
+// startServeArgs starts sdf serve on a free HTTP port with extra flags,
+// such as --otlp-token-file. sdf listens for OTLP/HTTP only. gRPC and the
+// UI are startServer.
 func startServeArgs(t *testing.T, extra ...string) *serveProc {
 	t.Helper()
 	db := filepath.Join(t.TempDir(), "telemetry.sqlite")
-	args := []string{"serve", "--host", "127.0.0.1", "--port", "0", "--grpc-port", "0", "--db", db}
+	args := []string{"serve", "--host", "127.0.0.1", "--port", "0", "--db", db}
+	args = append(args, extra...)
+	return startProc(t, binPath(t), args, db, false)
+}
+
+// startServer starts sdf-server. The UI stays off unless extra names
+// --ui-addr. The default UI port is 127.0.0.1:4320, which a developer's
+// own receiver may already hold.
+func startServer(t *testing.T, extra ...string) *serveProc {
+	t.Helper()
+	db := filepath.Join(t.TempDir(), "telemetry.sqlite")
+	args := []string{"--host", "127.0.0.1", "--port", "0", "--grpc-port", "0", "--db", db}
 	if !serveWantsUI(extra) {
 		args = append(args, "--no-ui")
 	}
 	args = append(args, extra...)
-	cmd := exec.Command(binPath(t), args...)
+	return startProc(t, serverBinPath(t), args, db, true)
+}
+
+func startProc(t *testing.T, bin string, args []string, db string, wantGRPC bool) *serveProc {
+	t.Helper()
+	cmd := exec.Command(bin, args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -223,7 +241,7 @@ func startServeArgs(t *testing.T, extra ...string) *serveProc {
 		mu.Lock()
 		snap := text.String()
 		mu.Unlock()
-		httpBase, grpcAddr, uiURL, ok := parseListen(snap)
+		httpBase, grpcAddr, uiURL, ok := parseListen(snap, wantGRPC)
 		if ok {
 			srv.httpBase = httpBase
 			srv.grpcAddr = grpcAddr
@@ -271,7 +289,7 @@ func serveWantsUI(extra []string) bool {
 	return false
 }
 
-func parseListen(text string) (httpBase, grpcAddr, uiURL string, ok bool) {
+func parseListen(text string, wantGRPC bool) (httpBase, grpcAddr, uiURL string, ok bool) {
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
 		if rest, found := strings.CutPrefix(line, "OTLP/HTTP listening on "); found {
@@ -284,7 +302,7 @@ func parseListen(text string) (httpBase, grpcAddr, uiURL string, ok bool) {
 			uiURL = strings.TrimSpace(rest)
 		}
 	}
-	return httpBase, grpcAddr, uiURL, httpBase != "" && grpcAddr != ""
+	return httpBase, grpcAddr, uiURL, httpBase != "" && (!wantGRPC || grpcAddr != "")
 }
 
 func waitHealth(t *testing.T, base string) {
@@ -473,6 +491,26 @@ func binPath(t *testing.T) string {
 	}
 	if !info.Mode().IsRegular() {
 		t.Fatalf("SDF_BIN is not a file: %s", abs)
+	}
+	return abs
+}
+
+func serverBinPath(t *testing.T) string {
+	t.Helper()
+	path := os.Getenv("SDF_SERVER_BIN")
+	if path == "" {
+		t.Fatal("SDF_SERVER_BIN is not set; build with CGO_ENABLED=0 and point SDF_SERVER_BIN at sdf-server")
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Mode().IsRegular() {
+		t.Fatalf("SDF_SERVER_BIN is not a file: %s", abs)
 	}
 	return abs
 }

@@ -267,7 +267,7 @@ func startOn(t *testing.T, host string) (string, *store.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &server.Server{Host: host, HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true}
+	srv := &server.Server{Host: host, HTTPPort: 0, Store: db, Quiet: true}
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
 	}

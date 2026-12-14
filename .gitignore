@@ -4,8 +4,9 @@ sdf-telemetry.sqlite
 *.sqlite.lock
 dist/
 
-# Local static binary from `make build`.
+# Local static binaries from `make build`.
 /sdf
+/sdf-server
 
 # Opt-in live recall logs (`go run ./cmd/sdf-recall`).
 /sdf-recall-out/

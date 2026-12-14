@@ -30,8 +30,8 @@ func parseReadSessions(v string) (bool, error) {
 	}
 }
 
-func resolveReadSessions(opts serveOpts, getenv func(string) string) (bool, string, int) {
-	if opts.readSessionsSet {
+func resolveReadSessions(opts ServeOpts, getenv func(string) string) (bool, string, int) {
+	if opts.ReadSessionsSet {
 		return opts.ReadSessions, "--read-sessions", 0
 	}
 	on, err := parseReadSessions(getenv("SDF_READ_SESSIONS"))

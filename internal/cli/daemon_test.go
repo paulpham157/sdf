@@ -123,8 +123,6 @@ func TestDaemonStartStopStatusAndSecondStart(t *testing.T) {
 	t.Setenv("HOME", home)
 	bin := daemonBinary(t)
 	httpPort := freePort(t)
-	grpcPort := freePort(t)
-	uiPort := freePort(t)
 	env := append(os.Environ(), "HOME="+home, "SDF_LOG_MAX_BYTES=64", "SDF_LOG_MAX_FILES=3")
 
 	install := exec.Command(bin, "install")
@@ -134,10 +132,7 @@ func TestDaemonStartStopStatusAndSecondStart(t *testing.T) {
 	}
 
 	start := exec.Command(bin, "start",
-		"--no-ui",
 		"--port", httpPort,
-		"--grpc-port", grpcPort,
-		"--ui-addr", "127.0.0.1:"+uiPort,
 		"--write-config",
 	)
 	start.Env = env
@@ -182,7 +177,7 @@ func TestDaemonStartStopStatusAndSecondStart(t *testing.T) {
 		t.Fatalf("status: %s", stOut)
 	}
 
-	again := exec.Command(bin, "start", "--no-ui", "--port", httpPort, "--grpc-port", grpcPort)
+	again := exec.Command(bin, "start", "--port", httpPort)
 	again.Env = env
 	againOut, err := again.CombinedOutput()
 	if err == nil {
@@ -258,8 +253,6 @@ func TestDaemonConcurrentStartOnlyOneWins(t *testing.T) {
 	t.Setenv("HOME", home)
 	bin := daemonBinary(t)
 	httpPort := freePort(t)
-	grpcPort := freePort(t)
-	uiPort := freePort(t)
 	env := append(os.Environ(), "HOME="+home)
 
 	install := exec.Command(bin, "install")
@@ -281,10 +274,7 @@ func TestDaemonConcurrentStartOnlyOneWins(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			cmd := exec.Command(bin, "start",
-				"--no-ui",
 				"--port", httpPort,
-				"--grpc-port", grpcPort,
-				"--ui-addr", "127.0.0.1:"+uiPort,
 			)
 			cmd.Env = env
 			out, err := cmd.CombinedOutput()
@@ -323,8 +313,6 @@ func TestDaemonRestart(t *testing.T) {
 	t.Setenv("HOME", home)
 	bin := daemonBinary(t)
 	httpPort := freePort(t)
-	grpcPort := freePort(t)
-	uiPort := freePort(t)
 	env := append(os.Environ(), "HOME="+home)
 
 	install := exec.Command(bin, "install")
@@ -334,10 +322,7 @@ func TestDaemonRestart(t *testing.T) {
 	}
 
 	start := exec.Command(bin, "start",
-		"--no-ui",
 		"--port", httpPort,
-		"--grpc-port", grpcPort,
-		"--ui-addr", "127.0.0.1:"+uiPort,
 	)
 	start.Env = env
 	if out, err := start.CombinedOutput(); err != nil {
@@ -350,13 +335,8 @@ func TestDaemonRestart(t *testing.T) {
 	})
 
 	httpPort2 := freePort(t)
-	grpcPort2 := freePort(t)
-	uiPort2 := freePort(t)
 	restart := exec.Command(bin, "restart",
-		"--no-ui",
 		"--port", httpPort2,
-		"--grpc-port", grpcPort2,
-		"--ui-addr", "127.0.0.1:"+uiPort2,
 	)
 	restart.Env = env
 	out, err := restart.CombinedOutput()
@@ -393,8 +373,6 @@ func TestRestartWriteConfigKeepsDaemonWhenJournalIsNotWritable(t *testing.T) {
 	home := t.TempDir()
 	bin := daemonBinary(t)
 	httpPort := freeDaemonPort(t)
-	grpcPort := freeDaemonPort(t)
-	uiPort := freeDaemonPort(t)
 	env := append(os.Environ(), "HOME="+home)
 	runBin := func(args ...string) ([]byte, error) {
 		cmd := exec.Command(bin, args...)
@@ -406,10 +384,7 @@ func TestRestartWriteConfigKeepsDaemonWhenJournalIsNotWritable(t *testing.T) {
 		t.Fatalf("install: %v\n%s", err, out)
 	}
 	if out, err := runBin("start",
-		"--no-ui",
 		"--port", httpPort,
-		"--grpc-port", grpcPort,
-		"--ui-addr", "127.0.0.1:"+uiPort,
 		"--write-config",
 	); err != nil {
 		t.Fatalf("start: %v\n%s", err, out)
@@ -433,10 +408,7 @@ func TestRestartWriteConfigKeepsDaemonWhenJournalIsNotWritable(t *testing.T) {
 	}
 
 	out, err := runBin("restart",
-		"--no-ui",
 		"--port", freeDaemonPort(t),
-		"--grpc-port", freeDaemonPort(t),
-		"--ui-addr", "127.0.0.1:"+freeDaemonPort(t),
 		"--write-config",
 	)
 	if err == nil {
@@ -468,8 +440,6 @@ func TestRestartWithoutWriteConfigMakesLayoutOnEmptyHome(t *testing.T) {
 	home := t.TempDir()
 	bin := daemonBinary(t)
 	httpPort := freeDaemonPort(t)
-	grpcPort := freeDaemonPort(t)
-	uiPort := freeDaemonPort(t)
 	env := append(os.Environ(), "HOME="+home)
 	runBin := func(args ...string) ([]byte, error) {
 		cmd := exec.Command(bin, args...)
@@ -481,10 +451,7 @@ func TestRestartWithoutWriteConfigMakesLayoutOnEmptyHome(t *testing.T) {
 		t.Fatalf("~/.sdf already present: %v", err)
 	}
 	out, err := runBin("restart",
-		"--no-ui",
 		"--port", httpPort,
-		"--grpc-port", grpcPort,
-		"--ui-addr", "127.0.0.1:"+uiPort,
 	)
 	t.Cleanup(func() {
 		stop := exec.Command(bin, "stop")
@@ -517,8 +484,6 @@ func TestRestartWriteConfigRefusesForeignPIDBeforeWriting(t *testing.T) {
 	home := t.TempDir()
 	bin := daemonBinary(t)
 	httpPort := freeDaemonPort(t)
-	grpcPort := freeDaemonPort(t)
-	uiPort := freeDaemonPort(t)
 	env := append(os.Environ(), "HOME="+home)
 	runBin := func(args ...string) ([]byte, error) {
 		cmd := exec.Command(bin, args...)
@@ -530,10 +495,7 @@ func TestRestartWriteConfigRefusesForeignPIDBeforeWriting(t *testing.T) {
 		t.Fatalf("install: %v\n%s", err, out)
 	}
 	if out, err := runBin("start",
-		"--no-ui",
 		"--port", httpPort,
-		"--grpc-port", grpcPort,
-		"--ui-addr", "127.0.0.1:"+uiPort,
 		"--write-config",
 	); err != nil {
 		t.Fatalf("start: %v\n%s", err, out)
@@ -564,10 +526,7 @@ func TestRestartWriteConfigRefusesForeignPIDBeforeWriting(t *testing.T) {
 	setsBefore := backupSetNames(t, filepath.Join(home, ".sdf", "backups"))
 
 	out, err := runBin("restart",
-		"--no-ui",
 		"--port", freeDaemonPort(t),
-		"--grpc-port", grpcPort,
-		"--ui-addr", "127.0.0.1:"+uiPort,
 		"--write-config",
 	)
 	if err == nil {

@@ -5,9 +5,6 @@ import (
 	"reflect"
 	"testing"
 
-	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
-	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
-	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
@@ -21,7 +18,7 @@ func TestDecodeRequestMatchesProtobufDecode(t *testing.T) {
 		signal string
 		msg    proto.Message
 	}{
-		{"traces", &coltracepb.ExportTraceServiceRequest{
+		{"traces", &tracepb.TracesData{
 			ResourceSpans: []*tracepb.ResourceSpans{{
 				Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{strKV("service.name", "claude-code")}},
 				ScopeSpans: []*tracepb.ScopeSpans{{
@@ -37,7 +34,7 @@ func TestDecodeRequestMatchesProtobufDecode(t *testing.T) {
 				}},
 			}},
 		}},
-		{"metrics", &colmetricspb.ExportMetricsServiceRequest{
+		{"metrics", &metricspb.MetricsData{
 			ResourceMetrics: []*metricspb.ResourceMetrics{{
 				Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{strKV("service.name", "claude-code")}},
 				ScopeMetrics: []*metricspb.ScopeMetrics{{
@@ -56,7 +53,7 @@ func TestDecodeRequestMatchesProtobufDecode(t *testing.T) {
 				}},
 			}},
 		}},
-		{"logs", &collogspb.ExportLogsServiceRequest{
+		{"logs", &logspb.LogsData{
 			ResourceLogs: []*logspb.ResourceLogs{{
 				Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{strKV("service.name", "pi")}},
 				ScopeLogs: []*logspb.ScopeLogs{{
@@ -92,7 +89,7 @@ func TestDecodeRequestMatchesProtobufDecode(t *testing.T) {
 }
 
 func TestDecodeRequestRejectsAMismatchedSignal(t *testing.T) {
-	msg := &collogspb.ExportLogsServiceRequest{}
+	msg := &logspb.LogsData{}
 	if _, err := DecodeRequest("traces", msg); err == nil {
 		t.Fatal("logs message accepted as traces")
 	}

@@ -205,11 +205,11 @@
       "locked": false,
       "fontSize": 18,
       "fontFamily": 2,
-      "text": "sdf serve\nOTLP/HTTP 127.0.0.1:4318. OTLP/gRPC\n127.0.0.1:4317. Drops prompt, tool, and error\ntext unless --store-content.",
+      "text": "sdf serve\nOTLP/HTTP 127.0.0.1:4318. gRPC on\n127.0.0.1:4317 needs sdf-server. Drops\nprompt, tool, and error text unless --store-content.",
       "textAlign": "center",
       "verticalAlign": "top",
       "containerId": null,
-      "originalText": "sdf serve\nOTLP/HTTP 127.0.0.1:4318. OTLP/gRPC\n127.0.0.1:4317. Drops prompt, tool, and error\ntext unless --store-content.",
+      "originalText": "sdf serve\nOTLP/HTTP 127.0.0.1:4318. gRPC on\n127.0.0.1:4317 needs sdf-server. Drops\nprompt, tool, and error text unless --store-content.",
       "autoResize": false,
       "lineHeight": 1.25
     },

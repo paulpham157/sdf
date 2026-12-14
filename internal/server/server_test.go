@@ -502,7 +502,7 @@ func startBoth(t *testing.T) (string, *store.Store, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true}
+	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true}
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -525,7 +525,7 @@ func startBoth(t *testing.T) (string, *store.Store, string) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	return base, db, srv.GRPCAddress()
+	return base, db, grpcAddr(t, srv)
 }
 
 type response struct {

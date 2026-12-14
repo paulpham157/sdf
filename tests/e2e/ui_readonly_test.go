@@ -22,7 +22,7 @@ import (
 func TestUIReadsAlongsideIngest(t *testing.T) {
 	files := sampleFiles(t)
 	uiAddr := freeLoopbackAddr(t)
-	srv := startServeArgs(t, "--ui-addr", uiAddr)
+	srv := startServer(t, "--ui-addr", uiAddr)
 	uiURL := "http://" + uiAddr + "/"
 
 	stop := make(chan struct{})

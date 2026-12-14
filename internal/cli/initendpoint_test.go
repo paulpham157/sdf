@@ -100,11 +100,14 @@ func TestPortsMustBePlainDecimal(t *testing.T) {
 		{"init", "--grpc-port", "04317", "codex"},
 		{"init", "--grpc-port=+4317", "codex"},
 		{"serve", "--port", "08"},
-		{"serve", "--grpc-port=+4317"},
 	} {
 		out := run(t, args...)
 		if out.code != 2 || !strings.Contains(out.stderr, "requires a port number (plain decimal") {
 			t.Fatalf("%v: %d %q %q", args, out.code, out.stdout, out.stderr)
 		}
+	}
+	moved := run(t, "serve", "--grpc-port=+4317")
+	if moved.code != 2 || !strings.Contains(moved.stderr, "sdf-server") {
+		t.Fatalf("serve --grpc-port: %d %q", moved.code, moved.stderr)
 	}
 }

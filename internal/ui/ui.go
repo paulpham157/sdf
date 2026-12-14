@@ -1,7 +1,7 @@
 // Package ui is the local read-only session browser.
 //
 // It listens on its own address, 127.0.0.1:4320 by default, and does not
-// follow the OTLP bind address. sdf serve --host 0.0.0.0 therefore exposes
+// follow the OTLP bind address. sdf-server --host 0.0.0.0 therefore exposes
 // the receivers without exposing this page. The HTML, stylesheets, script, and
 // favicons are embedded in the binary. Nothing on the page is loaded from the
 // network. tokens.css is a byte-identical copy of design/tokens.css.

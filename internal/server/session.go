@@ -55,7 +55,7 @@ func (s *Server) handleSession(conn net.Conn, reader *bufio.Reader, writer *bufi
 		return s.writeBodyError(conn, writer, method, path, err, closeAfter)
 	}
 	if err := s.beginHTTPCommit(conn); err != nil {
-		s.reply(conn, writer, 503, "text/plain", []byte(msgStopping), true)
+		s.reply(conn, writer, 503, "text/plain", []byte(MsgStopping), true)
 		s.logRequest(method, path, 503)
 		return true, nil
 	}

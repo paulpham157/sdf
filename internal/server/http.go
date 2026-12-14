@@ -160,7 +160,7 @@ func (s *Server) handleRequest(conn net.Conn, reader *bufio.Reader, writer *bufi
 	if needsAuth {
 		rel, ok := s.tokens.Acquire()
 		if !ok {
-			s.reply(conn, writer, 429, "text/plain", []byte(msgTooManyToken), true)
+			s.reply(conn, writer, 429, "text/plain", []byte(MsgTooManyToken), true)
 			s.logRequest(method, path, 429)
 			return true, nil
 		}
@@ -218,7 +218,7 @@ func (s *Server) handleRequest(conn net.Conn, reader *bufio.Reader, writer *bufi
 			return s.writeBodyError(conn, writer, method, path, err, closeAfter)
 		}
 		if len(body) > s.lim.MaxBodyBytes {
-			s.reply(conn, writer, 413, "text/plain", []byte(msgTooLarge), true)
+			s.reply(conn, writer, 413, "text/plain", []byte(MsgTooLarge), true)
 			s.logRequest(method, path, 413)
 			return true, nil
 		}
@@ -232,7 +232,7 @@ func (s *Server) handleRequest(conn net.Conn, reader *bufio.Reader, writer *bufi
 		// partial_success unset, which is full success. A cap is a 4xx or
 		// 5xx above, never a 200, so the client retries it.
 		if err := s.beginHTTPCommit(conn); err != nil {
-			s.reply(conn, writer, 503, "text/plain", []byte(msgStopping), true)
+			s.reply(conn, writer, 503, "text/plain", []byte(MsgStopping), true)
 			s.logRequest(method, path, 503)
 			return true, nil
 		}
@@ -301,12 +301,12 @@ func (s *Server) writeInsertResult(conn net.Conn, writer *bufio.Writer, method, 
 	status := 500
 	msg := "store error"
 	switch {
-	case errors.Is(err, errQueueFull):
+	case errors.Is(err, ErrQueueFull):
 		status = 429
 		msg = "write queue full"
-	case errors.Is(err, errStopping):
+	case errors.Is(err, ErrStopping):
 		status = 503
-		msg = msgStopping
+		msg = MsgStopping
 	case store.SQLiteLock(err):
 		// BEGIN IMMEDIATE or COMMIT could not get the write lock. OTLP
 		// retries 503. 500 would drop the exporter's batch.
@@ -327,7 +327,7 @@ func (s *Server) writeBodyError(conn net.Conn, writer *bufio.Writer, method, pat
 		if bs.status == 400 && (strings.Contains(bs.message, "chunk") || bs.message == "incomplete body" || bs.message == "unsupported transfer encoding" || bs.message == "invalid gzip body") {
 			closeAfter = true
 		}
-		if bs.message == "invalid chunk size" || bs.message == "invalid chunked body" || bs.message == "incomplete chunked body" || bs.message == msgTooLarge || bs.message == "unsupported transfer encoding" || bs.message == "incomplete body" {
+		if bs.message == "invalid chunk size" || bs.message == "invalid chunked body" || bs.message == "incomplete chunked body" || bs.message == MsgTooLarge || bs.message == "unsupported transfer encoding" || bs.message == "incomplete body" {
 			closeAfter = true
 		}
 		if bs.status == 413 || bs.status == 429 || bs.status == 503 {
@@ -335,7 +335,7 @@ func (s *Server) writeBodyError(conn net.Conn, writer *bufio.Writer, method, pat
 		}
 	} else if isTimeout(err) {
 		status = 503
-		msg = msgReadTimeout
+		msg = MsgReadTimeout
 		closeAfter = true
 	}
 	s.reply(conn, writer, status, "text/plain", []byte(msg), closeAfter)
@@ -405,10 +405,10 @@ func (s *Server) gunzipLimited(body []byte, hold *netlimit.Hold) ([]byte, error)
 		n, err := zr.Read(buf)
 		if n > 0 {
 			if int64(len(out))+int64(n) > int64(s.lim.MaxBodyBytes) {
-				return nil, &bodyStatus{413, msgTooLarge}
+				return nil, &bodyStatus{413, MsgTooLarge}
 			}
 			if !hold.Add(int64(n)) {
-				return nil, &bodyStatus{503, msgInFlight}
+				return nil, &bodyStatus{503, MsgInFlight}
 			}
 			out = append(out, buf[:n]...)
 		}
@@ -546,10 +546,10 @@ func (s *Server) acceptBody(headers []header, hold *netlimit.Hold, plan *bodyPla
 		return nil
 	}
 	if length < 0 || length > s.lim.MaxBodyBytes {
-		return &bodyStatus{413, msgTooLarge}
+		return &bodyStatus{413, MsgTooLarge}
 	}
 	if length > 0 && !hold.Add(int64(length)) {
-		return &bodyStatus{503, msgInFlight}
+		return &bodyStatus{503, MsgInFlight}
 	}
 	return nil
 }
@@ -564,7 +564,7 @@ func (s *Server) readBody(r *bufio.Reader, plan *bodyPlan, hold *netlimit.Hold) 
 	body := make([]byte, plan.length)
 	if _, err := io.ReadFull(r, body); err != nil {
 		if isTimeout(err) {
-			return nil, &bodyStatus{503, msgReadTimeout}
+			return nil, &bodyStatus{503, MsgReadTimeout}
 		}
 		return nil, &bodyStatus{400, "incomplete body"}
 	}
@@ -578,7 +578,7 @@ func (s *Server) readChunked(r *bufio.Reader, hold *netlimit.Hold) ([]byte, erro
 		line, err := readLineLimited(r, maxChunkLine)
 		if err != nil {
 			if isTimeout(err) {
-				return nil, &bodyStatus{503, msgReadTimeout}
+				return nil, &bodyStatus{503, MsgReadTimeout}
 			}
 			return nil, &bodyStatus{400, "invalid chunked body"}
 		}
@@ -601,15 +601,15 @@ func (s *Server) readChunked(r *bufio.Reader, hold *netlimit.Hold) ([]byte, erro
 			return body, nil
 		}
 		if int64(size) > max || int64(len(body)) > max-int64(size) {
-			return nil, &bodyStatus{413, msgTooLarge}
+			return nil, &bodyStatus{413, MsgTooLarge}
 		}
 		if !hold.Add(int64(size)) {
-			return nil, &bodyStatus{503, msgInFlight}
+			return nil, &bodyStatus{503, MsgInFlight}
 		}
 		chunk := make([]byte, size)
 		if _, err := io.ReadFull(r, chunk); err != nil {
 			if isTimeout(err) {
-				return nil, &bodyStatus{503, msgReadTimeout}
+				return nil, &bodyStatus{503, MsgReadTimeout}
 			}
 			return nil, &bodyStatus{400, "incomplete chunked body"}
 		}
@@ -617,7 +617,7 @@ func (s *Server) readChunked(r *bufio.Reader, hold *netlimit.Hold) ([]byte, erro
 		delim := make([]byte, 2)
 		if _, err := io.ReadFull(r, delim); err != nil || string(delim) != "\r\n" {
 			if isTimeout(err) {
-				return nil, &bodyStatus{503, msgReadTimeout}
+				return nil, &bodyStatus{503, MsgReadTimeout}
 			}
 			return nil, &bodyStatus{400, "invalid chunked body"}
 		}
@@ -630,7 +630,7 @@ func discardTrailers(r *bufio.Reader) error {
 		line, err := readLineLimited(r, maxChunkLine)
 		if err != nil {
 			if isTimeout(err) {
-				return &bodyStatus{503, msgReadTimeout}
+				return &bodyStatus{503, MsgReadTimeout}
 			}
 			return &bodyStatus{400, "invalid chunked body"}
 		}

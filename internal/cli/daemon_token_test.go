@@ -12,10 +12,10 @@ import (
 
 func TestDaemonChildOmitsOTLPTokenFromArgv(t *testing.T) {
 	const secret = "super-secret-token-value"
-	opts := serveOpts{
+	opts := ServeOpts{
 		Host: "127.0.0.1", Port: 4318, GRPCPort: 4317,
 		DBPath: "/tmp/sdf-telemetry.sqlite", UIOn: true, UIAddr: "127.0.0.1:4320",
-		OTLPToken: secret, tokenSet: true,
+		OTLPToken: secret, TokenSet: true,
 	}
 	args, env := daemonChild(opts, []string{"HOME=/tmp", "SDF_OTLP_TOKEN_FILE=/tmp/token", "SDF_OTLP_TOKEN=old"})
 	joined := strings.Join(args, "\x00")
@@ -35,10 +35,10 @@ func TestDaemonChildOmitsOTLPTokenFromArgv(t *testing.T) {
 
 func TestDaemonChildKeepsTokenFilePathOffTheSecret(t *testing.T) {
 	const secret = "file-secret-not-on-argv"
-	opts := serveOpts{
+	opts := ServeOpts{
 		Host: "127.0.0.1", Port: 4318, GRPCPort: 4317,
 		DBPath: "/tmp/sdf-telemetry.sqlite", UIOn: false,
-		OTLPTokenFile: "/tmp/token-file", tokenFileSet: true,
+		OTLPTokenFile: "/tmp/token-file", TokenFileSet: true,
 	}
 	args, env := daemonChild(opts, []string{"SDF_OTLP_TOKEN=" + secret})
 	joined := strings.Join(args, "\x00")

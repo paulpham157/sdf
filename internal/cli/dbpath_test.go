@@ -69,7 +69,7 @@ func TestStoreErrorsNameTheAbsolutePath(t *testing.T) {
 	t.Chdir(ro)
 	want := filepath.Join(ro, "sdf-telemetry.sqlite")
 	// serve defaults to ~/.sdf/data; point --db at the read-only dir so Open fails.
-	out := run(t, "serve", "--port", "0", "--grpc-port", "0", "--no-ui", "--db", want)
+	out := run(t, "serve", "--port", "0", "--db", want)
 	if out.code != 1 || !strings.Contains(out.stderr, "database "+want) || !strings.Contains(out.stderr, "writable") {
 		t.Fatalf("%d %q", out.code, out.stderr)
 	}
@@ -84,18 +84,13 @@ func TestServeDefaultDBIsUnderSDFHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	httpAddr := freeLoopback(t)
-	grpcAddr := freeLoopback(t)
 	_, httpPort, err := net.SplitHostPort(httpAddr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, grpcPort, err := net.SplitHostPort(grpcAddr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan int, 1)
 	go func() {
-		done <- run(t, "serve", "--no-ui", "--port", httpPort, "--grpc-port", grpcPort).code
+		done <- run(t, "serve", "--port", httpPort).code
 	}()
 	t.Cleanup(func() { stopServe(t, done) })
 	base := "http://" + httpAddr

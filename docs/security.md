@@ -42,7 +42,8 @@ makes no backup copies of a database.
 ## Receiver limits
 
 `sdf serve` caps connections, header and body time, and bytes buffered
-for a request on the OTLP/HTTP port, the OTLP/gRPC port, and the UI.
+for a request on the OTLP/HTTP port. `sdf-server` applies those caps on
+the OTLP/HTTP port, the OTLP/gRPC port, and the UI.
 Past a cap, the receiver refuses the work instead of reading it into
 memory. The numbers, the flags, and which status a client should retry
 are in [receiver.md](receiver.md#resource-limits). A bad value refuses

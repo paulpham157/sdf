@@ -1,14 +1,8 @@
 package server
 
 import (
-	"context"
 	"crypto/subtle"
 	"strings"
-
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
-	"google.golang.org/grpc/status"
 )
 
 // writePaths are the HTTP routes that store telemetry or session events.
@@ -62,35 +56,4 @@ func constantTimeEqual(a, b string) bool {
 		return false
 	}
 	return subtle.ConstantTimeCompare(ab, bb) == 1
-}
-
-func (s *Server) authInterceptor(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-	if err := s.checkGRPCAuth(ctx); err != nil {
-		return nil, err
-	}
-	return handler(ctx, req)
-}
-
-func (s *Server) streamAuthInterceptor(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
-	if err := s.checkGRPCAuth(ss.Context()); err != nil {
-		return err
-	}
-	return handler(srv, ss)
-}
-
-func (s *Server) checkGRPCAuth(ctx context.Context) error {
-	if s.Token == "" {
-		return nil
-	}
-	md, ok := metadata.FromIncomingContext(ctx)
-	if !ok {
-		return status.Error(codes.Unauthenticated, "unauthenticated")
-	}
-	values := md.Get("authorization")
-	// More than one authorization value is ambiguous; reject rather than
-	// picking the first.
-	if len(values) != 1 || !s.authorizedBearer(values[0]) {
-		return status.Error(codes.Unauthenticated, "unauthenticated")
-	}
-	return nil
 }

@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/paulpham157/sdf/internal/sdfserver"
 )
 
 func busyPort(t *testing.T) int {
@@ -30,8 +32,9 @@ func TestServeNamesTheBusyPortAndItsFlag(t *testing.T) {
 		{"ui", []string{"--port", "0", "--grpc-port", "0", "--ui-addr", "127.0.0.1:" + busy}, []string{"UI port " + busy, "already in use", "--ui-addr", "--no-ui"}},
 	}
 	for _, c := range cases {
-		args := append([]string{"serve", "--db", filepath.Join(t.TempDir(), "t.sqlite")}, c.args...)
-		out := run(t, args...)
+		args := append([]string{"--db", filepath.Join(t.TempDir(), "t.sqlite")}, c.args...)
+		code, stderr := runServer(t, args...)
+		out := result{code: code, stderr: stderr}
 		if out.code != 1 {
 			t.Fatalf("%s: %d %q", c.name, out.code, out.stderr)
 		}
@@ -41,4 +44,11 @@ func TestServeNamesTheBusyPortAndItsFlag(t *testing.T) {
 			}
 		}
 	}
+}
+
+func runServer(t *testing.T, args ...string) (int, string) {
+	t.Helper()
+	var stdout, stderr strings.Builder
+	code := sdfserver.Run(args, &stdout, &stderr)
+	return code, stderr.String()
 }
