@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -12,72 +11,101 @@ import (
 	"github.com/paulpham157/sdf/internal/record"
 )
 
-// hookScanRules are the value patterns sdf hook emit removes before a
-// payload is posted or spooled. Order is the ruleset order. The id is
-// what counts reports. A pattern is RE2.
+// hookScanRule is one value pattern sdf hook emit removes before a
+// payload is posted. Order is the ruleset order. The id is what counts
+// reports. A pattern is RE2. needDigit drops a match with no ASCII digit
+// in it: a real key or token has one, a word or a branch name usually
+// does not.
 type hookScanRule struct {
-	id      string
-	pattern string
+	id        string
+	pattern   string
+	needDigit bool
 }
 
 // hookProviderKeyPattern names provider key shapes without writing those
-// prefixes as one source literal.
+// prefixes as one source literal. Each prefix starts on a word boundary,
+// so the "sk-" inside task-queue or risk-assessment is not a key, and at
+// least 20 key characters must follow.
 func hookProviderKeyPattern() string {
 	parts := []string{
 		"s" + "k-",
 		"gh" + "p_",
 		"github_" + "pat_",
-		"AKIA",
 		"xox[baprs]-",
-		"s" + "k-ant-",
 	}
-	return `(?:` + strings.Join(parts, "|") + `)[A-Za-z0-9_\-]{8,}`
+	return `\b(?:` + strings.Join(parts, "|") + `)[A-Za-z0-9_\-]{20,}`
 }
 
-// hookScanRuleset is the ordered scanner. A home path is last so a path
-// that also matches a secret is counted as the secret.
+// hookAWSKeyPattern is an AWS access key id: the prefix and 16 upper-case
+// letters or digits, as one word.
+func hookAWSKeyPattern() string {
+	return `\b` + "AK" + "IA" + `[0-9A-Z]{16}\b`
+}
+
+// hookScanRuleset is the ordered scanner. A span matched by an earlier
+// rule is counted once, by that rule.
 var hookScanRuleset = []hookScanRule{
-	{"provider-key", hookProviderKeyPattern()},
-	{"sdf-token", `sdf_[A-Za-z0-9_\-]{8,}`},
-	{"jwt", `eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*`},
-	{"pem", `-----BEGIN [A-Z][A-Z ]{0,40}-----[\s\S]*?-----END [A-Z][A-Z ]{0,40}-----`},
-	{"authorization", `(?i)(?:authorization\s*[:=]\s*|bearer\s+)[A-Za-z0-9._~+/\-=]{8,}`},
-	{"url-secret", `(?:[a-z][a-z0-9+.\-]*://)[^\s/?#@:]+:[^\s/?#@]+@|(?i)(?:[?&](?:access_token|api_key|apikey|client_secret|password|secret|token|sig|signature)=)[^&\s#]+`},
-	{"home-path", `(?:/(?:home|Users|root)/[^\s"'\\]*)`},
+	{"provider-key", hookProviderKeyPattern(), true},
+	{"provider-key", hookAWSKeyPattern(), true},
+	// sdf_ then 20 or more letters and digits. snake_case names such as
+	// sdf_session_hook_test_1 have underscores after the prefix and stay.
+	{"sdf-token", `\bsdf_[A-Za-z0-9]{20,}\b`, true},
+	{"jwt", `\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*`, false},
+	{"pem", `-----BEGIN [A-Z][A-Z ]{0,40}-----[\s\S]*?-----END [A-Z][A-Z ]{0,40}-----`, false},
+	// A token-shaped value (16 or more token characters, at least one
+	// digit) after "Authorization:" or "Bearer". "bearer authentication"
+	// is prose and stays.
+	{"authorization", `(?i)\b(?:authorization\s*[:=]\s*(?:(?:bearer|basic|token)\s+)?|bearer\s+)[A-Za-z0-9._~+/\-]{16,}=*`, true},
+	{"url-secret", `(?:[a-z][a-z0-9+.\-]*://)[^\s/?#@:]+:[^\s/?#@]+@|(?i)(?:[?&](?:access_token|api_key|apikey|client_secret|password|secret|token|sig|signature)=)[^&\s#]+`, false},
+}
+
+// hookIdentityKeys are attributes the receiver links on: the commit's
+// checkout and the session's working directory. The scanner never
+// rewrites their values, so a commit stays linked to its repository.
+var hookIdentityKeys = map[string]bool{
+	"sdf.git.repo":    true,
+	"cwd":             true,
+	"sdf.session.cwd": true,
 }
 
 // hookScanPolicy is the sdf.redactor.policy value. It names what the
 // scanner removes.
 const hookScanPolicy = "value-scan"
 
-// hookScanVersion is the sdf.redactor.version value.
-const hookScanVersion = "1"
+// hookScanVersion is the sdf.redactor.version value. 2 anchors key
+// prefixes on a word boundary, drops the home-path rule, and leaves
+// identity attributes alone.
+const hookScanVersion = "2"
 
 const hookScanPlaceholder = "[redacted]"
 
 type compiledScanRule struct {
-	id string
+	hookScanRule
 	re *regexp.Regexp
 }
 
 // hookScanCompiled compiles the ruleset once. A bad pattern is a
-// programming error and panics at init, which the emit path recovers.
+// programming error and panics at init.
 var hookScanCompiled = func() []compiledScanRule {
 	out := make([]compiledScanRule, len(hookScanRuleset))
 	for i, rule := range hookScanRuleset {
-		out[i] = compiledScanRule{id: rule.id, re: regexp.MustCompile(rule.pattern)}
+		out[i] = compiledScanRule{hookScanRule: rule, re: regexp.MustCompile(rule.pattern)}
 	}
 	return out
 }()
 
 // hookScanRulesetSHA256 is the hex sha256 of the ruleset text. It is
-// computed from the patterns, not copied from a test.
+// computed from the rules, not copied from a test.
 func hookScanRulesetSHA256() string {
 	h := sha256.New()
 	for _, rule := range hookScanRuleset {
 		h.Write([]byte(rule.id))
 		h.Write([]byte{0})
 		h.Write([]byte(rule.pattern))
+		h.Write([]byte{0})
+		if rule.needDigit {
+			h.Write([]byte("digit"))
+		}
 		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil))
@@ -90,34 +118,27 @@ type hookScanResult struct {
 }
 
 // hookRedactBody runs the value scanner, then record.RedactWith only when
-// a rule matched. No match posts the original bytes, so a session hook
-// string is not remarshaled and does not gain body_bytes or sdf.redacted.
-// A match is one JSON object: the original keys, the secret removed, and
-// one sdf.redactor object. A redactor failure returns an error and no body.
-func hookRedactBody(raw []byte, home string) (hookScanResult, error) {
-	if fail := strings.TrimSpace(os.Getenv("SDF_REDACTOR_FAIL")); fail != "" {
-		return hookScanResult{}, errHookRedactorFail
-	}
+// a rule matched. No match returns the original bytes, so a payload with
+// nothing secret is not remarshaled and gains no envelope. A match is one
+// JSON object: the original keys, the secret removed, and one
+// sdf.redactor object.
+func hookRedactBody(raw []byte) (hookScanResult, error) {
 	text := string(raw)
 	counts := map[string]int{}
 	var doc map[string]any
 	if json.Unmarshal(raw, &doc) != nil || doc == nil {
-		scanned, n := scanText(text, home, counts)
+		scanned, n := scanText(text, counts)
 		if n == 0 {
 			return hookScanResult{body: raw}, nil
 		}
 		doc = map[string]any{"body": scanned}
 	} else {
-		scanned := walkScan(doc, home, counts)
-		if m, ok := scanned.(map[string]any); ok {
-			doc = m
-		}
+		walkScan(doc, counts)
 		if len(counts) == 0 {
 			return hookScanResult{body: raw}, nil
 		}
 		// The scanner already replaced the secret. RedactWith drops prompt
-		// and error text on this flat record. Its body_bytes and
-		// sdf.redacted stay off a payload the scanner left unchanged.
+		// and error text on this flat record.
 		rec := record.Record{
 			Signal:     "logs",
 			Attributes: doc,
@@ -141,29 +162,31 @@ func hookRedactBody(raw []byte, home string) (hookScanResult, error) {
 	return hookScanResult{body: out, counts: counts}, nil
 }
 
-// errHookRedactorFail is the SDF_REDACTOR_FAIL seam. It is not a
-// user-facing error.
-var errHookRedactorFail = errSentinel("redactor fail")
-
-type errSentinel string
-
-func (e errSentinel) Error() string { return string(e) }
-
-// walkScan replaces secret values and home paths inside a JSON value.
-func walkScan(v any, home string, counts map[string]int) any {
+// walkScan replaces secret values inside a JSON value in place. The value
+// of an identity key is skipped, both as a plain key ("cwd": "...") and
+// as an OTLP attribute ({"key": "sdf.git.repo", "value": {...}}).
+func walkScan(v any, counts map[string]int) any {
 	switch t := v.(type) {
 	case map[string]any:
+		if key, ok := t["key"].(string); ok && hookIdentityKeys[key] {
+			if _, hasValue := t["value"]; hasValue {
+				return t
+			}
+		}
 		for k, child := range t {
-			t[k] = walkScan(child, home, counts)
+			if hookIdentityKeys[k] {
+				continue
+			}
+			t[k] = walkScan(child, counts)
 		}
 		return t
 	case []any:
 		for i, child := range t {
-			t[i] = walkScan(child, home, counts)
+			t[i] = walkScan(child, counts)
 		}
 		return t
 	case string:
-		next, _ := scanText(t, home, counts)
+		next, _ := scanText(t, counts)
 		return next
 	default:
 		return v
@@ -171,35 +194,26 @@ func walkScan(v any, home string, counts map[string]int) any {
 }
 
 // scanText applies every rule to s. The first matching rule owns each
-// span, so a JWT is not also counted as a home path. Home paths are
-// written with ~. Other matches become [redacted].
-func scanText(s, home string, counts map[string]int) (string, int) {
+// span. Each kept match becomes [redacted].
+func scanText(s string, counts map[string]int) (string, int) {
 	type hit struct {
 		start int
 		end   int
 		id    string
-		repl  string
 	}
 	var hits []hit
 	for _, rule := range hookScanCompiled {
-		locs := rule.re.FindAllStringIndex(s, -1)
-		for _, loc := range locs {
-			hits = append(hits, hit{start: loc[0], end: loc[1], id: rule.id, repl: replacement(rule.id, s[loc[0]:loc[1]], home)})
-		}
-	}
-	if len(hits) == 0 && home != "" && strings.Contains(s, home) {
-		// A home that the pattern missed (HOME set to something other
-		// than /home, /Users, or /root) is still written with ~.
-		next := strings.ReplaceAll(s, home, "~")
-		if next != s {
-			counts["home-path"] += strings.Count(s, home)
-			return next, strings.Count(s, home)
+		for _, loc := range rule.re.FindAllStringIndex(s, -1) {
+			if rule.needDigit && !strings.ContainsAny(s[loc[0]:loc[1]], "0123456789") {
+				continue
+			}
+			hits = append(hits, hit{start: loc[0], end: loc[1], id: rule.id})
 		}
 	}
 	if len(hits) == 0 {
 		return s, 0
 	}
-	sort.Slice(hits, func(i, j int) bool {
+	sort.SliceStable(hits, func(i, j int) bool {
 		if hits[i].start != hits[j].start {
 			return hits[i].start < hits[j].start
 		}
@@ -214,38 +228,11 @@ func scanText(s, home string, counts map[string]int) (string, int) {
 			continue
 		}
 		b.WriteString(s[at:h.start])
-		b.WriteString(h.repl)
+		b.WriteString(hookScanPlaceholder)
 		counts[h.id]++
 		n++
 		at = h.end
 	}
 	b.WriteString(s[at:])
 	return b.String(), n
-}
-
-// replacement is ~ for a home path and [redacted] for every other rule.
-// A home path keeps the tail after the home directory so the rest of the
-// path stays readable.
-func replacement(id, matched, home string) string {
-	if id != "home-path" {
-		return hookScanPlaceholder
-	}
-	if home != "" && strings.HasPrefix(matched, home) {
-		return "~" + strings.TrimPrefix(matched, home)
-	}
-	// /home/<user>, /Users/<user>, or /root.
-	rest := matched
-	for _, prefix := range []string{"/home/", "/Users/", "/root"} {
-		if strings.HasPrefix(rest, prefix) {
-			tail := strings.TrimPrefix(rest, prefix)
-			if prefix == "/root" {
-				return "~" + tail
-			}
-			if i := strings.IndexByte(tail, '/'); i >= 0 {
-				return "~" + tail[i:]
-			}
-			return "~"
-		}
-	}
-	return "~"
 }

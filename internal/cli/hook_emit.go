@@ -1,8 +1,7 @@
 package cli
 
 import (
-	"context"
-	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -24,13 +23,12 @@ const hookEmitBodyLimit = 1 << 20
 
 const hookEmitUsage = "usage: sdf hook emit (git-commit|session) --url URL"
 
-// cmdHookEmit posts the redacted body on stdin. Plain HTTP goes only to
-// the literal hosts 127.0.0.1 and [::1]. Any other host needs https.
-// A redactor failure, a non-https host that is not loopback, a down
-// receiver, a refused connection, or a stalled peer exits 0 so git commit
-// and git push still succeed. A down receiver spools the redacted body.
-// A usage error exits 2. The token is read from the environment, never
-// from an argument.
+// cmdHookEmit posts the redacted body on stdin over plain HTTP, only to
+// the literal hosts 127.0.0.1 and [::1]. A redactor failure, any other
+// host or scheme (https included), a down receiver, a refused connection,
+// or a stalled peer exits 0 so git commit and git push still succeed.
+// Nothing is written to disk. A usage error exits 2. The token is read
+// from the environment, never from an argument.
 func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, hookEmitUsage)
@@ -86,61 +84,56 @@ func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 	}
 	redacted, err := hookRedactForEmit(body)
 	if err != nil || redacted == nil {
-		// A redactor error sends no raw bytes and does not spool them.
+		// A redactor error sends no raw bytes.
 		return 0
 	}
 	token := hookEmitToken(os.Getenv, stderr)
-	// A failed post never fails the hook. The spool holds the redacted body.
-	if err := postHookEmit(target, redacted, token); err != nil {
-		_ = spoolHookPayload(redacted)
-	}
+	// A failed post never fails the hook, and nothing is kept on disk.
+	_ = postHookEmit(target, redacted, token)
 	return 0
 }
 
-// hookRedactForEmit runs record.RedactWith and the value scanner. A panic
+// hookRedact is the redactor cmdHookEmit runs. Only tests in this package
+// replace it, to show a failing or panicking redactor sends nothing; no
+// environment variable or flag reaches it.
+var hookRedact = hookRedactBody
+
+// hookRedactForEmit runs the value scanner and record.RedactWith. A panic
 // or a redactor error returns an error and no bytes, so the caller sends
-// nothing and does not spool the raw payload.
+// nothing.
 func hookRedactForEmit(body []byte) (out []byte, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = nil, errHookRedactorFail
 		}
 	}()
-	home, _ := os.UserHomeDir()
-	scanned, err := hookRedactBody(body, home)
+	scanned, err := hookRedact(body)
 	if err != nil {
 		return nil, err
 	}
 	return scanned.body, nil
 }
 
+// errHookRedactorFail is a recovered redactor panic.
+var errHookRedactorFail = errors.New("sdf hook emit: redactor failed")
+
 func writeHookEmitHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, hookEmitUsage)
 	fmt.Fprintln(stdout, "git-commit  POST the OTLP body on stdin to --url (the git hook's /v1/logs)")
 	fmt.Fprintln(stdout, "session     POST the session JSON on stdin to --url (the session hook's /v1/sessions)")
-	fmt.Fprintln(stdout, "Plain HTTP sends only to the literal hosts 127.0.0.1 and [::1]. Any other host needs https. An http URL for any other host, including localhost, sends nothing and exits 0. A down receiver spools the redacted payload and exits 0. A refused connection or a stalled peer also exits 0. A usage error exits 2. The receiver token is read from SDF_OTLP_TOKEN, else the file named by SDF_OTLP_TOKEN_FILE. It is not an argument.")
+	fmt.Fprintln(stdout, "The payload is redacted, then sent over plain HTTP only to the literal hosts 127.0.0.1 and [::1]. Any other URL, including localhost and any https URL, sends nothing and exits 0. A down receiver, a refused connection, or a stalled peer also exits 0, and nothing is written to disk. A usage error exits 2. The receiver token is read from SDF_OTLP_TOKEN, else the file named by SDF_OTLP_TOKEN_FILE. It is not an argument.")
 }
 
-// hookEmitURL accepts plain HTTP only for the literal hosts 127.0.0.1 and
-// [::1]. Any other host needs https. https to those loopback hosts is
-// refused, as is localhost, 127.0.0.2, a userinfo URL, and any other
-// scheme. The returned URL is what is requested. The dial uses that host
-// unless SDF_HOOK_EMIT_DIAL is set.
+// hookEmitURL accepts plain HTTP to the literal hosts 127.0.0.1 and
+// [::1] only. https (to any host), localhost, 127.0.0.2, a name, a
+// userinfo URL, and any other scheme are refused, so the payload and the
+// token never leave the machine. The returned URL is what is dialed.
 func hookEmitURL(raw string) (*url.URL, bool) {
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.Host == "" || parsed.User != nil {
 		return nil, false
 	}
-	switch parsed.Scheme {
-	case "http":
-		if !literalLoopbackHost(parsed.Hostname()) {
-			return nil, false
-		}
-	case "https":
-		if literalLoopbackHost(parsed.Hostname()) {
-			return nil, false
-		}
-	default:
+	if parsed.Scheme != "http" || !literalLoopbackHost(parsed.Hostname()) {
 		return nil, false
 	}
 	return parsed, true
@@ -196,34 +189,14 @@ func firstTokenLine(s string) string {
 	return ""
 }
 
-// hookEmitDialEnv is the sealed test's dial seam. When it is set the
-// client dials that host:port and keeps the URL host on the Host header.
-// It is not user-facing configuration. While it is set, TLS verification
-// accepts the certificate the test generated. A user URL, with the seam
-// unset, still verifies TLS.
-const hookEmitDialEnv = "SDF_HOOK_EMIT_DIAL"
-
 // postHookEmit dials the URL and POSTs body. The client ignores HTTP_PROXY
 // and every other proxy variable, does not follow a redirect, and stops at
-// hookEmitTimeout. A 3xx is returned to the caller as success so the hook
-// does not spool a payload the receiver answered.
+// hookEmitTimeout.
 func postHookEmit(target *url.URL, body []byte, token string) error {
 	dialer := &net.Dialer{Timeout: hookEmitTimeout}
-	dialSeam := strings.TrimSpace(os.Getenv(hookEmitDialEnv))
 	transport := &http.Transport{
-		Proxy: func(*http.Request) (*url.URL, error) { return nil, nil },
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			if dialSeam != "" {
-				addr = dialSeam
-			}
-			return dialer.DialContext(ctx, network, addr)
-		},
-	}
-	if target.Scheme == "https" && dialSeam != "" {
-		transport.TLSClientConfig = &tls.Config{
-			ServerName:         target.Hostname(),
-			InsecureSkipVerify: true,
-		}
+		Proxy:       func(*http.Request) (*url.URL, error) { return nil, nil },
+		DialContext: dialer.DialContext,
 	}
 	client := &http.Client{
 		Timeout:   hookEmitTimeout,
