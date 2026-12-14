@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -22,11 +23,12 @@ const hookEmitBodyLimit = 1 << 20
 
 const hookEmitUsage = "usage: sdf hook emit (git-commit|session) --url URL"
 
-// cmdHookEmit posts the body on stdin to a literal loopback URL. A host
-// that is not 127.0.0.1 or [::1], a non-http URL, a down receiver, a
-// refused connection, or a stalled peer sends nothing and exits 0 so git
-// commit and git push still succeed. A usage error exits 2. The token is
-// read from the environment, never from an argument.
+// cmdHookEmit posts the redacted body on stdin over plain HTTP, only to
+// the literal hosts 127.0.0.1 and [::1]. A redactor failure, any other
+// host or scheme (https included), a down receiver, a refused connection,
+// or a stalled peer exits 0 so git commit and git push still succeed.
+// Nothing is written to disk. A usage error exits 2. The token is read
+// from the environment, never from an argument.
 func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, hookEmitUsage)
@@ -72,7 +74,7 @@ func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, hookEmitUsage)
 		return 2
 	}
-	target, ok := literalLoopbackURL(rawURL)
+	target, ok := hookEmitURL(rawURL)
 	if !ok {
 		return 0
 	}
@@ -80,38 +82,71 @@ func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return 0
 	}
+	redacted, err := hookRedactForEmit(body)
+	if err != nil || redacted == nil {
+		// A redactor error sends no raw bytes.
+		return 0
+	}
 	token := hookEmitToken(os.Getenv, stderr)
-	// A failed post never fails the hook.
-	_ = postHookEmit(target, body, token)
+	// A failed post never fails the hook, and nothing is kept on disk.
+	_ = postHookEmit(target, redacted, token)
 	return 0
 }
+
+// hookRedact is the redactor cmdHookEmit runs. Only tests in this package
+// replace it, to show a failing or panicking redactor sends nothing; no
+// environment variable or flag reaches it.
+var hookRedact = hookRedactBody
+
+// hookRedactForEmit runs the value scanner and record.RedactWith. A panic
+// or a redactor error returns an error and no bytes, so the caller sends
+// nothing.
+func hookRedactForEmit(body []byte) (out []byte, err error) {
+	defer func() {
+		if recover() != nil {
+			out, err = nil, errHookRedactorFail
+		}
+	}()
+	scanned, err := hookRedact(body)
+	if err != nil {
+		return nil, err
+	}
+	return scanned.body, nil
+}
+
+// errHookRedactorFail is a recovered redactor panic.
+var errHookRedactorFail = errors.New("sdf hook emit: redactor failed")
 
 func writeHookEmitHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, hookEmitUsage)
 	fmt.Fprintln(stdout, "git-commit  POST the OTLP body on stdin to --url (the git hook's /v1/logs)")
 	fmt.Fprintln(stdout, "session     POST the session JSON on stdin to --url (the session hook's /v1/sessions)")
-	fmt.Fprintln(stdout, "Sends only to the literal hosts 127.0.0.1 and [::1]. Any other host, including localhost, sends nothing and exits 0. A down receiver, a refused connection, or a stalled peer also exits 0. A usage error exits 2. The receiver token is read from SDF_OTLP_TOKEN, else the file named by SDF_OTLP_TOKEN_FILE. It is not an argument.")
+	fmt.Fprintln(stdout, "The payload is redacted, then sent over plain HTTP only to the literal hosts 127.0.0.1 and [::1]. Any other URL, including localhost and any https URL, sends nothing and exits 0. A down receiver, a refused connection, or a stalled peer also exits 0, and nothing is written to disk. A usage error exits 2. The receiver token is read from SDF_OTLP_TOKEN, else the file named by SDF_OTLP_TOKEN_FILE. It is not an argument.")
 }
 
-// literalLoopbackURL accepts an http URL whose host is the literal address
-// 127.0.0.1 or [::1]. localhost, 127.0.0.2, a DNS name, and a non-http URL
-// are refused. The returned URL is what is dialed, so a later lookup cannot
-// move the connection.
-func literalLoopbackURL(raw string) (*url.URL, bool) {
+// hookEmitURL accepts plain HTTP to the literal hosts 127.0.0.1 and
+// [::1] only. https (to any host), localhost, 127.0.0.2, a name, a
+// userinfo URL, and any other scheme are refused, so the payload and the
+// token never leave the machine. The returned URL is what is dialed.
+func hookEmitURL(raw string) (*url.URL, bool) {
 	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Scheme != "http" || parsed.Host == "" {
+	if err != nil || parsed.Host == "" || parsed.User != nil {
 		return nil, false
 	}
-	if parsed.User != nil {
-		return nil, false
-	}
-	host := parsed.Hostname()
-	switch host {
-	case "127.0.0.1", "::1":
-	default:
+	if parsed.Scheme != "http" || !literalLoopbackHost(parsed.Hostname()) {
 		return nil, false
 	}
 	return parsed, true
+}
+
+// literalLoopbackHost reports the hosts plain HTTP may dial.
+func literalLoopbackHost(host string) bool {
+	switch host {
+	case "127.0.0.1", "::1":
+		return true
+	default:
+		return false
+	}
 }
 
 // hookEmitToken reads SDF_OTLP_TOKEN, else the file named by
@@ -154,15 +189,13 @@ func firstTokenLine(s string) string {
 	return ""
 }
 
-// postHookEmit dials the URL's literal host and POSTs body. The client
-// ignores HTTP_PROXY and every other proxy variable, does not follow a
-// redirect, and stops at hookEmitTimeout.
+// postHookEmit dials the URL and POSTs body. The client ignores HTTP_PROXY
+// and every other proxy variable, does not follow a redirect, and stops at
+// hookEmitTimeout.
 func postHookEmit(target *url.URL, body []byte, token string) error {
 	dialer := &net.Dialer{Timeout: hookEmitTimeout}
 	transport := &http.Transport{
-		Proxy: func(*http.Request) (*url.URL, error) { return nil, nil },
-		// literalLoopbackURL already required 127.0.0.1 or ::1, so the dial
-		// is never a name that a resolver could send elsewhere.
+		Proxy:       func(*http.Request) (*url.URL, error) { return nil, nil },
 		DialContext: dialer.DialContext,
 	}
 	client := &http.Client{

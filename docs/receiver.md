@@ -622,15 +622,39 @@ token is never written into a hook file, a settings file, or a repository's
 `.git/hooks`, and it is not an argument of `sdf hook emit`. The hook file
 does not read the variables. The command does.
 
-The command posts only to the literal hosts `127.0.0.1` and `[::1]`. A URL with
-any other host (`localhost`, `127.0.0.2`, a name, a non-http URL) sends nothing,
-event or token, and the command exits 0. `sdf init AGENT --host` makes
+Before the command posts a payload, it runs a value scanner. When the
+scanner matches nothing, the original bytes are posted unchanged, with no
+envelope. When a rule matches, the command also runs the record redactor
+and posts one JSON object. It keeps the original keys, replaces the
+matched secret with `[redacted]`, and adds `sdf.redactor` (`version`,
+`ruleset_sha256`, `policy`, `counts`). The scanner removes provider keys,
+`sdf_` tokens, JWTs, PEM blocks, a token after `Authorization:` or
+`Bearer`, and URL userinfo or secret query parameters. A key or token
+must start on a word boundary, be long enough, and contain a digit, so a
+branch such as `feature/task-queue-bugfix` or the words "bearer
+authentication" stay as written. Paths are not rewritten, and the
+receiver's link attributes (`sdf.git.repo`, `cwd`, `sdf.session.cwd`) are
+never changed, so commits stay linked to their checkout. The scanner reads
+values, not key names: a value under `password` or `DB_PASSWORD` that has
+no token shape, a `Basic` credential without a digit, and an email address
+are posted as they are. The receiver is loopback-only.
+
+The command posts only over plain HTTP and only to the literal hosts
+`127.0.0.1` and `[::1]`. Any other URL (`localhost`, `127.0.0.2`, a name,
+and any `https` URL, loopback included) sends nothing, event or token, and
+the command exits 0. A redirect is not followed. Sending hook data or the
+token to another machine is not part of this command. `sdf init AGENT --host` makes
 that work for you: `localhost` and any `127.0.0.0/8` address are written into
 the session hooks as `127.0.0.1`, as the git hooks already do. Any other
 host is still written into the session hook, but the hook sends nothing
 there, and `sdf init` says so. The git hooks post only to `127.0.0.1`
 or `[::1]` in any case. `sdf serve` refuses a non-loopback `Host`, so such
 a hook could not be accepted anyway.
+
+A down receiver, a refused connection, or a peer that stalls past 1
+second drops the event and exits 0. The command writes nothing to disk:
+there is no spool or retry queue. A redactor failure sends nothing and
+exits 0.
 
 Checked live on 2026-11-23 with a signed-in `grok` 1.0.92 and a receiver
 started with `--otlp-token-file`: with `SDF_OTLP_TOKEN_FILE` exported where
