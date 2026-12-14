@@ -2,24 +2,46 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
+// hookEmitFixtureSecret is a JWT-shaped fixture. It is not a credential.
+// The value scanner must remove it before any byte leaves the process.
+const hookEmitFixtureSecret = "eyJhbGciOiJub25lIn0.eyJzdWIiOiJob29rLWVtaXQtZml4dHVyZSJ9.fixture"
+
+// hookEmitFixtureBody is a JSON object that carries that fixture next to
+// keys the envelope must keep.
+func hookEmitFixtureBody(note string) string {
+	return `{"sample":true,"note":"` + note + `","access_token":"` + hookEmitFixtureSecret + `"}`
+}
+
 // hookEmitStdin is the body the command reads. Tests replace it and restore
 // it so a refused host never consumes a later test's input.
 func withEmitStdin(t *testing.T, body string) {
 	t.Helper()
+	if err := setEmitStdin(t, body); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// setEmitStdin replaces os.Stdin for one command. A second call in the
+// same test restores the pipe the previous call installed, so each call
+// reads its own body. The first call's cleanup restores the process stdin.
+func setEmitStdin(t *testing.T, body string) error {
+	t.Helper()
 	old := os.Stdin
 	r, w, err := os.Pipe()
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	os.Stdin = r
 	go func() {
@@ -27,9 +49,12 @@ func withEmitStdin(t *testing.T, body string) {
 		_ = w.Close()
 	}()
 	t.Cleanup(func() {
-		os.Stdin = old
+		if os.Stdin == r {
+			os.Stdin = old
+		}
 		_ = r.Close()
 	})
+	return nil
 }
 
 func TestHookEmitPostsOnlyToLiteralLoopback(t *testing.T) {
@@ -59,7 +84,7 @@ func TestHookEmitPostsOnlyToLiteralLoopback(t *testing.T) {
 	good := "http://127.0.0.1:" + port + "/v1/logs"
 	t.Setenv("SDF_OTLP_TOKEN", "sample-token")
 	t.Setenv("SDF_OTLP_TOKEN_FILE", "")
-	withEmitStdin(t, `{"sample":true}`)
+	withEmitStdin(t, hookEmitFixtureBody("loopback"))
 	code := cmdHookEmit([]string{"git-commit", "--url", good}, io.Discard, io.Discard)
 	if code != 0 {
 		t.Fatalf("literal 127.0.0.1 exited %d", code)
@@ -67,9 +92,10 @@ func TestHookEmitPostsOnlyToLiteralLoopback(t *testing.T) {
 	mu.Lock()
 	body, auth := gotBody, gotAuth
 	mu.Unlock()
-	if body != `{"sample":true}` || auth != "Bearer sample-token" {
+	if body == `{"sample":true}` || auth != "Bearer sample-token" {
 		t.Fatalf("127.0.0.1 body %q auth %q", body, auth)
 	}
+	assertHookEmitRedactedEnvelope(t, body, map[string]any{"sample": true, "note": "loopback"})
 
 	// The token is an environment value, not an argument.
 	for _, arg := range []string{"git-commit", "--url", good} {
@@ -119,15 +145,94 @@ func TestHookEmitPostsToIPv6Loopback(t *testing.T) {
 	}
 	t.Setenv("SDF_OTLP_TOKEN", "")
 	t.Setenv("SDF_OTLP_TOKEN_FILE", "")
-	withEmitStdin(t, `{"edge":"open"}`)
+	withEmitStdin(t, `{"edge":"open","access_token":"`+hookEmitFixtureSecret+`"}`)
 	raw := "http://[::1]:" + port + "/v1/sessions"
 	if code := cmdHookEmit([]string{"session", "--url", raw}, io.Discard, io.Discard); code != 0 {
 		t.Fatalf("[::1] exited %d", code)
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if got != `{"edge":"open"}` {
+	if got == `{"edge":"open"}` {
 		t.Fatalf("[::1] body %q", got)
+	}
+	assertHookEmitRedactedEnvelope(t, got, map[string]any{"edge": "open"})
+}
+
+// assertHookEmitRedactedEnvelope checks the bytes that left the process.
+// The original object stays, the redactor envelope is present, and the
+// fixture secret is gone. ruleset_sha256 is 64 hex characters, not a
+// digest this test invents.
+func assertHookEmitRedactedEnvelope(t *testing.T, posted string, kept map[string]any) {
+	t.Helper()
+	if strings.Contains(posted, hookEmitFixtureSecret) {
+		t.Fatal("posted body still contains the fixture secret")
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(posted), &doc); err != nil {
+		t.Fatalf("posted body is not JSON: %v", err)
+	}
+	for key, want := range kept {
+		if doc[key] != want {
+			t.Fatalf("original key %q = %#v, want %#v", key, doc[key], want)
+		}
+	}
+	version, sum, policy, counts, ok := hookEmitRedactorFields(doc)
+	if !ok {
+		t.Fatal("sdf.redactor.{version,ruleset_sha256,policy,counts} missing")
+	}
+	if version == nil || policy == nil {
+		t.Fatal("sdf.redactor.version or sdf.redactor.policy is empty")
+	}
+	hexSum, _ := sum.(string)
+	if !regexp.MustCompile(`^[0-9a-fA-F]{64}$`).MatchString(hexSum) {
+		t.Fatalf("ruleset_sha256 %q is not 64 hex characters", hexSum)
+	}
+	if !hookEmitCountsPresent(counts) {
+		t.Fatalf("sdf.redactor.counts %#v", counts)
+	}
+}
+
+// hookEmitRedactorFields reads sdf.redactor.version, ruleset_sha256,
+// policy, and counts. The locked SPEC writes those four names. They may
+// be dotted keys on the posted object or fields of one sdf.redactor object.
+func hookEmitRedactorFields(doc map[string]any) (version, sum, policy, counts any, ok bool) {
+	if _, dotted := doc["sdf.redactor.version"]; dotted {
+		version = doc["sdf.redactor.version"]
+		sum = doc["sdf.redactor.ruleset_sha256"]
+		policy = doc["sdf.redactor.policy"]
+		counts = doc["sdf.redactor.counts"]
+		_, ok = doc["sdf.redactor.ruleset_sha256"]
+		if _, has := doc["sdf.redactor.policy"]; !has {
+			ok = false
+		}
+		if _, has := doc["sdf.redactor.counts"]; !has {
+			ok = false
+		}
+		return version, sum, policy, counts, ok
+	}
+	red, _ := doc["sdf.redactor"].(map[string]any)
+	if red == nil {
+		return nil, nil, nil, nil, false
+	}
+	version, hasV := red["version"]
+	sum, hasS := red["ruleset_sha256"]
+	policy, hasP := red["policy"]
+	counts, hasC := red["counts"]
+	return version, sum, policy, counts, hasV && hasS && hasP && hasC
+}
+
+func hookEmitCountsPresent(counts any) bool {
+	switch c := counts.(type) {
+	case nil:
+		return false
+	case map[string]any:
+		return len(c) > 0
+	case []any:
+		return len(c) > 0
+	case string:
+		return c != "" && c != "0" && c != "{}"
+	default:
+		return true
 	}
 }
 

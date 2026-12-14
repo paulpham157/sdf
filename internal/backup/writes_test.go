@@ -94,6 +94,7 @@ var writeAllowlist = []allowed{
 	{"internal/setup/jsonfile.go:checkWritable", "no write: opens an existing file write-only to test permission, then closes it"},
 	{"internal/setup/writecheck.go:probeDir", exclTempFiles},
 	{"internal/store/lock.go:takeLock", exclTelemetryDB},
+	{"internal/cli/hook_spool.go", "the spool under ~/.sdf/spool holds a redacted payload when the receiver is down and is not a file sdf rollback restores"},
 }
 
 func TestWritesGoThroughBackup(t *testing.T) {
