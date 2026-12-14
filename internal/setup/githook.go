@@ -28,7 +28,8 @@ var hookNames = []string{"post-commit", "post-rewrite", "prepare-commit-msg", "p
 // when empty, or when that file is gone at push time, the hook uses sdf
 // from PATH. DB is the store sdf serve writes; when empty the hook reads
 // SDF_PRE_PUSH_DB at push time and otherwise skips the check with a note.
-// The other hooks ignore both.
+// The other hooks use Bin the same way when they run sdf hook emit.
+// They ignore DB.
 type HookOptions struct {
 	Bin string
 	DB  string

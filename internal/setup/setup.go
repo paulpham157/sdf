@@ -734,12 +734,12 @@ const grokBriefNote = "The decision brief hook changes to the session directory 
 const hookTokenNote = "If sdf serve requires a token, the session hook sends it when SDF_OTLP_TOKEN or SDF_OTLP_TOKEN_FILE is set where the agent starts; the token is not written to the hook.\n"
 
 // hookTokenNoteFor is hookTokenNote for a loopback endpoint. For any other
-// host the hook never sends the token (hookTokenShFor), and says so.
+// host sdf hook emit sends nothing, and the note says so.
 func hookTokenNoteFor(ep Endpoint) string {
 	if loopbackURL(ep.base()) {
 		return hookTokenNote
 	}
-	return "The session hook does not send a receiver token: " + ep.Host + " is not loopback, and the token is only sent to localhost, 127.0.0.1, or ::1 over plain HTTP.\n"
+	return "The session hook does not send a receiver token: " + ep.Host + " is not loopback, and the token is only sent to the literal hosts 127.0.0.1 and [::1] over plain HTTP.\n"
 }
 
 // grokContentGates are the environment variables that put prompt text,

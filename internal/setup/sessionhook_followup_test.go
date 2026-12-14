@@ -109,7 +109,7 @@ func TestSdfHookDetectionLeavesLookalikeUserHooks(t *testing.T) {
 		strings.Replace(sdf, "'http://127.0.0.1:4318/v1/sessions'", "'http://127.0.0.1:4318/v1/sessions?x=1'", 1),
 		strings.Replace(sdf, "'http://127.0.0.1:4318/v1/sessions'", "'http://127.0.0.1:4318/v1/sessions' -o /tmp/x", 1),
 		strings.Replace(legacyHook(t, "claude-code", "open"), " http://127.0.0.1:4318/v1/sessions ", " http://127.0.0.1:4318/v1/sessions;id ", 1),
-		strings.Replace(sdf, "-m 1", "-m 5", 1),
+		strings.Replace(sdf, "hook emit", "hook post", 1),
 	}
 	for _, command := range users {
 		if isSdfSessionHook(cmdHook(command), "claude-code") {
@@ -242,7 +242,7 @@ func TestHookMergeKeepsTextNumbersAndOrder(t *testing.T) {
 	for _, path := range []string{claudePath, codexPath} {
 		got, _ := os.ReadFile(path)
 		text := string(got)
-		for _, want := range []string{`"zeta": 12345678901234567890`, `"ratio": 1.50`, `"a && b > /tmp/x < /dev/null"`, `"alpha": "x&y"`, `>/dev/null 2>&1 || true`} {
+		for _, want := range []string{`"zeta": 12345678901234567890`, `"ratio": 1.50`, `"a && b > /tmp/x < /dev/null"`, `"alpha": "x&y"`, `>/dev/null || true`} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s lost %s:\n%s", path, want, text)
 			}

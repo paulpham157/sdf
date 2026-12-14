@@ -50,19 +50,9 @@ const hookTokenSh = `sdf_tok=; sdf_line=; sdf_auth=; ` +
 // A last line without a newline is still read.
 const hookTrimSh = `{ while read -r sdf_line && [ -z "$sdf_line" ]; do :; done; printf '%s' "$sdf_line"; }`
 
-// hookTokenShFor is hookTokenSh when u is a loopback receiver, and an empty
-// sdf_auth otherwise: the token is only ever sent to localhost, 127.0.0.0/8,
-// or ::1, never over plain HTTP to another host. sdf serve refuses a
-// non-loopback Host anyway, so nothing that could work is lost.
-func hookTokenShFor(u string) string {
-	if loopbackURL(u) {
-		return hookTokenSh
-	}
-	return `sdf_auth=; `
-}
-
 // loopbackURL reports whether u is an http URL whose host is localhost or a
-// loopback IP address.
+// loopback IP address. Init notes still use it. The hook post does not:
+// sdf hook emit accepts only the literal hosts 127.0.0.1 and [::1].
 func loopbackURL(u string) bool {
 	parsed, err := neturl.Parse(u)
 	if err != nil || parsed.Scheme != "http" {
@@ -76,40 +66,6 @@ func loopbackURL(u string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// jsTokenHeaders is the Pi header builder for a loopback
-// receiver. jsPlainHeaders, for any other host, never reads the token.
-const jsTokenHeaders = `import { readFileSync } from "node:fs"
-
-// The receiver token, read when the hook posts from SDF_OTLP_TOKEN, else the
-// file named by SDF_OTLP_TOKEN_FILE, the same variables sdf serve reads, the same
-// way. It is not stored in this file. No token sends no Authorization header.
-const sdfHeaders = () => {
-  const headers = { "content-type": "application/json" }
-  // Trimmed at the ends only, and both variables set is refused, as sdf serve does.
-  let token = (process.env.SDF_OTLP_TOKEN || "").trim()
-  if (token && process.env.SDF_OTLP_TOKEN_FILE) {
-    console.error("sdf: SDF_OTLP_TOKEN and SDF_OTLP_TOKEN_FILE are both set (sdf serve refuses that too); not sending a token")
-    return headers
-  }
-  if (!token && process.env.SDF_OTLP_TOKEN_FILE) {
-    try { token = readFileSync(process.env.SDF_OTLP_TOKEN_FILE, "utf8").trim() } catch (e) {}
-  }
-  if (token && !/[\r\n]/.test(token)) headers.authorization = "Bearer " + token
-  return headers
-}
-`
-
-const jsPlainHeaders = `// The receiver is not on loopback, so the receiver token is never sent.
-const sdfHeaders = () => ({ "content-type": "application/json" })
-`
-
-func jsHeaders(u string) string {
-	if loopbackURL(u) {
-		return jsTokenHeaders
-	}
-	return jsPlainHeaders
-}
-
 // sessionHookCommand reads the JSON an agent passes a command hook on stdin and
 // posts one session edge to the collector. It exits 0 even when the collector
 // is down, so a stopped sdf never blocks the agent. The two events differ only
@@ -121,10 +77,10 @@ func sessionHookCommand(tool, edge, url string) string {
 		`sid=$(printf '%%s' "$json" | %s); [ -n "$sid" ] || exit 0; `+
 		`reason=$(printf '%%s' "$json" | %s); `+
 		`[ -n "$reason" ] || reason=$(printf '%%s' "$json" | %s); `+
-		`payload=$(printf '%s' "$sid" "$reason"); %s`+
-		`printf '%%s\n' "$sdf_auth" | curl -sf -m 1 --noproxy '*' -X POST -H 'content-type: application/json' -H @- `+
-		`--data "$payload" %s >/dev/null 2>&1 || true`,
-		fieldExpr("session_id"), fieldExpr("source"), fieldExpr("reason"), body, hookTokenShFor(url), shQuote(url))
+		`payload=$(printf '%s' "$sid" "$reason"); `+
+		`command -v sdf >/dev/null 2>&1 || exit 0; `+
+		`printf '%%s' "$payload" | sdf hook emit session --url %s >/dev/null || true`,
+		fieldExpr("session_id"), fieldExpr("source"), fieldExpr("reason"), body, shQuote(url))
 }
 
 // claudeHooks is the command sdf adds to each event under "hooks" in
@@ -473,11 +429,11 @@ func grokSessionHookCommand(edge, url string) string {
 		`[ -n "$sdf_reason" ] || sdf_reason=$(printf '%%s' "$sdf_json" | %s); `+
 		`sdf_cwd=$(printf '%%s' "$sdf_json" | %s); `+
 		`[ -n "$sdf_cwd" ] || sdf_cwd=$(printf '%%s' "$sdf_json" | %s); `+
-		`sdf_payload=$(printf '%s' "$sdf_sid" "$sdf_reason" "$sdf_cwd"); %s`+
-		`printf '%%s\n' "$sdf_auth" | curl -sf -m 1 --noproxy '*' -X POST -H 'content-type: application/json' -H @- `+
-		`--data "$sdf_payload" %s >/dev/null 2>&1 || true`,
+		`sdf_payload=$(printf '%s' "$sdf_sid" "$sdf_reason" "$sdf_cwd"); `+
+		`command -v sdf >/dev/null 2>&1 || exit 0; `+
+		`printf '%%s' "$sdf_payload" | sdf hook emit session --url %s >/dev/null || true`,
 		fieldExpr("sessionId"), fieldExpr("session_id"), fieldExpr("source"), fieldExpr("reason"),
-		jsonStringExpr("workspaceRoot"), jsonStringExpr("cwd"), body, hookTokenShFor(url), shQuote(url))
+		jsonStringExpr("workspaceRoot"), jsonStringExpr("cwd"), body, shQuote(url))
 }
 
 // jsonStringExpr prints the body of one JSON string value with its escapes
@@ -494,34 +450,28 @@ func jsonStringExpr(name string) string {
 // replaced rather than ended, and those are not a close.
 func piExtension(url string) string {
 	return fmt.Sprintf(`// Reports a session opening and closing to the local sdf collector.
-%s
 import { spawnSync } from "node:child_process"
 
 export default function sdfSession(pi) {
-  // Pi awaits the handler (ExtensionRunner.emit). A bare fetch returns
-  // before the POST finishes, and pi --print exits with no sdf.session.open.
-  // One second matches the curl -m 1 on the other session hooks: a hung
-  // collector cannot hold the process, and the abort settles the promise.
+  // Pi awaits the handler (ExtensionRunner.emit). The post runs
+  // sdf hook emit session, which stops at one second, so a hung
+  // collector cannot hold the process. The token stays in the
+  // environment; this file does not read it.
   const post = (edge, reason) => {
     let id = ""
     try { id = pi.sessionManager.getSessionId() } catch (e) { return }
     if (!id) return
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), 1000)
-    return fetch(%q, {
-      method: "POST",
-      redirect: "error",
-      headers: sdfHeaders(),
-      body: JSON.stringify({ tool: "pi", session_id: id, edge, reason: reason || "" }),
-      signal: ctrl.signal,
-    }).then((res) => {
-      // Headers can arrive while the body sits open. Cancel it so a stalled
-      // receiver cannot keep the process alive after the handler returns.
-      if (res && res.body && typeof res.body.cancel === "function") return res.body.cancel()
-    }).catch(() => {}).finally(() => clearTimeout(timer))
+    const body = JSON.stringify({ tool: "pi", session_id: id, edge, reason: reason || "" })
+    try {
+      spawnSync("sdf", ["hook", "emit", "session", "--url", %q], {
+        input: body,
+        encoding: "utf8",
+        timeout: 1500,
+      })
+    } catch (e) {}
   }
-  pi.on("session_start", (event) => post("open", event && event.reason))
-  pi.on("session_shutdown", (event) => {
+  pi.on("session_start", async (event) => post("open", event && event.reason))
+  pi.on("session_shutdown", async (event) => {
     const reason = event && event.reason
     if (reason === "reload" || reason === "new" || reason === "resume" || reason === "fork") return
     return post("close", reason)
@@ -550,5 +500,5 @@ export default function sdfSession(pi) {
     return { continue: true, entries: [...prior, ...parsed.entries] }
   })
 }
-`, jsHeaders(url), url)
+`, url)
 }

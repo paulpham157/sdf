@@ -604,29 +604,29 @@ settings are in [docs/agents.md](agents.md#optional-receiver-token).
 
 ### Hooks and the token
 
-The session hooks (`sdf init claude-code`, `codex`, `grok`, `qwen`, and
-`pi` with `--write`) and the git hooks (`sdf init --git-hooks`) read the
-token when they run, from the same variables `sdf serve` reads:
+The session hooks (`sdf init claude-code`, `codex`, `grok`, and `pi` with
+`--write`) and the git hooks (`sdf init --git-hooks`) post by running
+`sdf hook emit`. Qwen's session file has no session post. The command reads
+the token when it runs, from the same variables `sdf serve` reads:
 `SDF_OTLP_TOKEN`, else the file named by `SDF_OTLP_TOKEN_FILE`, with
 whitespace trimmed from the ends only, as `sdf serve` trims it (a space
 inside the token is kept; CRLF line ends are fine). With both variables set
-`sdf serve` refuses to start, so the hooks send no token and print
-`sdf: SDF_OTLP_TOKEN and SDF_OTLP_TOKEN_FILE are both set` to stderr; a
-blank `SDF_OTLP_TOKEN` counts as unset, as it does for `sdf serve`. With a token they add `Authorization: Bearer <token>`;
-without one they post as before, so an open receiver needs nothing. The
+the command sends no token and prints
+`sdf: SDF_OTLP_TOKEN and SDF_OTLP_TOKEN_FILE are both set (sdf serve refuses that too); not sending a token`
+to stderr, then exits 0. `sdf serve` still refuses to start in that case.
+A blank `SDF_OTLP_TOKEN` counts as unset, as it does for `sdf serve`. With a token the command adds `Authorization: Bearer <token>`;
+without one it posts as before, so an open receiver needs nothing. The
 token is never written into a hook file, a settings file, or a repository's
-`.git/hooks`. curl gets the header on stdin (`-H @-`), and the git hook's
-wget fallback gets it from a temporary wgetrc that is removed after the
-post, and by a trap if the hook is interrupted or killed with SIGTERM (only
-SIGKILL can leave it behind, in `$TMPDIR` with mode 0600), so the token is not on a command line. The JavaScript hook (Pi)
-reads the same variables with `process.env` and `node:fs`.
+`.git/hooks`, and it is not an argument of `sdf hook emit`. The hook file
+does not read the variables. The command does.
 
-The token is only sent to a loopback receiver (`localhost`, `127.0.0.0/8`,
-or `::1`), because the hooks post plain HTTP. `sdf init AGENT --host`
-with any other host writes session hooks that never read or send the token,
-and `sdf init` says so; the git hooks post only to loopback in any case.
-`sdf serve` refuses a non-loopback `Host`, so such a hook could not be
-accepted anyway.
+The token is only sent to the literal hosts `127.0.0.1` and `[::1]`.
+`localhost`, `127.0.0.2`, any other address, and a non-http URL send
+nothing and the command exits 0. `sdf init AGENT --host` with any other
+host writes session hooks that post to that host, and `sdf hook emit`
+sends no token there. `sdf init` says so. The git hooks post only to
+`127.0.0.1` or `[::1]` in any case. `sdf serve` refuses a non-loopback
+`Host`, so such a hook could not be accepted anyway.
 
 Checked live on 2026-11-23 with a signed-in `grok` 1.0.92 and a receiver
 started with `--otlp-token-file`: with `SDF_OTLP_TOKEN_FILE` exported where
@@ -1248,9 +1248,11 @@ Grok hook sends `cwd`; the other agents' hooks are unchanged. Grok
 substitutes `$VAR` in a hook command from its own
 environment when it loads the file, and refuses a command with a `$VAR` it
 cannot resolve unless the command assigns it; the sdf command uses
-`sdf_`-prefixed local names, `${PATH:-}`, `${GROK_SESSION_ID:-}`,
-`${SDF_OTLP_TOKEN:-}`, and `${SDF_OTLP_TOKEN_FILE:-}` for that reason.
-`SessionEnd` hooks get 1.5 seconds by default, so the post uses `curl -m 1`.
+`sdf_`-prefixed local names, `${PATH:-}`, and `${GROK_SESSION_ID:-}` for
+that reason. The token stays in the process environment. The hook command
+does not name `SDF_OTLP_TOKEN` or `SDF_OTLP_TOKEN_FILE`.
+`SessionEnd` hooks get 1.5 seconds by default. `sdf hook emit` stops the
+post at 1 second.
 Sources: grok-build `user-guide/10-hooks.md` ("Hook Locations", "Hook Events"),
 `docs/custom-hooks.md` ("Variable Substitution"), and
 `xai-grok-hooks/src/event.rs` (`HookEventEnvelope`, `HookPayload`) at
@@ -1398,9 +1400,9 @@ and does not replace a hook that already exists. A new clone, and `git init`
 of a new directory, pick the template up. `GIT_TEMPLATE_DIR` still overrides
 the config value.
 
-The hook is POSIX `sh`. It uses `curl` when that is on `PATH`, otherwise
-`wget`. A missing client, a refused connection, or a slow receiver does not
-fail the commit (`--connect-timeout 1 --max-time 1`). The POST body is an
+The hook is POSIX `sh`. It runs `sdf hook emit git-commit` and passes the
+payload on stdin. A missing `sdf`, a refused connection, or a slow receiver
+does not fail the commit. The command stops at 1 second and exits 0. The POST body is an
 OTLP log named `sdf.git.commit` with the commit SHA, the checkout toplevel,
 the branch name, the agent session id, and any `SDF-Decision` trailer
 values. It does not include the subject, the body, other trailers, or the

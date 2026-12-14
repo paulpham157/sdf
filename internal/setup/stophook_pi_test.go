@@ -62,9 +62,10 @@ console.log(JSON.stringify(out))
 	}
 }
 
-// Pi awaits the handler. The open and close must not return until fetch
-// settles, and a fetch that never settles must abort after the short timeout
-// so pi --print cannot exit before the POST or hang on a dead collector.
+// Pi awaits the handler. spawnSync blocks the event loop, so a timer in
+// the same process cannot observe an in-flight post. The open waits out
+// a short sleep inside sdf, and the close waits out the spawnSync timeout
+// when sdf never exits.
 func TestPiSessionPostAwaitsTheRequest(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -75,59 +76,69 @@ func TestPiSessionPostAwaitsTheRequest(t *testing.T) {
 	if err := os.WriteFile(module, []byte(piExtension("http://127.0.0.1:1/v1/sessions")), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	bin := filepath.Join(dir, "bin")
+	if err := os.Mkdir(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The stub restores a PATH that can find sleep. A stub-only PATH
+	// cannot, and the wait would return at once. The first call pauses,
+	// the second does not exit, and a reload must not call sdf at all.
+	logPath := filepath.Join(dir, "stub.log")
+	stub := "#!/bin/sh\n" +
+		"export PATH=" + shQuote(os.Getenv("PATH")) + "\n" +
+		"printf '%s\\n' \"$*\" >> " + shQuote(logPath) + "\n" +
+		"n=$(wc -l < " + shQuote(logPath) + ")\n" +
+		"if [ \"$n\" -eq 1 ]; then sleep 0.4; exit 0; fi\n" +
+		"sleep 30\n"
+	if err := os.WriteFile(filepath.Join(bin, "sdf"), []byte(stub), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	driver := filepath.Join(dir, "run.mjs")
 	script := `const mod = await import(process.argv[2])
 const handlers = {}
 mod.default({ sessionManager: { getSessionId: () => "s1" }, on: (name, fn) => { handlers[name] = fn } })
-
-let release
-let openSignal
-let cancelled = false
-globalThis.fetch = (url, opts) => new Promise((resolve) => {
-  openSignal = opts.signal
-  release = () => resolve({
-    ok: true,
-    body: { cancel: () => { cancelled = true; return Promise.resolve() } },
-  })
-})
-let settled = false
-const pending = Promise.resolve(handlers.session_start({ reason: "startup" })).then(() => { settled = true })
-await new Promise((r) => setTimeout(r, 30))
-if (settled) throw new Error("open settled before fetch")
-if (!release) throw new Error("fetch was not called")
-release()
-await pending
-if (!settled) throw new Error("open did not settle after fetch")
-
-let aborted = false
-globalThis.fetch = (_url, opts) => new Promise((_resolve, reject) => {
-  opts.signal.addEventListener("abort", () => { aborted = true; reject(new DOMException("aborted", "AbortError")) })
-})
 const t0 = Date.now()
+await handlers.session_start({ reason: "startup" })
+const open = Date.now() - t0
+const t1 = Date.now()
 await handlers.session_shutdown({ reason: "quit" })
-const ms = Date.now() - t0
-const skipped = handlers.session_shutdown({ reason: "reload" })
-console.log(JSON.stringify({ aborted, ms, skipped: skipped === undefined, hadSignal: !!openSignal, cancelled }))
+const close = Date.now() - t1
+const t2 = Date.now()
+const skipped = await handlers.session_shutdown({ reason: "reload" })
+const reload = Date.now() - t2
+console.log(JSON.stringify({ open, close, reload, skipped: skipped === undefined }))
 `
 	if err := os.WriteFile(driver, []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(node, driver, module)
+	cmd.Env = hookEnv("PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"))
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("%v %s", err, stderr.String())
+		logBody, _ := os.ReadFile(logPath)
+		t.Fatalf("%v %s\nstub log:\n%s", err, stderr.String(), logBody)
 	}
 	got := strings.TrimSpace(string(out))
-	if !strings.Contains(got, `"aborted":true`) || !strings.Contains(got, `"skipped":true`) || !strings.Contains(got, `"hadSignal":true`) || !strings.Contains(got, `"cancelled":true`) {
-		t.Fatalf("%s", got)
-	}
-	// The abort is 1000ms. Allow slack for a slow CI runner, and reject a timeout that did not wait.
 	var parsed struct {
-		MS int `json:"ms"`
+		Open    int  `json:"open"`
+		Close   int  `json:"close"`
+		Reload  int  `json:"reload"`
+		Skipped bool `json:"skipped"`
 	}
-	if err := json.Unmarshal([]byte(got), &parsed); err != nil || parsed.MS < 800 || parsed.MS > 2500 {
-		t.Fatalf("timeout %d (%v) in %s", parsed.MS, err, got)
+	if err := json.Unmarshal([]byte(got), &parsed); err != nil {
+		t.Fatalf("%v %s", err, got)
+	}
+	logBody, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimRight(string(logBody), "\n"), "\n")
+	if len(lines) != 2 || lines[0] != "hook emit session --url http://127.0.0.1:1/v1/sessions" || lines[1] != lines[0] {
+		t.Fatalf("stub calls %q", lines)
+	}
+	if !parsed.Skipped || parsed.Open < 300 || parsed.Open > 1500 || parsed.Close < 800 || parsed.Close > 4000 || parsed.Reload > 200 {
+		t.Fatalf("timings %+v in %s", parsed, got)
 	}
 }

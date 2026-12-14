@@ -32,7 +32,7 @@ var commands = []command{
 	{"report", "Print a task, its criteria, evidence, and verdict hashes from the ledger"},
 	{"verify", "Warn when the working tree lacks an active decision or a test that fails without the change"},
 	{"redact", "Drop stored prompt, response, tool, and error text from a database"},
-	{"hook", "On agent stop, remind once per session to record an unrecorded decision"},
+	{"hook", "Remind once per session on agent stop, or POST a git or session hook body to loopback"},
 	{"version", "Print the version, commit, build date, Go version, and platform"},
 }
 

@@ -15,6 +15,11 @@ import (
 
 const hookUsage = "usage: sdf hook stop --agent AGENT [--db PATH]"
 
+const hookHelp = `usage: sdf hook <stop|emit>
+
+stop   read the agent's Stop payload on stdin and, at most once per session, refuse the stop with a reminder to record decisions
+emit   POST the body on stdin to a literal loopback URL (git-commit or session)`
+
 // stopRemindReason is the one block a Stop hook may return, once per session.
 const stopRemindReason = "phiên này có quyết định nào chưa ghi không?"
 
@@ -30,9 +35,10 @@ func cmdHook(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "stop":
 		return cmdHookStop(args[1:], stdout, stderr)
+	case "emit":
+		return cmdHookEmit(args[1:], stdout, stderr)
 	case "--help", "-h":
-		fmt.Fprintln(stdout, hookUsage)
-		fmt.Fprintln(stdout, "stop  read the agent's Stop payload on stdin and, at most once per session, refuse the stop with a reminder to record decisions")
+		fmt.Fprint(stdout, hookHelp)
 		return 0
 	default:
 		unrecognizedArgs(stderr, args[0])
