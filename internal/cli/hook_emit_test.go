@@ -14,9 +14,15 @@ import (
 	"time"
 )
 
-// hookEmitFixtureSecret is a JWT-shaped fixture. It is not a credential.
+// hookEmitFixtureSecret is a JWT-shaped fixture (alg none, signature
+// "fixture"). It is not a credential. It is joined from parts, as
+// hookProviderKeyPattern is, so no source line reads as a key to gitleaks.
 // The value scanner must remove it before any byte leaves the process.
-const hookEmitFixtureSecret = "eyJhbGciOiJub25lIn0.eyJzdWIiOiJob29rLWVtaXQtZml4dHVyZSJ9.fixture"
+var hookEmitFixtureSecret = strings.Join([]string{
+	"eyJ" + "hbGciOiJub25lIn0",
+	"eyJ" + "zdWIiOiJob29rLWVtaXQtZml4dHVyZSJ9",
+	"fixture",
+}, ".")
 
 // hookEmitFixtureBody is a JSON object that carries that fixture next to
 // keys the envelope must keep.
