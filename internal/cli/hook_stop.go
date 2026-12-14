@@ -18,7 +18,7 @@ const hookUsage = "usage: sdf hook stop --agent AGENT [--db PATH]"
 const hookHelp = `usage: sdf hook <stop|emit>
 
 stop   read the agent's Stop payload on stdin and, at most once per session, refuse the stop with a reminder to record decisions
-emit   POST the body on stdin to a literal loopback URL (git-commit or session)`
+emit   POST the redacted body on stdin (git-commit or session). HTTP only to 127.0.0.1 or [::1]; any other host needs https`
 
 // stopRemindReason is the one block a Stop hook may return, once per session.
 const stopRemindReason = "phiên này có quyết định nào chưa ghi không?"

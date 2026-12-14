@@ -622,15 +622,28 @@ token is never written into a hook file, a settings file, or a repository's
 `.git/hooks`, and it is not an argument of `sdf hook emit`. The hook file
 does not read the variables. The command does.
 
-The command posts only to the literal hosts `127.0.0.1` and `[::1]`. A URL with
-any other host (`localhost`, `127.0.0.2`, a name, a non-http URL) sends nothing,
-event or token, and the command exits 0. `sdf init AGENT --host` makes
+Before the command posts or spools a payload, it runs the record redactor
+and a value scanner. The posted body is one JSON object. It keeps the
+original keys and adds `sdf.redactor` (`version`, `ruleset_sha256`,
+`policy`, `counts`). A home path is written with `~`.
+
+Plain HTTP posts only to the literal hosts `127.0.0.1` and `[::1]`. An
+https URL to any other host is sent after that redaction. An http URL for
+any other host (`localhost`, `127.0.0.2`, a name) sends nothing, event or
+token, and the command exits 0. A redirect is not followed. `sdf init AGENT --host` makes
 that work for you: `localhost` and any `127.0.0.0/8` address are written into
 the session hooks as `127.0.0.1`, as the git hooks already do. Any other
 host is still written into the session hook, but the hook sends nothing
 there, and `sdf init` says so. The git hooks post only to `127.0.0.1`
 or `[::1]` in any case. `sdf serve` refuses a non-loopback `Host`, so such
 a hook could not be accepted anyway.
+
+A down receiver, including a refused connection to loopback, writes the
+redacted payload under `~/.sdf/spool/` (directory `0700`, files `0600`) and
+exits 0. The spool keeps about 256 MiB, drops the oldest payload when it is
+full, and drops a payload older than 7 days. A redactor failure sends
+nothing, writes nothing there, and exits 0. The spool is not a file
+`sdf rollback` restores.
 
 Checked live on 2026-11-23 with a signed-in `grok` 1.0.92 and a receiver
 started with `--otlp-token-file`: with `SDF_OTLP_TOKEN_FILE` exported where
