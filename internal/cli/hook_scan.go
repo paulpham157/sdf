@@ -89,23 +89,35 @@ type hookScanResult struct {
 	counts map[string]int
 }
 
-// hookRedactBody runs record.RedactWith on the payload as one log record,
-// then the value scanner. A payload that is not a JSON object is scanned
-// as text and wrapped. The returned body is one JSON object with the
-// original keys and one sdf.redactor object. A redactor failure returns
-// an error and no body.
+// hookRedactBody runs the value scanner, then record.RedactWith only when
+// a rule matched. No match posts the original bytes, so a session hook
+// string is not remarshaled and does not gain body_bytes or sdf.redacted.
+// A match is one JSON object: the original keys, the secret removed, and
+// one sdf.redactor object. A redactor failure returns an error and no body.
 func hookRedactBody(raw []byte, home string) (hookScanResult, error) {
 	if fail := strings.TrimSpace(os.Getenv("SDF_REDACTOR_FAIL")); fail != "" {
 		return hookScanResult{}, errHookRedactorFail
 	}
 	text := string(raw)
-	var doc map[string]any
-	object := json.Valid(raw) && json.Unmarshal(raw, &doc) == nil && doc != nil
 	counts := map[string]int{}
-	if object {
-		// record.RedactWith drops prompt and error text when the object is
-		// one flat record. An OTLP export is not that shape, so the call
-		// leaves it and the value scanner is what removes a secret.
+	var doc map[string]any
+	if json.Unmarshal(raw, &doc) != nil || doc == nil {
+		scanned, n := scanText(text, home, counts)
+		if n == 0 {
+			return hookScanResult{body: raw}, nil
+		}
+		doc = map[string]any{"body": scanned}
+	} else {
+		scanned := walkScan(doc, home, counts)
+		if m, ok := scanned.(map[string]any); ok {
+			doc = m
+		}
+		if len(counts) == 0 {
+			return hookScanResult{body: raw}, nil
+		}
+		// The scanner already replaced the secret. RedactWith drops prompt
+		// and error text on this flat record. Its body_bytes and
+		// sdf.redacted stay off a payload the scanner left unchanged.
 		rec := record.Record{
 			Signal:     "logs",
 			Attributes: doc,
@@ -114,16 +126,6 @@ func hookRedactBody(raw []byte, home string) (hookScanResult, error) {
 		redacted := record.RedactWith([]record.Record{rec}, nil)
 		if len(redacted) == 1 && redacted[0].Attributes != nil {
 			doc = redacted[0].Attributes
-		}
-		scanned := walkScan(doc, home, counts)
-		if m, ok := scanned.(map[string]any); ok {
-			doc = m
-		}
-	} else {
-		doc = map[string]any{}
-		scanned, n := scanText(text, home, counts)
-		if scanned != text || n > 0 {
-			doc["body"] = scanned
 		}
 	}
 	doc["sdf.redactor"] = map[string]any{

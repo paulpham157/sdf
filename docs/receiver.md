@@ -623,9 +623,11 @@ token is never written into a hook file, a settings file, or a repository's
 does not read the variables. The command does.
 
 Before the command posts or spools a payload, it runs the record redactor
-and a value scanner. The posted body is one JSON object. It keeps the
-original keys and adds `sdf.redactor` (`version`, `ruleset_sha256`,
-`policy`, `counts`). A home path is written with `~`.
+and a value scanner. When the scanner matches nothing, the original bytes
+are posted unchanged. When a rule matches, the posted body is one JSON
+object. It keeps the original keys, drops the matched secret, and adds
+`sdf.redactor` (`version`, `ruleset_sha256`, `policy`, `counts`). A home
+path is written with `~`.
 
 Plain HTTP posts only to the literal hosts `127.0.0.1` and `[::1]`. An
 https URL to any other host is sent after that redaction. An http URL for
