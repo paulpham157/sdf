@@ -29,7 +29,7 @@ const stopHookBusyMS = 200
 
 func cmdHook(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, hookUsage)
+		fmt.Fprintln(stderr, hookHelp)
 		return 2
 	}
 	switch args[0] {
@@ -38,7 +38,7 @@ func cmdHook(args []string, stdout, stderr io.Writer) int {
 	case "emit":
 		return cmdHookEmit(args[1:], stdout, stderr)
 	case "--help", "-h":
-		fmt.Fprint(stdout, hookHelp)
+		fmt.Fprintln(stdout, hookHelp)
 		return 0
 	default:
 		unrecognizedArgs(stderr, args[0])

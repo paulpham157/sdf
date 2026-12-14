@@ -609,8 +609,10 @@ The session hooks (`sdf init claude-code`, `codex`, `grok`, and `pi` with
 `sdf hook emit`. Qwen's session file has no session post. The command reads
 the token when it runs, from the same variables `sdf serve` reads:
 `SDF_OTLP_TOKEN`, else the file named by `SDF_OTLP_TOKEN_FILE`, with
-whitespace trimmed from the ends only, as `sdf serve` trims it (a space
-inside the token is kept; CRLF line ends are fine). With both variables set
+whitespace trimmed from the ends (a space inside the token is kept; CRLF
+line ends are fine). The command uses the first non-blank line, so a token
+file with a second non-blank line differs from `sdf serve`, which trims the
+whole file; a file with only blanks counts as no token. With both variables set
 the command sends no token and prints
 `sdf: SDF_OTLP_TOKEN and SDF_OTLP_TOKEN_FILE are both set (sdf serve refuses that too); not sending a token`
 to stderr, then exits 0. `sdf serve` still refuses to start in that case.
@@ -620,13 +622,15 @@ token is never written into a hook file, a settings file, or a repository's
 `.git/hooks`, and it is not an argument of `sdf hook emit`. The hook file
 does not read the variables. The command does.
 
-The token is only sent to the literal hosts `127.0.0.1` and `[::1]`.
-`localhost`, `127.0.0.2`, any other address, and a non-http URL send
-nothing and the command exits 0. `sdf init AGENT --host` with any other
-host writes session hooks that post to that host, and `sdf hook emit`
-sends no token there. `sdf init` says so. The git hooks post only to
-`127.0.0.1` or `[::1]` in any case. `sdf serve` refuses a non-loopback
-`Host`, so such a hook could not be accepted anyway.
+The command posts only to the literal hosts `127.0.0.1` and `[::1]`. A URL with
+any other host (`localhost`, `127.0.0.2`, a name, a non-http URL) sends nothing,
+event or token, and the command exits 0. `sdf init AGENT --host` makes
+that work for you: `localhost` and any `127.0.0.0/8` address are written into
+the session hooks as `127.0.0.1`, as the git hooks already do. Any other
+host is still written into the session hook, but the hook sends nothing
+there, and `sdf init` says so. The git hooks post only to `127.0.0.1`
+or `[::1]` in any case. `sdf serve` refuses a non-loopback `Host`, so such
+a hook could not be accepted anyway.
 
 Checked live on 2026-11-23 with a signed-in `grok` 1.0.92 and a receiver
 started with `--otlp-token-file`: with `SDF_OTLP_TOKEN_FILE` exported where

@@ -273,7 +273,7 @@ func TestHooksNeverSendTheTokenToANonLoopbackHost(t *testing.T) {
 			t.Errorf("%s hook does not call sdf hook emit:\n%s", name, text)
 		}
 	}
-	if note := hookTokenNoteFor(Endpoint{Host: "collector.example", HTTPPort: 4318}); !strings.Contains(note, "does not send") {
+	if note := hookTokenNoteFor(Endpoint{Host: "collector.example", HTTPPort: 4318}); !strings.Contains(note, "sends nothing") {
 		t.Errorf("note %q", note)
 	}
 	if note := hookTokenNoteFor(Endpoint{Host: "127.0.0.1", HTTPPort: 4318}); note != hookTokenNote {

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"net"
@@ -82,9 +81,8 @@ func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	token := hookEmitToken(os.Getenv, stderr)
-	if err := postHookEmit(target, body, token); err != nil {
-		return 0
-	}
+	// A failed post never fails the hook.
+	_ = postHookEmit(target, body, token)
 	return 0
 }
 
@@ -163,12 +161,9 @@ func postHookEmit(target *url.URL, body []byte, token string) error {
 	dialer := &net.Dialer{Timeout: hookEmitTimeout}
 	transport := &http.Transport{
 		Proxy: func(*http.Request) (*url.URL, error) { return nil, nil },
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			// addr is host:port from the URL. Dial that host as given.
-			// literalLoopbackURL already required 127.0.0.1 or ::1, so this
-			// is not a name that a resolver could send elsewhere.
-			return dialer.DialContext(ctx, network, addr)
-		},
+		// literalLoopbackURL already required 127.0.0.1 or ::1, so the dial
+		// is never a name that a resolver could send elsewhere.
+		DialContext: dialer.DialContext,
 	}
 	client := &http.Client{
 		Timeout:   hookEmitTimeout,
