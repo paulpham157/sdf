@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -27,13 +28,8 @@ const hookEmitUsage = "usage: sdf hook emit (git-commit|session) --url URL"
 // the literal hosts 127.0.0.1 and [::1]. A redactor failure, any other
 // host or scheme (https included), a down receiver, a refused connection,
 // or a stalled peer exits 0 so git commit and git push still succeed.
-// When the post fails because the receiver is down, the connection is
-// refused, the peer stalls past the budget, or the receiver returns 429,
-// 503, or another 5xx, the already-redacted bytes are appended to
-// ~/.sdf/spool. A later emit sends those files oldest first, then the
-// new payload, and deletes a file only after that post succeeds. A 400,
-// 401, 403, or 415 is not kept. A usage error exits 2. The token is read
-// from the environment, never from an argument.
+// hookEmitSend has the spool and status rules. A usage error exits 2. The
+// token is read from the environment, never from an argument.
 func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, hookEmitUsage)
@@ -95,35 +91,30 @@ func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 	token := hookEmitToken(os.Getenv, stderr)
 	// A failed post never fails the hook. Retryable failures keep the
 	// already-redacted bytes. Client errors and a successful post do not.
-	hookEmitDeliver(target, redacted, token)
+	hookEmitSend(kind, target, redacted, token)
 	return 0
 }
 
-// hookEmitDeliver sends every spooled payload, oldest first, then body.
-// A spooled file is removed only after its post succeeds. The first
-// failure stops the drain, and body is still posted once after that.
-// A retryable failure of body appends it. A client error of body does
-// not. One attempt per payload. No retry.
-func hookEmitDeliver(target *url.URL, body []byte, token string) {
-	dir, err := hookSpoolDir()
-	var pending []hookSpoolEntry
-	if err == nil {
-		pending, err = hookSpoolList(dir, time.Now())
+// hookEmitSend runs one emit under one hookEmitTimeout budget. It first
+// drains this kind's queue for this URL, using at most
+// hookSpoolDrainShare of the budget and hookSpoolDrainFiles files, then
+// posts body once with what is left. When that post gets a keep result
+// (down, refused, stalled, 408, 429, or 5xx) and the home directory is
+// absolute, body goes into the queue. One attempt per payload. No retry.
+func hookEmitSend(kind string, target *url.URL, body []byte, token string) {
+	start := time.Now()
+	ctx, cancel := context.WithDeadline(context.Background(), start.Add(hookEmitTimeout))
+	defer cancel()
+	root, ok := hookSpoolRoot()
+	var queue string
+	if ok {
+		queue = hookSpoolQueue(root, kind, target)
+		drainCtx, drainCancel := context.WithDeadline(ctx, start.Add(hookSpoolDrainShare))
+		hookSpoolDrain(drainCtx, root, queue, target, token)
+		drainCancel()
 	}
-	if err == nil {
-		for _, ent := range pending {
-			stored, readErr := hookSpoolRead(ent.path)
-			if readErr != nil {
-				continue
-			}
-			if postHookEmit(target, stored, token) != hookEmitPosted {
-				break
-			}
-			_ = hookSpoolRemove(ent.path)
-		}
-	}
-	if postHookEmit(target, body, token) == hookEmitKeep {
-		_ = hookSpoolAppend(body)
+	if postHookEmit(ctx, target, body, token) == hookEmitKeep && ok {
+		_ = hookSpoolAppend(root, queue, body, time.Now())
 	}
 }
 
@@ -131,14 +122,13 @@ func hookEmitDeliver(target *url.URL, body []byte, token string) {
 type hookEmitResult int
 
 const (
-	// hookEmitPosted is a response the receiver accepted. 2xx and 3xx
-	// count. A redirect is not followed, and the payload is not kept.
+	// hookEmitPosted is a 2xx. Nothing else counts as accepted.
 	hookEmitPosted hookEmitResult = iota
 	// hookEmitKeep is a down receiver, a refused connection, a stall
-	// past the budget, or 429, 503, or another 5xx.
+	// past the budget, 408, 429, or any 5xx.
 	hookEmitKeep
-	// hookEmitDrop is 400, 401, 403, or 415. The payload is not kept
-	// and the command does not create the spool for it.
+	// hookEmitDrop is every other code: any 1xx or 3xx (a redirect is
+	// not followed) and every other 4xx. The payload is not kept.
 	hookEmitDrop
 )
 
@@ -170,7 +160,7 @@ func writeHookEmitHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, hookEmitUsage)
 	fmt.Fprintln(stdout, "git-commit  POST the OTLP body on stdin to --url (the git hook's /v1/logs)")
 	fmt.Fprintln(stdout, "session     POST the session JSON on stdin to --url (the session hook's /v1/sessions)")
-	fmt.Fprintln(stdout, "The payload is redacted, then sent over plain HTTP only to the literal hosts 127.0.0.1 and [::1]. Any other URL, including localhost and any https URL, sends nothing and exits 0. A down receiver, a refused connection, a peer that stalls past 1 second, or a 429, 503, or other 5xx appends the already-redacted bytes to ~/.sdf/spool and exits 0. A later emit sends those files oldest first, then the new payload, and deletes a file only after that post succeeds. A 400, 401, 403, or 415 is not kept. A redactor failure sends nothing and exits 0. A usage error exits 2. The receiver token is read from SDF_OTLP_TOKEN, else the file named by SDF_OTLP_TOKEN_FILE. It is not an argument.")
+	fmt.Fprintln(stdout, "The payload is redacted, then sent over plain HTTP only to the literal hosts 127.0.0.1 and [::1]. Any other URL, including localhost and any https URL, sends nothing and exits 0. Only a 2xx counts as sent. A down receiver, a refused connection, a stall, or a 408, 429, or 5xx keeps the already-redacted bytes in ~/.sdf/spool (one queue per kind and URL) and exits 0; any other status is dropped. A later emit with the same kind and URL sends up to 16 of those files oldest first, then the new payload, all within one 1 second budget. A relative HOME keeps nothing. A redactor failure sends nothing and exits 0. A usage error exits 2. The receiver token is read from SDF_OTLP_TOKEN, else the file named by SDF_OTLP_TOKEN_FILE. It is not an argument.")
 }
 
 // hookEmitURL accepts plain HTTP to the literal hosts 127.0.0.1 and
@@ -240,8 +230,8 @@ func firstTokenLine(s string) string {
 
 // postHookEmit dials the URL and POSTs body. The client ignores HTTP_PROXY
 // and every other proxy variable, does not follow a redirect, and stops at
-// hookEmitTimeout.
-func postHookEmit(target *url.URL, body []byte, token string) hookEmitResult {
+// ctx's deadline, never later than hookEmitTimeout.
+func postHookEmit(ctx context.Context, target *url.URL, body []byte, token string) hookEmitResult {
 	dialer := &net.Dialer{Timeout: hookEmitTimeout}
 	transport := &http.Transport{
 		Proxy:       func(*http.Request) (*url.URL, error) { return nil, nil },
@@ -254,7 +244,7 @@ func postHookEmit(target *url.URL, body []byte, token string) hookEmitResult {
 			return http.ErrUseLastResponse
 		},
 	}
-	req, err := http.NewRequest(http.MethodPost, target.String(), strings.NewReader(string(body)))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), strings.NewReader(string(body)))
 	if err != nil {
 		return hookEmitKeep
 	}
@@ -271,16 +261,15 @@ func postHookEmit(target *url.URL, body []byte, token string) hookEmitResult {
 	return hookEmitStatus(resp.StatusCode)
 }
 
-// hookEmitStatus maps one response code. 429, 503, and every other 5xx
-// are kept. 400, 401, 403, and 415 are dropped. Any other code, including
-// 2xx and an unfollowed redirect, is a successful post.
+// hookEmitStatus maps one response code. 2xx is accepted. 408, 429, and
+// 5xx are kept. Every other code is dropped.
 func hookEmitStatus(code int) hookEmitResult {
-	switch code {
-	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusUnsupportedMediaType:
+	switch {
+	case code >= 200 && code < 300:
+		return hookEmitPosted
+	case code == http.StatusRequestTimeout, code == http.StatusTooManyRequests, code >= 500:
+		return hookEmitKeep
+	default:
 		return hookEmitDrop
 	}
-	if code == http.StatusTooManyRequests || code >= 500 {
-		return hookEmitKeep
-	}
-	return hookEmitPosted
 }

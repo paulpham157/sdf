@@ -1,7 +1,15 @@
 package cli
 
 import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -10,160 +18,323 @@ import (
 	"time"
 )
 
-// hookSpoolMaxBytes is the spool cap when SDF_HOOK_SPOOL_MAX_BYTES is
-// unset. A positive integer in that variable is the test cap. It is not
-// user configuration.
+// hookSpoolEnabled decides whether a retryable failure keeps the redacted
+// payload on disk under ~/.sdf/spool. The owner has not yet decided
+// whether redacted payloads may persist on disk, or whether that is on by
+// default or opt-in. This is the one switch: set it to false and no emit
+// writes a spool file. Files already spooled still drain. Tests swap it;
+// no environment variable or flag reaches it.
+var hookSpoolEnabled = true
+
+// hookSpoolMaxBytes caps the whole spool. Over it, the oldest files go.
 const hookSpoolMaxBytes int64 = 256 << 20
 
 // hookSpoolTTL is how long a spooled file is kept. A file whose mtime is
-// older than this is removed on the next spool.
+// older than this is removed whenever sdf hook emit lists the spool,
+// which every emit does.
 const hookSpoolTTL = 7 * 24 * time.Hour
 
-// hookSpoolFileMode is the mode of each payload file.
-const hookSpoolFileMode os.FileMode = 0o600
+// hookSpoolReadLimit caps one spooled file. A larger file is not read, it
+// is removed. It matches the stdin cap, so a payload that fits on the way
+// in fits on the way out.
+const hookSpoolReadLimit = hookEmitBodyLimit
 
-// hookSpoolDirMode is the mode of ~/.sdf/spool.
-const hookSpoolDirMode os.FileMode = 0o700
+// hookSpoolDrainFiles caps how many spooled files one emit posts. The
+// rest wait for the next emit.
+const hookSpoolDrainFiles = 16
 
-// hookSpoolDir is ~/.sdf/spool under the process home. An unknown home
-// returns an error and the caller writes nothing.
-func hookSpoolDir() (string, error) {
+// hookSpoolDrainShare is the part of hookEmitTimeout the drain may use.
+// The new payload always has the rest.
+const hookSpoolDrainShare = hookEmitTimeout / 2
+
+// hookSpoolClaimStale is how long a claimed file may sit before a later
+// emit puts it back in the queue. A claim lives for one post, which is
+// under hookEmitTimeout, so an older claim belongs to an emit that died.
+const hookSpoolClaimStale = time.Minute
+
+const (
+	hookSpoolFileMode os.FileMode = 0o600
+	hookSpoolDirMode  os.FileMode = 0o700
+
+	hookSpoolPayloadPrefix = "payload-"
+	hookSpoolTempPrefix    = "tmp-"
+	hookSpoolClaimPrefix   = "claim-"
+)
+
+// hookSpoolRoot is ~/.sdf/spool. It returns false when the home directory
+// is unknown or relative: a relative HOME would resolve against the
+// working directory, which is the repo during a git hook.
+func hookSpoolRoot() (string, bool) {
 	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return "", errors.New("home directory is unknown")
+	if err != nil || home == "" || !filepath.IsAbs(home) {
+		return "", false
 	}
-	return filepath.Join(home, ".sdf", "spool"), nil
+	return filepath.Join(home, ".sdf", "spool"), true
 }
 
-// hookSpoolCap reads SDF_HOOK_SPOOL_MAX_BYTES. A positive integer is the
-// cap in bytes. Anything else, including an unset variable, keeps the
-// default cap.
-func hookSpoolCap() int64 {
-	raw := strings.TrimSpace(os.Getenv("SDF_HOOK_SPOOL_MAX_BYTES"))
-	if raw == "" {
-		return hookSpoolMaxBytes
-	}
-	n, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || n <= 0 {
-		return hookSpoolMaxBytes
-	}
-	return n
+// hookSpoolQueue is the directory for one kind and one validated URL. A
+// file is only ever drained by an emit with the same kind and URL, so it
+// reaches its own endpoint and port, with that emit's token.
+func hookSpoolQueue(root, kind string, target *url.URL) string {
+	sum := sha256.Sum256([]byte(kind + "\n" + target.String()))
+	return filepath.Join(root, kind+"-"+hex.EncodeToString(sum[:8]))
 }
 
-// hookSpoolEntry is one payload file. Send order is mtime, then name.
+// hookSpoolRealDir reports whether path is a directory and not a symlink.
+func hookSpoolRealDir(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.IsDir()
+}
+
+// hookSpoolEntry is one queued payload file.
 type hookSpoolEntry struct {
-	path  string
+	queue string
 	name  string
 	size  int64
-	mtime time.Time
 }
 
-// hookSpoolList reads the spool. A missing directory is an empty list.
-// A file whose mtime is older than the TTL is removed here.
-func hookSpoolList(dir string, now time.Time) ([]hookSpoolEntry, error) {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+func (e hookSpoolEntry) path() string { return filepath.Join(e.queue, e.name) }
+
+// hookSpoolName is payload-<unix nanoseconds, 20 digits>-<random>. Names
+// sort in write order, so send and eviction order do not depend on mtime.
+func hookSpoolName(now time.Time) (string, error) {
+	var b [4]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
 	}
+	return fmt.Sprintf("%s%020d-%s", hookSpoolPayloadPrefix, now.UnixNano(), hex.EncodeToString(b[:])), nil
+}
+
+// hookSpoolList returns every regular payload-* file in every queue under
+// root, oldest name first. It reads nothing else: a symlinked root or
+// queue, a symlink, or any other name is skipped and left alone. A
+// payload, temp, or claim file whose mtime is past the TTL is removed. A
+// claim older than hookSpoolClaimStale goes back to the queue.
+func hookSpoolList(root string, now time.Time) []hookSpoolEntry {
+	if !hookSpoolRealDir(root) {
+		return nil
+	}
+	queues, err := os.ReadDir(root)
 	if err != nil {
-		return nil, err
+		return nil
 	}
 	cutoff := now.Add(-hookSpoolTTL)
 	var live []hookSpoolEntry
-	for _, ent := range entries {
-		if ent.IsDir() {
+	for _, q := range queues {
+		if !q.IsDir() {
 			continue
 		}
-		info, err := ent.Info()
+		queue := filepath.Join(root, q.Name())
+		files, err := os.ReadDir(queue)
 		if err != nil {
 			continue
 		}
-		path := filepath.Join(dir, ent.Name())
-		if info.ModTime().Before(cutoff) {
-			_ = os.Remove(path)
-			continue
+		for _, f := range files {
+			if !f.Type().IsRegular() {
+				continue
+			}
+			name := f.Name()
+			info, err := f.Info()
+			if err != nil {
+				continue
+			}
+			path := filepath.Join(queue, name)
+			switch {
+			case strings.HasPrefix(name, hookSpoolPayloadPrefix):
+			case strings.HasPrefix(name, hookSpoolTempPrefix):
+				if info.ModTime().Before(cutoff) {
+					_ = os.Remove(path)
+				}
+				continue
+			case strings.HasPrefix(name, hookSpoolClaimPrefix):
+				hookSpoolRecoverClaim(queue, name, info, cutoff, now)
+				continue
+			default:
+				continue
+			}
+			if info.ModTime().Before(cutoff) {
+				_ = os.Remove(path)
+				continue
+			}
+			live = append(live, hookSpoolEntry{queue: queue, name: name, size: info.Size()})
 		}
-		live = append(live, hookSpoolEntry{
-			path:  path,
-			name:  ent.Name(),
-			size:  info.Size(),
-			mtime: info.ModTime(),
-		})
 	}
 	sort.Slice(live, func(i, j int) bool {
-		if !live[i].mtime.Equal(live[j].mtime) {
-			return live[i].mtime.Before(live[j].mtime)
+		if live[i].name != live[j].name {
+			return live[i].name < live[j].name
 		}
-		return live[i].name < live[j].name
+		return live[i].queue < live[j].queue
 	})
-	return live, nil
+	return live
 }
 
-// hookSpoolAppend stores body as one new file, then drops oldest files
-// until the directory is within the cap. The new file is dropped last.
-// A body larger than the cap is still written and then removed, so a
-// full spool does not keep a payload that cannot fit.
-func hookSpoolAppend(body []byte) error {
-	dir, err := hookSpoolDir()
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dir, hookSpoolDirMode); err != nil {
-		return err
-	}
-	if err := os.Chmod(dir, hookSpoolDirMode); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, "payload-")
-	if err != nil {
-		return err
-	}
-	name := f.Name()
-	if _, err := f.Write(body); err != nil {
-		_ = f.Close()
-		_ = os.Remove(name)
-		return err
-	}
-	if err := f.Chmod(hookSpoolFileMode); err != nil {
-		_ = f.Close()
-		_ = os.Remove(name)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(name)
-		return err
-	}
-	return hookSpoolTrim(dir, hookSpoolCap(), time.Now())
+// hookSpoolClaimName is claim-<claim time in unix nanoseconds>-<payload name>.
+func hookSpoolClaimName(name string, now time.Time) string {
+	return fmt.Sprintf("%s%d-%s", hookSpoolClaimPrefix, now.UnixNano(), name)
 }
 
-// hookSpoolTrim removes the oldest files until the sum of sizes is at
-// most cap. It lists first, so a file past the TTL is already gone.
-func hookSpoolTrim(dir string, cap int64, now time.Time) error {
-	live, err := hookSpoolList(dir, now)
+// hookSpoolRecoverClaim puts back a claim whose emit died, and removes
+// one past the TTL. A claim it cannot parse is left alone.
+func hookSpoolRecoverClaim(queue, name string, info fs.FileInfo, cutoff, now time.Time) {
+	path := filepath.Join(queue, name)
+	if info.ModTime().Before(cutoff) {
+		_ = os.Remove(path)
+		return
+	}
+	stamp, payload, ok := strings.Cut(strings.TrimPrefix(name, hookSpoolClaimPrefix), "-")
+	if !ok || !strings.HasPrefix(payload, hookSpoolPayloadPrefix) {
+		return
+	}
+	nanos, err := strconv.ParseInt(stamp, 10, 64)
+	if err != nil || now.Sub(time.Unix(0, nanos)) < hookSpoolClaimStale {
+		return
+	}
+	_ = os.Rename(path, filepath.Join(queue, payload))
+}
+
+// hookSpoolAppend stores body as one new file in queue, then trims the
+// spool to the cap. The bytes go to a temp file in the same directory,
+// are synced, and are renamed into place, so a drain never sees a torn
+// file. A symlinked root or queue is refused. A body over the read limit
+// is not kept.
+func hookSpoolAppend(root, queue string, body []byte, now time.Time) error {
+	if !hookSpoolEnabled {
+		return nil
+	}
+	if len(body) == 0 || len(body) > hookSpoolReadLimit {
+		return errors.New("payload does not fit the spool")
+	}
+	for i, dir := range []string{root, queue} {
+		var err error
+		if i == 0 {
+			err = os.MkdirAll(dir, hookSpoolDirMode)
+		} else {
+			err = os.Mkdir(dir, hookSpoolDirMode)
+		}
+		if err != nil && !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		// Checked before the next directory is made inside it, so nothing
+		// is created through a symlink.
+		if !hookSpoolRealDir(dir) {
+			return errors.New("spool directory is not a plain directory")
+		}
+		if err := os.Chmod(dir, hookSpoolDirMode); err != nil {
+			return err
+		}
+	}
+	name, err := hookSpoolName(now)
 	if err != nil {
 		return err
 	}
+	f, err := os.CreateTemp(queue, hookSpoolTempPrefix)
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	err = f.Chmod(hookSpoolFileMode)
+	if err == nil {
+		_, err = f.Write(body)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, filepath.Join(queue, name))
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return hookSpoolTrim(root, hookSpoolMaxBytes, now)
+}
+
+// hookSpoolTrim removes the oldest files, by name, until the sum of sizes
+// is at most limit. It lists first, so a file past the TTL is already gone.
+func hookSpoolTrim(root string, limit int64, now time.Time) error {
+	live := hookSpoolList(root, now)
 	var total int64
 	for _, ent := range live {
 		total += ent.size
 	}
-	for len(live) > 0 && total > cap {
-		oldest := live[0]
-		if err := os.Remove(oldest.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	for len(live) > 0 && total > limit {
+		if err := os.Remove(live[0].path()); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		total -= oldest.size
+		total -= live[0].size
 		live = live[1:]
 	}
 	return nil
 }
 
-// hookSpoolRead returns the bytes of one spooled file.
-func hookSpoolRead(path string) ([]byte, error) {
-	return os.ReadFile(path)
+// hookSpoolDrain posts queued files for this queue only, oldest first,
+// until ctx ends or hookSpoolDrainFiles were posted. Each file is first
+// claimed by rename, so two emits never post the same file; a file
+// another emit claimed is skipped. 2xx removes the file. A drop status,
+// or a file that is not a readable regular file under the read limit, is
+// removed and the drain goes on. A keep status puts the file back and
+// stops the drain. A claim that cannot be made, or a file that cannot be
+// removed after its post, stops the drain, so nothing is posted twice.
+func hookSpoolDrain(ctx context.Context, root, queue string, target *url.URL, token string) {
+	if !hookSpoolRealDir(root) || !hookSpoolRealDir(queue) {
+		return
+	}
+	posted := 0
+	for _, ent := range hookSpoolList(root, time.Now()) {
+		if ent.queue != queue {
+			continue
+		}
+		if posted >= hookSpoolDrainFiles || ctx.Err() != nil {
+			return
+		}
+		claim := filepath.Join(queue, hookSpoolClaimName(ent.name, time.Now()))
+		if err := os.Rename(ent.path(), claim); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return
+		}
+		body, ok := hookSpoolReadClaim(claim)
+		if !ok {
+			if os.Remove(claim) != nil {
+				return
+			}
+			continue
+		}
+		posted++
+		if postHookEmit(ctx, target, body, token) == hookEmitKeep {
+			_ = os.Rename(claim, ent.path())
+			return
+		}
+		if os.Remove(claim) != nil {
+			return
+		}
+	}
 }
 
-// hookSpoolRemove deletes one spooled file after its post succeeded.
-func hookSpoolRemove(path string) error {
-	return os.Remove(path)
+// hookSpoolReadClaim reads one claimed file. It must be a regular file,
+// not a symlink, the same file after open as before, non-empty, and at
+// most hookSpoolReadLimit bytes.
+func hookSpoolReadClaim(path string) ([]byte, bool) {
+	before, err := os.Lstat(path)
+	if err != nil || !before.Mode().IsRegular() || before.Size() > hookSpoolReadLimit {
+		return nil, false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	after, err := f.Stat()
+	if err != nil || !os.SameFile(before, after) {
+		return nil, false
+	}
+	body, err := io.ReadAll(io.LimitReader(f, hookSpoolReadLimit+1))
+	if err != nil || len(body) == 0 || len(body) > hookSpoolReadLimit {
+		return nil, false
+	}
+	return body, true
 }
