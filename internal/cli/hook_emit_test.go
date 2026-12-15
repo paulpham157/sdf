@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -269,9 +270,13 @@ func TestHookEmitStalledPeerExitsZero(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("SDF_OTLP_TOKEN", "")
 	t.Setenv("SDF_OTLP_TOKEN_FILE", "")
-	withEmitStdin(t, `{"n":1}`)
+	const stalled = `{"n":1}`
+	withEmitStdin(t, stalled)
 	start := time.Now()
 	code := cmdHookEmit([]string{"git-commit", "--url", "http://127.0.0.1:" + port + "/v1/logs"}, io.Discard, io.Discard)
 	elapsed := time.Since(start)
@@ -286,6 +291,7 @@ func TestHookEmitStalledPeerExitsZero(t *testing.T) {
 	if elapsed > 1200*time.Millisecond {
 		t.Fatalf("stalled peer held the command for %s", elapsed)
 	}
+	assertHookEmitSpoolHolds(t, home, stalled)
 }
 
 func TestHookEmitRefusedConnectionExitsZero(t *testing.T) {
@@ -301,13 +307,49 @@ func TestHookEmitRefusedConnectionExitsZero(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("SDF_OTLP_TOKEN", "")
 	t.Setenv("SDF_OTLP_TOKEN_FILE", "")
-	withEmitStdin(t, `{"n":1}`)
+	const refused = `{"n":1}`
+	withEmitStdin(t, refused)
 	code := cmdHookEmit([]string{"session", "--url", "http://127.0.0.1:" + port + "/v1/sessions"}, io.Discard, io.Discard)
 	if code != 0 {
 		t.Fatalf("refused connection exited %d", code)
 	}
+	assertHookEmitSpoolHolds(t, home, refused)
+}
+
+// assertHookEmitSpoolHolds fails when ~/.sdf/spool under home does not
+// contain one file whose bytes are the payload that would have been posted.
+func assertHookEmitSpoolHolds(t *testing.T, home, stdin string) {
+	t.Helper()
+	dir := filepath.Join(home, ".sdf", "spool")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("spool: %v", err)
+	}
+	scanned, err := hookRedactBody([]byte(stdin))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := string(scanned.body)
+	var files int
+	for _, ent := range entries {
+		if ent.IsDir() {
+			continue
+		}
+		files++
+		got, err := os.ReadFile(filepath.Join(dir, ent.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) == want {
+			return
+		}
+	}
+	t.Fatalf("spool has %d files and none hold the payload that would have been posted", files)
 }
 
 func TestHookEmitTokenStaysOffTheArguments(t *testing.T) {
