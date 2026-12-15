@@ -242,6 +242,8 @@ func hookEmitCountsPresent(counts any) bool {
 	}
 }
 
+// TestHookEmitStalledPeerExitsZero: a peer that accepts and never answers
+// holds the command for at most the budget.
 func TestHookEmitStalledPeerExitsZero(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -290,7 +292,11 @@ func TestHookEmitStalledPeerExitsZero(t *testing.T) {
 	if elapsed > 1200*time.Millisecond {
 		t.Fatalf("stalled peer held the command for %s", elapsed)
 	}
-	assertHookEmitSpoolHolds(t, home, stalled)
+	// The whole request was written before the budget ran out, so the peer
+	// may hold it. It is not kept, or a slow receiver would get it twice.
+	if files := spoolFiles(t, home); len(files) != 0 {
+		t.Fatalf("a fully sent post with no answer was spooled: %v", files)
+	}
 }
 
 func TestHookEmitRefusedConnectionExitsZero(t *testing.T) {

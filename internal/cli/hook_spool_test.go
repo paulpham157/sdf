@@ -419,27 +419,161 @@ func TestHookSpoolFailedDeleteDoesNotResend(t *testing.T) {
 	}
 }
 
-// TestHookSpoolOneBudgetPerRun: 20 spooled files and a receiver that
-// takes 0.8s per answer. One emit returns within the 1s budget plus
-// slack, and no payload is lost.
+// lateReplyReceiver stores each body as soon as it has read it, then
+// waits delay before it answers 200, like a receiver that is slow to
+// reply. It keeps storing even when the client gave up, as sdf-server
+// does. While down it answers 503 and stores nothing.
+type lateReplyReceiver struct {
+	port   string
+	down   atomic.Bool
+	mu     sync.Mutex
+	bodies []string
+}
+
+func startLateReplyReceiver(t *testing.T, delay time.Duration) *lateReplyReceiver {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rcv := &lateReplyReceiver{}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(io.LimitReader(r.Body, 4<<20))
+		if rcv.down.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		rcv.mu.Lock()
+		rcv.bodies = append(rcv.bodies, string(body))
+		rcv.mu.Unlock()
+		time.Sleep(delay)
+		w.WriteHeader(http.StatusOK)
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	_, rcv.port, err = net.SplitHostPort(ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rcv
+}
+
+func (r *lateReplyReceiver) delivered() map[string]int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := map[string]int{}
+	for _, b := range r.bodies {
+		out[b]++
+	}
+	return out
+}
+
+// TestHookSpoolOneBudgetPerRun: a receiver stores each payload, then
+// replies 0.3s to 0.8s later. Every run stays inside the 1s budget plus
+// slack, and across runs each spooled and new payload is delivered
+// exactly once: a post the receiver may already hold is never queued again.
 func TestHookSpoolOneBudgetPerRun(t *testing.T) {
+	for _, tc := range []struct {
+		delay   time.Duration
+		spooled int
+	}{
+		{300 * time.Millisecond, 3},
+		{450 * time.Millisecond, 3},
+		{600 * time.Millisecond, 3},
+		{800 * time.Millisecond, 4},
+	} {
+		t.Run(tc.delay.String(), func(t *testing.T) {
+			home := t.TempDir()
+			pinHookEmitHome(t, home)
+			rcv := startLateReplyReceiver(t, tc.delay)
+			target := mustURL(t, "http://127.0.0.1:"+rcv.port+"/v1/logs")
+			rcv.down.Store(true)
+			var want []string
+			for i := 0; i < tc.spooled; i++ {
+				body := spoolNote("spooled-" + itoa(i))
+				want = append(want, body)
+				hookEmitSend("git-commit", target, []byte(body), "")
+			}
+			if n := len(spoolFiles(t, home)); n != tc.spooled {
+				t.Fatalf("spooled %d files, want %d", n, tc.spooled)
+			}
+			rcv.down.Store(false)
+			for run := 0; run < 12; run++ {
+				body := spoolNote("live-" + itoa(run))
+				want = append(want, body)
+				start := time.Now()
+				hookEmitSend("git-commit", target, []byte(body), "")
+				if elapsed := time.Since(start); elapsed > 1500*time.Millisecond {
+					t.Fatalf("run %d took %v; want one ~1s budget", run, elapsed)
+				}
+				if len(spoolFiles(t, home)) == 0 {
+					break
+				}
+			}
+			if files := spoolFiles(t, home); len(files) != 0 {
+				t.Fatalf("spool still holds %d files after 12 runs", len(files))
+			}
+			time.Sleep(tc.delay + 100*time.Millisecond)
+			got := rcv.delivered()
+			for _, b := range want {
+				if got[b] != 1 {
+					t.Errorf("%s was delivered %d times, want 1", b, got[b])
+				}
+			}
+			if len(got) != len(want) {
+				t.Errorf("receiver stored %d distinct payloads, want %d", len(got), len(want))
+			}
+		})
+	}
+}
+
+// TestHookSpoolRecoversStaleClaim: a claim-* file left by an emit that
+// died more than hookSpoolClaimStale ago goes back to the queue and is
+// delivered by the next emit. A fresh claim-* file belongs to a running
+// emit and is left alone.
+func TestHookSpoolRecoversStaleClaim(t *testing.T) {
 	home := t.TempDir()
 	pinHookEmitHome(t, home)
 	rcv := startSpoolTestReceiver(t, 0)
-	target := mustURL(t, rcv.url("git-commit"))
 	rcv.down.Store(true)
-	for i := 0; i < 20; i++ {
-		hookEmitSend("git-commit", target, []byte(spoolNote("slow-"+itoa(i))), "")
+	emitSpoolTest(t, "git-commit", rcv.url("git-commit"), spoolNote("stale"))
+	emitSpoolTest(t, "git-commit", rcv.url("git-commit"), spoolNote("fresh"))
+	files := spoolFiles(t, home)
+	if len(files) != 2 {
+		t.Fatalf("spool files %v, want 2", files)
+	}
+	var staleClaim, freshClaim string
+	for _, f := range files {
+		queue, name := filepath.Dir(f), filepath.Base(f)
+		if strings.Contains(string(readSpool(t, f)), `"note":"stale"`) {
+			staleClaim = filepath.Join(queue, hookSpoolClaimName(name, time.Now().Add(-2*hookSpoolClaimStale)))
+			if err := os.Rename(f, staleClaim); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			freshClaim = filepath.Join(queue, hookSpoolClaimName(name, time.Now()))
+			if err := os.Rename(f, freshClaim); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	rcv.down.Store(false)
-	rcv.delay.Store(int64(800 * time.Millisecond))
-	start := time.Now()
-	hookEmitSend("git-commit", target, []byte(spoolNote("new")), "")
-	if elapsed := time.Since(start); elapsed > 1500*time.Millisecond {
-		t.Fatalf("one emit took %v; want one ~1s budget", elapsed)
+	staleBefore, freshBefore := rcv.sent(`"note":"stale"`), rcv.sent(`"note":"fresh"`)
+	emitSpoolTest(t, "git-commit", rcv.url("git-commit"), spoolNote("new"))
+	if got := rcv.accepted("/v1/logs"); !equalStrings(got, []string{spoolNote("stale"), spoolNote("new")}) {
+		t.Fatalf("receiver got %q; want the stale claim, then new", got)
 	}
-	if n := len(spoolFiles(t, home)); n != 21 {
-		t.Fatalf("spool holds %d files after a slow run, want 21", n)
+	if n := rcv.sent(`"note":"stale"`) - staleBefore; n != 1 {
+		t.Fatalf("stale claim was sent %d times, want 1", n)
+	}
+	if n := rcv.sent(`"note":"fresh"`) - freshBefore; n != 0 {
+		t.Fatalf("fresh claim was sent %d times, want 0", n)
+	}
+	if _, err := os.Stat(staleClaim); err == nil {
+		t.Fatal("stale claim file is still there")
+	}
+	if _, err := os.Stat(freshClaim); err != nil {
+		t.Fatalf("fresh claim file was touched: %v", err)
 	}
 }
 
