@@ -155,6 +155,7 @@ func TestHookSpoolDrainsEachFileToItsOwnEndpoint(t *testing.T) {
 		t.Fatalf("spool holds %d files, want 2", n)
 	}
 	rcv.down.Store(false)
+	s1Before := rcv.sent(`"note":"s1"`)
 
 	other := startSpoolTestReceiver(t, 0)
 	emitSpoolTest(t, "git-commit", other.url("git-commit"), spoolNote("other"))
@@ -172,7 +173,7 @@ func TestHookSpoolDrainsEachFileToItsOwnEndpoint(t *testing.T) {
 	if got := rcv.accepted("/v1/sessions"); len(got) != 0 {
 		t.Fatalf("a git emit sent %q to /v1/sessions", got)
 	}
-	if rcv.sent(`"note":"s1"`) != 0 {
+	if rcv.sent(`"note":"s1"`) != s1Before {
 		t.Fatal("the session file was posted by a git emit")
 	}
 	files := spoolFiles(t, home)
@@ -375,13 +376,14 @@ func TestHookSpoolCorruptHeadDoesNotBlockQueue(t *testing.T) {
 	}
 	emitSpoolTest(t, "git-commit", rcv.url("git-commit"), spoolNote("good"))
 	rcv.down.Store(false)
+	corruptBefore := rcv.sent(`"note":"tru`)
 	emitSpoolTest(t, "git-commit", rcv.url("git-commit"), spoolNote("new"))
 	if got := rcv.accepted("/v1/logs"); !equalStrings(got, []string{spoolNote("good"), spoolNote("new")}) {
 		t.Fatalf("receiver got %q; want good then new", got)
 	}
 	emitSpoolTest(t, "git-commit", rcv.url("git-commit"), spoolNote("later"))
-	if n := rcv.sent(`"note":"tru`); n > 1 {
-		t.Fatalf("corrupt file was sent %d times", n)
+	if n := rcv.sent(`"note":"tru`) - corruptBefore; n != 1 {
+		t.Fatalf("a live receiver got the corrupt file %d times, want 1", n)
 	}
 	if files := spoolFiles(t, home); len(files) != 0 {
 		t.Fatalf("spool still holds %v", files)
