@@ -27,7 +27,12 @@ const hookEmitUsage = "usage: sdf hook emit (git-commit|session) --url URL"
 // the literal hosts 127.0.0.1 and [::1]. A redactor failure, any other
 // host or scheme (https included), a down receiver, a refused connection,
 // or a stalled peer exits 0 so git commit and git push still succeed.
-// Nothing is written to disk. A usage error exits 2. The token is read
+// When the post fails because the receiver is down, the connection is
+// refused, the peer stalls past the budget, or the receiver returns 429,
+// 503, or another 5xx, the already-redacted bytes are appended to
+// ~/.sdf/spool. A later emit sends those files oldest first, then the
+// new payload, and deletes a file only after that post succeeds. A 400,
+// 401, 403, or 415 is not kept. A usage error exits 2. The token is read
 // from the environment, never from an argument.
 func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
@@ -88,10 +93,54 @@ func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	token := hookEmitToken(os.Getenv, stderr)
-	// A failed post never fails the hook, and nothing is kept on disk.
-	_ = postHookEmit(target, redacted, token)
+	// A failed post never fails the hook. Retryable failures keep the
+	// already-redacted bytes. Client errors and a successful post do not.
+	hookEmitDeliver(target, redacted, token)
 	return 0
 }
+
+// hookEmitDeliver sends every spooled payload, oldest first, then body.
+// A spooled file is removed only after its post succeeds. The first
+// failure stops the drain, and body is still posted once after that.
+// A retryable failure of body appends it. A client error of body does
+// not. One attempt per payload. No retry.
+func hookEmitDeliver(target *url.URL, body []byte, token string) {
+	dir, err := hookSpoolDir()
+	var pending []hookSpoolEntry
+	if err == nil {
+		pending, err = hookSpoolList(dir, time.Now())
+	}
+	if err == nil {
+		for _, ent := range pending {
+			stored, readErr := hookSpoolRead(ent.path)
+			if readErr != nil {
+				continue
+			}
+			if postHookEmit(target, stored, token) != hookEmitPosted {
+				break
+			}
+			_ = hookSpoolRemove(ent.path)
+		}
+	}
+	if postHookEmit(target, body, token) == hookEmitKeep {
+		_ = hookSpoolAppend(body)
+	}
+}
+
+// hookEmitResult is the outcome of one POST.
+type hookEmitResult int
+
+const (
+	// hookEmitPosted is a response the receiver accepted. 2xx and 3xx
+	// count. A redirect is not followed, and the payload is not kept.
+	hookEmitPosted hookEmitResult = iota
+	// hookEmitKeep is a down receiver, a refused connection, a stall
+	// past the budget, or 429, 503, or another 5xx.
+	hookEmitKeep
+	// hookEmitDrop is 400, 401, 403, or 415. The payload is not kept
+	// and the command does not create the spool for it.
+	hookEmitDrop
+)
 
 // hookRedact is the redactor cmdHookEmit runs. Only tests in this package
 // replace it, to show a failing or panicking redactor sends nothing; no
@@ -121,7 +170,7 @@ func writeHookEmitHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, hookEmitUsage)
 	fmt.Fprintln(stdout, "git-commit  POST the OTLP body on stdin to --url (the git hook's /v1/logs)")
 	fmt.Fprintln(stdout, "session     POST the session JSON on stdin to --url (the session hook's /v1/sessions)")
-	fmt.Fprintln(stdout, "The payload is redacted, then sent over plain HTTP only to the literal hosts 127.0.0.1 and [::1]. Any other URL, including localhost and any https URL, sends nothing and exits 0. A down receiver, a refused connection, or a stalled peer also exits 0, and nothing is written to disk. A usage error exits 2. The receiver token is read from SDF_OTLP_TOKEN, else the file named by SDF_OTLP_TOKEN_FILE. It is not an argument.")
+	fmt.Fprintln(stdout, "The payload is redacted, then sent over plain HTTP only to the literal hosts 127.0.0.1 and [::1]. Any other URL, including localhost and any https URL, sends nothing and exits 0. A down receiver, a refused connection, a peer that stalls past 1 second, or a 429, 503, or other 5xx appends the already-redacted bytes to ~/.sdf/spool and exits 0. A later emit sends those files oldest first, then the new payload, and deletes a file only after that post succeeds. A 400, 401, 403, or 415 is not kept. A redactor failure sends nothing and exits 0. A usage error exits 2. The receiver token is read from SDF_OTLP_TOKEN, else the file named by SDF_OTLP_TOKEN_FILE. It is not an argument.")
 }
 
 // hookEmitURL accepts plain HTTP to the literal hosts 127.0.0.1 and
@@ -192,7 +241,7 @@ func firstTokenLine(s string) string {
 // postHookEmit dials the URL and POSTs body. The client ignores HTTP_PROXY
 // and every other proxy variable, does not follow a redirect, and stops at
 // hookEmitTimeout.
-func postHookEmit(target *url.URL, body []byte, token string) error {
+func postHookEmit(target *url.URL, body []byte, token string) hookEmitResult {
 	dialer := &net.Dialer{Timeout: hookEmitTimeout}
 	transport := &http.Transport{
 		Proxy:       func(*http.Request) (*url.URL, error) { return nil, nil },
@@ -207,7 +256,7 @@ func postHookEmit(target *url.URL, body []byte, token string) error {
 	}
 	req, err := http.NewRequest(http.MethodPost, target.String(), strings.NewReader(string(body)))
 	if err != nil {
-		return err
+		return hookEmitKeep
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if token != "" && !strings.ContainsAny(token, "\r\n") {
@@ -215,9 +264,23 @@ func postHookEmit(target *url.URL, body []byte, token string) error {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return hookEmitKeep
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
-	return nil
+	return hookEmitStatus(resp.StatusCode)
+}
+
+// hookEmitStatus maps one response code. 429, 503, and every other 5xx
+// are kept. 400, 401, 403, and 415 are dropped. Any other code, including
+// 2xx and an unfollowed redirect, is a successful post.
+func hookEmitStatus(code int) hookEmitResult {
+	switch code {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusUnsupportedMediaType:
+		return hookEmitDrop
+	}
+	if code == http.StatusTooManyRequests || code >= 500 {
+		return hookEmitKeep
+	}
+	return hookEmitPosted
 }

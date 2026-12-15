@@ -651,10 +651,20 @@ there, and `sdf init` says so. The git hooks post only to `127.0.0.1`
 or `[::1]` in any case. `sdf serve` refuses a non-loopback `Host`, so such
 a hook could not be accepted anyway.
 
-A down receiver, a refused connection, or a peer that stalls past 1
-second drops the event and exits 0. The command writes nothing to disk:
-there is no spool or retry queue. A redactor failure sends nothing and
-exits 0.
+A down receiver, a refused connection, a peer that stalls past 1 second,
+or a response of 429, 503, or another 5xx appends those already-redacted
+bytes to `~/.sdf/spool` and exits 0. The directory is mode `0700` and each
+file is mode `0600`. The spool holds about 256 MiB. A full spool drops
+the oldest file. A file whose mtime is older than 7 days is removed on
+the next spool. A later `sdf hook emit` sends the spooled files oldest
+first, before the new payload, and deletes a file only after that post
+succeeds. The command tries each payload once and does not retry in the
+same run. A successful post of a new payload leaves no new file. A 400,
+401, 403, or 415 is not kept, and that failure does not create the spool
+directory. An `https` URL or any non-loopback URL still sends nothing and
+does not spool. A redactor failure sends nothing, creates nothing under
+the home directory, and exits 0. `sdf rollback` does not restore
+`~/.sdf/spool`.
 
 Checked live on 2026-11-23 with a signed-in `grok` 1.0.92 and a receiver
 started with `--otlp-token-file`: with `SDF_OTLP_TOKEN_FILE` exported where
