@@ -60,6 +60,7 @@ var writeAllowlist = []allowed{
 	{"internal/cli/daemon.go:removePIDFile", exclPIDFile},
 	{"internal/cli/daemon_unix.go:claimPIDFile", exclPIDFile},
 	{"internal/cli/daemon_unix.go:lockDaemonSlot", exclPIDFile},
+	{"internal/cli/hook_spool.go", "the spool under ~/.sdf/spool holds a redacted payload when the receiver is down and is not a file sdf rollback restores"},
 	{"internal/cli/install.go:copyBinary", exclBinary},
 	{"internal/cli/stopmark.go:markStopReminded", exclStopMarker},
 	{"internal/cli/stopmark.go:stopLock", exclStopMarker},
@@ -617,5 +618,66 @@ func main() { _ = os.Remove("out") }
 	}
 	if !strings.Contains(f.msgs[1], `"p/pid.go:removePID"`) || !strings.Contains(f.msgs[1], "matches no write") {
 		t.Fatalf("second failure %q, want the stale entry", f.msgs[1])
+	}
+}
+
+// hookSpoolAllowlistSite is the whole-file allowlist row for the spool.
+// covers treats a path with no function name as the whole file, so this
+// is the site string, not a function.
+const hookSpoolAllowlistSite = "internal/cli/hook_spool.go"
+
+const hookSpoolAllowlistReason = "the spool under ~/.sdf/spool holds a redacted payload when the receiver is down and is not a file sdf rollback restores"
+
+// TestHookSpoolAllowlistRowIsLoadBearing fails when the hook_spool.go
+// row is dropped from writeAllowlist. A previous slice scored a lone
+// allowlist line green because removing the row still left go test
+// passing. This test is the failure that removal must cause.
+func TestHookSpoolAllowlistRowIsLoadBearing(t *testing.T) {
+	found := false
+	for _, a := range writeAllowlist {
+		if a.site == hookSpoolAllowlistSite && a.reason == hookSpoolAllowlistReason {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("writeAllowlist is missing {%q, %q}", hookSpoolAllowlistSite, hookSpoolAllowlistReason)
+	}
+	if strings.Contains(hookSpoolAllowlistSite, ":") {
+		t.Fatal("the spool row names a function; covers would not treat it as the whole file")
+	}
+
+	// A write in that file is covered only while the row is present.
+	// Dropping the row makes that write a violation.
+	sites := scanSources(t, map[string]string{
+		hookSpoolAllowlistSite: "package cli\n\nimport \"os\"\n\nfunc appendSpool(dir, name string, body []byte) error {\n\treturn os.WriteFile(dir+\"/\"+name, body, 0o600)\n}\n",
+	})
+	if len(sites) == 0 {
+		t.Fatal("scanner found no write in the spool file")
+	}
+	f := &failures{TB: t}
+	reportWrites(f, sites, writeAllowlist)
+	for _, msg := range f.msgs {
+		if strings.Contains(msg, hookSpoolAllowlistSite) {
+			t.Fatalf("row is present and a write in %s is still reported: %s", hookSpoolAllowlistSite, msg)
+		}
+	}
+	var dropped []allowed
+	for _, a := range writeAllowlist {
+		if a.site == hookSpoolAllowlistSite {
+			continue
+		}
+		dropped = append(dropped, a)
+	}
+	f = &failures{TB: t}
+	reportWrites(f, sites, dropped)
+	named := false
+	for _, msg := range f.msgs {
+		if strings.Contains(msg, hookSpoolAllowlistSite) && strings.Contains(msg, "outside the backup journal") {
+			named = true
+		}
+	}
+	if !named {
+		t.Fatalf("removing the row did not fail the spool write: %q", f.msgs)
 	}
 }

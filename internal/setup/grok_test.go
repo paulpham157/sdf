@@ -432,6 +432,9 @@ func TestGrokConfigPinsOtelLogGatesOff(t *testing.T) {
 // backtick, ;) stays one argument of sdf hook emit and runs nothing.
 func TestGrokHookQuotesTheURL(t *testing.T) {
 	clearGrokEnv(t)
+	// The URL points at a closed port. A shared package home would keep
+	// that /v1/sessions body and the next live session emit would replay it.
+	privateHookHome(t)
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "pwned")
 	url := "http://127.0.0.1:1/v1/sessions?a='$(touch " + marker + ")`touch " + marker + "`;touch " + marker

@@ -242,6 +242,8 @@ func hookEmitCountsPresent(counts any) bool {
 	}
 }
 
+// TestHookEmitStalledPeerExitsZero: a peer that accepts and never answers
+// holds the command for at most the budget.
 func TestHookEmitStalledPeerExitsZero(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -269,9 +271,13 @@ func TestHookEmitStalledPeerExitsZero(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("SDF_OTLP_TOKEN", "")
 	t.Setenv("SDF_OTLP_TOKEN_FILE", "")
-	withEmitStdin(t, `{"n":1}`)
+	const stalled = `{"n":1}`
+	withEmitStdin(t, stalled)
 	start := time.Now()
 	code := cmdHookEmit([]string{"git-commit", "--url", "http://127.0.0.1:" + port + "/v1/logs"}, io.Discard, io.Discard)
 	elapsed := time.Since(start)
@@ -285,6 +291,11 @@ func TestHookEmitStalledPeerExitsZero(t *testing.T) {
 	}
 	if elapsed > 1200*time.Millisecond {
 		t.Fatalf("stalled peer held the command for %s", elapsed)
+	}
+	// The whole request was written before the budget ran out, so the peer
+	// may hold it. It is not kept, or a slow receiver would get it twice.
+	if files := spoolFiles(t, home); len(files) != 0 {
+		t.Fatalf("a fully sent post with no answer was spooled: %v", files)
 	}
 }
 
@@ -301,13 +312,36 @@ func TestHookEmitRefusedConnectionExitsZero(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("SDF_OTLP_TOKEN", "")
 	t.Setenv("SDF_OTLP_TOKEN_FILE", "")
-	withEmitStdin(t, `{"n":1}`)
+	const refused = `{"n":1}`
+	withEmitStdin(t, refused)
 	code := cmdHookEmit([]string{"session", "--url", "http://127.0.0.1:" + port + "/v1/sessions"}, io.Discard, io.Discard)
 	if code != 0 {
 		t.Fatalf("refused connection exited %d", code)
 	}
+	assertHookEmitSpoolHolds(t, home, refused)
+}
+
+// assertHookEmitSpoolHolds fails when ~/.sdf/spool under home does not
+// contain one file whose bytes are the payload that would have been posted.
+func assertHookEmitSpoolHolds(t *testing.T, home, stdin string) {
+	t.Helper()
+	scanned, err := hookRedactBody([]byte(stdin))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := string(scanned.body)
+	files := spoolFiles(t, home)
+	for _, path := range files {
+		if string(readSpool(t, path)) == want {
+			return
+		}
+	}
+	t.Fatalf("spool has %d files and none hold the payload that would have been posted", len(files))
 }
 
 func TestHookEmitTokenStaysOffTheArguments(t *testing.T) {

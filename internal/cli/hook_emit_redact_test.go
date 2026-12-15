@@ -10,11 +10,13 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"io/fs"
 	"math/big"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -113,10 +115,10 @@ func TestHookEmitRedactorFailSendsNothing(t *testing.T) {
 	}
 }
 
-// TestHookEmitIgnoresRetiredTestVariables: the variables that used to
-// steer the command in tests (SDF_REDACTOR_FAIL, SDF_HOOK_EMIT_DIAL,
-// SDF_HOOK_SPOOL_MAX_BYTES) change nothing. The post goes to the URL's
-// own host and port, redacted, with the token.
+// TestHookEmitIgnoresRetiredTestVariables: SDF_REDACTOR_FAIL and
+// SDF_HOOK_EMIT_DIAL stay ignored. The post goes to the URL's own host
+// and port, redacted, with the token. SDF_HOOK_SPOOL_MAX_BYTES is not
+// read either, so a value of one byte does not change this send.
 func TestHookEmitIgnoresRetiredTestVariables(t *testing.T) {
 	rcv := startHookEmitTestReceiver(t)
 	decoy := startHookEmitTestReceiver(t)
@@ -140,11 +142,75 @@ func TestHookEmitIgnoresRetiredTestVariables(t *testing.T) {
 		t.Fatalf("receiver saw %d posts, auth %q", hits, auth)
 	}
 	assertHookEmitRedactedEnvelope(t, body, map[string]any{"sample": true, "note": "retired"})
+	if files := spoolFiles(t, home); len(files) != 0 {
+		t.Fatalf("a successful post left spool files: %v", files)
+	}
 }
 
-// TestHookEmitDownReceiverWritesNothingToDisk: a refused connection exits
-// 0 and leaves nothing on disk. There is no spool in this slice.
-func TestHookEmitDownReceiverWritesNothingToDisk(t *testing.T) {
+// TestHookEmitDownReceiverSpoolsRedactedBytes: a refused connection exits
+// 0. The spool directory is mode 0700, each file is mode 0600, and the
+// file holds the redacted envelope for a matching body. A body with no
+// scanner match is stored as the original stdin bytes, with no envelope.
+func TestHookEmitDownReceiverSpoolsRedactedBytes(t *testing.T) {
+	home := t.TempDir()
+	pinHookEmitHome(t, home)
+
+	addr := closedLoopbackAddr(t)
+	withEmitStdin(t, hookEmitFixtureBody("down"))
+	if code := cmdHookEmit([]string{"git-commit", "--url", "http://" + addr + "/v1/logs"}, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("down receiver exited %d", code)
+	}
+	spool := hookEmitSpoolDir(t, home)
+	info, err := os.Stat(spool)
+	if err != nil {
+		t.Fatalf("spool directory: %v", err)
+	}
+	if info.Mode().Perm() != 0o700 {
+		t.Fatalf("spool directory mode %o, want 0700", info.Mode().Perm())
+	}
+	files := spoolFiles(t, home)
+	if len(files) != 1 {
+		t.Fatalf("spool files %v, want one", files)
+	}
+	assertSpoolFileMode(t, files[0])
+	posted := string(readSpool(t, files[0]))
+	assertHookEmitRedactedEnvelope(t, posted, map[string]any{"sample": true, "note": "down"})
+
+	addr = closedLoopbackAddr(t)
+	const plain = `{"sample":true}`
+	withEmitStdin(t, plain)
+	if code := cmdHookEmit([]string{"session", "--url", "http://" + addr + "/v1/sessions"}, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("plain down receiver exited %d", code)
+	}
+	files = spoolFiles(t, home)
+	if len(files) != 2 {
+		t.Fatalf("spool files after plain body: %v", files)
+	}
+	var plainFile string
+	for _, path := range files {
+		if string(readSpool(t, path)) == plain {
+			plainFile = path
+		}
+	}
+	if plainFile == "" {
+		t.Fatal("spool has no file whose bytes are the original non-matching body")
+	}
+	assertSpoolFileMode(t, plainFile)
+	if strings.Contains(string(readSpool(t, plainFile)), "sdf.redactor") {
+		t.Fatal("non-matching body gained an sdf.redactor envelope")
+	}
+}
+
+func pinHookEmitHome(t *testing.T, home string) {
+	t.Helper()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("SDF_OTLP_TOKEN", "")
+	t.Setenv("SDF_OTLP_TOKEN_FILE", "")
+}
+
+func closedLoopbackAddr(t *testing.T) string {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -153,16 +219,168 @@ func TestHookEmitDownReceiverWritesNothingToDisk(t *testing.T) {
 	if err := ln.Close(); err != nil {
 		t.Fatal(err)
 	}
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("SDF_OTLP_TOKEN", "")
-	t.Setenv("SDF_OTLP_TOKEN_FILE", "")
-	withEmitStdin(t, hookEmitFixtureBody("down"))
-	if code := cmdHookEmit([]string{"git-commit", "--url", "http://" + addr + "/v1/logs"}, io.Discard, io.Discard); code != 0 {
-		t.Fatalf("down receiver exited %d", code)
+	return addr
+}
+
+func hookEmitSpoolDir(t *testing.T, home string) string {
+	t.Helper()
+	return filepath.Join(home, ".sdf", "spool")
+}
+
+// spoolFiles lists every regular payload-* file under ~/.sdf/spool,
+// including the per-endpoint queue directories.
+func spoolFiles(t *testing.T, home string) []string {
+	t.Helper()
+	var files []string
+	err := filepath.WalkDir(hookEmitSpoolDir(t, home), func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if d.Type().IsRegular() && strings.HasPrefix(d.Name(), "payload-") {
+			files = append(files, path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	assertNothingUnderHome(t, home)
+	return files
+}
+
+func readSpool(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func assertSpoolFileMode(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("%s mode %o, want 0600", path, info.Mode().Perm())
+	}
+}
+
+// bytesHookEmitWouldPost is the body a live receiver would see: the
+// redacted envelope when a rule matches, otherwise the original stdin.
+func bytesHookEmitWouldPost(t *testing.T, stdin string) []byte {
+	t.Helper()
+	scanned, err := hookRedactBody([]byte(stdin))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return scanned.body
+}
+
+func startHookEmitStatusReceiver(t *testing.T, status int) *hookEmitTestReceiver {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rcv := &hookEmitTestReceiver{}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		rcv.mu.Lock()
+		rcv.hits++
+		rcv.body = string(body)
+		rcv.auth = r.Header.Get("Authorization")
+		rcv.mu.Unlock()
+		w.WriteHeader(status)
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	_, rcv.port, err = net.SplitHostPort(ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rcv
+}
+
+func TestHookEmitHTTPStatusSpoolsRetryable(t *testing.T) {
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable, http.StatusBadGateway} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			home := t.TempDir()
+			pinHookEmitHome(t, home)
+			rcv := startHookEmitStatusReceiver(t, status)
+			stdin := hookEmitFixtureBody("status")
+			want := bytesHookEmitWouldPost(t, stdin)
+			withEmitStdin(t, stdin)
+			code := cmdHookEmit([]string{"git-commit", "--url", "http://127.0.0.1:" + rcv.port + "/v1/logs"}, io.Discard, io.Discard)
+			if code != 0 {
+				t.Fatalf("status %d exited %d", status, code)
+			}
+			if hits, _, _ := rcv.got(); hits != 1 {
+				t.Fatalf("status %d was posted %d times", status, hits)
+			}
+			files := spoolFiles(t, home)
+			if len(files) != 1 {
+				t.Fatalf("status %d spool files %v", status, files)
+			}
+			assertSpoolFileMode(t, files[0])
+			if string(readSpool(t, files[0])) != string(want) {
+				t.Fatalf("status %d spooled bytes differ from the bytes that would have been posted", status)
+			}
+		})
+	}
+}
+
+func TestHookEmitClientErrorDoesNotSpool(t *testing.T) {
+	home := t.TempDir()
+	pinHookEmitHome(t, home)
+	rcv := startHookEmitStatusReceiver(t, http.StatusBadRequest)
+	withEmitStdin(t, hookEmitFixtureBody("reject"))
+	code := cmdHookEmit([]string{"session", "--url", "http://127.0.0.1:" + rcv.port + "/v1/sessions"}, io.Discard, io.Discard)
+	if code != 0 {
+		t.Fatalf("400 exited %d", code)
+	}
+	if hits, _, _ := rcv.got(); hits != 1 {
+		t.Fatalf("400 was posted %d times, want exactly one", hits)
+	}
+	if files := spoolFiles(t, home); len(files) != 0 {
+		t.Fatalf("400 appended to the spool: %v", files)
+	}
+}
+
+func TestHookEmitSpoolDropsFileOlderThanTTL(t *testing.T) {
+	home := t.TempDir()
+	pinHookEmitHome(t, home)
+	addr := closedLoopbackAddr(t)
+	withEmitStdin(t, hookEmitFixtureBody("stale"))
+	if code := cmdHookEmit([]string{"git-commit", "--url", "http://" + addr + "/v1/logs"}, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("emit exited %d", code)
+	}
+	files := spoolFiles(t, home)
+	if len(files) != 1 {
+		t.Fatalf("spool files %v, want one", files)
+	}
+	stale := files[0]
+	old := time.Now().Add(-8 * 24 * time.Hour)
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	addr = closedLoopbackAddr(t)
+	withEmitStdin(t, hookEmitFixtureBody("fresh"))
+	if code := cmdHookEmit([]string{"git-commit", "--url", "http://" + addr + "/v1/logs"}, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("emit exited %d", code)
+	}
+	if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("file older than 7 days remains: %v", err)
+	}
+	files = spoolFiles(t, home)
+	if len(files) != 1 || !strings.Contains(string(readSpool(t, files[0])), `"note":"fresh"`) {
+		t.Fatalf("fresh payload missing after TTL sweep: %v", files)
+	}
 }
 
 // assertNothingUnderHome fails when the command left any file under home.
