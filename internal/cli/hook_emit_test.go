@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -243,6 +242,8 @@ func hookEmitCountsPresent(counts any) bool {
 	}
 }
 
+// TestHookEmitStalledPeerExitsZero: a peer that accepts and never answers
+// holds the command for at most the budget.
 func TestHookEmitStalledPeerExitsZero(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -291,7 +292,11 @@ func TestHookEmitStalledPeerExitsZero(t *testing.T) {
 	if elapsed > 1200*time.Millisecond {
 		t.Fatalf("stalled peer held the command for %s", elapsed)
 	}
-	assertHookEmitSpoolHolds(t, home, stalled)
+	// The whole request was written before the budget ran out, so the peer
+	// may hold it. It is not kept, or a slow receiver would get it twice.
+	if files := spoolFiles(t, home); len(files) != 0 {
+		t.Fatalf("a fully sent post with no answer was spooled: %v", files)
+	}
 }
 
 func TestHookEmitRefusedConnectionExitsZero(t *testing.T) {
@@ -325,31 +330,18 @@ func TestHookEmitRefusedConnectionExitsZero(t *testing.T) {
 // contain one file whose bytes are the payload that would have been posted.
 func assertHookEmitSpoolHolds(t *testing.T, home, stdin string) {
 	t.Helper()
-	dir := filepath.Join(home, ".sdf", "spool")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("spool: %v", err)
-	}
 	scanned, err := hookRedactBody([]byte(stdin))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := string(scanned.body)
-	var files int
-	for _, ent := range entries {
-		if ent.IsDir() {
-			continue
-		}
-		files++
-		got, err := os.ReadFile(filepath.Join(dir, ent.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(got) == want {
+	files := spoolFiles(t, home)
+	for _, path := range files {
+		if string(readSpool(t, path)) == want {
 			return
 		}
 	}
-	t.Fatalf("spool has %d files and none hold the payload that would have been posted", files)
+	t.Fatalf("spool has %d files and none hold the payload that would have been posted", len(files))
 }
 
 func TestHookEmitTokenStaysOffTheArguments(t *testing.T) {
