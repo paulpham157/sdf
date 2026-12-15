@@ -7,9 +7,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -99,8 +101,10 @@ func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 // drains this kind's queue for this URL, using at most
 // hookSpoolDrainShare of the budget and hookSpoolDrainFiles files, then
 // posts body once with what is left. When that post gets a keep result
-// (down, refused, stalled, 408, 429, or 5xx) and the home directory is
-// absolute, body goes into the queue. One attempt per payload. No retry.
+// (down, refused, a request cut off before it was fully written, 408,
+// 429, or 5xx) and the home directory is absolute, body goes into the
+// queue. A fully written post with no answer is not kept. One attempt per
+// payload. No retry.
 func hookEmitSend(kind string, target *url.URL, body []byte, token string) {
 	start := time.Now()
 	ctx, cancel := context.WithDeadline(context.Background(), start.Add(hookEmitTimeout))
@@ -127,6 +131,11 @@ const (
 	// hookEmitKeep is a down receiver, a refused connection, a stall
 	// past the budget, 408, 429, or any 5xx.
 	hookEmitKeep
+	// hookEmitUnanswered is a request that was fully written but got no
+	// answer before the budget ran out. The outcome is unknown. It is
+	// treated as sent: never kept, never re-queued, so it cannot arrive
+	// twice. A receiver that dropped it loses that one payload.
+	hookEmitUnanswered
 	// hookEmitDrop is every other code: any 1xx or 3xx (a redirect is
 	// not followed) and every other 4xx. The payload is not kept.
 	hookEmitDrop
@@ -160,7 +169,7 @@ func writeHookEmitHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, hookEmitUsage)
 	fmt.Fprintln(stdout, "git-commit  POST the OTLP body on stdin to --url (the git hook's /v1/logs)")
 	fmt.Fprintln(stdout, "session     POST the session JSON on stdin to --url (the session hook's /v1/sessions)")
-	fmt.Fprintln(stdout, "The payload is redacted, then sent over plain HTTP only to the literal hosts 127.0.0.1 and [::1]. Any other URL, including localhost and any https URL, sends nothing and exits 0. Only a 2xx counts as sent. A down receiver, a refused connection, a stall, or a 408, 429, or 5xx keeps the already-redacted bytes in ~/.sdf/spool (one queue per kind and URL) and exits 0; any other status is dropped. A later emit with the same kind and URL sends up to 16 of those files oldest first, then the new payload, all within one 1 second budget. A relative HOME keeps nothing. A redactor failure sends nothing and exits 0. A usage error exits 2. The receiver token is read from SDF_OTLP_TOKEN, else the file named by SDF_OTLP_TOKEN_FILE. It is not an argument.")
+	fmt.Fprintln(stdout, "The payload is redacted, then sent over plain HTTP only to the literal hosts 127.0.0.1 and [::1]. Any other URL, including localhost and any https URL, sends nothing and exits 0. Only a 2xx counts as sent. A down receiver, a refused connection, a request cut off before it was fully written, or a 408, 429, or 5xx keeps the already-redacted bytes in ~/.sdf/spool (one queue per kind and URL) and exits 0; any other status is dropped. A later emit with the same kind and URL sends up to 16 of those files oldest first, then the new payload, all within one 1 second budget. A relative HOME keeps nothing. A redactor failure sends nothing and exits 0. A usage error exits 2. The receiver token is read from SDF_OTLP_TOKEN, else the file named by SDF_OTLP_TOKEN_FILE. It is not an argument.")
 }
 
 // hookEmitURL accepts plain HTTP to the literal hosts 127.0.0.1 and
@@ -252,8 +261,22 @@ func postHookEmit(ctx context.Context, target *url.URL, body []byte, token strin
 	if token != "" && !strings.ContainsAny(token, "\r\n") {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	var wrote atomic.Bool
+	req = req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		WroteRequest: func(info httptrace.WroteRequestInfo) {
+			if info.Err == nil {
+				wrote.Store(true)
+			}
+		},
+	}))
 	resp, err := client.Do(req)
 	if err != nil {
+		if wrote.Load() {
+			// The whole request reached the peer and only the answer is
+			// missing. The receiver may have stored it, so it is not
+			// kept: a later run would deliver it twice.
+			return hookEmitUnanswered
+		}
 		return hookEmitKeep
 	}
 	defer resp.Body.Close()

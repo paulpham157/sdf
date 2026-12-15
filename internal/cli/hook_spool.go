@@ -47,6 +47,11 @@ const hookSpoolDrainFiles = 16
 // The new payload always has the rest.
 const hookSpoolDrainShare = hookEmitTimeout / 2
 
+// hookSpoolMinPost is the least drain time left for a spooled file's post
+// to start. A post started with less would likely be cut off by the
+// deadline, and a cut-off post that was fully written is treated as sent.
+const hookSpoolMinPost = 250 * time.Millisecond
+
 // hookSpoolClaimStale is how long a claimed file may sit before a later
 // emit puts it back in the queue. A claim lives for one post, which is
 // under hookEmitTimeout, so an older claim belongs to an emit that died.
@@ -147,8 +152,12 @@ func hookSpoolList(root string, now time.Time) []hookSpoolEntry {
 				}
 				continue
 			case strings.HasPrefix(name, hookSpoolClaimPrefix):
-				hookSpoolRecoverClaim(queue, name, info, cutoff, now)
-				continue
+				payload, ok := hookSpoolRecoverClaim(queue, name, info, cutoff, now)
+				if !ok {
+					continue
+				}
+				name = payload
+				path = filepath.Join(queue, name)
 			default:
 				continue
 			}
@@ -173,23 +182,27 @@ func hookSpoolClaimName(name string, now time.Time) string {
 	return fmt.Sprintf("%s%d-%s", hookSpoolClaimPrefix, now.UnixNano(), name)
 }
 
-// hookSpoolRecoverClaim puts back a claim whose emit died, and removes
-// one past the TTL. A claim it cannot parse is left alone.
-func hookSpoolRecoverClaim(queue, name string, info fs.FileInfo, cutoff, now time.Time) {
+// hookSpoolRecoverClaim puts back a claim whose emit died and returns its
+// payload name, so this listing sends it. A claim past the TTL is
+// removed. A fresh claim, or one it cannot parse, is left alone.
+func hookSpoolRecoverClaim(queue, name string, info fs.FileInfo, cutoff, now time.Time) (string, bool) {
 	path := filepath.Join(queue, name)
 	if info.ModTime().Before(cutoff) {
 		_ = os.Remove(path)
-		return
+		return "", false
 	}
 	stamp, payload, ok := strings.Cut(strings.TrimPrefix(name, hookSpoolClaimPrefix), "-")
 	if !ok || !strings.HasPrefix(payload, hookSpoolPayloadPrefix) {
-		return
+		return "", false
 	}
 	nanos, err := strconv.ParseInt(stamp, 10, 64)
 	if err != nil || now.Sub(time.Unix(0, nanos)) < hookSpoolClaimStale {
-		return
+		return "", false
 	}
-	_ = os.Rename(path, filepath.Join(queue, payload))
+	if os.Rename(path, filepath.Join(queue, payload)) != nil {
+		return "", false
+	}
+	return payload, true
 }
 
 // hookSpoolAppend stores body as one new file in queue, then trims the
@@ -271,9 +284,11 @@ func hookSpoolTrim(root string, limit int64, now time.Time) error {
 }
 
 // hookSpoolDrain posts queued files for this queue only, oldest first,
-// until ctx ends or hookSpoolDrainFiles were posted. Each file is first
+// until ctx ends, less than hookSpoolMinPost is left, or
+// hookSpoolDrainFiles were posted. Each file is first
 // claimed by rename, so two emits never post the same file; a file
-// another emit claimed is skipped. 2xx removes the file. A drop status,
+// another emit claimed is skipped. 2xx, or a fully written post with no
+// answer, removes the file. A drop status,
 // or a file that is not a readable regular file under the read limit, is
 // removed and the drain goes on. A keep status puts the file back and
 // stops the drain. A claim that cannot be made, or a file that cannot be
@@ -288,6 +303,9 @@ func hookSpoolDrain(ctx context.Context, root, queue string, target *url.URL, to
 			continue
 		}
 		if posted >= hookSpoolDrainFiles || ctx.Err() != nil {
+			return
+		}
+		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < hookSpoolMinPost {
 			return
 		}
 		claim := filepath.Join(queue, hookSpoolClaimName(ent.name, time.Now()))

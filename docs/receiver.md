@@ -652,13 +652,18 @@ or `[::1]` in any case. `sdf serve` refuses a non-loopback `Host`, so such
 a hook could not be accepted anyway.
 
 Only a 2xx response counts as sent. A down receiver, a refused connection,
-a peer that stalls past the budget, or a 408, 429, or 5xx keeps those
+a request cut off before it was fully written, or a 408, 429, or 5xx keeps those
 already-redacted bytes in `~/.sdf/spool` and exits 0. Every other status (any
 3xx, since a redirect is not followed, and every other 4xx) is dropped
 and does not create the spool directory. The spool has one queue
 directory per hook kind and URL, so a file is only sent by a later emit
 with the same kind and URL: a session event goes to `/v1/sessions`, a git
 payload to `/v1/logs`, each to its own port, with that emit's token.
+A request that was fully written but got no answer within the budget may
+already be stored, so it counts as sent and is not kept: a payload is
+never delivered twice, and a receiver that dropped it loses that one
+payload. A queue whose URL changes (a new port or query string) is not
+sent again and expires after 7 days.
 Directories are mode `0700` and each file is mode `0600`. Each file is written
 to a temp file, synced, and renamed into place. Only regular `payload-*`
 files are read. A symlink or any other name is skipped and left alone,
@@ -671,14 +676,17 @@ does. When `HOME` is not an absolute path, nothing is kept.
 
 Each run has one 1 second budget. A later `sdf hook emit` first sends up
 to 16 files from its own queue, oldest first, in at most half the budget,
-then posts the new payload in the rest. The remaining files wait for the
-next emit. Each file is claimed by renaming it before it is posted, so
+then posts the new payload in the rest. A spooled file's post starts only
+when at least 0.25 seconds of that half are left. The remaining files
+wait for the next emit, so with more than 16 queued the new payload can
+arrive before older ones. Each file is claimed by renaming it before it is posted, so
 emits that run at the same time never post the same file twice. A 2xx
 deletes the file. A dropped status, or a file that cannot be read, deletes
 it and the drain goes on, so one bad file does not block the queue. A
 kept status puts the file back and stops the drain. When a claim or a
 delete fails, the drain stops, so no file is posted again. A claim left by
-an emit that died goes back into the queue after a minute. Each payload
+an emit that died goes back into the queue after a minute and is sent by
+that same emit. Each payload
 is tried once per run. A successful post of a new payload leaves no new
 file. An `https` URL or any non-loopback URL still sends nothing and
 does not spool. A redactor failure sends nothing, creates nothing under
