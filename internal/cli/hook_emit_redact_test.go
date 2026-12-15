@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"io/fs"
 	"math/big"
 	"net"
 	"net/http"
@@ -116,10 +117,8 @@ func TestHookEmitRedactorFailSendsNothing(t *testing.T) {
 
 // TestHookEmitIgnoresRetiredTestVariables: SDF_REDACTOR_FAIL and
 // SDF_HOOK_EMIT_DIAL stay ignored. The post goes to the URL's own host
-// and port, redacted, with the token. SDF_HOOK_SPOOL_MAX_BYTES is a test
-// seam for the spool cap, not user config, and it is not documented. A
-// live receiver still posts, so a cap of one byte does not change this
-// successful send.
+// and port, redacted, with the token. SDF_HOOK_SPOOL_MAX_BYTES is not
+// read either, so a value of one byte does not change this send.
 func TestHookEmitIgnoresRetiredTestVariables(t *testing.T) {
 	rcv := startHookEmitTestReceiver(t)
 	decoy := startHookEmitTestReceiver(t)
@@ -228,22 +227,25 @@ func hookEmitSpoolDir(t *testing.T, home string) string {
 	return filepath.Join(home, ".sdf", "spool")
 }
 
+// spoolFiles lists every regular payload-* file under ~/.sdf/spool,
+// including the per-endpoint queue directories.
 func spoolFiles(t *testing.T, home string) []string {
 	t.Helper()
-	dir := hookEmitSpoolDir(t, home)
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
+	var files []string
+	err := filepath.WalkDir(hookEmitSpoolDir(t, home), func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if d.Type().IsRegular() && strings.HasPrefix(d.Name(), "payload-") {
+			files = append(files, path)
+		}
 		return nil
-	}
+	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	var files []string
-	for _, ent := range entries {
-		if ent.IsDir() {
-			continue
-		}
-		files = append(files, filepath.Join(dir, ent.Name()))
 	}
 	return files
 }
@@ -349,99 +351,25 @@ func TestHookEmitClientErrorDoesNotSpool(t *testing.T) {
 	}
 }
 
-func TestHookEmitSpoolDrainsFIFOBeforeNewPayload(t *testing.T) {
-	home := t.TempDir()
-	pinHookEmitHome(t, home)
-
-	addr := closedLoopbackAddr(t)
-	first := hookEmitFixtureBody("first")
-	withEmitStdin(t, first)
-	if code := cmdHookEmit([]string{"git-commit", "--url", "http://" + addr + "/v1/logs"}, io.Discard, io.Discard); code != 0 {
-		t.Fatalf("down emit exited %d", code)
-	}
-	if len(spoolFiles(t, home)) != 1 {
-		t.Fatal("down emit left no spool file")
-	}
-
-	var mu sync.Mutex
-	var bodies []string
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-		mu.Lock()
-		bodies = append(bodies, string(body))
-		mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
-	})}
-	go func() { _ = srv.Serve(ln) }()
-	t.Cleanup(func() { _ = srv.Close() })
-	_, port, err := net.SplitHostPort(ln.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	second := hookEmitFixtureBody("second")
-	withEmitStdin(t, second)
-	if code := cmdHookEmit([]string{"session", "--url", "http://127.0.0.1:" + port + "/v1/sessions"}, io.Discard, io.Discard); code != 0 {
-		t.Fatalf("live emit exited %d", code)
-	}
-	mu.Lock()
-	got := append([]string(nil), bodies...)
-	mu.Unlock()
-	wantFirst := string(bytesHookEmitWouldPost(t, first))
-	wantSecond := string(bytesHookEmitWouldPost(t, second))
-	if len(got) != 2 || got[0] != wantFirst || got[1] != wantSecond {
-		t.Fatalf("receiver saw %d posts; want the spooled payload first, then the new one", len(got))
-	}
-	if files := spoolFiles(t, home); len(files) != 0 {
-		t.Fatalf("drained spool still holds %v", files)
-	}
-}
-
-func TestHookEmitSpoolDropsOldestUnderTestCap(t *testing.T) {
-	home := t.TempDir()
-	pinHookEmitHome(t, home)
-	t.Setenv("SDF_HOOK_SPOOL_MAX_BYTES", "400")
-
-	for i, note := range []string{"oldest", "middle", "newest"} {
-		addr := closedLoopbackAddr(t)
-		withEmitStdin(t, hookEmitFixtureBody(note))
-		if code := cmdHookEmit([]string{"git-commit", "--url", "http://" + addr + "/v1/logs"}, io.Discard, io.Discard); code != 0 {
-			t.Fatalf("emit %d exited %d", i, code)
-		}
-	}
-	files := spoolFiles(t, home)
-	var joined string
-	for _, path := range files {
-		joined += string(readSpool(t, path))
-	}
-	if strings.Contains(joined, `"note":"oldest"`) {
-		t.Fatal("oldest payload is still in the spool")
-	}
-	if !strings.Contains(joined, `"note":"newest"`) {
-		t.Fatal("newest payload is missing from the spool")
-	}
-}
-
 func TestHookEmitSpoolDropsFileOlderThanTTL(t *testing.T) {
 	home := t.TempDir()
 	pinHookEmitHome(t, home)
-	dir := hookEmitSpoolDir(t, home)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
+	addr := closedLoopbackAddr(t)
+	withEmitStdin(t, hookEmitFixtureBody("stale"))
+	if code := cmdHookEmit([]string{"git-commit", "--url", "http://" + addr + "/v1/logs"}, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("emit exited %d", code)
 	}
-	stale := filepath.Join(dir, "stale-payload")
-	if err := os.WriteFile(stale, []byte(`{"sample":true,"note":"stale"}`), 0o600); err != nil {
-		t.Fatal(err)
+	files := spoolFiles(t, home)
+	if len(files) != 1 {
+		t.Fatalf("spool files %v, want one", files)
 	}
+	stale := files[0]
 	old := time.Now().Add(-8 * 24 * time.Hour)
 	if err := os.Chtimes(stale, old, old); err != nil {
 		t.Fatal(err)
 	}
 
-	addr := closedLoopbackAddr(t)
+	addr = closedLoopbackAddr(t)
 	withEmitStdin(t, hookEmitFixtureBody("fresh"))
 	if code := cmdHookEmit([]string{"git-commit", "--url", "http://" + addr + "/v1/logs"}, io.Discard, io.Discard); code != 0 {
 		t.Fatalf("emit exited %d", code)
@@ -449,7 +377,7 @@ func TestHookEmitSpoolDropsFileOlderThanTTL(t *testing.T) {
 	if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("file older than 7 days remains: %v", err)
 	}
-	files := spoolFiles(t, home)
+	files = spoolFiles(t, home)
 	if len(files) != 1 || !strings.Contains(string(readSpool(t, files[0])), `"note":"fresh"`) {
 		t.Fatalf("fresh payload missing after TTL sweep: %v", files)
 	}

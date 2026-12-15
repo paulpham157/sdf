@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -325,31 +324,18 @@ func TestHookEmitRefusedConnectionExitsZero(t *testing.T) {
 // contain one file whose bytes are the payload that would have been posted.
 func assertHookEmitSpoolHolds(t *testing.T, home, stdin string) {
 	t.Helper()
-	dir := filepath.Join(home, ".sdf", "spool")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("spool: %v", err)
-	}
 	scanned, err := hookRedactBody([]byte(stdin))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := string(scanned.body)
-	var files int
-	for _, ent := range entries {
-		if ent.IsDir() {
-			continue
-		}
-		files++
-		got, err := os.ReadFile(filepath.Join(dir, ent.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(got) == want {
+	files := spoolFiles(t, home)
+	for _, path := range files {
+		if string(readSpool(t, path)) == want {
 			return
 		}
 	}
-	t.Fatalf("spool has %d files and none hold the payload that would have been posted", files)
+	t.Fatalf("spool has %d files and none hold the payload that would have been posted", len(files))
 }
 
 func TestHookEmitTokenStaysOffTheArguments(t *testing.T) {
