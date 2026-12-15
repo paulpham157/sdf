@@ -30,10 +30,13 @@ const hookEmitUsage = "usage: sdf hook emit (git-commit|session) --url URL"
 // When the post fails because the receiver is down, the connection is
 // refused, the peer stalls past the budget, or the receiver returns 429,
 // 503, or another 5xx, the already-redacted bytes are appended to
-// ~/.sdf/spool. A later emit sends those files oldest first, then the
-// new payload, and deletes a file only after that post succeeds. A 400,
-// 401, 403, or 415 is not kept. A usage error exits 2. The token is read
-// from the environment, never from an argument.
+// ~/.sdf/spool with the URL path they were saved for. A later emit posts
+// a saved file only when that path matches, to the current emit's URL,
+// oldest matching file first, then the new payload. A file is deleted
+// only after a 2xx or 3xx on that matching post. A 404 leaves the file.
+// A 400, 401, 403, or 415 removes a saved file and is not kept for a new
+// payload. A usage error exits 2. The token is read from the environment,
+// never from an argument.
 func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, hookEmitUsage)
@@ -99,11 +102,16 @@ func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// hookEmitDeliver sends every spooled payload, oldest first, then body.
-// A spooled file is removed only after its post succeeds. The first
-// failure stops the drain, and body is still posted once after that.
-// A retryable failure of body appends it. A client error of body does
-// not. One attempt per payload. No retry.
+// hookEmitDeliver posts each spooled payload whose saved path matches
+// target, oldest first, then body. The host and port the file was saved
+// against are not dialed again. The saved bytes go to the current emit's
+// URL. A file is removed after a 2xx or 3xx on that post, and after a
+// replay of 400, 401, 403, or 415. A 404 leaves the file and the drain
+// continues, so that file does not block a newer matching file. Any
+// other result leaves the file and stops the drain, so one kept file is
+// posted once. One attempt per payload. No retry in the same run. A
+// retryable failure of body appends it for this path. A client error of
+// body, and a 404 of body, do not.
 func hookEmitDeliver(target *url.URL, body []byte, token string) {
 	dir, err := hookSpoolDir()
 	var pending []hookSpoolEntry
@@ -111,20 +119,44 @@ func hookEmitDeliver(target *url.URL, body []byte, token string) {
 		pending, err = hookSpoolList(dir, time.Now())
 	}
 	if err == nil {
+		want := hookEmitRequestPath(target)
 		for _, ent := range pending {
+			if ent.requestPath != want {
+				continue
+			}
 			stored, readErr := hookSpoolRead(ent.path)
 			if readErr != nil {
 				continue
 			}
-			if postHookEmit(target, stored, token) != hookEmitPosted {
+			result := postHookEmit(target, stored, token)
+			switch result {
+			case hookEmitPosted, hookEmitDrop:
+				_ = hookSpoolRemove(ent.path)
+			case hookEmitMiss:
+				// Leave the file. A 404 does not block a newer one.
+			case hookEmitKeep:
+				// One attempt. The new payload is still posted once below.
+				pending = nil
+			default:
+				pending = nil
+			}
+			if pending == nil {
 				break
 			}
-			_ = hookSpoolRemove(ent.path)
 		}
 	}
 	if postHookEmit(target, body, token) == hookEmitKeep {
-		_ = hookSpoolAppend(body)
+		_ = hookSpoolAppend(body, hookEmitRequestPath(target))
 	}
+}
+
+// hookEmitRequestPath is the URL path a payload is saved for. Git hooks
+// use /v1/logs and session hooks use /v1/sessions. An empty path is "/".
+func hookEmitRequestPath(target *url.URL) string {
+	if target == nil || target.Path == "" {
+		return "/"
+	}
+	return target.Path
 }
 
 // hookEmitResult is the outcome of one POST.
@@ -137,9 +169,13 @@ const (
 	// hookEmitKeep is a down receiver, a refused connection, a stall
 	// past the budget, or 429, 503, or another 5xx.
 	hookEmitKeep
-	// hookEmitDrop is 400, 401, 403, or 415. The payload is not kept
-	// and the command does not create the spool for it.
+	// hookEmitDrop is 400, 401, 403, or 415. A new payload is not kept
+	// and the command does not create the spool for it. A saved file
+	// with that code is removed so it cannot stay queued.
 	hookEmitDrop
+	// hookEmitMiss is 404. The post did not store the payload. A new
+	// payload is not appended, and a saved file is left for a later emit.
+	hookEmitMiss
 )
 
 // hookRedact is the redactor cmdHookEmit runs. Only tests in this package
@@ -170,7 +206,7 @@ func writeHookEmitHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, hookEmitUsage)
 	fmt.Fprintln(stdout, "git-commit  POST the OTLP body on stdin to --url (the git hook's /v1/logs)")
 	fmt.Fprintln(stdout, "session     POST the session JSON on stdin to --url (the session hook's /v1/sessions)")
-	fmt.Fprintln(stdout, "The payload is redacted, then sent over plain HTTP only to the literal hosts 127.0.0.1 and [::1]. Any other URL, including localhost and any https URL, sends nothing and exits 0. A down receiver, a refused connection, a peer that stalls past 1 second, or a 429, 503, or other 5xx appends the already-redacted bytes to ~/.sdf/spool and exits 0. A later emit sends those files oldest first, then the new payload, and deletes a file only after that post succeeds. A 400, 401, 403, or 415 is not kept. A redactor failure sends nothing and exits 0. A usage error exits 2. The receiver token is read from SDF_OTLP_TOKEN, else the file named by SDF_OTLP_TOKEN_FILE. It is not an argument.")
+	fmt.Fprintln(stdout, "The payload is redacted, then sent over plain HTTP only to the literal hosts 127.0.0.1 and [::1]. Any other URL, including localhost and any https URL, sends nothing and exits 0. A down receiver, a refused connection, a peer that stalls past 1 second, or a 429, 503, or other 5xx appends the already-redacted bytes to ~/.sdf/spool and exits 0. A saved payload is posted only on the path it was saved for. Git hooks use /v1/logs and session hooks use /v1/sessions. A later emit posts a matching file to the current URL, oldest first, then the new payload, and deletes a file only after a 2xx or 3xx on that post. A 404 leaves the file. A 400, 401, 403, or 415 is not kept, and a saved file with one of those codes is deleted. A redactor failure sends nothing and exits 0. A usage error exits 2. The receiver token is read from SDF_OTLP_TOKEN, else the file named by SDF_OTLP_TOKEN_FILE. It is not an argument.")
 }
 
 // hookEmitURL accepts plain HTTP to the literal hosts 127.0.0.1 and
@@ -272,12 +308,15 @@ func postHookEmit(target *url.URL, body []byte, token string) hookEmitResult {
 }
 
 // hookEmitStatus maps one response code. 429, 503, and every other 5xx
-// are kept. 400, 401, 403, and 415 are dropped. Any other code, including
-// 2xx and an unfollowed redirect, is a successful post.
+// are kept. 400, 401, 403, and 415 are dropped. 404 is not a stored post:
+// a new payload is not appended, and a saved file stays. 2xx, 3xx, and
+// any other code is a successful post. A redirect is not followed.
 func hookEmitStatus(code int) hookEmitResult {
 	switch code {
 	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusUnsupportedMediaType:
 		return hookEmitDrop
+	case http.StatusNotFound:
+		return hookEmitMiss
 	}
 	if code == http.StatusTooManyRequests || code >= 500 {
 		return hookEmitKeep

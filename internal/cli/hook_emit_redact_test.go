@@ -384,7 +384,7 @@ func TestHookEmitSpoolDrainsFIFOBeforeNewPayload(t *testing.T) {
 	}
 	second := hookEmitFixtureBody("second")
 	withEmitStdin(t, second)
-	if code := cmdHookEmit([]string{"session", "--url", "http://127.0.0.1:" + port + "/v1/sessions"}, io.Discard, io.Discard); code != 0 {
+	if code := cmdHookEmit([]string{"git-commit", "--url", "http://127.0.0.1:" + port + "/v1/logs"}, io.Discard, io.Discard); code != 0 {
 		t.Fatalf("live emit exited %d", code)
 	}
 	mu.Lock()
