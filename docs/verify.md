@@ -17,7 +17,7 @@ Stdout is one decision line, then one trust line per changed path. Paths are rel
 | --- | --- |
 | `decision: active` | The id is a stored decision whose status is `decision` and whose effective status is `active`. |
 | `decision: missing` | The flag was omitted, or the id is not stored. |
-| `decision: inactive` | The id is stored, and it is a hypothesis, retracted, or superseded. |
+| `decision: inactive` | The id is stored, and it is an unconfirmed hypothesis, retracted, or superseded. |
 | `trust: <path>: red` | The package tests passed, and a test failed after the fault. |
 | `trust: <path>: green` | The tests exited 0 after the fault, including when the working tree already failed. |
 | `trust: <path>: unscored` | The path is not a production Go file, is a symlink, resolves outside the repository, or the run did not yield a test result. A Go file that build constraints exclude on the platform the command runs on is unscored. A changed `_test.go` in a package that also changes a production Go file stays unscored. A changed `_test.go` in a package whose production Go files are unchanged is unscored when restoring those tests to `HEAD` still lets `go test` exit 0. |

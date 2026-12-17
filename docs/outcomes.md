@@ -484,8 +484,9 @@ The stored record never changes. Each time the records are read, every record
 gets two fields that are not stored:
 
 - `effective_status`: `superseded` when at least one decision supersedes it,
-  otherwise `active`. `status` stays what was recorded (`hypothesis` or
-  `decision`).
+  otherwise `active`. `status` is what was recorded (`hypothesis` or
+  `decision`), unless an owner confirmed the hypothesis, in which case it
+  reads `decision`.
 - `superseded_by`: the ids of the decisions that supersede it, once each, in the
   order the edges were recorded. It is omitted when the record is active.
 
@@ -962,9 +963,10 @@ named actions, compared case-insensitively after trimming. Any other text,
 including `git push` or `replace sqlite`, is an architecture change.
 
 A decision forbids the action only when it is still in force and its
-**statement** matches. In force means `status` is `decision` (a hypothesis
-does not forbid), `effective_status` is `active` (superseded does not), and
-it is not retracted. `blocked`, `conflicted`, and `challenged` do not clear
+**statement** matches. In force means `status` is `decision` (an unconfirmed
+hypothesis does not forbid, but a hypothesis an owner confirmed reads
+`decision` and is in force), `effective_status` is `active` (superseded does
+not), and it is not retracted. `blocked`, `conflicted`, and `challenged` do not clear
 a forbid: a settled "do not push" still forbids push while a blocker is
 open. The id, the reason, the source, `category`, and the edges are not matched.
 `supersedes` and `retract` matter only because they take the record out of
@@ -1190,7 +1192,7 @@ a change that removes or renames one gets a new `schema` value. Every list is
 | `commits[].session_has_decision` | True when at least one stored edge joins `session:ID` and a stored decision: any relation, either direction (with today's kind rules that is `implements`, `validates`, or `contradicts` from the session, or `constrains` to it), whatever the decision's `effective_status` and whatever the edge's time. Every session an event names for the commit is checked; `session_id` is the first |
 | `commits[].linked` | `session_has_decision` is true **and** an `implements` edge runs from `commit:SHA` to a stored decision (any `effective_status`, any time). A commit with its own `implements` edge whose session has no decision edge is `linked: false`, and is not an `unlinked_session_commits` finding because it has a direct edge |
 | `finding_count` | Total number of findings, all kinds |
-| `active_without_implements[]` | `id`, `status` (as stored), `recorded_at`, `statement` |
+| `active_without_implements[]` | `id`, `status` (read-time: `decision` when an owner confirmed that hypothesis), `recorded_at`, `statement` |
 | `unlinked_session_commits[]` | `sha` (lowercase), `session_id`, `timestamp` (record time of the event that named the session, UTC), `source` (`event` or `trailer`), `event` (`sdf.git.commit` or `claude_code.tool_result`), and `repo` and `branch` when the hook sent them |
 | `stale_edges[]` | `relation`, `from`, `to`, `recorded_at`, and `stale[]`: each decision end that is stale, with `end` (`from` or `to`), `id`, `effective_status`, and `superseded_by` when superseded |
 | `unverified_edges[]` | `relation`, `from`, `to`, `recorded_at`, and `exists` (false). Text calls the row unverified. `exists` means the commit object was in the event's checkout; it does not mean the commit is authentic |
