@@ -175,7 +175,7 @@ Link rules. A rejected link stores nothing and exits 1 with one `sdf decision li
 
 **supersedes vs refines.** "Don't push" followed by "push feature branches once the user says OK" is `refines`: the rule still holds, with a stated exception. "Use the default journal" followed by "use WAL mode" is `supersedes`: the old choice is gone. If you are unsure whether the old record still applies, ask.
 
-**blocks and open questions.** Records never change status, so an open question is a `hypothesis` record. A blocker is settled once a `decision` record supersedes it. For example, when the user still has to approve a push:
+**blocks and open questions.** An open question is a `hypothesis` record. The stored row keeps that status. An owner confirms it with `sdf decision confirm --id ID`, which appends an event for that same id, and the record then reads as `decision`. `sdf verify` reports that id active when its effective status is active. A retracted or superseded id stays inactive. A blocker is also settled once a `decision` record supersedes the hypothesis. For example, when the user still has to approve a push:
 
 ```bash
 sdf decision add --id await-push-ok --statement "Waiting for the user's OK to push decision-relations." --status hypothesis --decided-by paulpham157

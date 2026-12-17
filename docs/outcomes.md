@@ -403,14 +403,16 @@ decisions counts for `blocks`, `conflicts_with`, and `refines`. Ids are listed
 once each, in the order the edges were recorded.
 
 - `blocked_by`: every decision with a `blocks` edge to this one.
-- `open_blockers`: the blockers that are still unsettled. Records never change
-  status, so a hypothesis is settled by superseding it with a decision record.
+- `open_blockers`: the blockers that are still unsettled. The decisions row
+  keeps the status it was stored with. An owner confirm appends an event, and
+  a stored hypothesis then reads as `decision`, which settles it. Superseding
+  it with a decision record settles it too.
   sdf follows `superseded_by` from the blocker to its current heads, the active
   decisions at the end of each replacement path. A retracted decision on the
   way contributes no head, because a withdrawn blocker blocks nothing. The
   blocker is open when any head has status `hypothesis`. So a blocking
   hypothesis stays open when another hypothesis replaces it, and clears once a
-  `decision` record replaces it or it is retracted. A blocker that was
+  `decision` record replaces it, an owner confirms that same id, or it is retracted. A blocker that was
   recorded as a `decision` is settled from the start. A blocker that reaches
   no head is open when any path of its `supersedes` chain runs into a cycle
   (rows an older sdf stored), even if its other paths end in a retraction: no
