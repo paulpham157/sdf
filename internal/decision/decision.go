@@ -133,8 +133,10 @@ const (
 	EffectiveRetracted  = "retracted"
 )
 
-// Record is one decision. Status is StatusHypothesis or StatusDecision, as
-// stored. Source, DecidedBy, Alternatives, Reason, and Category are empty
+// Record is one decision. Status is StatusHypothesis or StatusDecision.
+// The decisions row keeps the status it was stored with. Load reports
+// StatusDecision when decision_confirmations has a row for that hypothesis.
+// Source, DecidedBy, Alternatives, Reason, and Category are empty
 // when the record named none. DecidedBy is a GitHub login, or the legacy
 // words DecidedByUser or DecidedByAgent. Category is one of the five
 // category tokens; empty is stored as SQL NULL and displayed as
@@ -390,6 +392,8 @@ var (
 	// ErrAlreadyRetracted rejects retracting a decision a second time, as
 	// ErrDuplicateEdge rejects the same edge twice.
 	ErrAlreadyRetracted = errors.New("decision already retracted")
+	// ErrAlreadyConfirmed rejects confirming a decision a second time.
+	ErrAlreadyConfirmed = errors.New("decision already confirmed")
 )
 
 // Link stores one edge, after LinkWithWarnings' checks. It drops the
@@ -722,6 +726,7 @@ type graphStore interface {
 	LoadDecisionEdgesContext(context.Context) ([]store.DecisionEdge, error)
 	LoadDecisionRetractionsContext(context.Context) ([]store.DecisionRetraction, error)
 	LoadDecisionPathsContext(context.Context) ([]store.DecisionPath, error)
+	LoadDecisionConfirmationsContext(context.Context) ([]store.DecisionConfirmation, error)
 	KnownSession(string) (bool, error)
 	KnownCommit(string) (bool, error)
 	AppendDecisionEdge(store.DecisionEdge, func(store.DecisionGraph) error) error
@@ -746,6 +751,10 @@ func loadGraph(ctx context.Context, s graphStore) (Graph, error) {
 		return Graph{}, err
 	}
 	pathRows, err := s.LoadDecisionPathsContext(ctx)
+	if err != nil {
+		return Graph{}, err
+	}
+	confirmations, err := s.LoadDecisionConfirmationsContext(ctx)
 	if err != nil {
 		return Graph{}, err
 	}
@@ -785,10 +794,18 @@ func loadGraph(ctx context.Context, s graphStore) (Graph, error) {
 	for _, p := range pathRows {
 		pathsByID[p.DecisionID] = append(pathsByID[p.DecisionID], p.Glob)
 	}
+	confirmed := make(map[string]struct{}, len(confirmations))
+	for _, c := range confirmations {
+		confirmed[c.DecisionID] = struct{}{}
+	}
 	for i := range out.Decisions {
-		out.Decisions[i].Retraction = byID[out.Decisions[i].ID]
-		if ps := pathsByID[out.Decisions[i].ID]; len(ps) > 0 {
+		id := out.Decisions[i].ID
+		out.Decisions[i].Retraction = byID[id]
+		if ps := pathsByID[id]; len(ps) > 0 {
 			out.Decisions[i].Paths = ps
+		}
+		if _, ok := confirmed[id]; ok && out.Decisions[i].Status == StatusHypothesis {
+			out.Decisions[i].Status = StatusDecision
 		}
 	}
 	resolve(&out)
@@ -838,6 +855,34 @@ func Retract(s *store.Store, in RetractInput) (Retraction, error) {
 		return Retraction{}, err
 	}
 	return out, nil
+}
+
+// Confirm appends one confirmation for a stored decision. The id must be
+// stored (ErrUnknownRef otherwise) and not already confirmed
+// (ErrAlreadyConfirmed). It does not update the decisions row, mint an id,
+// or change a retraction or a supersedes edge. Load then reports a stored
+// hypothesis as StatusDecision. Effective status is still computed from
+// retractions and supersedes edges.
+func Confirm(s *store.Store, id string) error {
+	id = strings.TrimSpace(id)
+	if !idPattern.MatchString(id) {
+		return fmt.Errorf("decision id must be 1-128 letters, digits, dot, underscore, or dash")
+	}
+	if err := known(s, Endpoint{Kind: KindDecision, Ref: id}, nil); err != nil {
+		return err
+	}
+	at := now()
+	return s.AppendDecisionConfirmation(store.DecisionConfirmation{
+		DecisionID: id,
+		RecordedAt: at,
+	}, func(existing []store.DecisionConfirmation) error {
+		for _, c := range existing {
+			if c.DecisionID == id {
+				return fmt.Errorf("%w: %s at %s", ErrAlreadyConfirmed, id, c.RecordedAt)
+			}
+		}
+		return nil
+	})
 }
 
 // resolve fills EffectiveStatus and SupersededBy from the edges. An edge
@@ -896,9 +941,9 @@ func resolve(g *Graph) {
 //     of its current heads is a hypothesis. A head is found by following
 //     SupersededBy from the blocker until an active decision is reached; a
 //     retracted decision on the way contributes no head, because a withdrawn
-//     blocker blocks nothing. So a blocking hypothesis clears once a
-//     decision record supersedes it (records never change status, so
-//     superseding is how a hypothesis gets settled), or once it is
+//     blocker blocks nothing. So a blocking hypothesis clears once its
+//     read-time status is decision (an owner confirm appends that event
+//     for the same id, or a decision record supersedes it), or once it is
 //     retracted. A blocker that reaches no head is open when any path from
 //     it runs into a supersedes cycle (an older sdf could store one), even
 //     if its other paths end in a retraction: no decision record settled

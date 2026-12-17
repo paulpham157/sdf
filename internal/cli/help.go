@@ -264,6 +264,7 @@ pull requests in the same SQLite file as sdf serve.
   brief    sdf decision brief [--format text|json] [--max-items N] [--max-bytes N]
   check    sdf decision check <action> [--json]
   retract  sdf decision retract --id ID [--reason TEXT]
+  confirm  sdf decision confirm --id ID [--db PATH]
   audit    sdf decision audit [--json] [--since RFC3339] [--until RFC3339]
   recall   sdf decision recall [--json] [--since DURATION|RFC3339] [--until RFC3339]
   scope    sdf decision scope --id ID --path GLOB...

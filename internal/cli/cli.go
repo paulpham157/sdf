@@ -384,6 +384,7 @@ var decisionCommands = []struct {
 	{"brief", cmdDecisionBrief},
 	{"check", cmdDecisionCheck},
 	{"retract", cmdDecisionRetract},
+	{"confirm", cmdDecisionConfirm},
 	{"audit", cmdDecisionAudit},
 	{"recall", cmdDecisionRecall},
 	{"scope", cmdDecisionScope},
@@ -1056,6 +1057,60 @@ func cmdDecisionRetract(args []string, stdout, stderr io.Writer) int {
 	defer db.Close()
 	if _, err := decision.Retract(db, decision.RetractInput{ID: id, Reason: reason, RetractedBy: by}); err != nil {
 		fmt.Fprintf(stderr, "sdf decision retract: %s\n", displayErr(err))
+		return 1
+	}
+	return 0
+}
+
+const decisionConfirmUsage = "usage: sdf decision confirm --id ID [--db PATH]"
+
+// cmdDecisionConfirm appends one confirmation for a stored id. Success
+// prints nothing. Exit 1 is a store refusal. Exit 2 is a usage error.
+func cmdDecisionConfirm(args []string, stdout, stderr io.Writer) int {
+	dbPath := implicitStorePath()
+	id := ""
+	idSet := false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--help" || arg == "-h":
+			fmt.Fprintln(stdout, decisionConfirmUsage)
+			return 0
+		case arg == "--db":
+			v, ok := take(&i, args)
+			if !ok {
+				fmt.Fprintln(stderr, "sdf decision confirm: --db requires a value")
+				return 2
+			}
+			dbPath = v
+		case strings.HasPrefix(arg, "--db="):
+			dbPath = strings.TrimPrefix(arg, "--db=")
+		case arg == "--id":
+			v, ok := take(&i, args)
+			if !ok {
+				fmt.Fprintln(stderr, "sdf decision confirm: --id requires a value")
+				return 2
+			}
+			id, idSet = v, true
+		case strings.HasPrefix(arg, "--id="):
+			id, idSet = strings.TrimPrefix(arg, "--id="), true
+		default:
+			unrecognizedArgs(stderr, arg)
+			return 2
+		}
+	}
+	if !idSet {
+		fmt.Fprintln(stderr, decisionConfirmUsage)
+		return 2
+	}
+	db, err := store.Open(dbPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "sdf decision confirm: %s\n", displayErr(err))
+		return 1
+	}
+	defer db.Close()
+	if err := decision.Confirm(db, id); err != nil {
+		fmt.Fprintf(stderr, "sdf decision confirm: %s\n", displayErr(err))
 		return 1
 	}
 	return 0

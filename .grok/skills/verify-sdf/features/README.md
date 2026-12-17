@@ -1,6 +1,6 @@
 # sdf CLI verification map
 
-This directory is the maintained source for verifying `sdf init grok` internal spans, `sdf verify` on the working tree, and the backup journal with `sdf rollback`, on the built binary. Read this index, then use the matching feature file.
+This directory is the maintained source for verifying `sdf init grok` internal spans, `sdf verify` on the working tree, an owner confirm for that verify, and the backup journal with `sdf rollback`, on the built binary. Read this index, then use the matching feature file.
 
 ## Baseline preconditions
 
@@ -12,7 +12,7 @@ This directory is the maintained source for verifying `sdf init grok` internal s
 
 ## Driving conventions
 
-- Start from the baseline. One feature per `drive-init-grok.sh`, `drive-verify-trust.sh` or `drive-rollback.sh` invocation. Working-tree trust does not use the init `HOME`. The rollback drive makes its own temp `HOME` and clears the environment for every `sdf` call.
+- Start from the baseline. One feature per `drive-init-grok.sh`, `drive-verify-trust.sh`, `drive-rollback.sh`, or `drive-confirm.sh` invocation. Working-tree trust does not use the init `HOME`. The rollback drive makes its own temp `HOME` and clears the environment for every `sdf` call. The owner-confirm drive makes its own temp `HOME`, unsets `SDF_DB`, and passes `--db`.
 - Treat the lines in each feature file as literal.
 - Record `command.txt`, `stdout.txt`, `stderr.txt`, `exit-code.txt`, and `result.txt`.
 - Do not delete those files during cleanup.
@@ -35,3 +35,4 @@ Each feature file has an H1, one paragraph, then four H2 sections: `Sub-features
 - [Write omits variables](./write-omits-variables.md) prints the lines and leaves both written files free of the variable names.
 - [Working tree trust](./working-tree-trust.md) runs `sdf verify --decision` in a temp module and checks the decision line, the trust line, the exit code, and that the fixture file is unchanged.
 - [Backup journal and rollback](./backup-rollback.md) writes with `sdf init` in a temp home, then checks the backup set, the refusal when no backup can be made, `sdf rollback` with and without `--force`, and `--prune`.
+- [Owner confirm](./owner-confirm.md) runs `sdf decision confirm --id` on a hypothesis in a temp store, then `sdf verify --decision` on that id, on an id that was not confirmed, and on a retracted id and a superseded id.

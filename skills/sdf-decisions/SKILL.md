@@ -61,7 +61,7 @@ sh scripts/check ACTION [--db PATH] [--json]
 - Exit 127 from `scripts/check` (or a shell `command not found` from the raw command): `sdf` is not on `PATH`, so the check did not run. Stop and tell the user.
 - Any other non-zero exit: stop and ask the user. Only exit 0 allows the action.
 
-A missing store file is an empty store: exit 0, and the file is not created. A hypothesis does not forbid an action. A superseded or retracted decision does not either. The check reads the statement of each settled decision that is still in force. Put the forbid in that statement, not only in the id, the reason, or a `blocks` / `constrains` edge:
+A missing store file is an empty store: exit 0, and the file is not created. An unconfirmed hypothesis does not forbid an action. A hypothesis an owner confirmed reads `decision`, so it can forbid. A superseded or retracted decision does not either. The check reads the statement of each settled decision that is still in force. Put the forbid in that statement, not only in the id, the reason, or a `blocks` / `constrains` edge:
 
 - `Do not push until the user says so.` or `forbid:push` (the same shape for `merge`, `release`, and `deploy`)
 - `Do not change the architecture.` or `forbid:architecture` or `no architecture change`
@@ -175,7 +175,7 @@ Link rules. A rejected link stores nothing and exits 1 with one `sdf decision li
 
 **supersedes vs refines.** "Don't push" followed by "push feature branches once the user says OK" is `refines`: the rule still holds, with a stated exception. "Use the default journal" followed by "use WAL mode" is `supersedes`: the old choice is gone. If you are unsure whether the old record still applies, ask.
 
-**blocks and open questions.** Records never change status, so an open question is a `hypothesis` record. A blocker is settled once a `decision` record supersedes it. For example, when the user still has to approve a push:
+**blocks and open questions.** An open question is a `hypothesis` record. The stored row keeps that status. An owner confirms it with `sdf decision confirm --id ID`, which appends an event for that same id, and the record then reads as `decision`. `sdf verify` reports that id active when its effective status is active. A retracted or superseded id stays inactive. A blocker is also settled once a `decision` record supersedes the hypothesis. For example, when the user still has to approve a push:
 
 ```bash
 sdf decision add --id await-push-ok --statement "Waiting for the user's OK to push decision-relations." --status hypothesis --decided-by paulpham157
@@ -225,7 +225,7 @@ sdf decision list [--db PATH] [--json] [--session ID] [--category architecture|p
 
 The text table has a `CATEGORY` column after `STATUS`. An empty category prints as `implementation`. `--category` keeps a stored token. `--category implementation` also keeps a NULL category. `--category none` keeps a stored string outside the five tokens, except the text `none`, and does not keep NULL. `--session` is applied first, then `--category`. A category filter that keeps nothing prints `No decisions match.` and does not say the store is empty.
 
-`--json` is the same document as `GET /api/decisions`. Each record keeps the `status` it was recorded with (`hypothesis` or `decision`). `category` is present only when one was stored; a missing key means `implementation`. `decided_by` keeps the stored string, including `user` and `agent`. `decided_by_source` is `flag`, `gh`, `git`, or `os`, and it is omitted when unset. `decided_by_legacy` is true only for that pair. sdf also adds two fields that are **computed when the records are read, not stored**:
+`--json` is the same document as `GET /api/decisions`. Each record shows the `status` it was recorded with (`hypothesis` or `decision`), unless an owner confirmed the hypothesis, in which case it reads `decision`. `category` is present only when one was stored; a missing key means `implementation`. `decided_by` keeps the stored string, including `user` and `agent`. `decided_by_source` is `flag`, `gh`, `git`, or `os`, and it is omitted when unset. `decided_by_legacy` is true only for that pair. sdf also adds two fields that are **computed when the records are read, not stored**:
 
 - `effective_status`: `superseded` when another stored decision supersedes it, otherwise `active`.
 - `superseded_by`: the ids of the decisions that supersede it. It is omitted when the record is active. Replacement is direct, so to find the current choice, follow `superseded_by` until a record is `active`.
