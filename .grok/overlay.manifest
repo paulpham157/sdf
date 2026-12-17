@@ -49,6 +49,7 @@ verify-daemon-lifecycle
 
 [agents]
 poteto-agent.md
+test-writer.md
 comment-sicko.md
 
 [workflows]

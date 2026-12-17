@@ -19,6 +19,8 @@ Do not force a test when it would be impractical. If the available test would re
 5. **Fix the bug.** Make the smallest production change that satisfies the intended behavior while preserving nearby contracts.
 6. **Rerun the regression test.** Confirm the test now passes.
 
+The test and the fix come from different agents. When you were started to write the tests, commit the failing test and stop after step 4. When you are fixing the bug, a `test-writer` agent (`.grok/agents/test-writer.md`) does steps 3 and 4 first, and you do steps 5 and 6 and leave its test as committed.
+
 ## If a Failing Test Is Impractical
 
 Use the closest executable regression check instead: a targeted script, manual reproduction command, browser automation, snapshot comparison, log assertion, or focused integration check.

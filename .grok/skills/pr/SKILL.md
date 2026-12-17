@@ -163,6 +163,8 @@ Screenshots are S-tier - when the environment is set up for it and the change is
 
 Execution-based evidence is A-tier. Test results, console output. Show the exact test that now fails and passes, using pseudocode.
 
+When `orca-e2b-grok/docs/phase-sessions.md` is on disk, the evidence comes from the task's evidence folder, and that file says how. Use the first path that exists: `<repo>/../orca-e2b-grok/docs/phase-sessions.md`, then `/Users/paulpham157/Downloads/softwaredecisionfabric/orca-e2b-grok/docs/phase-sessions.md`. When a phase run filled the folder, follow the file's Publish section. For any other PR, such as a bug fix or an `/implement-spec` run, follow its One session section. With no such file, paste the before and the after into the body.
+
 ### Merge Danger
 
 Describe whether it's a one-way or two-way door. You can walk back through two-way doors, but not one-way doors. A PR that is cheap to roll back is lower risk. Changes that involve destructive actions or hard-to-reverse decisions are one-way doors.
