@@ -1,0 +1,4 @@
+$ CGO_ENABLED=0 go test ./internal/cli/ -count=1 -run 'TestVerifyOwnerConfirm|TestVerifyDocOwnerConfirm'
+head 56b989750d22ce2d0aadd1bda27f4ad370c90765
+ok  	github.com/paulpham157/sdf/internal/cli	1.540s
+exit=0

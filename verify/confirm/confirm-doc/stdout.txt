@@ -1,0 +1,1 @@
+25:A hypothesis is inactive even when its effective status is active. An owner confirm, `sdf decision confirm --id ID`, makes that same hypothesis id active for `sdf verify` when no trust line is `green`. A retracted or superseded id stays inactive. Approve and deny logs are not decisions. The command does not compare the diff to the decision sentence.

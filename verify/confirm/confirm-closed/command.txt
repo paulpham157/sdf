@@ -1,0 +1,10 @@
+/Users/paulpham157/.cache/verify-sdf/runs/20261218T030300/sdf decision add --db /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Xp5c3IwXxw/decisions.sqlite --id old --statement old --status decision --decided-by ada
+/Users/paulpham157/.cache/verify-sdf/runs/20261218T030300/sdf decision add --db /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Xp5c3IwXxw/decisions.sqlite --id aged --statement aged --status decision --decided-by ada
+/Users/paulpham157/.cache/verify-sdf/runs/20261218T030300/sdf decision add --db /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Xp5c3IwXxw/decisions.sqlite --id newer --statement newer --status decision --decided-by ada
+/Users/paulpham157/.cache/verify-sdf/runs/20261218T030300/sdf decision retract --db /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Xp5c3IwXxw/decisions.sqlite --id old --reason replaced
+/Users/paulpham157/.cache/verify-sdf/runs/20261218T030300/sdf decision link --db /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Xp5c3IwXxw/decisions.sqlite --relation supersedes --from decision:newer --to decision:aged
+/Users/paulpham157/.cache/verify-sdf/runs/20261218T030300/sdf decision confirm --db /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Xp5c3IwXxw/decisions.sqlite --id old
+/Users/paulpham157/.cache/verify-sdf/runs/20261218T030300/sdf decision confirm --db /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Xp5c3IwXxw/decisions.sqlite --id aged
+/Users/paulpham157/.cache/verify-sdf/runs/20261218T030300/sdf decision list --db /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Xp5c3IwXxw/decisions.sqlite
+/Users/paulpham157/.cache/verify-sdf/runs/20261218T030300/sdf verify --decision old --db /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Xp5c3IwXxw/decisions.sqlite
+/Users/paulpham157/.cache/verify-sdf/runs/20261218T030300/sdf verify --decision aged --db /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Xp5c3IwXxw/decisions.sqlite

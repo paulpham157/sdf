@@ -1,0 +1,3 @@
+$ /Users/paulpham157/.cache/verify-sdf/runs/20261218T030300/sdf decision add --db /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.IcHIXto27P/decisions.sqlite --id guess --statement guess --status hypothesis --decided-by ada
+$ /Users/paulpham157/.cache/verify-sdf/runs/20261218T030300/sdf verify --decision guess --db /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.IcHIXto27P/decisions.sqlite
+decision: inactive

@@ -1,0 +1,10 @@
+$ CGO_ENABLED=0 go test ./internal/cli/ -count=1 -run 'TestVerifyOwnerConfirm|TestVerifyDocOwnerConfirm'
+head b423957d14a18eee2cc696b4620736d452aca59a
+--- FAIL: TestVerifyOwnerConfirm (0.44s)
+    verify_confirm_test.go:37: sdf decision confirm --id guess: 2 "" "unrecognized arguments: confirm\n"
+--- FAIL: TestVerifyDocOwnerConfirm (0.00s)
+    verify_confirm_test.go:89: docs/verify.md does not say an owner confirm makes that same hypothesis id active for sdf verify
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/cli	0.966s
+FAIL
+exit=1
