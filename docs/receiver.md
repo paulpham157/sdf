@@ -821,19 +821,25 @@ changes.
 `GET /api/snapshot` is that report newest-first, plus the per-agent totals
 and `activity_by_day` (session counts and computed cost by the UTC day
 the session started). `sessions` is one page. `limit` defaults to 20 and
-is at most 200. `offset` defaults to 0. The response names `total` for
-every stored session and does not include the other pages. Totals,
-agents, and `activity_by_day` stay on the whole report. The Sessions view
-asks for that page and offers the next and previous page when more
-sessions are stored. `GET /api/recall/review` uses the same `limit` and
-`offset`. It reads the review file `SDF_RECALL_REVIEW` names (schema
-`sdf.decision.recall.review/v1`) and returns the pending labels for the
-sessions on that page, newest first, with each decision statement, each
+is at most 200. `offset` defaults to 0. Optional `agent`, `sort`, and
+`dir` (`asc` or `desc`) filter and sort across the full store before
+paging. The response names `total` for the matching sessions and does not
+include the other pages. Totals, agents, and `activity_by_day` stay on
+the whole report. `GET /api/session?id=<id>` returns one stored session
+by id so direct detail links, reloads, and decision-graph links open
+sessions outside the current page without loading other pages into the
+list. The Sessions view asks for that page and offers the next and
+previous page when more sessions are stored. `GET /api/recall/review`
+uses the same `limit`, `offset`, `agent`, `sort`, and `dir`. It reads
+the review file `SDF_RECALL_REVIEW` names (schema
+`sdf.decision.recall.review/v1`) and returns only the review entries for
+the session ids on that snapshot page, with each decision statement, each
 commit link, and the choices `accept`, `override`, and `reject`. A
 session outside the page is left out, including its turn text. `POST
-/api/recall/review` writes those choices into that same file and leaves
-every unset label `pending`. It does not insert a decision or an edge,
-and it does not call GitHub. When `SDF_RECALL_REVIEW` is unset both
+/api/recall/review` requires `Content-Type: application/json` and
+same-origin headers (`Origin` and `Sec-Fetch-Site`), serializes writes to
+that file, and leaves every unset label `pending`. It does not insert a
+decision or an edge, and it does not call GitHub. When `SDF_RECALL_REVIEW` is unset both
 review routes are 404 and the rest of the page still loads. The
 `activity_by_day` series holds at most 366 rows: the latest dated
 day and the 365 days before it. A session that started earlier than that

@@ -402,12 +402,14 @@ func TestSnapshotFilterAndSortAcrossFullStore(t *testing.T) {
 	for i := 0; i < total; i++ {
 		id := recallSessionID(i)
 		tool := "claude-code"
+		name := "claude_code.user_prompt"
 		if i < 5 {
 			tool = "codex" // only on page 2 when sorted newest-first
+			name = "codex.user_prompt"
 		}
 		recs = append(recs, record.Record{
 			Signal: "logs", ServiceName: record.Str(tool), SessionID: record.Str(id),
-			Name: record.Str("claude_code.user_prompt"), TimeUnixNano: record.Int64(int64(i+1) * 1_000_000_000),
+			Name: record.Str(name), TimeUnixNano: record.Int64(int64(i+1) * 1_000_000_000),
 			Attributes: map[string]any{"prompt": "p"},
 			Resource:   map[string]any{},
 		})

@@ -52,9 +52,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -396,6 +398,7 @@ func (h *handler) routes() {
 	h.mux.HandleFunc("GET /favicon.svg", h.asset("assets/favicon.svg", "image/svg+xml; charset=utf-8"))
 	h.mux.HandleFunc("GET /api/summary", h.summary)
 	h.mux.HandleFunc("GET /api/snapshot", h.snapshot)
+	h.mux.HandleFunc("GET /api/session", h.sessionByID)
 	h.mux.HandleFunc("GET /api/recall/review", h.recallReview)
 	h.mux.HandleFunc("POST /api/recall/review", h.saveRecallReview)
 	h.mux.HandleFunc("GET /api/decisions", h.decisions)
@@ -465,18 +468,100 @@ func (h *handler) snapshot(w http.ResponseWriter, r *http.Request) {
 		table = cat.Table
 	}
 	snap := BuildSnapshot(report, SnapshotMeta{GitHub: h.github, PriceTable: table})
-	limit, offset, err := sessionPage(r)
+	q, err := parseSessionQuery(r)
 	if err != nil {
 		writeText(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	paged := pageSnapshot(snap, limit, offset)
+	paged := pageSnapshot(snap, q)
 	w.Header().Set("Content-Type", "application/json")
 	if r.Method == http.MethodHead {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
 	h.writeJSON(w, r, func(buf io.Writer) error { return summary.EncodeJSON(buf, paged) })
+}
+
+func (h *handler) sessionByID(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		writeText(w, http.StatusBadRequest, "id is required")
+		return
+	}
+	report, cat, err := h.load()
+	if err != nil {
+		writeText(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	table := ""
+	if cat != nil {
+		table = cat.Table
+	}
+	snap := BuildSnapshot(report, SnapshotMeta{GitHub: h.github, PriceTable: table})
+	for _, view := range snap.Sessions {
+		if view.Summary.SessionID == id {
+			w.Header().Set("Content-Type", "application/json")
+			if r.Method == http.MethodHead {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			v := view
+			h.writeJSON(w, r, func(buf io.Writer) error { return summary.EncodeJSON(buf, v) })
+			return
+		}
+	}
+	writeText(w, http.StatusNotFound, "no session with that id")
+}
+
+// sessionQuery names one page, optional agent filter, and sort order for
+// GET /api/snapshot and GET /api/recall/review.
+type sessionQuery struct {
+	limit  int
+	offset int
+	agent  string
+	sort   string
+	dir    int // -1 descending, +1 ascending
+}
+
+// parseSessionQuery reads limit, offset, agent, sort, and dir.
+func parseSessionQuery(r *http.Request) (sessionQuery, error) {
+	limit, offset, err := sessionPage(r)
+	if err != nil {
+		return sessionQuery{}, err
+	}
+	q := sessionQuery{
+		limit:  limit,
+		offset: offset,
+		agent:  strings.TrimSpace(r.URL.Query().Get("agent")),
+		sort:   strings.TrimSpace(r.URL.Query().Get("sort")),
+	}
+	if q.agent == "all" {
+		q.agent = ""
+	}
+	if q.sort == "" {
+		q.sort = "started"
+	}
+	switch q.sort {
+	case "session", "agent", "started", "input", "output", "computed", "agent_cost", "outcome", "duration", "link", "model":
+	default:
+		return sessionQuery{}, fmt.Errorf("unsupported sort %q", q.sort)
+	}
+	dir := strings.TrimSpace(r.URL.Query().Get("dir"))
+	switch dir {
+	case "":
+		if q.sort == "started" {
+			q.dir = -1
+		} else {
+			q.dir = 1
+		}
+	case "asc":
+		q.dir = 1
+	case "desc":
+		q.dir = -1
+	default:
+		return sessionQuery{}, fmt.Errorf("dir must be asc or desc")
+	}
+	return q, nil
 }
 
 // sessionPage reads limit and offset. An omitted limit is
@@ -504,7 +589,7 @@ func sessionPage(r *http.Request) (int, int, error) {
 
 // pagedSnapshot is one page of the session list. Totals, agents, and
 // activity stay on the whole report. Sessions holds only this page.
-// Total is every stored session. Limit and Offset name the page.
+// Total is the count of sessions matching the active filter.
 type pagedSnapshot struct {
 	Sessions          []SessionView             `json:"sessions"`
 	Total             int                       `json:"total"`
@@ -525,8 +610,196 @@ type pagedSnapshot struct {
 	PathWarnings      []summary.PathWarning     `json:"path_warnings,omitempty"`
 }
 
-func pageSnapshot(snap Snapshot, limit, offset int) pagedSnapshot {
-	total := len(snap.Sessions)
+func selectSessions(all []SessionView, q sessionQuery) []SessionView {
+	filtered := make([]SessionView, 0, len(all))
+	for _, view := range all {
+		if q.agent != "" && sessionTool(view) != q.agent {
+			continue
+		}
+		filtered = append(filtered, view)
+	}
+	slices.SortStableFunc(filtered, func(a, b SessionView) int {
+		return compareSessionViews(a, b, q.sort, q.dir)
+	})
+	return filtered
+}
+
+func sessionTool(view SessionView) string {
+	if view.Summary.Tool == "" {
+		return "unknown"
+	}
+	return view.Summary.Tool
+}
+
+func compareSessionViews(a, b SessionView, key string, dir int) int {
+	switch key {
+	case "started":
+		av, aok := parseOptionalBigInt(a.StartedUnixNano)
+		bv, bok := parseOptionalBigInt(b.StartedUnixNano)
+		return compareOptionalBigInt(av, aok, bv, bok, dir)
+	case "duration":
+		av, aok := amountFloat(a.Duration)
+		bv, bok := amountFloat(b.Duration)
+		return compareOptionalFloat(av, aok, bv, bok, dir)
+	case "input":
+		av, aok := amountFloat(a.InputTokens)
+		bv, bok := amountFloat(b.InputTokens)
+		return compareOptionalFloat(av, aok, bv, bok, dir)
+	case "output":
+		av, aok := amountFloat(a.OutputTokens)
+		bv, bok := amountFloat(b.OutputTokens)
+		return compareOptionalFloat(av, aok, bv, bok, dir)
+	case "computed":
+		av, aok := amountFloat(a.ComputedCostUSD)
+		bv, bok := amountFloat(b.ComputedCostUSD)
+		return compareOptionalFloat(av, aok, bv, bok, dir)
+	case "agent_cost":
+		av, aok := amountFloat(a.AgentReportedUSD)
+		bv, bok := amountFloat(b.AgentReportedUSD)
+		return compareOptionalFloat(av, aok, bv, bok, dir)
+	case "outcome":
+		av, aok := outcomeRank(a)
+		bv, bok := outcomeRank(b)
+		return compareOptionalInt(av, aok, bv, bok, dir)
+	case "model":
+		av, aok := firstModel(a)
+		bv, bok := firstModel(b)
+		return compareOptionalString(av, aok, bv, bok, dir)
+	case "session":
+		return compareStrings(a.Summary.SessionID, b.Summary.SessionID) * dir
+	case "agent":
+		return compareStrings(a.Summary.Tool, b.Summary.Tool) * dir
+	case "link":
+		al := a.LinkMethod
+		if al == "" {
+			al = "none"
+		}
+		bl := b.LinkMethod
+		if bl == "" {
+			bl = "none"
+		}
+		return compareStrings(al, bl) * dir
+	default:
+		return 0
+	}
+}
+
+func parseOptionalBigInt(raw string) (*big.Int, bool) {
+	if raw == "" {
+		return nil, false
+	}
+	v, ok := new(big.Int).SetString(raw, 10)
+	return v, ok
+}
+
+func compareOptionalBigInt(av *big.Int, aok bool, bv *big.Int, bok bool, dir int) int {
+	if !aok && !bok {
+		return 0
+	}
+	if !aok {
+		return 1
+	}
+	if !bok {
+		return -1
+	}
+	return av.Cmp(bv) * dir
+}
+
+func amountFloat(a Amount) (float64, bool) {
+	if a.Status != "known" || a.Value == "" {
+		return 0, false
+	}
+	v, err := strconv.ParseFloat(a.Value, 64)
+	if err != nil {
+		return 0, false
+	}
+	return v, true
+}
+
+func compareOptionalFloat(av float64, aok bool, bv float64, bok bool, dir int) int {
+	if !aok && !bok {
+		return 0
+	}
+	if !aok {
+		return 1
+	}
+	if !bok {
+		return -1
+	}
+	if av < bv {
+		return -1 * dir
+	}
+	if av > bv {
+		return 1 * dir
+	}
+	return 0
+}
+
+func outcomeRank(view SessionView) (int, bool) {
+	out := view.Summary.Outcome
+	if out == nil || out.Status != "linked" {
+		return 0, false
+	}
+	if out.Accepted == nil {
+		return 1, true
+	}
+	if *out.Accepted {
+		return 3, true
+	}
+	return 2, true
+}
+
+func compareOptionalInt(av int, aok bool, bv int, bok bool, dir int) int {
+	if !aok && !bok {
+		return 0
+	}
+	if !aok {
+		return 1
+	}
+	if !bok {
+		return -1
+	}
+	if av < bv {
+		return -1 * dir
+	}
+	if av > bv {
+		return 1 * dir
+	}
+	return 0
+}
+
+func firstModel(view SessionView) (string, bool) {
+	if len(view.Summary.Models) == 0 || view.Summary.Models[0] == "" {
+		return "", false
+	}
+	return view.Summary.Models[0], true
+}
+
+func compareOptionalString(av string, aok bool, bv string, bok bool, dir int) int {
+	if !aok && !bok {
+		return 0
+	}
+	if !aok {
+		return 1
+	}
+	if !bok {
+		return -1
+	}
+	return compareStrings(av, bv) * dir
+}
+
+func compareStrings(a, b string) int {
+	if a < b {
+		return -1
+	}
+	if a > b {
+		return 1
+	}
+	return 0
+}
+
+func slicePage[T any](items []T, limit, offset int) []T {
+	total := len(items)
 	from := offset
 	if from > total {
 		from = total
@@ -535,11 +808,18 @@ func pageSnapshot(snap Snapshot, limit, offset int) pagedSnapshot {
 	if to > total {
 		to = total
 	}
+	out := make([]T, to-from)
+	copy(out, items[from:to])
+	return out
+}
+
+func pageSnapshot(snap Snapshot, q sessionQuery) pagedSnapshot {
+	selected := selectSessions(snap.Sessions, q)
 	return pagedSnapshot{
-		Sessions:          append([]SessionView(nil), snap.Sessions[from:to]...),
-		Total:             total,
-		Limit:             limit,
-		Offset:            offset,
+		Sessions:          slicePage(selected, q.limit, q.offset),
+		Total:             len(selected),
+		Limit:             q.limit,
+		Offset:            q.offset,
 		Unattributed:      snap.Unattributed,
 		MergedSessionCost: snap.MergedSessionCost,
 		CPAO:              snap.CPAO,

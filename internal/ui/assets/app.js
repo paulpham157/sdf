@@ -14,6 +14,10 @@
   const sessionPageSize = 20;
   let sessionOffset = 0;
   let recallReview = null;
+  let detailSession = null;
+  let detailSessionID = "";
+  let detailLoading = false;
+  let detailError = "";
 
   // childNodes turns a kids list into DOM nodes: nested lists are
   // flattened, null, undefined, true and false are dropped, and anything
@@ -374,7 +378,10 @@
   }
 
   function isEmpty() {
-    return snapshot && snapshot.sessions.length === 0 && (!snapshot.unattributed || snapshot.unattributed.length === 0);
+    if (!snapshot) return false;
+    const hasAgents = snapshot.agents && snapshot.agents.length > 0;
+    const count = snapshot.total != null ? snapshot.total : snapshot.sessions.length;
+    return !hasAgents && count === 0 && (!snapshot.unattributed || snapshot.unattributed.length === 0);
   }
 
   function pathWarningBlock(warnings) {
@@ -947,18 +954,19 @@
       return h("div", null, [budgetSection(), emptyState(), decisionsSection()]);
     }
     const tools = [];
-    snapshot.sessions.forEach(function (view) {
-      const tool = (view.summary && view.summary.tool) || "unknown";
+    const agentSource = (snapshot.agents && snapshot.agents.length) ? snapshot.agents : snapshot.sessions;
+    agentSource.forEach(function (entry) {
+      const tool = (entry.tool != null ? entry.tool : (entry.summary && entry.summary.tool)) || "unknown";
       if (tools.indexOf(tool) === -1) tools.push(tool);
     });
     tools.sort();
     const filters = h("div", { class: "filters", role: "group", "aria-label": "Filter by agent" }, [
       filterButton("all", "All"),
     ].concat(tools.map(function (tool) { return filterButton(tool, tool); })));
-    const rows = sorted(filtered());
+    const rows = snapshot.sessions || [];
     const total = snapshot.total != null ? snapshot.total : rows.length;
     const limit = snapshot.limit || sessionPageSize;
-    const from = total === 0 ? 0 : sessionOffset + 1;
+    const from = rows.length === 0 ? 0 : sessionOffset + 1;
     const to = Math.min(sessionOffset + rows.length, total);
     return h("div", null, [
       budgetSection(),
@@ -1094,15 +1102,12 @@
     return h("button", {
       type: "button",
       "aria-pressed": agentFilter === id ? "true" : "false",
-      onclick: function () { agentFilter = id; render(); },
+      onclick: function () {
+        agentFilter = id;
+        sessionOffset = 0;
+        load(true);
+      },
     }, [label]);
-  }
-
-  function filtered() {
-    return snapshot.sessions.filter(function (view) {
-      if (agentFilter === "all") return true;
-      return ((view.summary && view.summary.tool) || "unknown") === agentFilter;
-    });
   }
 
   function toggleSort(key) {
@@ -1111,65 +1116,19 @@
       sortKey = key;
       sortDir = key === "started" ? -1 : 1;
     }
-    render();
+    sessionOffset = 0;
+    load(true);
   }
 
-  function sortValue(view) {
-    const summary = view.summary || {};
-    switch (sortKey) {
-      case "session":
-        return summary.session_id || "";
-      case "started":
-        return view.started_unix_nano ? BigInt(view.started_unix_nano) : null;
-      case "agent":
-        return summary.tool || "";
-      case "duration":
-        return knownAmount(view.duration) ? Number(view.duration.value) : null;
-      case "model":
-        return (summary.models && summary.models[0]) || null;
-      case "input":
-        return knownAmount(view.input_tokens) ? Number(view.input_tokens.value) : null;
-      case "output":
-        return knownAmount(view.output_tokens) ? Number(view.output_tokens.value) : null;
-      case "computed":
-        return knownAmount(view.computed_cost_usd) ? Number(view.computed_cost_usd.value) : null;
-      case "agent_cost":
-        return knownAmount(view.agent_reported_cost_usd) ? Number(view.agent_reported_cost_usd.value) : null;
-      case "outcome":
-        return outcomeRank(view);
-      case "link":
-        return view.link_method || "none";
-      default:
-        return "";
+  function sessionQueryParams() {
+    let qs = "limit=" + sessionPageSize +
+      "&offset=" + sessionOffset +
+      "&sort=" + encodeURIComponent(sortKey) +
+      "&dir=" + (sortDir < 0 ? "desc" : "asc");
+    if (agentFilter && agentFilter !== "all") {
+      qs += "&agent=" + encodeURIComponent(agentFilter);
     }
-  }
-
-  function outcomeRank(view) {
-    const outcome = view.summary && view.summary.outcome;
-    if (!outcome || outcome.status !== "linked") return null;
-    if (outcome.accepted == null) return 1;
-    return outcome.accepted ? 3 : 2;
-  }
-
-  function sorted(rows) {
-    return rows.slice().sort(function (a, b) {
-      const av = sortValue(a);
-      const bv = sortValue(b);
-      if (av == null && bv == null) return 0;
-      if (av == null) return 1;
-      if (bv == null) return -1;
-      let cmp = 0;
-      if (typeof av === "bigint" || typeof bv === "bigint") {
-        const left = typeof av === "bigint" ? av : BigInt(av);
-        const right = typeof bv === "bigint" ? bv : BigInt(bv);
-        cmp = left < right ? -1 : left > right ? 1 : 0;
-      } else if (typeof av === "number" && typeof bv === "number") {
-        cmp = av < bv ? -1 : av > bv ? 1 : 0;
-      } else {
-        cmp = String(av) < String(bv) ? -1 : String(av) > String(bv) ? 1 : 0;
-      }
-      return cmp * sortDir;
-    });
+    return qs;
   }
 
   function sessionRow(view) {
@@ -1426,14 +1385,69 @@
     return h("section", { class: "section" }, kids);
   }
 
+  function findSessionOnPage(id) {
+    if (!snapshot || !snapshot.sessions) return null;
+    for (let i = 0; i < snapshot.sessions.length; i++) {
+      const item = snapshot.sessions[i];
+      if (item && item.summary && item.summary.session_id === id) return item;
+    }
+    return null;
+  }
+
+  function fetchDetailSession(id) {
+    return fetch("/api/session?id=" + encodeURIComponent(id), { headers: { Accept: "application/json" } }).then(function (response) {
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error("session request failed (" + response.status + ")");
+      return response.json();
+    });
+  }
+
+  function ensureDetail(id) {
+    if (!id || findSessionOnPage(id)) return;
+    if (detailSessionID === id && (detailLoading || detailSession != null)) return;
+    detailSessionID = id;
+    detailSession = null;
+    detailLoading = true;
+    detailError = "";
+    fetchDetailSession(id)
+      .then(function (view) {
+        if (detailSessionID !== id) return;
+        detailSession = view;
+        detailLoading = false;
+        detailError = "";
+        render();
+      })
+      .catch(function (err) {
+        if (detailSessionID !== id) return;
+        detailSession = null;
+        detailLoading = false;
+        detailError = err && err.message ? err.message : "The session could not be read.";
+        render();
+      });
+  }
+
   function detail(id) {
     if (isEmpty()) {
       return h("div", null, [budgetSection(), emptyState(), decisionsSection()]);
     }
-    const view = (snapshot.sessions || []).filter(function (item) {
-      return item.summary && item.summary.session_id === id;
-    })[0];
+    const view = findSessionOnPage(id) || (detailSessionID === id ? detailSession : null);
     if (!view) {
+      if (detailLoading && detailSessionID === id) {
+        return h("div", null, [
+          budgetSection(),
+          h("p", { class: "crumb" }, [h("a", { href: "#/sessions" }, ["All sessions"])]),
+          h("p", { class: "detail" }, ["Reading the session…"]),
+          decisionsSection(),
+        ]);
+      }
+      if (detailError && detailSessionID === id) {
+        return h("div", null, [
+          budgetSection(),
+          h("p", { class: "crumb" }, [h("a", { href: "#/sessions" }, ["All sessions"])]),
+          h("div", { class: "error" }, [h("p", null, [detailError])]),
+          decisionsSection(),
+        ]);
+      }
       return h("div", null, [
         budgetSection(),
         h("section", { class: "empty" }, [
@@ -3744,9 +3758,17 @@
 
   function load(manual) {
     if (manual) loadError = "";
+    const qs = sessionQueryParams();
+    const current = route();
+    const needDetail = current.name === "detail" && current.id;
+    const detailPromise = needDetail
+      ? fetchDetailSession(current.id).catch(function (err) {
+          return { _detailError: err && err.message ? err.message : "The session could not be read." };
+        })
+      : Promise.resolve(undefined);
     Promise.all([
-      readJSON("/api/snapshot?limit=" + sessionPageSize + "&offset=" + sessionOffset, "summary"),
-      readJSON("api/recall/review?limit=" + sessionPageSize + "&offset=" + sessionOffset, "recall review").catch(function () {
+      readJSON("/api/snapshot?" + qs, "summary"),
+      readJSON("api/recall/review?" + qs, "recall review").catch(function () {
         return null;
       }),
       readJSON("/api/decisions", "decisions"),
@@ -3757,6 +3779,7 @@
       readJSON("/api/overview-charts", "overview charts").catch(function (err) {
         return { error: err && err.message ? err.message : "The overview charts could not be read." };
       }),
+      detailPromise,
     ])
       .then(function (bodies) {
         snapshot = bodies[0];
@@ -3771,6 +3794,17 @@
         decisionGraphError = bodies[4] && bodies[4].error ? bodies[4].error : "";
         overviewCharts = bodies[5] && !bodies[5].error && bodies[5].schema ? bodies[5] : null;
         overviewChartsError = bodies[5] && bodies[5].error ? bodies[5].error : "";
+        if (needDetail) {
+          detailSessionID = current.id;
+          detailLoading = false;
+          if (bodies[6] && bodies[6]._detailError) {
+            detailSession = null;
+            detailError = bodies[6]._detailError;
+          } else {
+            detailSession = bodies[6] || null;
+            detailError = "";
+          }
+        }
         loadError = "";
         render();
       })
@@ -3822,6 +3856,8 @@
   // Navigation clears the status, and focus goes to the route's node.
   window.addEventListener("hashchange", function () {
     dgAnnounce("");
+    const next = route();
+    if (next.name === "detail") ensureDetail(next.id);
     dgNavigating = true;
     try {
       render();
