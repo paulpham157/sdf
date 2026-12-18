@@ -46,6 +46,7 @@ domain-modeling
 verify-sdf
 verify-backup-journal
 verify-daemon-lifecycle
+verify-sdf-recall
 
 [agents]
 poteto-agent.md
