@@ -37,8 +37,8 @@ func raceRunner(t *testing.T) string {
 			"      }")
 	replace("    else if (verb === \"wait\") await new Promise((resolve) => setTimeout(resolve, parseInt(arg, 10)));",
 		"    else if (verb === \"wait\") await new Promise((resolve) => setTimeout(resolve, parseInt(arg, 10)));\n"+
-			`    else if (verb === "hold") { holdMatch.push(arg); continue; }` + "\n" +
-			`    else if (verb === "holdfirst") { continue; }` + "\n" +
+			`    else if (verb === "hold") { holdMatch.push(arg); continue; }`+"\n"+
+			`    else if (verb === "holdfirst") { continue; }`+"\n"+
 			"    else if (verb === \"clickheld\") { dispatch(find(arg), \"click\"); await new Promise((r) => setTimeout(r, 150)); continue; }\n"+
 			"    else if (verb === \"hashheld\") {\n"+
 			"      location.hash = arg;\n"+

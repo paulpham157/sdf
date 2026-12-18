@@ -18,6 +18,10 @@
   let detailSessionID = "";
   let detailLoading = false;
   let detailError = "";
+  // loadSeq is the id of the newest load(). A response from an older
+  // load is dropped, so a slow filter, sort, or page cannot overwrite a
+  // newer one.
+  let loadSeq = 0;
 
   // childNodes turns a kids list into DOM nodes: nested lists are
   // flattened, null, undefined, true and false are dropped, and anything
@@ -3758,6 +3762,7 @@
 
   function load(manual) {
     if (manual) loadError = "";
+    const seq = ++loadSeq;
     const qs = sessionQueryParams();
     const current = route();
     const needDetail = current.name === "detail" && current.id;
@@ -3782,6 +3787,7 @@
       detailPromise,
     ])
       .then(function (bodies) {
+        if (seq !== loadSeq) return;
         snapshot = bodies[0];
         if (!snapshot.sessions) snapshot.sessions = [];
         if (!snapshot.activity_by_day) snapshot.activity_by_day = [];
@@ -3794,7 +3800,12 @@
         decisionGraphError = bodies[4] && bodies[4].error ? bodies[4].error : "";
         overviewCharts = bodies[5] && !bodies[5].error && bodies[5].schema ? bodies[5] : null;
         overviewChartsError = bodies[5] && bodies[5].error ? bodies[5].error : "";
-        if (needDetail) {
+        // Apply this detail result only while that session is still the
+        // one on screen. A switch to another session during the initial
+        // load owns the detail state instead.
+        const active = route();
+        if (needDetail && active.name === "detail" && active.id === current.id &&
+            (detailSessionID === "" || detailSessionID === current.id)) {
           detailSessionID = current.id;
           detailLoading = false;
           if (bodies[6] && bodies[6]._detailError) {
@@ -3809,6 +3820,7 @@
         render();
       })
       .catch(function (err) {
+        if (seq !== loadSeq) return;
         loadError = err && err.message ? err.message : "The summary could not be read.";
         render();
       });
