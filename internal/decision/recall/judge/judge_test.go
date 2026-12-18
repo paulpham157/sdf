@@ -282,14 +282,30 @@ func TestOpenAIAndAnthropicClients(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), key) {
 		t.Fatal(err)
 	}
-	if _, err := NewClient(Config{Provider: "openai", BaseURL: DefaultOpenAIBase, APIKey: ""}); err == nil {
+	if _, err := NewClient(Config{Provider: "openai", BaseURL: "https://example.test/v1", APIKey: ""}); err == nil {
 		t.Fatal("empty key")
 	}
 	if _, err := NewClient(Config{Provider: "openai", BaseURL: "http://example.com/v1", APIKey: key}); err == nil {
 		t.Fatal("public http")
 	}
-	if DefaultOpenAIBase != "https://api.tokenrouter.com/v1" || DefaultAnthropicBase != "https://api.tokenrouter.com" || DefaultKeyEnv != "TOKENROUTER_API_KEY" || DefaultModel != "deepseek/deepseek-v4.1-flash-1017-free" {
-		t.Fatal("defaults drifted")
+	if DefaultKeyEnv != "SDF_RECALL_API_KEY" {
+		t.Fatalf("default judge key env %q", DefaultKeyEnv)
+	}
+	if DefaultOpenAIBase != "" || DefaultAnthropicBase != "" || DefaultModel != "" {
+		t.Fatalf("vendor default still set: openai %q anthropic %q model %q", DefaultOpenAIBase, DefaultAnthropicBase, DefaultModel)
+	}
+}
+
+func TestEmptyBaseOrModelDoesNotFillVendor(t *testing.T) {
+	const key = "sk-judge-test-key"
+	if _, err := NewClient(Config{Provider: "openai", APIKey: key}); err == nil || strings.Contains(err.Error(), "tokenrouter") {
+		t.Fatalf("empty base fell back to a vendor: %v", err)
+	}
+	if _, err := NewClient(Config{Provider: "anthropic", APIKey: key}); err == nil || strings.Contains(err.Error(), "tokenrouter") {
+		t.Fatalf("empty anthropic base fell back to a vendor: %v", err)
+	}
+	if _, err := NewClient(Config{Provider: "openai", BaseURL: "https://example.test/v1", APIKey: key}); err == nil {
+		t.Fatal("empty model id was filled from a baked-in model")
 	}
 }
 

@@ -69,7 +69,8 @@ func TestHarnessCompareSkillOnlyWithAutoLink(t *testing.T) {
 }
 
 func TestHarnessAndSessionCLI(t *testing.T) {
-	t.Setenv("TOKENROUTER_API_KEY", "test-secret-value-not-printed")
+	t.Setenv("SDF_RECALL_API_KEY", "test-secret-value-not-printed")
+	t.Setenv("TOKENROUTER_API_KEY", "")
 	var stdout, stderr strings.Builder
 	code := RunCLI(context.Background(), []string{"--harness", "autolink", "--json"}, &stdout, &stderr)
 	if code != 0 {
@@ -142,7 +143,7 @@ func TestHarnessAndSessionCLI(t *testing.T) {
 
 	stdout.Reset()
 	stderr.Reset()
-	code = RunCLI(context.Background(), []string{"--propose-sessions", dir, "--json"}, &stdout, &stderr)
+	code = RunCLI(context.Background(), []string{"--propose-sessions", dir, "--json", "--judge-base-url", "https://example.test/v1", "--judge-model", "model-under-test"}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("propose %d %s", code, stderr.String())
 	}
@@ -182,9 +183,10 @@ func TestHarnessAndSessionCLI(t *testing.T) {
 
 	stdout.Reset()
 	stderr.Reset()
-	t.Setenv("TOKENROUTER_API_KEY", "")
-	code = RunCLI(context.Background(), []string{"--propose-sessions", dir}, &stdout, &stderr)
-	if code != 2 || !strings.Contains(stderr.String(), "TOKENROUTER_API_KEY") {
+	t.Setenv("SDF_RECALL_API_KEY", "")
+	t.Setenv("TOKENROUTER_API_KEY", "vendor-key-must-not-be-read")
+	code = RunCLI(context.Background(), []string{"--propose-sessions", dir, "--judge-base-url", "https://example.test/v1", "--judge-model", "model-under-test"}, &stdout, &stderr)
+	if code != 2 || !strings.Contains(stderr.String(), "SDF_RECALL_API_KEY") || strings.Contains(stderr.String(), "TOKENROUTER_API_KEY") {
 		t.Fatalf("missing key %d %s", code, stderr.String())
 	}
 }

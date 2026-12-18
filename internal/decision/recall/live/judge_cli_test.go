@@ -125,15 +125,15 @@ func TestCLIJudgeCasesUsesFake(t *testing.T) {
 		t.Fatal(err)
 	}
 	const secret = "cli-judge-key-should-not-print"
-	t.Setenv("TOKENROUTER_API_KEY", secret)
-	t.Setenv("SDF_RECALL_API_KEY", "")
+	t.Setenv("SDF_RECALL_API_KEY", secret)
+	t.Setenv("TOKENROUTER_API_KEY", "")
 	prev := runnerFromOpt
 	runnerFromOpt = func(Options) (judge.Runner, error) {
 		return fixedJudge{}, nil
 	}
 	t.Cleanup(func() { runnerFromOpt = prev })
 	var stdout, stderr bytes.Buffer
-	code := RunCLI(context.Background(), []string{"--judge-cases", dir, "--json"}, &stdout, &stderr)
+	code := RunCLI(context.Background(), []string{"--judge-cases", dir, "--json", "--judge-base-url", "https://example.test/v1", "--judge-model", "model-under-test"}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("code %d stderr %s", code, stderr.String())
 	}
@@ -154,13 +154,13 @@ func TestCLIJudgeCasesUsesFake(t *testing.T) {
 	if rep.Overall == nil || rep.Overall.Decisions.Hits != 0 || rep.Judge == nil || rep.Judge.Decisions.Hits != 1 {
 		t.Fatalf("overall %+v judge %+v", rep.Overall, rep.Judge)
 	}
-	if rep.Judge.Model != judge.DefaultModel || rep.Judge.Provider != "openai" || rep.Judge.Prompt != judge.PromptVersion {
+	if rep.Judge.Model != "model-under-test" || rep.Judge.Provider != "openai" || rep.Judge.Prompt != judge.PromptVersion {
 		t.Fatalf("judge meta %+v", rep.Judge)
 	}
 }
 
 func TestJudgeRequiresKeyBeforeAnyCall(t *testing.T) {
-	t.Setenv("TOKENROUTER_API_KEY", "")
+	t.Setenv("TOKENROUTER_API_KEY", "vendor-key-must-not-be-read")
 	t.Setenv("SDF_RECALL_API_KEY", "")
 	t.Setenv("SDF_RECALL_JUDGE_KEY_ENV", "")
 	called := false
@@ -171,16 +171,56 @@ func TestJudgeRequiresKeyBeforeAnyCall(t *testing.T) {
 	}
 	t.Cleanup(func() { runnerFromOpt = prev })
 	var stdout, stderr bytes.Buffer
-	code := RunCLI(context.Background(), []string{"--judge-cases", t.TempDir()}, &stdout, &stderr)
+	code := RunCLI(context.Background(), []string{"--judge-cases", t.TempDir(), "--judge-base-url", "https://example.test/v1", "--judge-model", "model-under-test"}, &stdout, &stderr)
 	if code != 2 || called {
 		t.Fatalf("code %d called %v stderr %s", code, called, stderr.String())
 	}
-	if !strings.Contains(stderr.String(), "TOKENROUTER_API_KEY") {
+	if !strings.Contains(stderr.String(), "SDF_RECALL_API_KEY") {
 		t.Fatal(stderr.String())
 	}
+	if strings.Contains(stderr.String(), "TOKENROUTER_API_KEY") || strings.Contains(stderr.String(), "vendor-key-must-not-be-read") {
+		t.Fatal(stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
 	code = RunCLI(context.Background(), []string{"--judge", "--judge-provider", "nope"}, &stdout, &stderr)
 	if code != 2 {
 		t.Fatalf("bad provider code %d %s", code, stderr.String())
+	}
+}
+
+func TestJudgeSkipsWhenBaseOrKeyUnset(t *testing.T) {
+	t.Setenv("TOKENROUTER_API_KEY", "")
+	t.Setenv("SDF_RECALL_API_KEY", "")
+	t.Setenv("SDF_RECALL_BASE_URL", "")
+	t.Setenv("SDF_RECALL_JUDGE_BASE_URL", "")
+	t.Setenv("SDF_RECALL_JUDGE_KEY_ENV", "")
+	// Leave runnerFromOpt as the real builder. A missing base URL or key
+	// must skip before that builder runs, so this test opens no connection.
+	// --judge-cases does not start an agent. One saved case is present so
+	// the failure is the missing base URL and key, not an empty directory.
+	dir := t.TempDir()
+	body, err := json.Marshal(savedCase{
+		Schema: schemaCase, Agent: "pi", Scenario: "reject", Run: 0,
+		Case: rejectSavedCase(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "reject.json"), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := RunCLI(context.Background(), []string{"--judge-cases", dir}, &stdout, &stderr)
+	out := stdout.String() + stderr.String()
+	if code != 0 {
+		t.Fatalf("code %d output %s", code, out)
+	}
+	if !strings.Contains(strings.ToLower(out), "skip") {
+		t.Fatalf("missing skip line: %s", out)
+	}
+	if strings.Contains(out, "tokenrouter.com") {
+		t.Fatal(out)
 	}
 }
 

@@ -3,6 +3,10 @@ package recall_test
 import (
 	"bytes"
 	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -11,6 +15,41 @@ import (
 	"github.com/paulpham157/sdf/internal/decision/recall"
 	"github.com/paulpham157/sdf/internal/store"
 )
+
+func TestRecallDocDropsVendorDefault(t *testing.T) {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("caller")
+	}
+	body, err := os.ReadFile(filepath.Join(filepath.Dir(file), "..", "..", "..", "docs", "recall.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(body)
+	// A caller may still point a base URL at TokenRouter. The page must
+	// not present that host, its key variable, or its model id as the
+	// default or the required setup.
+	required := []*regexp.Regexp{
+		regexp.MustCompile(`(?i)default[^\n.]{0,80}TOKENROUTER_API_KEY`),
+		regexp.MustCompile(`(?i)TOKENROUTER_API_KEY[^\n.]{0,40}default`),
+		regexp.MustCompile(`(?i)default[^\n.]{0,120}api\.tokenrouter\.com`),
+		regexp.MustCompile(`(?i)defaults to[^\n.]{0,80}deepseek/deepseek-v4\.1-flash-1017-free`),
+		regexp.MustCompile(`model id defaults to ` + "`deepseek/deepseek-v4\\.1-flash-1017-free`"),
+		regexp.MustCompile("else `https://api\\.tokenrouter\\.com"),
+	}
+	for _, re := range required {
+		if re.MatchString(text) {
+			t.Fatalf("docs/recall.md still presents a vendor default: %s", re)
+		}
+	}
+	if !strings.Contains(text, "SDF_RECALL_API_KEY") {
+		t.Fatal("docs/recall.md does not name SDF_RECALL_API_KEY")
+	}
+	if !regexp.MustCompile(`(?i)(base URL|model)[^\n.]{0,160}(only when|when the caller sets|does not contact)`).MatchString(text) &&
+		!regexp.MustCompile(`(?i)no vendor is the default`).MatchString(text) {
+		t.Fatal("docs/recall.md does not say a model call runs only when the caller sets the base URL and the key")
+	}
+}
 
 // Skill-only baseline measured on these fixtures. SDF does not infer a
 // decision from telemetry, and Measure's default recorder writes nothing,
