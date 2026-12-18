@@ -107,8 +107,8 @@ func TestBaseURLRequiredOnlyForSelectedAgents(t *testing.T) {
 			opt, hits, lookups := guardRun(t, tc.agents, "model-under-test", tc.openai, tc.anthropic)
 			_, err := Run(context.Background(), opt)
 			if len(tc.missing) == 0 {
-				if err != nil && strings.Contains(err.Error(), "base URL") {
-					t.Fatalf("rejected a base the selected agents do not use: %v", err)
+				if err != nil && rejectedLiveEnv(err) {
+					t.Fatalf("rejected a model or base the selected agents do not need: %v", err)
 				}
 				return
 			}
@@ -130,4 +130,15 @@ func TestBaseURLRequiredOnlyForSelectedAgents(t *testing.T) {
 			}
 		})
 	}
+}
+
+// rejectedLiveEnv reports whether err is the live env check refusing to
+// start. Its messages name SDF_RECALL_MODEL or a *_BASE_URL variable and
+// end in "is empty" or "are empty"; the old message was "base URL is empty".
+func rejectedLiveEnv(err error) bool {
+	msg := err.Error()
+	if !strings.Contains(msg, "is empty") && !strings.Contains(msg, "are empty") {
+		return false
+	}
+	return strings.Contains(msg, "SDF_RECALL_") || strings.Contains(msg, "BASE_URL") || strings.Contains(msg, "base URL")
 }
