@@ -11,6 +11,9 @@
   let agentFilter = "all";
   let sortKey = "started";
   let sortDir = -1;
+  const sessionPageSize = 20;
+  let sessionOffset = 0;
+  let recallReview = null;
 
   // childNodes turns a kids list into DOM nodes: nested lists are
   // flattened, null, undefined, true and false are dropped, and anything
@@ -69,7 +72,7 @@
       const raw = hash.slice("#/sessions/".length);
       return { name: "detail", id: safeDecode(raw, raw) };
     }
-    if (hash === "#/sessions") return { name: "sessions" };
+    if (hash === "#/sessions" || hash.indexOf("#/sessions?") === 0) return { name: "sessions" };
     if (/^#\/decisions(\/|\?|$)/.test(hash)) {
       // #/decisions[/<chapter>[/<node>]][?at=N]: at is the replay position,
       // 1-based over the chapter's timeline; without it the page shows now.
@@ -339,7 +342,7 @@
       h("nav", { class: "nav" }, [
         h("a", { href: "#/overview", "aria-current": active === "overview" ? "page" : null }, ["Overview"]),
         h("a", { href: "#/sessions", "aria-current": active === "sessions" || active === "detail" ? "page" : null }, [
-          "Sessions" + (snapshot && snapshot.sessions ? " (" + snapshot.sessions.length + ")" : ""),
+          "Sessions" + (snapshot && snapshot.total != null ? " (" + snapshot.total + ")" : ""),
         ]),
         dgChapters().length || active === "decisions" ? h("a", { href: "#/decisions", "aria-current": active === "decisions" ? "page" : null }, ["Decisions"]) : null,
         h("button", { type: "button", class: "refresh", onclick: function () { load(true); } }, ["Refresh"]),
@@ -953,9 +956,16 @@
       filterButton("all", "All"),
     ].concat(tools.map(function (tool) { return filterButton(tool, tool); })));
     const rows = sorted(filtered());
+    const total = snapshot.total != null ? snapshot.total : rows.length;
+    const limit = snapshot.limit || sessionPageSize;
+    const from = total === 0 ? 0 : sessionOffset + 1;
+    const to = Math.min(sessionOffset + rows.length, total);
     return h("div", null, [
       budgetSection(),
       h("p", { class: "kicker" }, ["Sessions"]),
+      h("p", { class: "detail" }, [
+        total === 0 ? "No sessions." : ("Showing " + from + "–" + to + " of " + total + "."),
+      ]),
       filters,
       h("div", { class: "table-scroll" }, [
         h("table", { class: "wide dense" }, [
@@ -974,8 +984,94 @@
           h("tbody", null, rows.map(sessionRow)),
         ]),
       ]),
+      sessionPager(total, limit),
+      recallReviewSection(),
       decisionsSection(),
     ]);
+  }
+
+  function sessionPager(total, limit) {
+    if (total <= limit) return null;
+    const prev = sessionOffset <= 0;
+    const next = sessionOffset + limit >= total;
+    return h("div", { class: "filters", role: "group", "aria-label": "Session pages" }, [
+      h("button", {
+        type: "button",
+        disabled: prev ? "disabled" : null,
+        onclick: function () {
+          if (prev) return;
+          sessionOffset = Math.max(0, sessionOffset - limit);
+          load(true);
+        },
+      }, ["Previous"]),
+      h("button", {
+        type: "button",
+        disabled: next ? "disabled" : null,
+        onclick: function () {
+          if (next) return;
+          sessionOffset = sessionOffset + limit;
+          load(true);
+        },
+      }, ["Next"]),
+    ]);
+  }
+
+  function recallReviewSection() {
+    if (!recallReview || !recallReview.sessions || !recallReview.sessions.length) return null;
+    const choices = recallReview.choices || ["accept", "override", "reject"];
+    return h("section", { class: "section" }, [
+      h("h2", null, ["Recall review"]),
+      h("p", { class: "detail" }, [
+        "Pending labels for the sessions on this page. A choice is saved in the local review file.",
+      ]),
+    ].concat(recallReview.sessions.map(function (sess) {
+      return h("div", { class: "section" }, [
+        h("h3", null, [sess.session_id || "unknown"]),
+        (sess.items || []).map(function (item, index) {
+          const proposal = item.proposal || {};
+          const label = item.kind === "link"
+            ? (proposal.commit || "") + (proposal.decision ? " → " + proposal.decision : "")
+            : (proposal.statement || "");
+          return h("div", { class: "detail" }, [
+            h("p", null, [(item.kind || "label") + ": " + label]),
+            h("p", { class: "reason" }, ["review " + (item.review || "pending")]),
+            h("div", { class: "filters", role: "group", "aria-label": "Review " + (label || item.kind || "label") }, choices.map(function (choice) {
+              return h("button", {
+                type: "button",
+                "aria-pressed": item.review === choice ? "true" : "false",
+                onclick: function () { saveRecallChoice(sess.session_id, index, choice, proposal); },
+              }, [choice]);
+            })),
+          ]);
+        }),
+      ]);
+    })));
+  }
+
+  function saveRecallChoice(sessionID, index, choice, proposal) {
+    const item = { index: index, review: choice };
+    if (choice === "override") {
+      const statement = window.prompt("Replacement statement", proposal.statement || "");
+      if (statement == null) return;
+      item.override = {
+        id: proposal.id || "",
+        statement: statement,
+        status: proposal.status || "",
+        commit: proposal.commit || "",
+        decision: proposal.decision || "",
+      };
+    }
+    fetch("api/recall/review", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ session_id: sessionID, items: [item] }),
+    }).then(function (response) {
+      if (!response.ok) throw new Error("review save failed (" + response.status + ")");
+      return load(true);
+    }).catch(function (err) {
+      loadError = err && err.message ? err.message : "The review could not be saved.";
+      render();
+    });
   }
 
   function columns() {
@@ -3649,7 +3745,10 @@
   function load(manual) {
     if (manual) loadError = "";
     Promise.all([
-      readJSON("/api/snapshot", "summary"),
+      readJSON("/api/snapshot?limit=" + sessionPageSize + "&offset=" + sessionOffset, "summary"),
+      readJSON("api/recall/review?limit=" + sessionPageSize + "&offset=" + sessionOffset, "recall review").catch(function () {
+        return null;
+      }),
       readJSON("/api/decisions", "decisions"),
       readJSON("/api/summary", "summary"),
       readJSON("/api/decisions/graph", "decision graph").catch(function (err) {
@@ -3663,14 +3762,15 @@
         snapshot = bodies[0];
         if (!snapshot.sessions) snapshot.sessions = [];
         if (!snapshot.activity_by_day) snapshot.activity_by_day = [];
-        decisions = bodies[1] || { decisions: [], edges: [] };
+        recallReview = bodies[1];
+        decisions = bodies[2] || { decisions: [], edges: [] };
         if (!decisions.decisions) decisions.decisions = [];
         if (!decisions.edges) decisions.edges = [];
-        budget = bodies[2] && Object.prototype.hasOwnProperty.call(bodies[2], "budget") ? bodies[2].budget : null;
-        decisionGraph = bodies[3] && !bodies[3].error ? bodies[3] : null;
-        decisionGraphError = bodies[3] && bodies[3].error ? bodies[3].error : "";
-        overviewCharts = bodies[4] && !bodies[4].error && bodies[4].schema ? bodies[4] : null;
-        overviewChartsError = bodies[4] && bodies[4].error ? bodies[4].error : "";
+        budget = bodies[3] && Object.prototype.hasOwnProperty.call(bodies[3], "budget") ? bodies[3].budget : null;
+        decisionGraph = bodies[4] && !bodies[4].error ? bodies[4] : null;
+        decisionGraphError = bodies[4] && bodies[4].error ? bodies[4].error : "";
+        overviewCharts = bodies[5] && !bodies[5].error && bodies[5].schema ? bodies[5] : null;
+        overviewChartsError = bodies[5] && bodies[5].error ? bodies[5].error : "";
         loadError = "";
         render();
       })

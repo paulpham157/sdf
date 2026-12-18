@@ -795,8 +795,8 @@ decision-link recall over time, unlinked commits and unlinked decisions
 (the same gaps `sdf decision audit` reports), and sessions and computed
 cost by UTC day. The charts are inline SVG with a data table under each
 plot, and they are omitted when the store has no commits, decisions, or
-dated sessions. Sessions lists every
-stored session, newest first, with the agent, start time, duration, models,
+dated sessions. Sessions lists one page of stored sessions, 20 by
+default, newest first, with the agent, start time, duration, models,
 input and output tokens, computed cost, the cost the agent reported, the
 linked commit or pull request, and whether the link was exact, hook, trailer,
 heuristic, or none. Filter the list by agent, or click a column to sort it. A session
@@ -820,7 +820,22 @@ report is kept, and it is replaced when the snapshot or the catalog
 changes.
 `GET /api/snapshot` is that report newest-first, plus the per-agent totals
 and `activity_by_day` (session counts and computed cost by the UTC day
-the session started). The series holds at most 366 rows: the latest dated
+the session started). `sessions` is one page. `limit` defaults to 20 and
+is at most 200. `offset` defaults to 0. The response names `total` for
+every stored session and does not include the other pages. Totals,
+agents, and `activity_by_day` stay on the whole report. The Sessions view
+asks for that page and offers the next and previous page when more
+sessions are stored. `GET /api/recall/review` uses the same `limit` and
+`offset`. It reads the review file `SDF_RECALL_REVIEW` names (schema
+`sdf.decision.recall.review/v1`) and returns the pending labels for the
+sessions on that page, newest first, with each decision statement, each
+commit link, and the choices `accept`, `override`, and `reject`. A
+session outside the page is left out, including its turn text. `POST
+/api/recall/review` writes those choices into that same file and leaves
+every unset label `pending`. It does not insert a decision or an edge,
+and it does not call GitHub. When `SDF_RECALL_REVIEW` is unset both
+review routes are 404 and the rest of the page still loads. The
+`activity_by_day` series holds at most 366 rows: the latest dated
 day and the 365 days before it. A session that started earlier than that
 window is left out of the series. A session with no start time, or a start
 before 2020-01-01T00:00:00Z, is `undated_sessions`, not a day. A start at
@@ -834,8 +849,9 @@ read-only connection so a long read does not hold the writer's mutex
 in the store, so they are not counted (issue #281). Days are UTC
 calendar dates; a quiet day between the first and last event is included
 with zeros, and a day with no commits omits daily recall rather than
-calling it zero. All four routes are
-read-only. There is no route that writes or deletes. A response that cannot
+calling it zero. The summary, snapshot, decisions, and overview-charts
+routes do not write. `POST /api/recall/review` updates only the review
+file named above. No route writes or deletes the store. A response that cannot
 be encoded is `500` with a JSON error, not an empty `200` (issue #267).
 
 A known `0` is a published price of zero, such as a `:free` model whose

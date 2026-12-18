@@ -396,7 +396,7 @@ func WriteDir(dir string, cases []SessionCase) error {
 		if err != nil {
 			return err
 		}
-		if err := writePrivate(filepath.Join(dir, name), append(body, '\n')); err != nil {
+		if err := writePrivate(filepath.Join(dir, name), append(body, '\n'), ""); err != nil {
 			return err
 		}
 		manifest.Sessions = append(manifest.Sessions, ManifestSession{File: name, SessionID: c.SessionID})
@@ -405,7 +405,7 @@ func WriteDir(dir string, cases []SessionCase) error {
 	if err != nil {
 		return err
 	}
-	return writePrivate(filepath.Join(dir, "manifest.json"), append(body, '\n'))
+	return writePrivate(filepath.Join(dir, "manifest.json"), append(body, '\n'), "")
 }
 
 // ReadDir loads an export directory. The manifest order is the order
@@ -465,7 +465,38 @@ func parseCase(body []byte) (SessionCase, error) {
 	return c, nil
 }
 
-func writePrivate(path string, body []byte) error {
+// writePrivate writes body at path with mode 0600. exclusive creates the
+// file and fails when it exists. replace writes a temp file in the same
+// directory and renames it onto path, so a reader sees the old file or
+// the new file.
+func writePrivate(path string, body []byte, mode string) error {
+	if mode == "replace" {
+		dir := filepath.Dir(path)
+		f, err := os.CreateTemp(dir, ".review-*.tmp")
+		if err != nil {
+			return err
+		}
+		tmp := f.Name()
+		if _, err := f.Write(body); err != nil {
+			_ = f.Close()
+			_ = os.Remove(tmp)
+			return err
+		}
+		if err := f.Chmod(0o600); err != nil {
+			_ = f.Close()
+			_ = os.Remove(tmp)
+			return err
+		}
+		if err := f.Close(); err != nil {
+			_ = os.Remove(tmp)
+			return err
+		}
+		if err := os.Rename(tmp, path); err != nil {
+			_ = os.Remove(tmp)
+			return err
+		}
+		return nil
+	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err

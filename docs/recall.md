@@ -522,6 +522,13 @@ directory). This command does not start an agent.
 Every session and every proposed label starts at `pending`. A person
 sets each label to `accept`, `override`, or `reject`, and may append
 labels under `added`. Then they set the session `review` to `accept`.
+The local UI does that label choice on one page of sessions. Set
+`SDF_RECALL_REVIEW` to the review file. The Sessions view reads
+`GET /api/recall/review` for the same window as the session list (20
+sessions by default) and shows each pending decision statement and
+commit link with `accept`, `override`, and `reject`. Saving a choice
+`POST`s that file. Unset labels stay `pending`. The telemetry store is
+not written, and GitHub is not called. Issue #284 stays open.
 `--score-review` scores sessions in that state. A session that is still
 `pending`, or that still has a pending label, is listed and is not in
 the denominators. Override labels replace the proposal. A link whose

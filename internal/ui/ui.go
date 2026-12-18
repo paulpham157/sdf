@@ -37,8 +37,12 @@
 // load makes one round of GitHub calls, not one per route. Computed cost
 // the summary marks unknown is returned without a USD value. A budget
 // file, when one is configured, adds a comparison of computed session cost
-// with one local ceiling. The comparison is reported only. There is no
-// route that writes the store.
+// with one local ceiling. The comparison is reported only. GET
+// /api/snapshot returns one page of sessions. The default page holds 20.
+// The response names the total and leaves the other pages out. GET and
+// POST /api/recall/review read and update the gitignored review file when
+// SDF_RECALL_REVIEW names it. That write does not insert a decision or an
+// edge, and it does not call GitHub. No route writes the store.
 package ui
 
 import (
@@ -68,6 +72,13 @@ import (
 // DefaultAddr is the UI listen address. It is loopback, and it is not the
 // OTLP port.
 const DefaultAddr = "127.0.0.1:4320"
+
+// defaultSessionPage is how many sessions one GET /api/snapshot response
+// holds when the request omits limit.
+const defaultSessionPage = 20
+
+// maxSessionPage is the largest limit the session list accepts.
+const maxSessionPage = 200
 
 const csp = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
@@ -385,6 +396,8 @@ func (h *handler) routes() {
 	h.mux.HandleFunc("GET /favicon.svg", h.asset("assets/favicon.svg", "image/svg+xml; charset=utf-8"))
 	h.mux.HandleFunc("GET /api/summary", h.summary)
 	h.mux.HandleFunc("GET /api/snapshot", h.snapshot)
+	h.mux.HandleFunc("GET /api/recall/review", h.recallReview)
+	h.mux.HandleFunc("POST /api/recall/review", h.saveRecallReview)
 	h.mux.HandleFunc("GET /api/decisions", h.decisions)
 	h.mux.HandleFunc("GET /api/decisions/graph", h.decisionGraph)
 	h.mux.HandleFunc("GET /api/overview-charts", h.overviewCharts)
@@ -452,12 +465,95 @@ func (h *handler) snapshot(w http.ResponseWriter, r *http.Request) {
 		table = cat.Table
 	}
 	snap := BuildSnapshot(report, SnapshotMeta{GitHub: h.github, PriceTable: table})
+	limit, offset, err := sessionPage(r)
+	if err != nil {
+		writeText(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	paged := pageSnapshot(snap, limit, offset)
 	w.Header().Set("Content-Type", "application/json")
 	if r.Method == http.MethodHead {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	h.writeJSON(w, r, func(buf io.Writer) error { return summary.EncodeJSON(buf, snap) })
+	h.writeJSON(w, r, func(buf io.Writer) error { return summary.EncodeJSON(buf, paged) })
+}
+
+// sessionPage reads limit and offset. An omitted limit is
+// defaultSessionPage. An omitted offset is 0. A value that is not a
+// non-negative integer, or a limit above maxSessionPage, is an error.
+func sessionPage(r *http.Request) (int, int, error) {
+	limit := defaultSessionPage
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > maxSessionPage {
+			return 0, 0, fmt.Errorf("limit must be 1 to %d", maxSessionPage)
+		}
+		limit = n
+	}
+	offset := 0
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			return 0, 0, fmt.Errorf("offset must be 0 or greater")
+		}
+		offset = n
+	}
+	return limit, offset, nil
+}
+
+// pagedSnapshot is one page of the session list. Totals, agents, and
+// activity stay on the whole report. Sessions holds only this page.
+// Total is every stored session. Limit and Offset name the page.
+type pagedSnapshot struct {
+	Sessions          []SessionView             `json:"sessions"`
+	Total             int                       `json:"total"`
+	Limit             int                       `json:"limit"`
+	Offset            int                       `json:"offset"`
+	Unattributed      []summary.Unattributed    `json:"unattributed"`
+	MergedSessionCost summary.MergedSessionCost `json:"merged_session_cost"`
+	CPAO              summary.CPAO              `json:"cpao"`
+	Budget            *summary.BudgetStatus     `json:"budget,omitempty"`
+	Totals            Totals                    `json:"totals"`
+	Agents            []AgentRollup             `json:"agents"`
+	GitHub            bool                      `json:"github"`
+	PriceTable        string                    `json:"price_table,omitempty"`
+	PriceSource       string                    `json:"price_source,omitempty"`
+	PriceDate         string                    `json:"price_date,omitempty"`
+	ActivityByDay     []ActivityDay             `json:"activity_by_day"`
+	UndatedSessions   int                       `json:"undated_sessions"`
+	PathWarnings      []summary.PathWarning     `json:"path_warnings,omitempty"`
+}
+
+func pageSnapshot(snap Snapshot, limit, offset int) pagedSnapshot {
+	total := len(snap.Sessions)
+	from := offset
+	if from > total {
+		from = total
+	}
+	to := from + limit
+	if to > total {
+		to = total
+	}
+	return pagedSnapshot{
+		Sessions:          append([]SessionView(nil), snap.Sessions[from:to]...),
+		Total:             total,
+		Limit:             limit,
+		Offset:            offset,
+		Unattributed:      snap.Unattributed,
+		MergedSessionCost: snap.MergedSessionCost,
+		CPAO:              snap.CPAO,
+		Budget:            snap.Budget,
+		Totals:            snap.Totals,
+		Agents:            snap.Agents,
+		GitHub:            snap.GitHub,
+		PriceTable:        snap.PriceTable,
+		PriceSource:       snap.PriceSource,
+		PriceDate:         snap.PriceDate,
+		ActivityByDay:     snap.ActivityByDay,
+		UndatedSessions:   snap.UndatedSessions,
+		PathWarnings:      snap.PathWarnings,
+	}
 }
 
 func (h *handler) decisions(w http.ResponseWriter, r *http.Request) {
