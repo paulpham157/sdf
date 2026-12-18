@@ -241,7 +241,7 @@ func TestOpenAIAndAnthropicClients(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	openai, err := NewClient(Config{Provider: "openai", BaseURL: srv.URL + "/v1", Model: DefaultModel, APIKey: key})
+	openai, err := NewClient(Config{Provider: "openai", BaseURL: srv.URL + "/v1", Model: "model-under-test", APIKey: key})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestOpenAIAndAnthropicClients(t *testing.T) {
 		t.Fatal(text)
 	}
 
-	anth, err := NewClient(Config{Provider: "anthropic", BaseURL: srv.URL, Model: DefaultModel, APIKey: key})
+	anth, err := NewClient(Config{Provider: "anthropic", BaseURL: srv.URL, Model: "model-under-test", APIKey: key})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +274,7 @@ func TestOpenAIAndAnthropicClients(t *testing.T) {
 		t.Fatalf("path %s auth set %v version %s", gotPath, gotAuth == key, gotVersion)
 	}
 
-	bad, err := NewClient(Config{Provider: "openai", BaseURL: srv.URL + "/missing", APIKey: key})
+	bad, err := NewClient(Config{Provider: "openai", BaseURL: srv.URL + "/missing", Model: "model-under-test", APIKey: key})
 	if err != nil {
 		t.Fatal(err)
 	}
