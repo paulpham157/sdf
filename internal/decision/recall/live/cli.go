@@ -62,9 +62,8 @@ func RunCLI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return writeMode(stdout, stderr, mode, md, func() (string, error) { return js, nil })
 	case opt.ProposeSessions != "":
-		if err := requireJudgeKey(opt); err != nil {
-			fmt.Fprintf(stderr, "sdf-recall: %s\n", err)
-			return 2
+		if code, ok := judgeReady(opt, stderr); !ok {
+			return code
 		}
 		client, err := proposeClientFromOpt(opt)
 		if err != nil {
@@ -85,9 +84,8 @@ func RunCLI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return writeMode(stdout, stderr, mode, md, func() (string, error) { return js, nil })
 	case opt.JudgeCases != "":
-		if err := requireJudgeKey(opt); err != nil {
-			fmt.Fprintf(stderr, "sdf-recall: %s\n", err)
-			return 2
+		if code, ok := judgeReady(opt, stderr); !ok {
+			return code
 		}
 		runner, err := runnerFromOpt(opt)
 		if err != nil {
@@ -102,9 +100,8 @@ func RunCLI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return writeMode(stdout, stderr, mode, rep.Markdown(), rep.JSON)
 	default:
 		if opt.Judge {
-			if err := requireJudgeKey(opt); err != nil {
-				fmt.Fprintf(stderr, "sdf-recall: %s\n", err)
-				return 2
+			if code, ok := judgeReady(opt, stderr); !ok {
+				return code
 			}
 			runner, err := runnerFromOpt(opt)
 			if err != nil {
@@ -119,7 +116,7 @@ func RunCLI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return ExitCode(ctx, err)
 		}
 		if rep.Skipped {
-			fmt.Fprintln(stderr, "sdf-recall: skipped, no API key (set SDF_RECALL_API_KEY or TOKENROUTER_API_KEY)")
+			fmt.Fprintln(stderr, "sdf-recall: skipped, no API key (set SDF_RECALL_API_KEY)")
 		}
 		code := writeMode(stdout, stderr, mode, rep.Markdown(), rep.JSON)
 		if code != 0 {
@@ -132,15 +129,42 @@ func RunCLI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-func requireJudgeKey(opt Options) error {
-	env := opt.JudgeKeyEnv
-	if strings.TrimSpace(env) == "" {
-		env = judge.DefaultKeyEnv
+func judgeKeyEnv(opt Options) string {
+	env := strings.TrimSpace(opt.JudgeKeyEnv)
+	if env == "" {
+		return judge.DefaultKeyEnv
 	}
-	if strings.TrimSpace(os.Getenv(env)) == "" {
-		return fmt.Errorf("judge requires %s", env)
+	return env
+}
+
+func judgeKeyMissing(opt Options) bool {
+	return strings.TrimSpace(os.Getenv(judgeKeyEnv(opt))) == ""
+}
+
+// judgeReady returns before a client is built. An empty base URL skips
+// and exits 0. A set base URL with an empty key or an empty model exits 2.
+func judgeReady(opt Options, stderr io.Writer) (int, bool) {
+	if opt.JudgeBaseURL == "" {
+		writeJudgeSkip(opt, stderr)
+		return 0, false
 	}
-	return nil
+	if judgeKeyMissing(opt) {
+		fmt.Fprintf(stderr, "sdf-recall: judge requires %s\n", judgeKeyEnv(opt))
+		return 2, false
+	}
+	if opt.JudgeModel == "" {
+		fmt.Fprintln(stderr, "sdf-recall: judge model is empty")
+		return 2, false
+	}
+	return 0, true
+}
+
+func writeJudgeSkip(opt Options, stderr io.Writer) {
+	if judgeKeyMissing(opt) {
+		fmt.Fprintf(stderr, "sdf-recall: skipped, judge base URL and %s are unset\n", judgeKeyEnv(opt))
+		return
+	}
+	fmt.Fprintln(stderr, "sdf-recall: skipped, judge base URL is unset")
 }
 
 func realRunnerFromOpt(opt Options) (judge.Runner, error) {

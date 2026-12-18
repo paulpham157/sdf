@@ -52,15 +52,25 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 	if opt.Parallel < 1 || opt.Parallel > 32 {
 		return Report{}, errors.New("parallel must be from 1 to 32")
 	}
-	if err := validateBase(opt.OpenAIBase); err != nil {
+	if err := validateSetBase(opt.OpenAIBase); err != nil {
 		return Report{}, err
 	}
-	if err := validateBase(opt.AnthropicBase); err != nil {
+	if err := validateSetBase(opt.AnthropicBase); err != nil {
 		return Report{}, err
 	}
 	agents, err := selectAgents(opt.Agents)
 	if err != nil {
 		return Report{}, err
+	}
+	needRun := false
+	for _, a := range agents {
+		if a.Support().OK {
+			needRun = true
+			break
+		}
+	}
+	if needRun && (strings.TrimSpace(opt.OpenAIBase) == "" || strings.TrimSpace(opt.AnthropicBase) == "") {
+		return Report{}, errors.New("base URL is empty")
 	}
 	fixtures, err := recall.Fixtures()
 	if err != nil {
@@ -74,13 +84,6 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 		}
 	}
 
-	needRun := false
-	for _, a := range agents {
-		if a.Support().OK {
-			needRun = true
-			break
-		}
-	}
 	var sdfBin, skill string
 	if needRun {
 		var owned bool

@@ -15,18 +15,18 @@ import (
 )
 
 const (
-	// DefaultModel is the free model the live command uses when the
-	// judge model is unset.
-	DefaultModel = "deepseek/deepseek-v4.1-flash-1017-free"
-	// DefaultOpenAIBase is the OpenAI-compatible Chat Completions root.
-	// The client posts to {base}/chat/completions.
-	DefaultOpenAIBase = "https://api.tokenrouter.com/v1"
-	// DefaultAnthropicBase is the Anthropic Messages root. The client
-	// posts to {base}/v1/messages.
-	DefaultAnthropicBase = "https://api.tokenrouter.com"
+	// DefaultModel is empty. The caller sets the judge model. There is
+	// no baked-in model id.
+	DefaultModel = ""
+	// DefaultOpenAIBase is empty. The caller sets the Chat Completions
+	// root. The client posts to {base}/chat/completions.
+	DefaultOpenAIBase = ""
+	// DefaultAnthropicBase is empty. The caller sets the Messages root.
+	// The client posts to {base}/v1/messages.
+	DefaultAnthropicBase = ""
 	// DefaultKeyEnv is the environment variable the command reads when
 	// --judge-key-env is unset. The key is not a flag value.
-	DefaultKeyEnv = "TOKENROUTER_API_KEY"
+	DefaultKeyEnv = "SDF_RECALL_API_KEY"
 
 	judgeTimeout = 90 * time.Second
 	maxTokens    = 2048
@@ -66,20 +66,18 @@ func NewClient(cfg Config) (Client, error) {
 	switch cfg.Provider {
 	case "", "openai":
 		cfg.Provider = "openai"
-		if cfg.BaseURL == "" {
-			cfg.BaseURL = DefaultOpenAIBase
-		}
 	case "anthropic":
-		if cfg.BaseURL == "" {
-			cfg.BaseURL = DefaultAnthropicBase
-		}
 	default:
 		return nil, fmt.Errorf("judge provider %q", cfg.Provider)
 	}
-	if cfg.Model == "" {
-		cfg.Model = DefaultModel
+	cfg.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	cfg.Model = strings.TrimSpace(cfg.Model)
+	if cfg.BaseURL == "" {
+		return nil, errors.New("judge base URL is empty")
 	}
-	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
+	if cfg.Model == "" {
+		return nil, errors.New("judge model is empty")
+	}
 	if err := validateBase(cfg.BaseURL); err != nil {
 		return nil, err
 	}

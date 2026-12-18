@@ -15,9 +15,7 @@ import (
 )
 
 const (
-	defaultModel       = "deepseek/deepseek-v4.1-flash-1017-free"
-	defaultOpenAI      = "https://api.tokenrouter.com/v1"
-	defaultAnthropic   = "https://api.tokenrouter.com"
+	defaultModel       = ""
 	defaultK           = 5
 	defaultMaxTurns    = 30
 	defaultMaxTokens   = 1_000_000
@@ -114,7 +112,7 @@ type Options struct {
 // ends in /v1 and Claude appends /v1/messages itself.
 func ConfigFromEnv() Options {
 	o := Options{
-		Key:           firstNonEmpty(os.Getenv("SDF_RECALL_API_KEY"), os.Getenv("TOKENROUTER_API_KEY")),
+		Key:           strings.TrimSpace(os.Getenv("SDF_RECALL_API_KEY")),
 		Model:         os.Getenv("SDF_RECALL_MODEL"),
 		OpenAIBase:    firstNonEmpty(os.Getenv("SDF_RECALL_OPENAI_BASE_URL"), os.Getenv("SDF_RECALL_BASE_URL")),
 		AnthropicBase: os.Getenv("SDF_RECALL_ANTHROPIC_BASE_URL"),
@@ -168,15 +166,6 @@ func ConfigFromEnv() Options {
 }
 
 func (o Options) withDefaults() Options {
-	if o.Model == "" {
-		o.Model = defaultModel
-	}
-	if o.OpenAIBase == "" {
-		o.OpenAIBase = defaultOpenAI
-	}
-	if o.AnthropicBase == "" {
-		o.AnthropicBase = defaultAnthropic
-	}
 	if o.K == 0 {
 		o.K = defaultK
 	}
@@ -211,18 +200,18 @@ func (o Options) withDefaults() Options {
 		if o.JudgeProvider == "" {
 			o.JudgeProvider = "openai"
 		}
-		if o.JudgeModel == "" {
-			o.JudgeModel = judge.DefaultModel
-		}
-		if o.JudgeBaseURL == "" {
-			o.JudgeBaseURL = judge.DefaultOpenAIBase
-			if o.JudgeProvider == "anthropic" {
-				o.JudgeBaseURL = judge.DefaultAnthropicBase
-			}
-		}
-		o.JudgeBaseURL = strings.TrimRight(o.JudgeBaseURL, "/")
+		o.JudgeModel = strings.TrimSpace(o.JudgeModel)
+		o.JudgeBaseURL = strings.TrimRight(strings.TrimSpace(o.JudgeBaseURL), "/")
 	}
 	return o
+}
+
+// validateSetBase leaves an empty base alone. A set base is checked.
+func validateSetBase(raw string) error {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	return validateBase(raw)
 }
 
 // validateBase rejects an http URL whose host is not a loopback address.
