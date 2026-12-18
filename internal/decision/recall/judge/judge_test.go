@@ -297,7 +297,7 @@ func TestOpenAIAndAnthropicClients(t *testing.T) {
 }
 
 func TestEmptyBaseOrModelDoesNotFillVendor(t *testing.T) {
-	const key = "sk-judge-test-key"
+	const key = "judge-test-key"
 	if _, err := NewClient(Config{Provider: "openai", APIKey: key}); err == nil || strings.Contains(err.Error(), "tokenrouter") {
 		t.Fatalf("empty base fell back to a vendor: %v", err)
 	}
