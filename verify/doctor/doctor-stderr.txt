@@ -1,0 +1,2 @@
+sdf-recall: flag: help requested
+usage: sdf-recall [--agents id,id] [--scenarios name,name] [--k N] [--parallel N] [--out DIR] [--merge a.json,b.json] [--compare a.json,b.json] [--harness skill-only|autolink] [--export-sessions DIR] [--db PATH] [--limit N] [--content] [--propose-sessions DIR] [--score-review FILE] [--judge] [--judge-cases DIR] [--judge-provider openai|anthropic] [--judge-model MODEL] [--judge-base-url URL] [--judge-key-env NAME] [--judge-cache DIR] [--json] [--markdown] [--install] [--no-install]

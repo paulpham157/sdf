@@ -1,0 +1,20 @@
+$ CGO_ENABLED=0 go test ./internal/decision/recall/...
+head dba265af49781bda1b4b814e878798ca59cfe462
+home /tmp/e2b-ticket-544-green.hKhQrm
+go: downloading go.opentelemetry.io/proto/otlp v1.11.1
+go: downloading google.golang.org/protobuf v1.36.12
+go: downloading modernc.org/sqlite v1.64.0
+go: downloading modernc.org/libc v1.80.1
+go: downloading golang.org/x/sys v0.51.0
+go: downloading github.com/ncruces/go-strftime v1.1.0
+go: downloading github.com/dustin/go-humanize v1.1.0
+go: downloading github.com/mattn/go-isatty v0.0.24
+go: downloading modernc.org/mathutil v1.7.1
+go: downloading github.com/google/uuid v1.6.0
+go: downloading modernc.org/memory v1.12.1
+go: downloading github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
+ok  	github.com/paulpham157/sdf/internal/decision/recall	0.832s
+ok  	github.com/paulpham157/sdf/internal/decision/recall/corpus	0.650s
+ok  	github.com/paulpham157/sdf/internal/decision/recall/judge	0.611s
+ok  	github.com/paulpham157/sdf/internal/decision/recall/live	6.363s
+exit=0

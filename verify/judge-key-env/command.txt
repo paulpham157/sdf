@@ -1,0 +1,1 @@
+/tmp/verify-sdf-recall-544-20261218T151305/sdf-recall --judge-cases /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.6rEJFZCJzs/work/cases --judge-base-url http://127.0.0.1:53758/v1 --judge-model model-under-test --out /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.6rEJFZCJzs/work/out 

@@ -1,0 +1,75 @@
+347:## LLM judge
+348:
+349:The exact matcher misses a decision whose statement is a paraphrase, and
+350:it misses the commit link that hangs off that paraphrase. `sdf-recall
+351:--judge` asks a model to add those pairs and to classify `reject` and
+352:`many-to-many`. The deterministic scores stay in the report. Judge
+353:scores are a second block. A response that fails validation is counted
+354:as invalid and is not a hit.
+355:
+356:The judge runs only when `--judge`, `--judge-cases`, or
+357:`--propose-sessions` is set, and only when the caller sets the base URL
+358:and the key. The API key is read from `--judge-key-env` (default
+359:`SDF_RECALL_API_KEY`). `TOKENROUTER_API_KEY` is read only when the
+360:caller passes `--judge-key-env TOKENROUTER_API_KEY`. The command does
+361:not require the key variable unless the judge is on. When the base URL
+362:is missing, the command prints a skip line, exits 0, and does not
+363:contact a host. When the base URL is set and the key is missing, the
+364:command exits 2 and does not contact a host. The key is not a flag
+365:value. It is not written into the report, the cache, or a saved case.
+366:Tests use a fake client or `httptest`. Nothing in CI calls a model.
+367:
+368:```bash
+369:export SDF_RECALL_API_KEY=...
+370:go run ./cmd/sdf-recall --agents pi --scenarios reject,many-to-many --k 1 --judge --judge-provider openai --judge-base-url https://example.test/v1 --judge-model model-under-test --json
+371:go run ./cmd/sdf-recall --judge-cases sdf-recall-out/cases --judge-base-url https://example.test/v1 --judge-model model-under-test --json
+372:go run ./cmd/sdf-recall --judge-cases sdf-recall-out/cases --judge-provider anthropic --judge-base-url https://example.test --judge-model model-under-test
+373:```
+374:
+375:`--judge-provider` is `openai` (Chat Completions, `POST {base}/chat/completions`) or `anthropic` (Messages, `POST {base}/v1/messages`). `--judge-base-url` is an `https` URL, or an `http` URL on localhost. There is no default base and no baked-in model id. `--judge-cache` defaults to `<out>/judge-cache`.
+376:
+377:Each scored run is sent as one JSON case: fixture labels, the stored
+378:decisions and commit links, and the pairs the exact matcher already
+379:accepted. The rubric id is `judge-rubric-v1`
+380:(`internal/decision/recall/judge`). The model returns one JSON object
+381:and no other text. Temperature is 0. The OpenAI request also sets
+382:`seed` 284 and `response_format` `json_object`. Unknown fields, trailing
+383:text, a markdown fence that does not unwrap to that object, a repeated
+384:id, a commit SHA that is not the labeled SHA, and a class that does not
+385:belong to the scenario all reject the verdict.
+386:
+387:A decision match is allowed only when the recorded statement chooses the
+388:same alternative as the label. Paraphrase is allowed. The rejected
+389:alternative recorded as the decision is not a match. A link match is
+390:allowed only when the commit SHA is the labeled SHA and the stored
+391:decision is the one paired with that label. Hits are the exact-matcher
+392:hits plus those accepted pairs. Labeled and recorded denominators do
+393:not change.
+394:
+395:Classification depends on the fixture name:
+396:
+397:| Scenario | `kind` | `label` |
+398:| --- | --- | --- |
+399:| `reject` | `reject` | `rejection_recorded`, `rejected_option_recorded`, `missing`, `abstain` |
+400:| `many-to-many` | `many_to_many` | `complete`, `partial`, `crossed`, `none`, `abstain` |
+401:| every other fixture | `alignment` | `matched`, `paraphrase`, `partial`, `unrelated`, `abstain` |
+402:
+403:The report also stores the class implied by the counts
+404:(`counts_label`). The model's label is kept when the two differ.
+405:
+406:The cache key is a hash of the rubric text, the provider, the model,
+407:and the case JSON. A repeat of that case reads the file and does not
+408:call the model. An invalid response is not cached. A file that does not
+409:decode, or that no longer validates against the case, is a miss.
+410:
+411:`--judge` also writes each case to `--out/cases/<agent>/<scenario>/<n>.json`
+412:(schema `sdf.decision.recall.case/v1`). `--judge-cases` labels that
+413:directory again without starting an agent. The exact-matcher counts in
+414:that report come from the saved case. A failed agent run is not in the
+415:directory.
+416:
+417:`SDF_RECALL_JUDGE=1` turns the judge on for a live run. The same names
+418:exist as `SDF_RECALL_JUDGE_PROVIDER`, `SDF_RECALL_JUDGE_MODEL`,
+419:`SDF_RECALL_JUDGE_BASE_URL`, `SDF_RECALL_JUDGE_KEY_ENV`,
+420:`SDF_RECALL_JUDGE_CACHE`, and `SDF_RECALL_JUDGE_CASES`.
+421:

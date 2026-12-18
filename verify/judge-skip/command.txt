@@ -1,0 +1,1 @@
+/tmp/verify-sdf-recall-544-20261218T151305/sdf-recall --judge 

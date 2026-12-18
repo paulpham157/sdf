@@ -1,0 +1,42 @@
+$ CGO_ENABLED=0 go test ./internal/decision/recall/...
+head f8a474d0a3658f45dd95de3b13159dd22ff4e576
+home /tmp/e2b-ticket-544-red.3gzJ5f
+go: downloading go.opentelemetry.io/proto/otlp v1.11.1
+go: downloading google.golang.org/protobuf v1.36.12
+go: downloading modernc.org/sqlite v1.64.0
+go: downloading modernc.org/libc v1.80.1
+go: downloading golang.org/x/sys v0.51.0
+go: downloading github.com/mattn/go-isatty v0.0.24
+go: downloading github.com/dustin/go-humanize v1.1.0
+go: downloading modernc.org/memory v1.12.1
+go: downloading modernc.org/mathutil v1.7.1
+go: downloading github.com/google/uuid v1.6.0
+go: downloading github.com/ncruces/go-strftime v1.1.0
+go: downloading github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
+--- FAIL: TestRecallDocDropsVendorDefault (0.00s)
+    recall_test.go:42: docs/recall.md still presents a vendor default: (?i)default[^\n.]{0,80}TOKENROUTER_API_KEY
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/decision/recall	0.746s
+ok  	github.com/paulpham157/sdf/internal/decision/recall/corpus	0.568s
+--- FAIL: TestOpenAIAndAnthropicClients (0.00s)
+    judge_test.go:292: default judge key env "TOKENROUTER_API_KEY"
+--- FAIL: TestEmptyBaseOrModelDoesNotFillVendor (0.00s)
+    judge_test.go:302: empty base fell back to a vendor: <nil>
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/decision/recall/judge	0.536s
+--- FAIL: TestHarnessAndSessionCLI (0.03s)
+    harness_ab_test.go:148: propose 2 sdf-recall: judge requires TOKENROUTER_API_KEY
+--- FAIL: TestCLIJudgeCasesUsesFake (0.00s)
+    judge_cli_test.go:138: code 2 stderr sdf-recall: judge requires TOKENROUTER_API_KEY
+--- FAIL: TestJudgeRequiresKeyBeforeAnyCall (0.00s)
+    judge_cli_test.go:176: code 1 called true stderr sdf-recall: no judge cases
+--- FAIL: TestJudgeSkipsWhenBaseOrKeyUnset (0.00s)
+    judge_cli_test.go:217: code 2 output sdf-recall: judge requires TOKENROUTER_API_KEY
+--- FAIL: TestSkipWithoutKey (0.00s)
+    live_test.go:42: vendor default still set: model "deepseek/deepseek-v4.1-flash-1017-free" openai "https://api.tokenrouter.com/v1" anthropic "https://api.tokenrouter.com"
+--- FAIL: TestConfigFromEnv (0.00s)
+    live_test.go:94: vendor default still set: key set true openai "https://api.tokenrouter.com/v1" anthropic "https://api.tokenrouter.com" model "deepseek/deepseek-v4.1-flash-1017-free"
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/decision/recall/live	7.012s
+FAIL
+exit=1

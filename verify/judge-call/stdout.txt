@@ -1,0 +1,193 @@
+{
+  "schema": "sdf.decision.recall.live/v1",
+  "model": "model-under-test",
+  "k": 1,
+  "skipped": false,
+  "openai_base_url": "",
+  "anthropic_base_url": "",
+  "agents": [
+    {
+      "id": "pi",
+      "name": "pi",
+      "status": "measured",
+      "scenarios": [
+        {
+          "name": "reject",
+          "runs": 1,
+          "scored": 1,
+          "failed": 0,
+          "capped": 0,
+          "decisions": {
+            "labeled": 1,
+            "recorded": 1,
+            "hits": 0,
+            "recall": 0,
+            "precision": 0,
+            "wilson95": {
+              "low": 0,
+              "high": 0.7934506856227626
+            }
+          },
+          "links": {
+            "labeled": 0,
+            "recorded": 0,
+            "hits": 0,
+            "recall": null,
+            "precision": null,
+            "wilson95": null
+          },
+          "judge": {
+            "decisions": {
+              "labeled": 1,
+              "recorded": 1,
+              "hits": 1,
+              "recall": 1,
+              "precision": 1,
+              "wilson95": {
+                "low": 0.20654931437723745,
+                "high": 1
+              }
+            },
+            "links": {
+              "labeled": 0,
+              "recorded": 0,
+              "hits": 0,
+              "recall": null,
+              "precision": null,
+              "wilson95": null
+            },
+            "calls": 1,
+            "cache_hits": 0,
+            "invalid": 0,
+            "classifications": [
+              {
+                "kind": "reject",
+                "label": "rejection_recorded",
+                "counts_label": "rejection_recorded",
+                "runs": 1
+              }
+            ]
+          }
+        }
+      ],
+      "overall": {
+        "decisions": {
+          "labeled": 1,
+          "recorded": 1,
+          "hits": 0,
+          "recall": 0,
+          "precision": 0,
+          "wilson95": {
+            "low": 0,
+            "high": 0.7934506856227626
+          }
+        },
+        "links": {
+          "labeled": 0,
+          "recorded": 0,
+          "hits": 0,
+          "recall": null,
+          "precision": null,
+          "wilson95": null
+        },
+        "runs": 1,
+        "scored": 1,
+        "failed": 0,
+        "capped": 0
+      },
+      "judge": {
+        "decisions": {
+          "labeled": 1,
+          "recorded": 1,
+          "hits": 1,
+          "recall": 1,
+          "precision": 1,
+          "wilson95": {
+            "low": 0.20654931437723745,
+            "high": 1
+          }
+        },
+        "links": {
+          "labeled": 0,
+          "recorded": 0,
+          "hits": 0,
+          "recall": null,
+          "precision": null,
+          "wilson95": null
+        },
+        "calls": 1,
+        "cache_hits": 0,
+        "invalid": 0,
+        "classifications": [
+          {
+            "kind": "reject",
+            "label": "rejection_recorded",
+            "counts_label": "rejection_recorded",
+            "runs": 1
+          }
+        ]
+      }
+    }
+  ],
+  "overall": {
+    "decisions": {
+      "labeled": 1,
+      "recorded": 1,
+      "hits": 0,
+      "recall": 0,
+      "precision": 0,
+      "wilson95": {
+        "low": 0,
+        "high": 0.7934506856227626
+      }
+    },
+    "links": {
+      "labeled": 0,
+      "recorded": 0,
+      "hits": 0,
+      "recall": null,
+      "precision": null,
+      "wilson95": null
+    },
+    "runs": 1,
+    "scored": 1,
+    "failed": 0,
+    "capped": 0
+  },
+  "judge": {
+    "provider": "openai",
+    "model": "model-under-test",
+    "prompt": "judge-rubric-v1",
+    "decisions": {
+      "labeled": 1,
+      "recorded": 1,
+      "hits": 1,
+      "recall": 1,
+      "precision": 1,
+      "wilson95": {
+        "low": 0.20654931437723745,
+        "high": 1
+      }
+    },
+    "links": {
+      "labeled": 0,
+      "recorded": 0,
+      "hits": 0,
+      "recall": null,
+      "precision": null,
+      "wilson95": null
+    },
+    "calls": 1,
+    "cache_hits": 0,
+    "invalid": 0,
+    "classifications": [
+      {
+        "kind": "reject",
+        "label": "rejection_recorded",
+        "counts_label": "rejection_recorded",
+        "runs": 1
+      }
+    ]
+  },
+  "source": "cases"
+}
