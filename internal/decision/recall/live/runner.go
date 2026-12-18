@@ -52,15 +52,27 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 	if opt.Parallel < 1 || opt.Parallel > 32 {
 		return Report{}, errors.New("parallel must be from 1 to 32")
 	}
-	if err := validateBase(opt.OpenAIBase); err != nil {
+	if err := validateSetBase(opt.OpenAIBase); err != nil {
 		return Report{}, err
 	}
-	if err := validateBase(opt.AnthropicBase); err != nil {
+	if err := validateSetBase(opt.AnthropicBase); err != nil {
 		return Report{}, err
 	}
 	agents, err := selectAgents(opt.Agents)
 	if err != nil {
 		return Report{}, err
+	}
+	needRun := false
+	for _, a := range agents {
+		if a.Support().OK {
+			needRun = true
+			break
+		}
+	}
+	if needRun {
+		if err := checkLiveEnv(opt, agents); err != nil {
+			return Report{}, err
+		}
 	}
 	fixtures, err := recall.Fixtures()
 	if err != nil {
@@ -74,13 +86,6 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 		}
 	}
 
-	needRun := false
-	for _, a := range agents {
-		if a.Support().OK {
-			needRun = true
-			break
-		}
-	}
 	var sdfBin, skill string
 	if needRun {
 		var owned bool
@@ -203,6 +208,44 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 		rep.Judge = block
 	}
 	return rep, nil
+}
+
+// checkLiveEnv rejects a live run whose model or required base URL is
+// empty, before any proxy or agent starts. Only the base URL of a protocol
+// used by a selected, supported agent is required: Pi, Qwen Code, and Grok
+// Build use the OpenAI base; Claude Code uses the Anthropic base. The
+// error names each missing environment variable.
+func checkLiveEnv(opt Options, agents []agent) error {
+	var missing []string
+	if strings.TrimSpace(opt.Model) == "" {
+		missing = append(missing, "SDF_RECALL_MODEL")
+	}
+	needOpenAI, needAnthropic := false, false
+	for _, a := range agents {
+		sup := a.Support()
+		if !sup.OK {
+			continue
+		}
+		if sup.Protocol == protocolAnthropic {
+			needAnthropic = true
+		} else {
+			needOpenAI = true
+		}
+	}
+	if needOpenAI && strings.TrimSpace(opt.OpenAIBase) == "" {
+		missing = append(missing, "SDF_RECALL_BASE_URL (or SDF_RECALL_OPENAI_BASE_URL)")
+	}
+	if needAnthropic && strings.TrimSpace(opt.AnthropicBase) == "" {
+		missing = append(missing, "SDF_RECALL_ANTHROPIC_BASE_URL")
+	}
+	switch len(missing) {
+	case 0:
+		return nil
+	case 1:
+		return fmt.Errorf("%s is empty", missing[0])
+	default:
+		return fmt.Errorf("%s are empty", strings.Join(missing, ", "))
+	}
 }
 
 type scenarioAcc struct {

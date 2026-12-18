@@ -216,7 +216,10 @@ baselines above. The weekly workflow is separate and is not a required
 check.
 
 ```bash
-export TOKENROUTER_API_KEY=...   # or SDF_RECALL_API_KEY for the agent run
+export SDF_RECALL_API_KEY=...
+export SDF_RECALL_BASE_URL=https://example.test/v1
+export SDF_RECALL_ANTHROPIC_BASE_URL=https://example.test
+export SDF_RECALL_MODEL=model-under-test
 go run ./cmd/sdf-recall
 go run ./cmd/sdf-recall --agents pi,claude-code --scenarios decide-commit --k 1
 go run ./cmd/sdf-recall --parallel 4
@@ -225,8 +228,17 @@ go run ./cmd/sdf-recall --merge a.json,b.json
 go run ./cmd/sdf-recall --no-install
 ```
 
-With no key the command prints a skip line and exits 0. Nothing is sent
-to a model. A written report also exits 0, including when recall is low.
+No vendor is the default. A model call runs only when the caller sets
+the base URL and the key. With no `SDF_RECALL_API_KEY` the command
+prints a skip line and exits 0. Nothing is sent to a model. A written
+report also exits 0, including when recall is low.
+With a key set, a live run needs `SDF_RECALL_MODEL` and the base URL of
+each protocol the selected agents use. Pi, Qwen Code, and Grok Build use
+`SDF_RECALL_BASE_URL` (or `SDF_RECALL_OPENAI_BASE_URL`). Claude Code uses
+`SDF_RECALL_ANTHROPIC_BASE_URL`. With no `--agents`, every agent is
+selected, so both bases are required. If the model or a required base is
+empty, the command exits 1 before it starts a proxy or an agent, and the
+error names each missing variable.
 `--agents` selects ids from the live registry (`pi`, `qwen`, `grok`,
 `codex`, `claude-code`). `--scenarios` limits the
 fixtures (the default is all seven). `--k` is 1 to 100 and defaults to 5.
@@ -249,20 +261,18 @@ separately and is not a miss, so it is not in the recall denominator.
 A run that exits 0 and records nothing is a miss. The 95% Wilson interval
 is the interval of that pooled recall.
 
-The model id defaults to `deepseek/deepseek-v4.1-flash-1017-free`
-(`SDF_RECALL_MODEL`). A full pass is 6 CLIs times 7 scenarios times k=5,
-210 runs, and each run makes several model calls. That default id is a
-free TokenRouter model. The free tier throttles; HTTP 429 is retried.
-Another model can cost money. The provider key is read from the
-environment and stays in the runner. Each CLI process gets a per-run
-local token instead, including Pi's `apiKey` field. `SDF_RECALL_API_KEY`
-is not set on the CLI, so a shell inside the agent cannot print the
-provider key. The proxy checks that local token and then adds the
-provider key on the upstream request. The provider key is not written
-into agent config, logs, the report, or git. Stderr and upstream error
-bodies are redacted: the key, the per-run local token, their base64 and
-URL-encoded forms, `Bearer` tokens, and `sk-` tokens. Stderr from each
-run is written under `--out`
+The model id is `SDF_RECALL_MODEL`. There is no baked-in model id. A
+full pass is 6 CLIs times 7 scenarios times k=5, 210 runs, and each run
+makes several model calls. HTTP 429 is retried. A model can cost money.
+The provider key is read from `SDF_RECALL_API_KEY` and stays in the
+runner. Each CLI process gets a per-run local token instead, including
+Pi's `apiKey` field. `SDF_RECALL_API_KEY` is not set on the CLI, so a
+shell inside the agent cannot print the provider key. The proxy checks
+that local token and then adds the provider key on the upstream request.
+The provider key is not written into agent config, logs, the report, or
+git. Stderr and upstream error bodies are redacted: the key, the per-run
+local token, their base64 and URL-encoded forms, `Bearer` tokens, and
+`sk-` tokens. Stderr from each run is written under `--out`
 (default `sdf-recall-out`, or `SDF_RECALL_OUT`). The error line in the
 report is the tail of that stderr, up to 4 KB, after Node and npm
 warnings are dropped. A run that reaches its timeout is reported as a
@@ -272,22 +282,11 @@ temp directory behind.
 
 | Agent | Protocol | Base |
 | --- | --- | --- |
-| [Pi](agents.md#pi), [Qwen Code](agents.md#qwen-code), [Grok Build](agents.md#grok-build) | OpenAI Chat Completions, `POST /v1/chat/completions` | `SDF_RECALL_OPENAI_BASE_URL`, else `SDF_RECALL_BASE_URL`, else `https://api.tokenrouter.com/v1` |
-| [Codex](agents.md#codex-cli) | OpenAI Responses, `POST /v1/responses` | unsupported with this provider |
-| [Claude Code](agents.md#claude-code) | Anthropic Messages, `POST /v1/messages` | `SDF_RECALL_ANTHROPIC_BASE_URL`, else `https://api.tokenrouter.com` (Claude appends `/v1/messages`) |
+| [Pi](agents.md#pi), [Qwen Code](agents.md#qwen-code), [Grok Build](agents.md#grok-build) | OpenAI Chat Completions, `POST /v1/chat/completions` | `SDF_RECALL_OPENAI_BASE_URL`, else `SDF_RECALL_BASE_URL`. Empty does not contact a host. |
+| [Codex](agents.md#codex-cli) | OpenAI Responses, `POST /v1/responses` | unsupported. Codex sends `tool_choice` and `reasoning`, and this runner does not rewrite that body. |
+| [Claude Code](agents.md#claude-code) | Anthropic Messages, `POST /v1/messages` | `SDF_RECALL_ANTHROPIC_BASE_URL`. Claude appends `/v1/messages`. Empty does not contact a host. |
 
-Chat Completions and Messages on TokenRouter were checked live with
-`deepseek/deepseek-v4.1-flash-1017-free` and returned HTTP 200. A plain
-`POST /v1/responses` also returned HTTP 200. Codex still
-sends `tool_choice` and `reasoning` on that path, and TokenRouter answers
-HTTP 400. Leaving `model_reasoning_effort` unset does not strip those
-fields, and Codex has no provider flag that omits `tool_choice`. The
-runner reports Codex unsupported for that reason and does not rewrite the
-body. The [TokenRouter Codex guide](https://www.tokenrouter.com/docs/codex-chatgpt-setup/)
-describes the provider block; this command does not apply it.
-Claude Code setup is the [TokenRouter Claude Code guide](https://www.tokenrouter.com/docs/claude-code-setup/).
-The Anthropic base does not fall back to the OpenAI base, because that
-URL already ends in `/v1`.
+A caller may point either base at any OpenAI-compatible or Anthropic-compatible host, including a gateway they already use. The command does not choose one. The Anthropic base does not fall back to the OpenAI base, because that URL already ends in `/v1`.
 
 Qwen Code's model comes from `OPENAI_BASE_URL`, `OPENAI_MODEL`, and
 `OPENAI_API_KEY`. That variable holds the local token, not the provider
@@ -362,27 +361,26 @@ it misses the commit link that hangs off that paraphrase. `sdf-recall
 scores are a second block. A response that fails validation is counted
 as invalid and is not a hit.
 
-The judge runs only when `--judge` or `--judge-cases` is set. The API
-key is read from `--judge-key-env` (default `TOKENROUTER_API_KEY`). The
-command does not require that variable unless the judge is on. The key
-is not a flag value, and it is not written into the report, the cache,
-or a saved case. Tests use a fake client or `httptest`. Nothing in CI
-calls a model.
+The judge runs only when `--judge`, `--judge-cases`, or
+`--propose-sessions` is set, and only when the caller sets the base URL
+and the key. The API key is read from `--judge-key-env` (default
+`SDF_RECALL_API_KEY`). `TOKENROUTER_API_KEY` is read only when the
+caller passes `--judge-key-env TOKENROUTER_API_KEY`. The command does
+not require the key variable unless the judge is on. When the base URL
+is missing, the command prints a skip line, exits 0, and does not
+contact a host. When the base URL is set and the key is missing, the
+command exits 2 and does not contact a host. The key is not a flag
+value. It is not written into the report, the cache, or a saved case.
+Tests use a fake client or `httptest`. Nothing in CI calls a model.
 
 ```bash
-export TOKENROUTER_API_KEY=...
-go run ./cmd/sdf-recall --agents pi --scenarios reject,many-to-many --k 1 --judge --judge-provider openai --judge-model deepseek/deepseek-v4.1-flash-1017-free --json
-go run ./cmd/sdf-recall --judge-cases sdf-recall-out/cases --json
-go run ./cmd/sdf-recall --judge-cases sdf-recall-out/cases --judge-provider anthropic
+export SDF_RECALL_API_KEY=...
+go run ./cmd/sdf-recall --agents pi --scenarios reject,many-to-many --k 1 --judge --judge-provider openai --judge-base-url https://example.test/v1 --judge-model model-under-test --json
+go run ./cmd/sdf-recall --judge-cases sdf-recall-out/cases --judge-base-url https://example.test/v1 --judge-model model-under-test --json
+go run ./cmd/sdf-recall --judge-cases sdf-recall-out/cases --judge-provider anthropic --judge-base-url https://example.test --judge-model model-under-test
 ```
 
-`--judge-provider` is `openai` (Chat Completions, default base
-`https://api.tokenrouter.com/v1`, `POST /v1/chat/completions`) or
-`anthropic` (Messages, default base `https://api.tokenrouter.com`,
-`POST /v1/messages`). `--judge-model` defaults to
-`deepseek/deepseek-v4.1-flash-1017-free`. `--judge-base-url` overrides
-the base for the selected provider. `--judge-cache` defaults to
-`<out>/judge-cache`.
+`--judge-provider` is `openai` (Chat Completions, `POST {base}/chat/completions`) or `anthropic` (Messages, `POST {base}/v1/messages`). `--judge-base-url` is an `https` URL, or an `http` URL on localhost. There is no default base and no baked-in model id. `--judge-cache` defaults to `<out>/judge-cache`.
 
 Each scored run is sent as one JSON case: fixture labels, the stored
 decisions and commit links, and the pairs the exact matcher already
@@ -454,9 +452,9 @@ JSON also has both 95% Wilson intervals and whether they overlap.
 Schema `sdf.decision.recall.ab/v1`.
 
 ```bash
-export TOKENROUTER_API_KEY=...
-go run ./cmd/sdf-recall --agents pi --scenarios reject,many-to-many --k 1 --judge --judge-provider openai --judge-model deepseek/deepseek-v4.1-flash-1017-free --json > baseline.json
-go run ./cmd/sdf-recall --agents pi --scenarios reject,many-to-many --k 1 --judge --judge-provider openai --judge-model deepseek/deepseek-v4.1-flash-1017-free --json > candidate.json
+export SDF_RECALL_API_KEY=...
+go run ./cmd/sdf-recall --agents pi --scenarios reject,many-to-many --k 1 --judge --judge-provider openai --judge-base-url https://example.test/v1 --judge-model model-under-test --json > baseline.json
+go run ./cmd/sdf-recall --agents pi --scenarios reject,many-to-many --k 1 --judge --judge-provider openai --judge-base-url https://example.test/v1 --judge-model model-under-test --json > candidate.json
 go run ./cmd/sdf-recall --compare baseline.json,candidate.json
 ```
 
@@ -476,8 +474,8 @@ add one. They read a local store on your machine.
 ```bash
 go run ./cmd/sdf-recall --export-sessions sdf-recall-sessions --db sdf-telemetry.sqlite --limit 50
 go run ./cmd/sdf-recall --export-sessions sdf-recall-sessions --db sdf-telemetry.sqlite --limit 50 --content
-export TOKENROUTER_API_KEY=...
-go run ./cmd/sdf-recall --propose-sessions sdf-recall-sessions --judge-provider openai --judge-model deepseek/deepseek-v4.1-flash-1017-free
+export SDF_RECALL_API_KEY=...
+go run ./cmd/sdf-recall --propose-sessions sdf-recall-sessions --judge-provider openai --judge-base-url https://example.test/v1 --judge-model model-under-test
 go run ./cmd/sdf-recall --score-review sdf-recall-sessions/review.json
 ```
 
@@ -515,9 +513,11 @@ The model must abstain when the case has no bodies. A decision statement
 must be an exact substring of a turn body. A link commit must be one of
 the session's commits. An invalid response is recorded and is not a
 label. The API key is read from `--judge-key-env` (default
-`TOKENROUTER_API_KEY`). It is not a flag and it is not written into the
+`SDF_RECALL_API_KEY`). It is not a flag and it is not written into the
 review file or the proposal cache (`propose-cache` under the export
-directory). This command does not start an agent.
+directory). A missing base URL prints a skip line, exits 0, and does
+not contact a host. A missing key exits 2 and does not contact a host.
+This command does not start an agent.
 
 Every session and every proposed label starts at `pending`. A person
 sets each label to `accept`, `override`, or `reject`, and may append
@@ -546,11 +546,10 @@ typed during the session and never linked is not in that snapshot.
 [`.github/workflows/recall-live.yml`](https://github.com/paulpham157/sdf/blob/main/.github/workflows/recall-live.yml)
 runs `go run ./cmd/sdf-recall` on a weekly schedule and on
 `workflow_dispatch`. It is not triggered by a pull request and it is not
-a required check. The command is k=5 with `--judge`, provider `openai`,
-model `deepseek/deepseek-v4.1-flash-1017-free`, and base
-`https://api.tokenrouter.com/v1`. The key is the repository secret
-`TOKENROUTER_API_KEY`. When that secret is unset the job succeeds and
-writes a notice. The workflow does not print the secret. Agents that are
+a required check. The command is k=5 with `--judge`. The workflow file
+sets the provider, the model id, the base URL, and the key env. When
+that key is unset the job succeeds and writes a notice. The workflow
+does not print the secret. Agents that are
 not on the runner's `PATH` are reported unavailable. `--install` is not
 passed.
 

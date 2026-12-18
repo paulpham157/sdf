@@ -47,6 +47,7 @@ verify-sdf
 verify-sdf-ui
 verify-backup-journal
 verify-daemon-lifecycle
+verify-sdf-recall
 
 [agents]
 poteto-agent.md

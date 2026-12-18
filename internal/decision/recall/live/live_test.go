@@ -35,11 +35,11 @@ func TestSkipWithoutKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !rep.Skipped || rep.K != defaultK || rep.Model != defaultModel {
+	if !rep.Skipped || rep.K != defaultK {
 		t.Fatalf("%+v", rep)
 	}
-	if rep.OpenAIBase != defaultOpenAI || rep.AnthropicBase != defaultAnthropic {
-		t.Fatalf("bases %s %s", rep.OpenAIBase, rep.AnthropicBase)
+	if rep.Model != "" || rep.OpenAIBase != "" || rep.AnthropicBase != "" {
+		t.Fatalf("vendor default still set: model %q openai %q anthropic %q", rep.Model, rep.OpenAIBase, rep.AnthropicBase)
 	}
 	if !strings.Contains(rep.Markdown(), "Skipped") {
 		t.Fatal(rep.Markdown())
@@ -54,8 +54,8 @@ func TestSkipWithoutKey(t *testing.T) {
 }
 
 func TestConfigFromEnv(t *testing.T) {
-	t.Setenv("SDF_RECALL_API_KEY", "")
-	t.Setenv("TOKENROUTER_API_KEY", testKey)
+	t.Setenv("SDF_RECALL_API_KEY", testKey)
+	t.Setenv("TOKENROUTER_API_KEY", "")
 	t.Setenv("SDF_RECALL_OPENAI_BASE_URL", "")
 	t.Setenv("SDF_RECALL_BASE_URL", "https://example.test/v1")
 	t.Setenv("SDF_RECALL_ANTHROPIC_BASE_URL", "https://example.test")
@@ -82,6 +82,19 @@ func TestConfigFromEnv(t *testing.T) {
 	opt = ConfigFromEnv()
 	if opt.Key != "primary-key" || opt.OpenAIBase != "https://openai.test/v1" {
 		t.Fatalf("override key or base")
+	}
+	t.Setenv("SDF_RECALL_API_KEY", "")
+	t.Setenv("TOKENROUTER_API_KEY", testKey)
+	t.Setenv("SDF_RECALL_BASE_URL", "")
+	t.Setenv("SDF_RECALL_OPENAI_BASE_URL", "")
+	t.Setenv("SDF_RECALL_ANTHROPIC_BASE_URL", "")
+	t.Setenv("SDF_RECALL_MODEL", "")
+	opt = ConfigFromEnv().withDefaults()
+	if opt.Key != "" || opt.OpenAIBase != "" || opt.AnthropicBase != "" || opt.Model != "" {
+		t.Fatalf("vendor default still set: key set %v openai %q anthropic %q model %q", opt.Key != "", opt.OpenAIBase, opt.AnthropicBase, opt.Model)
+	}
+	if strings.Contains(opt.OpenAIBase+opt.AnthropicBase, "tokenrouter.com") {
+		t.Fatalf("bases %s %s", opt.OpenAIBase, opt.AnthropicBase)
 	}
 }
 
@@ -536,6 +549,7 @@ func TestRunTimeoutIsReported(t *testing.T) {
 		FixtureNames:  []string{"decide-commit"},
 		K:             1,
 		Key:           testKey,
+		Model:         "model-under-test",
 		OpenAIBase:    upstream.URL + "/v1",
 		AnthropicBase: upstream.URL,
 		Install:       false,
@@ -1027,6 +1041,7 @@ func TestStderrTailDropsNodeNoise(t *testing.T) {
 		FixtureNames:  []string{"decide-commit"},
 		K:             1,
 		Key:           testKey,
+		Model:         "model-under-test",
 		OpenAIBase:    upstream.URL + "/v1",
 		AnthropicBase: upstream.URL,
 		Install:       false,
@@ -1100,7 +1115,7 @@ func TestScriptedAgentsScoreDecideCommit(t *testing.T) {
 		K:             1,
 		Parallel:      2,
 		Key:           testKey,
-		Model:         defaultModel,
+		Model:         "model-under-test",
 		OpenAIBase:    upstream.URL + "/v1",
 		AnthropicBase: upstream.URL,
 		Install:       false,
@@ -1171,6 +1186,7 @@ func TestFailedRunIsNotAMiss(t *testing.T) {
 		FixtureNames:  []string{"decide-commit"},
 		K:             1,
 		Key:           testKey,
+		Model:         "model-under-test",
 		OpenAIBase:    upstream.URL + "/v1",
 		AnthropicBase: upstream.URL,
 		Install:       false,
