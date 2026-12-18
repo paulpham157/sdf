@@ -218,6 +218,7 @@ check.
 ```bash
 export SDF_RECALL_API_KEY=...
 export SDF_RECALL_BASE_URL=https://example.test/v1
+export SDF_RECALL_ANTHROPIC_BASE_URL=https://example.test
 export SDF_RECALL_MODEL=model-under-test
 go run ./cmd/sdf-recall
 go run ./cmd/sdf-recall --agents pi,claude-code --scenarios decide-commit --k 1
@@ -231,6 +232,13 @@ No vendor is the default. A model call runs only when the caller sets
 the base URL and the key. With no `SDF_RECALL_API_KEY` the command
 prints a skip line and exits 0. Nothing is sent to a model. A written
 report also exits 0, including when recall is low.
+With a key set, a live run needs `SDF_RECALL_MODEL` and the base URL of
+each protocol the selected agents use. Pi, Qwen Code, and Grok Build use
+`SDF_RECALL_BASE_URL` (or `SDF_RECALL_OPENAI_BASE_URL`). Claude Code uses
+`SDF_RECALL_ANTHROPIC_BASE_URL`. With no `--agents`, every agent is
+selected, so both bases are required. If the model or a required base is
+empty, the command exits 1 before it starts a proxy or an agent, and the
+error names each missing variable.
 `--agents` selects ids from the live registry (`pi`, `qwen`, `grok`,
 `codex`, `claude-code`). `--scenarios` limits the
 fixtures (the default is all seven). `--k` is 1 to 100 and defaults to 5.
