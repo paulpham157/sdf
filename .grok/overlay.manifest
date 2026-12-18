@@ -44,6 +44,7 @@ domain-modeling
 
 [skills.local]
 verify-sdf
+verify-sdf-ui
 verify-backup-journal
 verify-daemon-lifecycle
 
