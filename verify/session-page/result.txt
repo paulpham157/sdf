@@ -1,0 +1,13 @@
+total pass total=25
+one-page pass limit=20 sessions=20
+newest pass first=['sess-24']
+next-page-absent pass sess-04
+stored-turn pass sess-04 attributes
+off-turn-absent pass snapshot page 1
+off-turn-absent-review pass review page 1
+second-has-next pass sess-04
+review-on-page pass sess-24 sess-05
+review-labels pass statement and commit
+choice-accept pass accept
+choice-override pass override
+choice-reject pass reject

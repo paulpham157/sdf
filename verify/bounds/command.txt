@@ -1,0 +1,3 @@
+git diff --exit-code 14005e3efa7a5ac7b18ab0fdb772792d69856833 HEAD -- .github/workflows/recall-live.yml
+git log 14005e3efa7a5ac7b18ab0fdb772792d69856833..HEAD --format=%B
+git grep -n 'Issue #284 stays open' HEAD -- CHANGELOG.md

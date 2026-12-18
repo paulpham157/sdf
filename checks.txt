@@ -1,0 +1,193 @@
+head 9f51600a3d6fbbab660cb1546448bdd630ef97fa
+$ make fmt-check
+exit=0
+$ make vet
+go vet ./...
+exit=0
+$ make staticcheck
+go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags e2e ./...
+exit=0
+$ make build
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o sdf ./cmd/sdf
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o sdf-server ./cmd/sdf-server
+exit=0
+$ make test
+go test ./...
+ok  	github.com/paulpham157/sdf/bench/concurrency	5.687s
+?   	github.com/paulpham157/sdf/cmd/sdf	[no test files]
+?   	github.com/paulpham157/sdf/cmd/sdf-jobledger	[no test files]
+?   	github.com/paulpham157/sdf/cmd/sdf-recall	[no test files]
+?   	github.com/paulpham157/sdf/cmd/sdf-server	[no test files]
+ok  	github.com/paulpham157/sdf/internal/accept	0.407s
+ok  	github.com/paulpham157/sdf/internal/backup	19.058s
+ok  	github.com/paulpham157/sdf/internal/check	0.422s
+ok  	github.com/paulpham157/sdf/internal/citeupdate	0.463s
+sdf: /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestPrePushStrictBlockFailsClosed990417054/004/corrupt.sqlite was mode 0644; changed it to 0600 (owner only)
+OTLP/HTTP listening on http://127.0.0.1:56162 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeMaxConnsFromEnv2786890322/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:56168 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeLoopbackDefaultAdmitsPastThePerAddressCap3725210093/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:56320 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeLoopbackHonorsExplicitPerIPFlagAndEnvflag3793906862/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:56411 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeLoopbackHonorsExplicitPerIPFlagAndEnvenv1312136334/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:56558 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeLoopbackHonorsExplicitPerIPFlagAndEnvflag_overrides_en939944455/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:56569 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeWhitespacePerIPEnvStaysExempt1072394260/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:56724 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeExplicitPerIP64KeepsTheCap148334539/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+warning: this receiver has no authentication; binding beyond localhost exposes telemetry that can include prompts and paths.
+OTLP/HTTP listening on http://[::]:56800 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeWildcardKeepsPerAddressCapForLoopbackPeer2431547805/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:56876 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeMaxConnsFlagOverridesEnv3428295194/001/telemetry.sqlite
+"GET" "/health" 200
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:56880 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeOTLPTokenFromFlagAndEnvflag2459960743/001/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/traces" 401
+"POST" "/v1/traces" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:56885 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeOTLPTokenFromFlagAndEnvenv3446117096/001/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/traces" 401
+"POST" "/v1/traces" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:56890 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeOTLPTokenFromFlagAndEnvflag_overrides_env3285842563/001/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/traces" 401
+"POST" "/v1/traces" 200
+"POST" "/v1/traces" 401
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:56895 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeOTLPTokenFromFlagAndEnvfile_flag4027606070/002/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/traces" 401
+"POST" "/v1/traces" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:56900 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeOTLPTokenFromFlagAndEnvenv_file1331656839/002/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/traces" 401
+"POST" "/v1/traces" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:56905 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeOTLPTokenFromFlagAndEnvfile_flag_beats_env_token219875976/002/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/traces" 401
+"POST" "/v1/traces" 200
+"POST" "/v1/traces" 401
+
+stopped
+sdf: /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestDecisionListReadsWithoutWriting496633738/001/old.sqlite was mode 0644; changed it to 0600 (owner only)
+sdf: git.commit: rejected auto-link of commit:273df00d58ae055005e5adbfe1750c76ac30051c to decision:no-such-decision: unknown reference: decision no-such-decision
+sdf: git.commit: rejected auto-link of commit:e1d3a2a96157066bf167d9ab15e46c0860118e06 to decision:old-idea: decision retracted: decision:old-idea takes no new edges
+"GET" "/health" 200
+"POST" "/v1/logs" 401
+"GET" "/health" 200
+"POST" "/v1/logs" 401
+"GET" "/health" 200
+"POST" "/v1/logs" 415
+"GET" "/health" 200
+"POST" "/v1/logs" 415
+"GET" "/health" 200
+"POST" "/v1/logs" 401
+"GET" "/health" 200
+"POST" "/v1/logs" 415
+OTLP/HTTP listening on http://127.0.0.1:57417 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestReadSessionsFlagDefaultsOff3294979484/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:57420 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestReadSessionsDoesNotEnableStoreContent1340321826/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:57425 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestReadSessionsEnvOnAndFlagOff1353718218/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+warning: cannot take the lock file /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeHTTPOnlyWritesTheSharedStore1540075297/001/.sdf/data/sdf-telemetry.sqlite.lock (open /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeHTTPOnlyWritesTheSharedStore1540075297/001/.sdf/data/sdf-telemetry.sqlite.lock: no such file or directory); sdf redact will not see this serve
+OTLP/HTTP listening on http://127.0.0.1:57437 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeHTTPOnlyWritesTheSharedStore1540075297/001/.sdf/data/sdf-telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+--- FAIL: TestServeHTTPOnlyWritesTheSharedStore (0.01s)
+    split_test.go:87: default listener 127.0.0.1:4317 is open
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/cli	158.088s
+ok  	github.com/paulpham157/sdf/internal/dbfile	0.345s
+ok  	github.com/paulpham157/sdf/internal/decision	16.507s
+ok  	github.com/paulpham157/sdf/internal/decision/brief	0.993s
+ok  	github.com/paulpham157/sdf/internal/decision/recall	2.507s
+ok  	github.com/paulpham157/sdf/internal/decision/recall/corpus	1.157s
+ok  	github.com/paulpham157/sdf/internal/decision/recall/judge	0.768s
+ok  	github.com/paulpham157/sdf/internal/decision/recall/live	10.045s
+ok  	github.com/paulpham157/sdf/internal/decisiongraph	1.679s
+ok  	github.com/paulpham157/sdf/internal/genai	0.429s
+ok  	github.com/paulpham157/sdf/internal/httphost	0.398s
+ok  	github.com/paulpham157/sdf/internal/ledger	1.954s
+?   	github.com/paulpham157/sdf/internal/ledger/ledgertest	[no test files]
+ok  	github.com/paulpham157/sdf/internal/netlimit	0.360s
+ok  	github.com/paulpham157/sdf/internal/otlp	0.433s
+ok  	github.com/paulpham157/sdf/internal/otlpgrpc	0.596s
+ok  	github.com/paulpham157/sdf/internal/outcome	11.614s
+ok  	github.com/paulpham157/sdf/internal/pricing	0.448s
+ok  	github.com/paulpham157/sdf/internal/promptextract	0.497s
+ok  	github.com/paulpham157/sdf/internal/record	0.401s
+ok  	github.com/paulpham157/sdf/internal/report	1.232s
+ok  	github.com/paulpham157/sdf/internal/rotatelog	0.393s
+?   	github.com/paulpham157/sdf/internal/samplepath	[no test files]
+ok  	github.com/paulpham157/sdf/internal/sdfhome	0.345s
+?   	github.com/paulpham157/sdf/internal/sdfserver	[no test files]
+ok  	github.com/paulpham157/sdf/internal/server	32.428s
+ok  	github.com/paulpham157/sdf/internal/sessionread	1.174s
+--- FAIL: TestPrePushIsInTheTemplateAndTheChainInstructions (0.70s)
+    githook_prepush_test.go:150: This checkout uses husky (core.hooksPath=.husky).
+        sdf did not change core.hooksPath and did not edit that tool's files.
+        Chain scripts were written to /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestPrePushIsInTheTemplateAndTheChainInstructions1792468421/003/.git/sdf-hooks. Append these lines yourself:
+          sh /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestPrePushIsInTheTemplateAndTheChainInstructions1792468421/003/.git/sdf-hooks/post-commit
+          sh /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestPrePushIsInTheTemplateAndTheChainInstructions1792468421/003/.git/sdf-hooks/post-rewrite
+          sh /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestPrePushIsInTheTemplateAndTheChainInstructions1792468421/003/.git/sdf-hooks/prepare-commit-msg "$@"
+          sh /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestPrePushIsInTheTemplateAndTheChainInstructions1792468421/003/.git/sdf-hooks/pre-push "$@"
+        Put each line before any exit 0, or at the top of the file. Lines after exit 0 never run, and the commit still succeeds.
+        Put them in the husky files you edit (.husky/post-commit, .husky/post-rewrite, .husky/prepare-commit-msg, and .husky/pre-push), not in the generated .husky/_ copies.
+        The scripts post only to loopback. They send the commit SHA, checkout path, branch, agent session id, and any SDF-Decision trailer values, not the subject, body, other trailers, or the diff.
+        The pre-push script sends nothing. It warns about pushed commits that implement no decision. Strict block fails closed when the store cannot be read. A missing sdf binary still lets the push go on.
+        
+--- FAIL: TestQwenDanglingSymlinkInsideSettingsDirCreatesParents (0.00s)
+    qwen_test.go:488: /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestQwenDanglingSymlinkInsideSettingsDirCreatesParents1026556224/002/.qwen/settings.json is a symlink to /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestQwenDanglingSymlinkInsideSettingsDirCreatesParents1026556224/002/.qwen/profiles/work/settings.json, whose directory /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestQwenDanglingSymlinkInsideSettingsDirCreatesParents1026556224/002/.qwen/profiles/work does not exist and is outside /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestQwenDanglingSymlinkInsideSettingsDirCreatesParents1026556224/002/.qwen; create it first (sdf does not create directories there) 
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/setup	72.001s
+ok  	github.com/paulpham157/sdf/internal/store	8.422s
+ok  	github.com/paulpham157/sdf/internal/summary	0.498s
+ok  	github.com/paulpham157/sdf/internal/ui	31.132s
+ok  	github.com/paulpham157/sdf/internal/version	0.304s
+?   	github.com/paulpham157/sdf/skills	[no test files]
+ok  	github.com/paulpham157/sdf/skills/sdf-decisions/scripts	3.530s
+ok  	github.com/paulpham157/sdf/tests/action	6.606s
+ok  	github.com/paulpham157/sdf/tools/pricingaudit	0.336s
+FAIL
+make: *** [test] Error 1
+exit=2
+
+coordinator note: make fmt-check, make vet, make staticcheck, and make build exited 0. make test exited 2. The three failures are outside this diff. TestServeHTTPOnlyWritesTheSharedStore failed because 127.0.0.1:4317 is already open (the real daemon; it was not stopped). TestPrePushIsInTheTemplateAndTheChainInstructions and TestQwenDanglingSymlinkInsideSettingsDirCreatesParents are known macOS failures on main. The sealed UI tests in green.txt exited 0. internal/ui and internal/decision/recall passed.

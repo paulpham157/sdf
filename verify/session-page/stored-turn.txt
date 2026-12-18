@@ -1,0 +1,6 @@
+session sess-04
+stored prompt: older turn that must stay off this page
+page 1 contains prompt: False
+page 1 contains sess-04: False
+page 2 contains prompt: False
+page 2 contains sess-04: True

@@ -1,0 +1,4 @@
+$ CGO_ENABLED=0 go test -count=1 ./internal/ui/ -run TestSnapshotSessionListIsOnePage|TestRecallReviewSavesChoiceToReviewFile
+head 9f51600a3d6fbbab660cb1546448bdd630ef97fa
+ok  	github.com/paulpham157/sdf/internal/ui	0.560s
+exit=0

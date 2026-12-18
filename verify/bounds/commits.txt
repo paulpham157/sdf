@@ -1,0 +1,8 @@
+feat(ui): page the session list and save recall review locally (#545)
+
+GET /api/snapshot returns one page of sessions and names the total.
+GET and POST /api/recall/review read and update the gitignored review
+file. A saved choice does not insert a decision or an edge.
+
+test: page the session list and save a recall review locally
+

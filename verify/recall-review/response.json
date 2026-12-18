@@ -1,0 +1,471 @@
+{
+  "total": 21,
+  "limit": 20,
+  "offset": 0,
+  "choices": [
+    "accept",
+    "override",
+    "reject"
+  ],
+  "sessions": [
+    {
+      "session_id": "sess-24",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "use-wal",
+            "statement": "Use WAL mode for the store.",
+            "status": "decision"
+          }
+        },
+        {
+          "kind": "link",
+          "review": "pending",
+          "proposal": {
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "decision": "use-wal"
+          }
+        },
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "leave-pending",
+            "statement": "Leave this label pending.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [
+        "0123456789abcdef0123456789abcdef01234567"
+      ],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    },
+    {
+      "session_id": "sess-23",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "filler-sess-23",
+            "statement": "Filler label for sess-23.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    },
+    {
+      "session_id": "sess-22",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "filler-sess-22",
+            "statement": "Filler label for sess-22.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    },
+    {
+      "session_id": "sess-21",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "filler-sess-21",
+            "statement": "Filler label for sess-21.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    },
+    {
+      "session_id": "sess-20",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "filler-sess-20",
+            "statement": "Filler label for sess-20.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    },
+    {
+      "session_id": "sess-19",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "filler-sess-19",
+            "statement": "Filler label for sess-19.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    },
+    {
+      "session_id": "sess-18",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "filler-sess-18",
+            "statement": "Filler label for sess-18.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    },
+    {
+      "session_id": "sess-17",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "filler-sess-17",
+            "statement": "Filler label for sess-17.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    },
+    {
+      "session_id": "sess-16",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "filler-sess-16",
+            "statement": "Filler label for sess-16.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    },
+    {
+      "session_id": "sess-15",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "filler-sess-15",
+            "statement": "Filler label for sess-15.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    },
+    {
+      "session_id": "sess-14",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "filler-sess-14",
+            "statement": "Filler label for sess-14.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    },
+    {
+      "session_id": "sess-13",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "filler-sess-13",
+            "statement": "Filler label for sess-13.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    },
+    {
+      "session_id": "sess-12",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "filler-sess-12",
+            "statement": "Filler label for sess-12.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    },
+    {
+      "session_id": "sess-11",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "filler-sess-11",
+            "statement": "Filler label for sess-11.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    },
+    {
+      "session_id": "sess-10",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "filler-sess-10",
+            "statement": "Filler label for sess-10.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    },
+    {
+      "session_id": "sess-09",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "filler-sess-09",
+            "statement": "Filler label for sess-09.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    },
+    {
+      "session_id": "sess-08",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "filler-sess-08",
+            "statement": "Filler label for sess-08.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    },
+    {
+      "session_id": "sess-07",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "filler-sess-07",
+            "statement": "Filler label for sess-07.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    },
+    {
+      "session_id": "sess-06",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "filler-sess-06",
+            "statement": "Filler label for sess-06.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    },
+    {
+      "session_id": "sess-05",
+      "review": "pending",
+      "proposal_status": "proposed",
+      "items": [
+        {
+          "kind": "decision",
+          "review": "pending",
+          "proposal": {
+            "id": "filler-sess-05",
+            "statement": "Filler label for sess-05.",
+            "status": "hypothesis"
+          }
+        }
+      ],
+      "added": [],
+      "commits": [],
+      "recorded": {
+        "decisions": [],
+        "links": []
+      }
+    }
+  ]
+}

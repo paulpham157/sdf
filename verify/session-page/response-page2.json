@@ -1,0 +1,588 @@
+{
+  "sessions": [
+    {
+      "summary": {
+        "session_id": "sess-04",
+        "tool": "claude-code",
+        "service_names": [
+          "claude-code"
+        ],
+        "models": [],
+        "traces": 0,
+        "logs": 1,
+        "metrics": 0,
+        "duration_ms": null,
+        "duration_source": null,
+        "tokens": {},
+        "tokens_source": null,
+        "tokens_method": null,
+        "cost_usd": null,
+        "cost_source": null,
+        "cost_note": null,
+        "agent_reported_cost_usd": null,
+        "agent_reported_cost_source": null,
+        "agent_reported_cost_note": null,
+        "computed_cost_usd": {
+          "status": "unknown",
+          "reason": "no token counts",
+          "price_source": "https://openrouter.ai/api/v1/models",
+          "price_date": "2026-11-10T10:53:46Z",
+          "price_table": "bundled"
+        },
+        "spans": [],
+        "spans_hidden": 0,
+        "log_events": [
+          {
+            "name": "claude_code.user_prompt",
+            "count": 1,
+            "detail": null
+          }
+        ],
+        "metric_lines": [],
+        "missing": [
+          {
+            "signal": "traces",
+            "reason": "no spans exported. Beta traces need CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 and OTEL_TRACES_EXPORTER=otlp."
+          },
+          {
+            "signal": "metrics",
+            "reason": "no metrics exported. Set OTEL_METRICS_EXPORTER=otlp."
+          }
+        ],
+        "tool_calls": [],
+        "repository": {
+          "work_dirs": [],
+          "commit_shas": [],
+          "start_unix_nano": 5000000000,
+          "end_unix_nano": 5000000000
+        },
+        "outcome": {
+          "status": "unlinked",
+          "reason": "no working directory attribute and no --repo",
+          "accepted": null,
+          "accepted_reason": "no working directory attribute and no --repo"
+        }
+      },
+      "link_method": "none",
+      "link_reason": "no working directory attribute and no --repo",
+      "input_tokens": {
+        "status": "unknown",
+        "reason": "no input tokens in the summary"
+      },
+      "output_tokens": {
+        "status": "unknown",
+        "reason": "no output tokens in the summary"
+      },
+      "computed_cost_usd": {
+        "status": "unknown",
+        "reason": "no token counts"
+      },
+      "agent_reported_cost_usd": {
+        "status": "unknown",
+        "reason": "agent did not report a cost"
+      },
+      "model_breakdown": {
+        "status": "unknown",
+        "reason": "no model id on the session",
+        "models": []
+      },
+      "tool_calls_status": "none_reported",
+      "tool_counts": [],
+      "started": {
+        "status": "known",
+        "value": "1970-01-01T00:00:05Z"
+      },
+      "started_unix_nano": "5000000000",
+      "duration": {
+        "status": "unknown",
+        "reason": "not reported"
+      }
+    },
+    {
+      "summary": {
+        "session_id": "sess-03",
+        "tool": "claude-code",
+        "service_names": [
+          "claude-code"
+        ],
+        "models": [],
+        "traces": 0,
+        "logs": 1,
+        "metrics": 0,
+        "duration_ms": null,
+        "duration_source": null,
+        "tokens": {},
+        "tokens_source": null,
+        "tokens_method": null,
+        "cost_usd": null,
+        "cost_source": null,
+        "cost_note": null,
+        "agent_reported_cost_usd": null,
+        "agent_reported_cost_source": null,
+        "agent_reported_cost_note": null,
+        "computed_cost_usd": {
+          "status": "unknown",
+          "reason": "no token counts",
+          "price_source": "https://openrouter.ai/api/v1/models",
+          "price_date": "2026-11-10T10:53:46Z",
+          "price_table": "bundled"
+        },
+        "spans": [],
+        "spans_hidden": 0,
+        "log_events": [
+          {
+            "name": "claude_code.user_prompt",
+            "count": 1,
+            "detail": null
+          }
+        ],
+        "metric_lines": [],
+        "missing": [
+          {
+            "signal": "traces",
+            "reason": "no spans exported. Beta traces need CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 and OTEL_TRACES_EXPORTER=otlp."
+          },
+          {
+            "signal": "metrics",
+            "reason": "no metrics exported. Set OTEL_METRICS_EXPORTER=otlp."
+          }
+        ],
+        "tool_calls": [],
+        "repository": {
+          "work_dirs": [],
+          "commit_shas": [],
+          "start_unix_nano": 4000000000,
+          "end_unix_nano": 4000000000
+        },
+        "outcome": {
+          "status": "unlinked",
+          "reason": "no working directory attribute and no --repo",
+          "accepted": null,
+          "accepted_reason": "no working directory attribute and no --repo"
+        }
+      },
+      "link_method": "none",
+      "link_reason": "no working directory attribute and no --repo",
+      "input_tokens": {
+        "status": "unknown",
+        "reason": "no input tokens in the summary"
+      },
+      "output_tokens": {
+        "status": "unknown",
+        "reason": "no output tokens in the summary"
+      },
+      "computed_cost_usd": {
+        "status": "unknown",
+        "reason": "no token counts"
+      },
+      "agent_reported_cost_usd": {
+        "status": "unknown",
+        "reason": "agent did not report a cost"
+      },
+      "model_breakdown": {
+        "status": "unknown",
+        "reason": "no model id on the session",
+        "models": []
+      },
+      "tool_calls_status": "none_reported",
+      "tool_counts": [],
+      "started": {
+        "status": "known",
+        "value": "1970-01-01T00:00:04Z"
+      },
+      "started_unix_nano": "4000000000",
+      "duration": {
+        "status": "unknown",
+        "reason": "not reported"
+      }
+    },
+    {
+      "summary": {
+        "session_id": "sess-02",
+        "tool": "claude-code",
+        "service_names": [
+          "claude-code"
+        ],
+        "models": [],
+        "traces": 0,
+        "logs": 1,
+        "metrics": 0,
+        "duration_ms": null,
+        "duration_source": null,
+        "tokens": {},
+        "tokens_source": null,
+        "tokens_method": null,
+        "cost_usd": null,
+        "cost_source": null,
+        "cost_note": null,
+        "agent_reported_cost_usd": null,
+        "agent_reported_cost_source": null,
+        "agent_reported_cost_note": null,
+        "computed_cost_usd": {
+          "status": "unknown",
+          "reason": "no token counts",
+          "price_source": "https://openrouter.ai/api/v1/models",
+          "price_date": "2026-11-10T10:53:46Z",
+          "price_table": "bundled"
+        },
+        "spans": [],
+        "spans_hidden": 0,
+        "log_events": [
+          {
+            "name": "claude_code.user_prompt",
+            "count": 1,
+            "detail": null
+          }
+        ],
+        "metric_lines": [],
+        "missing": [
+          {
+            "signal": "traces",
+            "reason": "no spans exported. Beta traces need CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 and OTEL_TRACES_EXPORTER=otlp."
+          },
+          {
+            "signal": "metrics",
+            "reason": "no metrics exported. Set OTEL_METRICS_EXPORTER=otlp."
+          }
+        ],
+        "tool_calls": [],
+        "repository": {
+          "work_dirs": [],
+          "commit_shas": [],
+          "start_unix_nano": 3000000000,
+          "end_unix_nano": 3000000000
+        },
+        "outcome": {
+          "status": "unlinked",
+          "reason": "no working directory attribute and no --repo",
+          "accepted": null,
+          "accepted_reason": "no working directory attribute and no --repo"
+        }
+      },
+      "link_method": "none",
+      "link_reason": "no working directory attribute and no --repo",
+      "input_tokens": {
+        "status": "unknown",
+        "reason": "no input tokens in the summary"
+      },
+      "output_tokens": {
+        "status": "unknown",
+        "reason": "no output tokens in the summary"
+      },
+      "computed_cost_usd": {
+        "status": "unknown",
+        "reason": "no token counts"
+      },
+      "agent_reported_cost_usd": {
+        "status": "unknown",
+        "reason": "agent did not report a cost"
+      },
+      "model_breakdown": {
+        "status": "unknown",
+        "reason": "no model id on the session",
+        "models": []
+      },
+      "tool_calls_status": "none_reported",
+      "tool_counts": [],
+      "started": {
+        "status": "known",
+        "value": "1970-01-01T00:00:03Z"
+      },
+      "started_unix_nano": "3000000000",
+      "duration": {
+        "status": "unknown",
+        "reason": "not reported"
+      }
+    },
+    {
+      "summary": {
+        "session_id": "sess-01",
+        "tool": "claude-code",
+        "service_names": [
+          "claude-code"
+        ],
+        "models": [],
+        "traces": 0,
+        "logs": 1,
+        "metrics": 0,
+        "duration_ms": null,
+        "duration_source": null,
+        "tokens": {},
+        "tokens_source": null,
+        "tokens_method": null,
+        "cost_usd": null,
+        "cost_source": null,
+        "cost_note": null,
+        "agent_reported_cost_usd": null,
+        "agent_reported_cost_source": null,
+        "agent_reported_cost_note": null,
+        "computed_cost_usd": {
+          "status": "unknown",
+          "reason": "no token counts",
+          "price_source": "https://openrouter.ai/api/v1/models",
+          "price_date": "2026-11-10T10:53:46Z",
+          "price_table": "bundled"
+        },
+        "spans": [],
+        "spans_hidden": 0,
+        "log_events": [
+          {
+            "name": "claude_code.user_prompt",
+            "count": 1,
+            "detail": null
+          }
+        ],
+        "metric_lines": [],
+        "missing": [
+          {
+            "signal": "traces",
+            "reason": "no spans exported. Beta traces need CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 and OTEL_TRACES_EXPORTER=otlp."
+          },
+          {
+            "signal": "metrics",
+            "reason": "no metrics exported. Set OTEL_METRICS_EXPORTER=otlp."
+          }
+        ],
+        "tool_calls": [],
+        "repository": {
+          "work_dirs": [],
+          "commit_shas": [],
+          "start_unix_nano": 2000000000,
+          "end_unix_nano": 2000000000
+        },
+        "outcome": {
+          "status": "unlinked",
+          "reason": "no working directory attribute and no --repo",
+          "accepted": null,
+          "accepted_reason": "no working directory attribute and no --repo"
+        }
+      },
+      "link_method": "none",
+      "link_reason": "no working directory attribute and no --repo",
+      "input_tokens": {
+        "status": "unknown",
+        "reason": "no input tokens in the summary"
+      },
+      "output_tokens": {
+        "status": "unknown",
+        "reason": "no output tokens in the summary"
+      },
+      "computed_cost_usd": {
+        "status": "unknown",
+        "reason": "no token counts"
+      },
+      "agent_reported_cost_usd": {
+        "status": "unknown",
+        "reason": "agent did not report a cost"
+      },
+      "model_breakdown": {
+        "status": "unknown",
+        "reason": "no model id on the session",
+        "models": []
+      },
+      "tool_calls_status": "none_reported",
+      "tool_counts": [],
+      "started": {
+        "status": "known",
+        "value": "1970-01-01T00:00:02Z"
+      },
+      "started_unix_nano": "2000000000",
+      "duration": {
+        "status": "unknown",
+        "reason": "not reported"
+      }
+    },
+    {
+      "summary": {
+        "session_id": "sess-00",
+        "tool": "claude-code",
+        "service_names": [
+          "claude-code"
+        ],
+        "models": [],
+        "traces": 0,
+        "logs": 1,
+        "metrics": 0,
+        "duration_ms": null,
+        "duration_source": null,
+        "tokens": {},
+        "tokens_source": null,
+        "tokens_method": null,
+        "cost_usd": null,
+        "cost_source": null,
+        "cost_note": null,
+        "agent_reported_cost_usd": null,
+        "agent_reported_cost_source": null,
+        "agent_reported_cost_note": null,
+        "computed_cost_usd": {
+          "status": "unknown",
+          "reason": "no token counts",
+          "price_source": "https://openrouter.ai/api/v1/models",
+          "price_date": "2026-11-10T10:53:46Z",
+          "price_table": "bundled"
+        },
+        "spans": [],
+        "spans_hidden": 0,
+        "log_events": [
+          {
+            "name": "claude_code.user_prompt",
+            "count": 1,
+            "detail": null
+          }
+        ],
+        "metric_lines": [],
+        "missing": [
+          {
+            "signal": "traces",
+            "reason": "no spans exported. Beta traces need CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 and OTEL_TRACES_EXPORTER=otlp."
+          },
+          {
+            "signal": "metrics",
+            "reason": "no metrics exported. Set OTEL_METRICS_EXPORTER=otlp."
+          }
+        ],
+        "tool_calls": [],
+        "repository": {
+          "work_dirs": [],
+          "commit_shas": [],
+          "start_unix_nano": 1000000000,
+          "end_unix_nano": 1000000000
+        },
+        "outcome": {
+          "status": "unlinked",
+          "reason": "no working directory attribute and no --repo",
+          "accepted": null,
+          "accepted_reason": "no working directory attribute and no --repo"
+        }
+      },
+      "link_method": "none",
+      "link_reason": "no working directory attribute and no --repo",
+      "input_tokens": {
+        "status": "unknown",
+        "reason": "no input tokens in the summary"
+      },
+      "output_tokens": {
+        "status": "unknown",
+        "reason": "no output tokens in the summary"
+      },
+      "computed_cost_usd": {
+        "status": "unknown",
+        "reason": "no token counts"
+      },
+      "agent_reported_cost_usd": {
+        "status": "unknown",
+        "reason": "agent did not report a cost"
+      },
+      "model_breakdown": {
+        "status": "unknown",
+        "reason": "no model id on the session",
+        "models": []
+      },
+      "tool_calls_status": "none_reported",
+      "tool_counts": [],
+      "started": {
+        "status": "known",
+        "value": "1970-01-01T00:00:01Z"
+      },
+      "started_unix_nano": "1000000000",
+      "duration": {
+        "status": "unknown",
+        "reason": "not reported"
+      }
+    }
+  ],
+  "total": 25,
+  "limit": 20,
+  "offset": 20,
+  "unattributed": [],
+  "merged_session_cost": {
+    "status": "unknown",
+    "reason": "25 sessions have no known outcome",
+    "policy": "merged_pr",
+    "unknown_count": 0,
+    "sessions": 25,
+    "unknown_cost": 25,
+    "unknown_outcome": 25
+  },
+  "cpao": {
+    "status": "none",
+    "reason": "no acceptance evidence supplied",
+    "policy": "github_merge_tree",
+    "unknown_count": 0,
+    "sessions": 25
+  },
+  "totals": {
+    "sessions": 25,
+    "computed_cost_usd": {
+      "status": "unknown",
+      "reason": "25 sessions have unknown computed cost"
+    },
+    "agent_reported_cost_usd": {
+      "status": "unknown",
+      "reason": "25 sessions did not report a cost"
+    },
+    "input_tokens": {
+      "status": "unknown",
+      "reason": "25 sessions have no single input total"
+    },
+    "output_tokens": {
+      "status": "unknown",
+      "reason": "25 sessions have no single output total"
+    },
+    "linked": 0,
+    "linked_exact": 0,
+    "linked_hook": 0,
+    "linked_trailer": 0,
+    "linked_heuristic": 0,
+    "unlinked": 25,
+    "merged": 0,
+    "not_merged": 0,
+    "accepted_unknown": 25
+  },
+  "agents": [
+    {
+      "tool": "claude-code",
+      "sessions": 25,
+      "merged_session_cost": {
+        "status": "unknown",
+        "reason": "25 sessions have no known outcome",
+        "policy": "merged_pr",
+        "unknown_count": 0,
+        "sessions": 25,
+        "unknown_cost": 25,
+        "unknown_outcome": 25
+      },
+      "computed_cost_usd": {
+        "status": "unknown",
+        "reason": "25 sessions have unknown computed cost"
+      },
+      "agent_reported_cost_usd": {
+        "status": "unknown",
+        "reason": "25 sessions did not report a cost"
+      },
+      "input_tokens": {
+        "status": "unknown",
+        "reason": "25 sessions have no single input total"
+      },
+      "output_tokens": {
+        "status": "unknown",
+        "reason": "25 sessions have no single output total"
+      },
+      "linked": 0,
+      "linked_exact": 0,
+      "linked_hook": 0,
+      "linked_trailer": 0,
+      "linked_heuristic": 0,
+      "unlinked": 25,
+      "merged": 0,
+      "not_merged": 0,
+      "accepted_unknown": 25
+    }
+  ],
+  "github": false,
+  "price_table": "bundled",
+  "price_source": "https://openrouter.ai/api/v1/models",
+  "price_date": "2026-11-10T10:53:46Z",
+  "activity_by_day": [],
+  "undated_sessions": 25
+}
