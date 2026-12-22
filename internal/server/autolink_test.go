@@ -189,7 +189,7 @@ func startAutoLink(t *testing.T) (string, *store.Store, *bytes.Buffer) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true, Log: logs}
+	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true, Log: logs}
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
 	}

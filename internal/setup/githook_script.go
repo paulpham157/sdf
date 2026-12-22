@@ -19,8 +19,9 @@ import (
 // git log --format=%(trailers:key=SDF-Decision,valueonly), not by dumping
 // every trailer. prepare-commit-msg only appends an SDF-Session trailer,
 // and only when a session id is present; it does not write SDF-Decision.
-// A down receiver or a missing curl does not fail the commit. Proxy
-// variables are cleared so the POST cannot leave the machine.
+// A down receiver or a missing sdf does not fail the commit. The POST
+// goes through sdf hook emit, which dials only 127.0.0.1 or [::1] and
+// ignores proxy variables.
 //
 // pre-push sends nothing. It runs sdf decision pre-push with the hook's
 // stdin. That command reads the store, the SDF-Decision trailer, and file
@@ -36,8 +37,9 @@ const hookScriptTemplate = `#!/bin/sh
 # SDF-Decision trailer values to a loopback sdf serve, for every commit,
 # including one with no session and no trailer. It does not send the
 # subject, the body, other trailers, or the diff.
-# Failure is ignored, and the request cannot use an HTTP proxy.
-# A receiver token is read at run time from SDF_OTLP_TOKEN or
+# Failure is ignored. sdf hook emit dials 127.0.0.1 or [::1] and
+# ignores proxy variables.
+# A receiver token is read by that command from SDF_OTLP_TOKEN or
 # SDF_OTLP_TOKEN_FILE; it is never stored in this file.
 # pre-push posts nothing: it runs sdf decision pre-push. warn names a
 # pushed commit with no decision and continues when the store cannot be
@@ -153,6 +155,14 @@ sdf_ok_sha() {
   return 0
 }
 
+# sdf_trim prints the first non-blank line of its input. The shell read
+# drops leading and trailing blanks. SDF-Decision values use it; the
+# token trim lives in sdf hook emit.
+sdf_trim() {
+  while read -r sdf_line && [ -z "$sdf_line" ]; do :; done
+  printf '%s' "$sdf_line"
+}
+
 # sdf_ok_decision_id is the decision id pattern: 1-128 letters, digits, dot,
 # underscore, or dash, starting with a letter or digit.
 sdf_ok_decision_id() {
@@ -167,79 +177,21 @@ sdf_ok_decision_id() {
   return 0
 }
 
+# sdf_post hands the payload to sdf hook emit. The command dials only
+# 127.0.0.1 or [::1], ignores proxy variables, and exits 0 when the
+# receiver is down. A missing sdf does not fail the commit. The token
+# stays in the environment; this file never reads it.
 sdf_post() {
   payload=$1
-  case "$SDF_HOOK_URL" in
-    http://127.0.0.1:*/v1/logs|http://[::1]:*/v1/logs) ;;
-    *) return 0 ;;
-  esac
-  sdf_auth=$(sdf_auth_header)
-  if command -v curl >/dev/null 2>&1; then
-    printf '%s\n' "$sdf_auth" | \
-      http_proxy= https_proxy= HTTP_PROXY= HTTPS_PROXY= all_proxy= ALL_PROXY= \
-      curl -s -o /dev/null --connect-timeout 1 --max-time 1 --max-redirs 0 --noproxy '*' \
-      -X POST -H 'Content-Type: application/json' -H @- --data-binary "$payload" \
-      "$SDF_HOOK_URL" || true
+  sdf_bin=$SDF_HOOK_BIN
+  if [ -z "$sdf_bin" ] || [ ! -x "$sdf_bin" ]; then
+    sdf_bin=$(command -v sdf 2>/dev/null || true)
+  fi
+  if [ -z "$sdf_bin" ]; then
     return 0
   fi
-  if command -v wget >/dev/null 2>&1; then
-    if [ -z "$sdf_auth" ]; then
-      sdf_wget "$payload"
-      return 0
-    fi
-    sdf_rc=$(mktemp 2>/dev/null) || return 0
-    # The wgetrc holds the token: remove it however the hook ends (a kill
-    # with SIGKILL is the one case no trap can cover).
-    trap 'rm -f "$sdf_rc"' EXIT
-    trap 'rm -f "$sdf_rc"; exit 1' HUP INT TERM
-    printf 'header = %s\n' "$sdf_auth" > "$sdf_rc"
-    sdf_wget "$payload" "$sdf_rc"
-    rm -f "$sdf_rc"
-    trap - EXIT HUP INT TERM
-  fi
+  printf '%s' "$payload" | "$sdf_bin" hook emit git-commit --url "$SDF_HOOK_URL" >/dev/null || true
   return 0
-}
-
-# sdf_wget posts $1. A second argument is a wgetrc that holds the
-# Authorization header; without one wget reads its usual configuration.
-sdf_wget() {
-  if [ -n "${2:-}" ]; then
-    WGETRC=$2 http_proxy= https_proxy= HTTP_PROXY= HTTPS_PROXY= all_proxy= ALL_PROXY= \
-      wget -q -O /dev/null -T 1 --max-redirect=0 --no-proxy \
-      --header='Content-Type: application/json' --post-data="$1" \
-      "$SDF_HOOK_URL" || true
-    return 0
-  fi
-  http_proxy= https_proxy= HTTP_PROXY= HTTPS_PROXY= all_proxy= ALL_PROXY= \
-    wget -q -O /dev/null -T 1 --max-redirect=0 --no-proxy \
-    --header='Content-Type: application/json' --post-data="$1" \
-    "$SDF_HOOK_URL" || true
-}
-
-# sdf_auth_header prints an Authorization header line when a receiver token
-# is available, from the same variables sdf serve reads: SDF_OTLP_TOKEN, else
-# the file named by SDF_OTLP_TOKEN_FILE, trimmed at the ends; both set is
-# refused with a warning, as sdf serve refuses it. This file never holds the token. The
-# header goes to curl on stdin and to wget through a private temporary
-# wgetrc, so it is not on a command line.
-sdf_auth_header() {
-  sdf_tok=$(printf '%s\n' "${SDF_OTLP_TOKEN:-}" | tr -d '\r' | sdf_trim)
-  if [ -n "$sdf_tok" ] && [ -n "${SDF_OTLP_TOKEN_FILE:-}" ]; then
-    echo 'sdf: SDF_OTLP_TOKEN and SDF_OTLP_TOKEN_FILE are both set (sdf serve refuses that too); not sending a token' >&2
-    return 0
-  fi
-  if [ -n "${SDF_OTLP_TOKEN_FILE:-}" ]; then
-    sdf_tok=$(tr -d '\r' 2>/dev/null < "$SDF_OTLP_TOKEN_FILE" | sdf_trim)
-  fi
-  [ -z "$sdf_tok" ] || printf 'Authorization: Bearer %s' "$sdf_tok"
-}
-
-# sdf_trim prints the first non-blank line of stdin with leading and trailing
-# blanks removed (read's default IFS), which is strings.TrimSpace for a
-# one-line token, as sdf serve reads it.
-sdf_trim() {
-  while read -r sdf_line && [ -z "$sdf_line" ]; do :; done
-  printf '%s' "$sdf_line"
 }
 
 # Codex 0.167.0 service.name is the originator, except the app server passes

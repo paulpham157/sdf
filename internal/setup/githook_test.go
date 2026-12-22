@@ -557,6 +557,7 @@ func TestGitHookWorksFromALinkedWorktree(t *testing.T) {
 
 func TestGitHookCommitSucceedsWhenTheReceiverIsDown(t *testing.T) {
 	isolateGit(t)
+	privateHookHome(t)
 	dir := testRepo(t)
 	if _, err := InstallGitHooks(dir, Endpoint{Host: "127.0.0.1", HTTPPort: 1}); err != nil {
 		t.Fatal(err)
@@ -570,6 +571,7 @@ func TestGitHookCommitSucceedsWhenTheReceiverIsDown(t *testing.T) {
 
 func TestGitHookEscapesTheCheckoutPath(t *testing.T) {
 	isolateGit(t)
+	privateHookHome(t)
 	parent := t.TempDir()
 	dir := filepath.Join(parent, `qu"ote`)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -728,6 +730,7 @@ func TestGitHookPostsACommitWithNoSessionAndNoTrailer(t *testing.T) {
 
 func TestGitHookCommitWithDecisionTrailerSucceedsWhenTheReceiverIsDown(t *testing.T) {
 	isolateGit(t)
+	privateHookHome(t)
 	dir := testRepo(t)
 	if _, err := InstallGitHooks(dir, Endpoint{Host: "127.0.0.1", HTTPPort: 1}); err != nil {
 		t.Fatal(err)
@@ -763,6 +766,7 @@ func TestGitHookSessionOnlyPostDoesNotReadTheCommitMessage(t *testing.T) {
 	// Option A is session match on the server. The hook still must not send
 	// the commit message when there is no SDF-Decision trailer.
 	isolateGit(t)
+	privateHookHome(t)
 	dir := testRepo(t)
 	srv, got := recordingServer(t)
 	if _, err := InstallGitHooks(dir, endpointOf(t, srv)); err != nil {
@@ -920,6 +924,17 @@ func payloadDecisionIDs(t *testing.T, body []byte) []string {
 		}
 	}
 	return ids
+}
+
+// privateHookHome gives one test its own HOME and USERPROFILE. TestMain
+// shares one home for the package, and a commit while the receiver is down
+// appends the payload to $HOME/.sdf/spool. The next live emit drains that
+// file, so a later test would see an extra post.
+func privateHookHome(t *testing.T) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 }
 
 func isolateGit(t *testing.T) {

@@ -204,7 +204,7 @@ func assumptions() []string {
 	return []string{
 		"Each OTLP request is one signal (traces, logs, or metrics), " + strconv.Itoa(recordsPerExport) + " records, protobuf, keep-alive, one connection per agent.",
 		"otlp and paced use sdf serve defaults on --host 127.0.0.1. That loopback bind does not apply the per-address cap. The total cap stays 128, so a 129th keep-alive is HTTP 503. otlp-raised sets --max-conns and --max-conns-per-ip to 4096, which still applies the per-address cap because the flag is set.",
-		"The UI is off (--no-ui). gRPC listens and receives nothing.",
+		"The harness starts sdf serve, which is HTTP only. gRPC and the UI are sdf-server and are not running.",
 		"decision add passes --decided-by benchuser. The decision-add-identity cell is the one run that omits it and pays for the gh and git lookup.",
 		"hook stop exits 0 when the store cannot be read, so a locked hook is not visible. Its latency is process start plus the open.",
 		"brief exits 0 and prints the unavailable line when the read fails. Those attempts are counted as unavailable.",

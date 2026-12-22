@@ -21,3 +21,8 @@ c9e236995d759681fafbeadd65590063c2772d3d:tests/test_openai_compatible_agents.py:
 # that as an assignment. The follow-up commit renames the marker. This entry
 # is that one commit, file, rule, and line.
 2de3a4086ff96354bec64d815bff7c161edf7f5e:internal/setup/githook_test.go:generic-api-key:61
+# Synthetic JWT fixture (alg none, signature "fixture") in the introducing
+# commit of the hook emit redaction tests. It is not a credential. A later
+# commit on the same branch joins it from parts. This entry is that one
+# commit, file, rule, and line.
+9e7adc36682586b7a50fad515d1d7e156a6544be:internal/cli/hook_emit_test.go:generic-api-key:19

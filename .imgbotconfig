@@ -1,0 +1,6 @@
+{
+    "ignoredFiles": [
+        "docs/images/logo.svg",
+        "internal/ui/assets/favicon.svg"
+    ]
+}

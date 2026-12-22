@@ -258,6 +258,16 @@
         }
       ],
       "verdict": {
+        "cost": {
+          "basis": {
+            "value": "unknown",
+            "seq": 4
+          },
+          "usd": {
+            "value": "unknown",
+            "seq": 4
+          }
+        },
         "evidence": [
           {
             "hash": {

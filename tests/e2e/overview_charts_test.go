@@ -22,7 +22,7 @@ func TestOverviewChartsEndpointServesRecallAndGaps(t *testing.T) {
 		session = "grok-charts-e2e-61a2"
 		sha     = "3f2a9c1e5b7d4a6c8e0f1a2b3c4d5e6f7a8b9c0d"
 	)
-	srv := startServeArgs(t, "--ui-addr", "127.0.0.1:0")
+	srv := startServer(t, "--ui-addr", "127.0.0.1:0")
 	if srv.uiURL == "" {
 		t.Fatal("sdf serve did not print a UI listen address")
 	}

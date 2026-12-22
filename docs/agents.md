@@ -9,11 +9,11 @@ What each tool exports:
 
 | Tool | Traces | Logs | Metrics | Limitation |
 | --- | --- | --- | --- | --- |
-| Claude Code | Beta spans when `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1` and `OTEL_TRACES_EXPORTER=otlp` | Event catalog when `OTEL_LOGS_EXPORTER=otlp` | Counters, including tokens and cost, with `session.id` by default, when `OTEL_METRICS_EXPORTER=otlp` | Nothing is exported until `CLAUDE_CODE_ENABLE_TELEMETRY=1`. Traces also need both trace flags. HTTP is port 4318. gRPC is port 4317. |
+| Claude Code | Beta spans when `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1` and `OTEL_TRACES_EXPORTER=otlp` | Event catalog when `OTEL_LOGS_EXPORTER=otlp` | Counters, including tokens and cost, with `session.id` by default, when `OTEL_METRICS_EXPORTER=otlp` | Nothing is exported until `CLAUDE_CODE_ENABLE_TELEMETRY=1`. Traces also need both trace flags. HTTP is port 4318. gRPC is port 4317 on `sdf-server`; `sdf serve` does not listen for gRPC. |
 | Codex CLI | Process spans when `otel.trace_exporter` is an OTLP/HTTP URL | Session record (`codex.sse_event`, `codex.tool_result`, and the other `codex.*` events) | Large catalog. Turn metrics carry `conversation.id` only when every tag is valid | Does not read `OTEL_*`. `metrics_exporter` defaults to `statsig`. A model id containing `:` drops the turn metrics. |
-| Qwen Code (`@qwen-code/qwen-code`) | Built in. `qwen-code.interaction`, `qwen-code.llm_request`, `qwen-code.tool` (with `blocked_on_user` and `execution` children), `qwen-code.subagent`, and `qwen-code.hook` spans with `session.id` and `gen_ai.*` | `qwen-code.*` events (`api_response`, `tool_call`, `user_prompt`, ...) with `session.id`. Prompts and request/response text when `logPrompts` is on, which is the default. Every `tool_call` carries the full tool arguments and error text whatever `logPrompts` says. sdf stores none of that text unless `sdf serve --store-content` | `qwen-code.*` cumulative counters, including `qwen-code.token.usage`. No session id unless `telemetry.metrics.includeSessionId` | Off until `telemetry.enabled`. Default protocol is gRPC on port 4317. No cost metric. A fresh `sdf init qwen` sets `logPrompts: false`. `sdf init qwen --content` sets it true, and a later init leaves a true value in place. Mapping is from the docs and source (v0.28.4), not a live capture. |
-| Grok Build (`grok`) | The external stream has no traces. Internal spans are a separate pipeline, mapped from a signed-in 1.0.92 run (`agent.prompt`, `tool.execution`, ...), when `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` points here and `GROK_INTERNAL_OTLP_HEADERS` replaces the xAI token. One custom-model run with no xAI login sent no traces. Also checked with 2.0.13 (Cursor login): no internal spans arrived. Also checked with 2.0.19 (Cursor login, public grok 1.0.110, 2026-12-11): logs and metrics still arrived, and the log said `Traces stays local under privacy mode 0` even with `GROK_TELEMETRY_ENABLED=session_metrics`, a stand-in `GROK_DEPLOYMENT_KEY`, and `GROK_INTERNAL_OTLP_*` set. The session hook cannot stand in for that span tree. Do not enable trace upload (`[telemetry] trace_upload` / `GROK_TELEMETRY_TRACE_UPLOAD`). That switch is product upload, not local OTLP | `grok_code.*` events (`user_prompt`, `api_request`, `tool_result`, `session_end`, ...) with `session.id`, when `GROK_EXTERNAL_OTEL=1` and `OTEL_LOGS_EXPORTER=otlp`. Prompt text and tool bodies are off by default | `grok_code.*` delta counters, including `grok_code.token.usage` and `grok_code.cost.usage` (USD), with `session.id` by default. Startup metrics have none. A 2.0.13 Cursor login had no `grok_code.cost.usage` or `cost_usd_micros`, so sdf computes cost | Off until `GROK_EXTERNAL_OTEL=1` and an exporter are both set. HTTP protobuf uses port 4318; gRPC uses port 4317. No working directory on the events; the session hook from `sdf init grok --write` supplies it, and `--repo` is the fallback. A literal space in the token header always works; 1.0.92 was also seen live to accept `%20`. Mapped from a live 1.0.92 session; `sdf init grok --write`, its session hook (with the working directory), and the git-hook session id were also checked live with 1.0.92. Also checked with 2.0.13 (Cursor login). |
-| Pi (`@earendil-works/pi-coding-agent`) plus `pi-otel` | Extension spans (`invoke_agent`, `pi.turn`, `chat`, `execute_tool`) with `session.id` | `pi.session.start` and `pi.session.end` only, and only with `PI_OTEL_LOGS=1`. The id is `pi.session.id` | Counters and one duration histogram, only with `PI_OTEL_METRICS=1`. No session id | Not built in. Metrics and logs default off. Default protocol is gRPC on port 4317, which this receiver accepts. |
+| Qwen Code (`@qwen-code/qwen-code`) | Built in. `qwen-code.interaction`, `qwen-code.llm_request`, `qwen-code.tool` (with `blocked_on_user` and `execution` children), `qwen-code.subagent`, and `qwen-code.hook` spans with `session.id` and `gen_ai.*` | `qwen-code.*` events (`api_response`, `tool_call`, `user_prompt`, ...) with `session.id`. Prompts and request/response text when `logPrompts` is on, which is the default. Every `tool_call` carries the full tool arguments and error text whatever `logPrompts` says. sdf stores none of that text unless `sdf serve --store-content` | `qwen-code.*` cumulative counters, including `qwen-code.token.usage`. No session id unless `telemetry.metrics.includeSessionId` | Off until `telemetry.enabled`. Default protocol is gRPC on port 4317, which needs `sdf-server`. `sdf serve` does not accept it. No cost metric. A fresh `sdf init qwen` sets `logPrompts: false`. `sdf init qwen --content` sets it true, and a later init leaves a true value in place. Mapping is from the docs and source (v0.28.4), not a live capture. |
+| Grok Build (`grok`) | The external stream has no traces. Internal spans are a separate pipeline, mapped from a signed-in 1.0.92 run (`agent.prompt`, `tool.execution`, ...), when `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` points here and `GROK_INTERNAL_OTLP_HEADERS` replaces the xAI token. One custom-model run with no xAI login sent no traces. Also checked with 2.0.13 (Cursor login): no internal spans arrived. Also checked with 2.0.19 (Cursor login, public grok 1.0.110, 2026-12-11): logs and metrics still arrived, and the log said `Traces stays local under privacy mode 0` even with `GROK_TELEMETRY_ENABLED=session_metrics`, a stand-in `GROK_DEPLOYMENT_KEY`, and `GROK_INTERNAL_OTLP_*` set. The session hook cannot stand in for that span tree. Do not enable trace upload (`[telemetry] trace_upload` / `GROK_TELEMETRY_TRACE_UPLOAD`). That switch is product upload, not local OTLP | `grok_code.*` events (`user_prompt`, `api_request`, `tool_result`, `session_end`, ...) with `session.id`, when `GROK_EXTERNAL_OTEL=1` and `OTEL_LOGS_EXPORTER=otlp`. Prompt text and tool bodies are off by default | `grok_code.*` delta counters, including `grok_code.token.usage` and `grok_code.cost.usage` (USD), with `session.id` by default. Startup metrics have none. A 2.0.13 Cursor login had no `grok_code.cost.usage` or `cost_usd_micros`, so sdf computes cost | Off until `GROK_EXTERNAL_OTEL=1` and an exporter are both set. HTTP protobuf uses port 4318; gRPC uses port 4317 on `sdf-server`. `sdf serve` does not accept it. No working directory on the events; the session hook from `sdf init grok --write` supplies it, and `--repo` is the fallback. A literal space in the token header always works; 1.0.92 was also seen live to accept `%20`. Mapped from a live 1.0.92 session; `sdf init grok --write`, its session hook (with the working directory), and the git-hook session id were also checked live with 1.0.92. Also checked with 2.0.13 (Cursor login). |
+| Pi (`@earendil-works/pi-coding-agent`) plus `pi-otel` | Extension spans (`invoke_agent`, `pi.turn`, `chat`, `execute_tool`) with `session.id` | `pi.session.start` and `pi.session.end` only, and only with `PI_OTEL_LOGS=1`. The id is `pi.session.id` | Counters and one duration histogram, only with `PI_OTEL_METRICS=1`. No session id | Not built in. Metrics and logs default off. Default protocol is gRPC on port 4317, which `sdf-server` accepts. `sdf serve` does not. |
 
 The sections below cover settings, signal catalogs, and how to point each tool at the receiver.
 
@@ -182,13 +182,14 @@ traces are separate exporters. Traces are beta. A custom gateway is in
 for local Desktop Code-tab sessions.
 
 OTLP protocol is `grpc`, `http/protobuf`, or `http/json`. Claude Code has no
-default protocol, so set one. This receiver accepts all three. HTTP JSON and
-HTTP protobuf use port 4318 and send `Content-Type: application/json` or
+default protocol, so set one. HTTP JSON and HTTP protobuf use port 4318,
+which `sdf serve` accepts, and send `Content-Type: application/json` or
 `application/x-protobuf`. Any other media type is HTTP 415. A request that
-carries an `Origin` header is HTTP 403. gRPC uses port 4317. `Content-Encoding: gzip`
+carries an `Origin` header is HTTP 403. gRPC uses port 4317 and needs
+`sdf-server`; `sdf serve` does not listen for gRPC. `Content-Encoding: gzip`
 is inflated, including on a chunked body. The decompressed payload has the
 same 8,000,000 byte cap as the raw body. Any other content encoding is
-rejected with HTTP 415. gRPC `grpc-encoding: gzip` is accepted.
+rejected with HTTP 415. gRPC `grpc-encoding: gzip` is accepted on `sdf-server`.
 
 Metrics (unit in parentheses when the docs attach one):
 
@@ -297,9 +298,11 @@ Each signal has its own exporter, and the defaults are not the same:
 
 `statsig` sends metrics to Codex's built-in destination, not to this receiver.
 Set `metrics_exporter` explicitly or the metrics never arrive here. HTTP
-`protocol` is `binary` (protobuf) or `json`. gRPC (`otlp-grpc`) is accepted on
-port 4317. The HTTP setup below is the one checked against Codex; point an
-`otlp-grpc` endpoint at `http://127.0.0.1:4317` if you use that exporter.
+`protocol` is `binary` (protobuf) or `json`. The HTTP setup below is the one
+checked against Codex and the one `sdf serve` accepts. gRPC (`otlp-grpc`) on
+port 4317 needs `sdf-server`; `sdf serve` does not accept it. Point an
+`otlp-grpc` endpoint at `http://127.0.0.1:4317` only when `sdf-server` is
+listening.
 
 Resource attributes are `service.name`, `service.version`, and `env` (from
 `otel.environment`, default `dev`). What `service.name` is depends on which
@@ -389,8 +392,8 @@ older `@mariozechner/pi-coding-agent` name is retired).
 
 Traces, logs, and metrics come from the community extension `pi-otel`, not
 from Pi itself. `pi-otel` 0.3.0 defaults to traces on, metrics and logs off,
-and gRPC at `http://127.0.0.1:4317`. With `sdf serve` already running, that
-default reaches the gRPC port. Metrics and logs stay off until you turn them
+and gRPC at `http://127.0.0.1:4317`. With `sdf-server` already running, that
+default reaches the gRPC port. `sdf serve` does not listen for gRPC. Metrics and logs stay off until you turn them
 on with `PI_OTEL_METRICS=1` and `PI_OTEL_LOGS=1`. `PI_OTEL_DISABLED=1` turns
 the extension off.
 
@@ -563,8 +566,9 @@ signed-in `grok` 1.0.92 in headless mode (`grok -p --always-approve`) on
   nothing.
 
 `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` with
-`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317` also works. The signal
-URLs above are not used in that mode; gRPC does not append `/v1/traces`.
+`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317` needs `sdf-server`.
+`sdf serve` does not listen for gRPC. The signal URLs above are not used
+in that mode; gRPC does not append `/v1/traces`.
 
 Metrics and logs do not need `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA`. Traces do.
 The metric interval defaults to 60 seconds; the shorter value above is so a
@@ -626,9 +630,11 @@ A custom gateway is in [Qwen Code through a gateway](#qwen-code-through-a-gatewa
 
 Qwen Code's events, metrics, and spans use `qwen-code.*` and `service.name`
 is `qwen-code`. A record that only carries `gemini_cli.*` is not Qwen. It is off
-until `telemetry.enabled` is true. The default protocol is gRPC on port
-4317; `otlpProtocol: "http"` sends OTLP/JSON and appends `/v1/traces`,
-`/v1/logs`, and `/v1/metrics` to `otlpEndpoint`. `telemetry.outfile` turns
+until `telemetry.enabled` is true. `sdf init qwen` writes HTTP on port
+4318 (`otlpProtocol: "http"`), which `sdf serve` accepts. That sends
+OTLP/JSON and appends `/v1/traces`, `/v1/logs`, and `/v1/metrics` to
+`otlpEndpoint`. Qwen's own default is gRPC on port 4317, which needs
+`sdf-server`. `sdf serve` does not accept it. `telemetry.outfile` turns
 OTLP export off.
 
 ```json
@@ -789,11 +795,13 @@ log was emitted for this model in the 2026-11-10 capture, so cost stays unset.
 
 ## Point Pi at it
 
+`sdf init pi` writes HTTP JSON on port 4318, which `sdf serve` accepts:
+
 ```bash
 npm install -g --ignore-scripts @earendil-works/pi-coding-agent
 pi install npm:pi-otel
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317
-export OTEL_EXPORTER_OTLP_PROTOCOL=grpc
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/json
 export PI_OTEL_METRICS=1
 export PI_OTEL_LOGS=1
 export PI_OTEL_SPAN_NAMING=genai
@@ -803,12 +811,11 @@ pi --print --provider openrouter --model "recursive/flint-v1.0:free" "..."
 If the receiver has a token set, also export
 `OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20$SDF_OTLP_TOKEN"`.
 
-HTTP JSON still works if you would rather not use gRPC. Point the endpoint at
-port 4318 and set the protocol:
+gRPC on port 4317 needs `sdf-server`. `sdf serve` does not listen for gRPC:
 
 ```bash
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
-export OTEL_EXPORTER_OTLP_PROTOCOL=http/json
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317
+export OTEL_EXPORTER_OTLP_PROTOCOL=grpc
 ```
 
 
@@ -915,9 +922,10 @@ stored unnamed records still summarize. The live model was `grok-4.7`.
 `tool_decision` used the name `search_replace` for two calls whose later
 `tool_result` used `write`.
 
-The official protocol list includes `grpc`. A cheap gRPC check is recorded
-in the 2026-11-23 notes when it was run; http/protobuf is the documented
-default and was used for the live capture.
+The official protocol list includes `grpc`, which needs `sdf-server`.
+`sdf serve` does not accept it. A cheap gRPC check is recorded in the
+2026-11-23 notes when it was run; http/protobuf is the documented default
+and was used for the live capture.
 
 **Working directory.** Grok Build's telemetry carries none. The session hook
 that `sdf init grok --write` installs supplies it instead: Grok's hook input

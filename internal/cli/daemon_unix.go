@@ -243,7 +243,7 @@ func stopDaemon(pid int) error {
 	return fmt.Errorf("pid %d did not exit", pid)
 }
 
-func startDaemon(home string, opts serveOpts) (int, error) {
+func startDaemon(home string, opts ServeOpts) (int, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return 0, err

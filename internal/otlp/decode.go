@@ -21,10 +21,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
-	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
-	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -149,21 +147,21 @@ func DecodeRequest(signal string, msg proto.Message) ([]record.Record, error) {
 
 func recordsFrom(signal string, msg proto.Message) ([]record.Record, error) {
 	switch m := msg.(type) {
-	case *coltracepb.ExportTraceServiceRequest:
+	case *tracepb.TracesData:
 		if signal != "traces" {
 			return nil, errf("unknown signal " + signal)
 		}
-		return traces(m), nil
-	case *colmetricspb.ExportMetricsServiceRequest:
+		return traces(m.GetResourceSpans()), nil
+	case *metricspb.MetricsData:
 		if signal != "metrics" {
 			return nil, errf("unknown signal " + signal)
 		}
-		return metrics(m), nil
-	case *collogspb.ExportLogsServiceRequest:
+		return metrics(m.GetResourceMetrics()), nil
+	case *logspb.LogsData:
 		if signal != "logs" {
 			return nil, errf("unknown signal " + signal)
 		}
-		return logs(m), nil
+		return logs(m.GetResourceLogs()), nil
 	default:
 		return nil, errf("could not parse OTLP payload")
 	}
@@ -172,11 +170,11 @@ func recordsFrom(signal string, msg proto.Message) ([]record.Record, error) {
 func newRequest(signal string) proto.Message {
 	switch signal {
 	case "traces":
-		return &coltracepb.ExportTraceServiceRequest{}
+		return &tracepb.TracesData{}
 	case "metrics":
-		return &colmetricspb.ExportMetricsServiceRequest{}
+		return &metricspb.MetricsData{}
 	default:
-		return &collogspb.ExportLogsServiceRequest{}
+		return &logspb.LogsData{}
 	}
 }
 
@@ -185,9 +183,9 @@ func mediaType(contentType string) string {
 	return strings.ToLower(strings.TrimSpace(media))
 }
 
-func traces(msg *coltracepb.ExportTraceServiceRequest) []record.Record {
+func traces(resourceSpans []*tracepb.ResourceSpans) []record.Record {
 	var out []record.Record
-	for _, rs := range msg.GetResourceSpans() {
+	for _, rs := range resourceSpans {
 		resource := attributesOf(rs.GetResource().GetAttributes())
 		for _, ss := range rs.GetScopeSpans() {
 			scope := attributesOf(ss.GetScope().GetAttributes())
@@ -214,9 +212,9 @@ func traces(msg *coltracepb.ExportTraceServiceRequest) []record.Record {
 	return out
 }
 
-func metrics(msg *colmetricspb.ExportMetricsServiceRequest) []record.Record {
+func metrics(resourceMetrics []*metricspb.ResourceMetrics) []record.Record {
 	var out []record.Record
-	for _, rm := range msg.GetResourceMetrics() {
+	for _, rm := range resourceMetrics {
 		resource := attributesOf(rm.GetResource().GetAttributes())
 		for _, sm := range rm.GetScopeMetrics() {
 			scope := attributesOf(sm.GetScope().GetAttributes())
@@ -266,9 +264,9 @@ func metricRecord(resource, scope map[string]any, name, unit *string, kind, temp
 	})
 }
 
-func logs(msg *collogspb.ExportLogsServiceRequest) []record.Record {
+func logs(resourceLogs []*logspb.ResourceLogs) []record.Record {
 	var out []record.Record
-	for _, rl := range msg.GetResourceLogs() {
+	for _, rl := range resourceLogs {
 		resource := attributesOf(rl.GetResource().GetAttributes())
 		for _, sl := range rl.GetScopeLogs() {
 			scope := attributesOf(sl.GetScope().GetAttributes())

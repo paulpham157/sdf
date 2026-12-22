@@ -161,7 +161,7 @@ func claudeRollbackFiles(req Request) []rollbackFile {
 			if err != nil {
 				return false, err
 			}
-			hooksChanged, err := mergeInitHooks(root, "claude-code", claudeHooks(req.Endpoint.base()+"/v1/sessions"))
+			hooksChanged, err := mergeInitHooks(root, "claude-code", claudeHooks(sessionsURL(req.Endpoint)))
 			if err != nil {
 				return false, err
 			}
@@ -171,7 +171,7 @@ func claudeRollbackFiles(req Request) []rollbackFile {
 }
 
 func codexRollbackFiles(req Request) []rollbackFile {
-	url := req.Endpoint.base() + "/v1/sessions"
+	url := sessionsURL(req.Endpoint)
 	return []rollbackFile{
 		{
 			path:  filepath.Join(req.CodexHome, "config.toml"),
@@ -213,7 +213,7 @@ func piRollbackFiles(req Request) []rollbackFile {
 		{
 			path:  filepath.Join(extDir, "sdf-session.js"),
 			kind:  rollbackOwned,
-			owned: []byte(piExtension(req.Endpoint.base() + "/v1/sessions")),
+			owned: []byte(piExtension(sessionsURL(req.Endpoint))),
 		},
 	}
 }
@@ -229,7 +229,7 @@ func grokRollbackFiles(req Request) []rollbackFile {
 		{
 			path:  filepath.Join(req.GrokHome, "hooks", "sdf-session.json"),
 			kind:  rollbackOwned,
-			owned: []byte(grokHooks(req.Endpoint.base() + "/v1/sessions")),
+			owned: []byte(grokHooks(sessionsURL(req.Endpoint))),
 		},
 	}
 }

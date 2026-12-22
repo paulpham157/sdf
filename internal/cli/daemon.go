@@ -62,7 +62,7 @@ func startAs(recordAs string, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf start: %s\n", displayErr(err))
 		return 1
 	}
-	if opts.writeConfig {
+	if opts.WriteConfig {
 		if code := writeServeConfigBackedUp(recordAs, args, home, opts, stdout, stderr); code != 0 {
 			return code
 		}
@@ -71,7 +71,7 @@ func startAs(recordAs string, args []string, stdout, stderr io.Writer) int {
 }
 
 // startDaemonFrom takes the daemon slot lock and starts the daemon.
-func startDaemonFrom(recordAs string, home string, opts serveOpts, stdout, stderr io.Writer) int {
+func startDaemonFrom(recordAs string, home string, opts ServeOpts, stdout, stderr io.Writer) int {
 	unlock, err := lockDaemonSlot(home, true)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf %s: %s\n", recordAs, displayErr(err))
@@ -83,7 +83,7 @@ func startDaemonFrom(recordAs string, home string, opts serveOpts, stdout, stder
 
 // startDaemonLocked reads sdf.pid, claims it and spawns the daemon. The
 // caller holds the daemon slot lock until this returns.
-func startDaemonLocked(recordAs string, home string, opts serveOpts, stdout, stderr io.Writer) int {
+func startDaemonLocked(recordAs string, home string, opts ServeOpts, stdout, stderr io.Writer) int {
 	st, err := readDaemonState(home)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf %s: pid file: %s\n", recordAs, displayErr(err))
@@ -209,7 +209,7 @@ func cmdStatus(args []string, stdout, stderr io.Writer) int {
 	dbPath, _ := sdfhome.DefaultDBPath(home)
 	cfgPath, _ := sdfhome.ServeConfigPath(home)
 	fromConfig := false
-	if cfg, err := loadServeConfig(cfgPath, serveOpts{DBPath: dbPath}); err == nil && cfg.dbSet {
+	if cfg, err := loadServeConfig(cfgPath, ServeOpts{DBPath: dbPath}); err == nil && cfg.DBSet {
 		dbPath = cfg.DBPath
 		fromConfig = true
 	}
@@ -293,7 +293,7 @@ func cmdRestart(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf restart: %s\n", displayErr(err))
 		return 1
 	}
-	if opts.writeConfig {
+	if opts.WriteConfig {
 		// The backup has to succeed before the stop. A journal that cannot
 		// be written then leaves the running daemon and serve.json as they were.
 		if code := writeServeConfigBackedUp("restart", args, home, opts, stdout, stderr); code != 0 {
@@ -318,7 +318,7 @@ func cmdRestart(args []string, stdout, stderr io.Writer) int {
 // writeServeConfigBackedUp replaces ~/.sdf/config/serve.json through one
 // backup run. A file that already has these bytes records no set. The
 // caller has parsed args; this does not read the daemon pid file.
-func writeServeConfigBackedUp(recordAs string, args []string, home string, opts serveOpts, stdout, stderr io.Writer) int {
+func writeServeConfigBackedUp(recordAs string, args []string, home string, opts ServeOpts, stdout, stderr io.Writer) int {
 	if err := sdfhome.EnsureLayout(home); err != nil {
 		fmt.Fprintf(stderr, "sdf %s: %s\n", recordAs, displayErr(err))
 		return 1

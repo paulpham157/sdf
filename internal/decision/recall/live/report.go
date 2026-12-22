@@ -182,7 +182,7 @@ func (r Report) Markdown() string {
 		b.WriteString("# Live decision recall\n\n")
 	}
 	if r.Skipped {
-		b.WriteString("Skipped. No API key is set. Set SDF_RECALL_API_KEY or TOKENROUTER_API_KEY. Nothing was sent to a model.\n")
+		b.WriteString("Skipped. No API key is set. Set SDF_RECALL_API_KEY. Nothing was sent to a model.\n")
 		return b.String()
 	}
 	if r.Source == "cases" && r.Judge != nil {

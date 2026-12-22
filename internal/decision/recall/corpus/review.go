@@ -95,7 +95,27 @@ func BuildReview(cases []SessionCase, results []Result) (File, error) {
 
 // WriteReview writes path at mode 0600. The file contains proposed
 // statements, which are session text when the export included content.
+// The path must not already exist.
 func WriteReview(path string, f File) error {
+	body, err := reviewBytes(f)
+	if err != nil {
+		return err
+	}
+	return writePrivate(path, body, "")
+}
+
+// ReplaceReview writes path at mode 0600, replacing a file that already
+// exists. The new bytes are written beside the old file and renamed into
+// place, so a reader sees the old file or the new file.
+func ReplaceReview(path string, f File) error {
+	body, err := reviewBytes(f)
+	if err != nil {
+		return err
+	}
+	return writePrivate(path, body, "replace")
+}
+
+func reviewBytes(f File) ([]byte, error) {
 	if f.Schema == "" {
 		f.Schema = SchemaReview
 	}
@@ -104,9 +124,67 @@ func WriteReview(path string, f File) error {
 	}
 	body, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return writePrivate(path, append(body, '\n'))
+	return append(body, '\n'), nil
+}
+
+// ItemChoice is one saved label on a session. Index is the item's place
+// in that session. Review is accept, override, or reject. Override is the
+// replacement label when Review is override.
+type ItemChoice struct {
+	Index    int
+	Review   string
+	Override *Label
+}
+
+// ApplyChoices sets the named items on sessionID. A session that is not
+// in the file, an index past that session's items, or a review other than
+// accept, override, or reject is an error and f is unchanged. An override
+// choice stores the replacement label. Other items, other sessions, and
+// the session review stay as they were.
+func ApplyChoices(f *File, sessionID string, choices []ItemChoice) error {
+	if f == nil {
+		return fmt.Errorf("review file is missing")
+	}
+	idx := -1
+	for i := range f.Sessions {
+		if f.Sessions[i].SessionID == sessionID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return fmt.Errorf("session %q is not in the review file", sessionID)
+	}
+	items := f.Sessions[idx].Items
+	next := append([]Item(nil), items...)
+	seen := map[int]bool{}
+	for _, choice := range choices {
+		if choice.Index < 0 || choice.Index >= len(items) {
+			return fmt.Errorf("item %d is not in session %q", choice.Index, sessionID)
+		}
+		if seen[choice.Index] {
+			return fmt.Errorf("item %d is named twice", choice.Index)
+		}
+		seen[choice.Index] = true
+		switch choice.Review {
+		case "accept", "reject":
+			next[choice.Index].Review = choice.Review
+			next[choice.Index].Override = nil
+		case "override":
+			if choice.Override == nil {
+				return fmt.Errorf("item %d override has no label", choice.Index)
+			}
+			label := *choice.Override
+			next[choice.Index].Review = "override"
+			next[choice.Index].Override = &label
+		default:
+			return fmt.Errorf("item %d review %q", choice.Index, choice.Review)
+		}
+	}
+	f.Sessions[idx].Items = next
+	return nil
 }
 
 // ReadReview parses a review file. Unknown fields are rejected.

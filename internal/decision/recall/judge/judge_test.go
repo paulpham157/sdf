@@ -241,7 +241,7 @@ func TestOpenAIAndAnthropicClients(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	openai, err := NewClient(Config{Provider: "openai", BaseURL: srv.URL + "/v1", Model: DefaultModel, APIKey: key})
+	openai, err := NewClient(Config{Provider: "openai", BaseURL: srv.URL + "/v1", Model: "model-under-test", APIKey: key})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestOpenAIAndAnthropicClients(t *testing.T) {
 		t.Fatal(text)
 	}
 
-	anth, err := NewClient(Config{Provider: "anthropic", BaseURL: srv.URL, Model: DefaultModel, APIKey: key})
+	anth, err := NewClient(Config{Provider: "anthropic", BaseURL: srv.URL, Model: "model-under-test", APIKey: key})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +274,7 @@ func TestOpenAIAndAnthropicClients(t *testing.T) {
 		t.Fatalf("path %s auth set %v version %s", gotPath, gotAuth == key, gotVersion)
 	}
 
-	bad, err := NewClient(Config{Provider: "openai", BaseURL: srv.URL + "/missing", APIKey: key})
+	bad, err := NewClient(Config{Provider: "openai", BaseURL: srv.URL + "/missing", Model: "model-under-test", APIKey: key})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,14 +282,30 @@ func TestOpenAIAndAnthropicClients(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), key) {
 		t.Fatal(err)
 	}
-	if _, err := NewClient(Config{Provider: "openai", BaseURL: DefaultOpenAIBase, APIKey: ""}); err == nil {
+	if _, err := NewClient(Config{Provider: "openai", BaseURL: "https://example.test/v1", APIKey: ""}); err == nil {
 		t.Fatal("empty key")
 	}
 	if _, err := NewClient(Config{Provider: "openai", BaseURL: "http://example.com/v1", APIKey: key}); err == nil {
 		t.Fatal("public http")
 	}
-	if DefaultOpenAIBase != "https://api.tokenrouter.com/v1" || DefaultAnthropicBase != "https://api.tokenrouter.com" || DefaultKeyEnv != "TOKENROUTER_API_KEY" || DefaultModel != "deepseek/deepseek-v4.1-flash-1017-free" {
-		t.Fatal("defaults drifted")
+	if DefaultKeyEnv != "SDF_RECALL_API_KEY" {
+		t.Fatalf("default judge key env %q", DefaultKeyEnv)
+	}
+	if DefaultOpenAIBase != "" || DefaultAnthropicBase != "" || DefaultModel != "" {
+		t.Fatalf("vendor default still set: openai %q anthropic %q model %q", DefaultOpenAIBase, DefaultAnthropicBase, DefaultModel)
+	}
+}
+
+func TestEmptyBaseOrModelDoesNotFillVendor(t *testing.T) {
+	const key = "judge-test-key"
+	if _, err := NewClient(Config{Provider: "openai", APIKey: key}); err == nil || strings.Contains(err.Error(), "tokenrouter") {
+		t.Fatalf("empty base fell back to a vendor: %v", err)
+	}
+	if _, err := NewClient(Config{Provider: "anthropic", APIKey: key}); err == nil || strings.Contains(err.Error(), "tokenrouter") {
+		t.Fatalf("empty anthropic base fell back to a vendor: %v", err)
+	}
+	if _, err := NewClient(Config{Provider: "openai", BaseURL: "https://example.test/v1", APIKey: key}); err == nil {
+		t.Fatal("empty model id was filled from a baked-in model")
 	}
 }
 

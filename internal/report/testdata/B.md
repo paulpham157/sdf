@@ -73,6 +73,9 @@ attempts
         verification_id: attempt-b (seq 3)
         verifier: sdf-verify (seq 3)
     verdict
+      cost
+        basis: unknown (seq 4)
+        usd: unknown (seq 4)
       evidence
         -
           hash: sha256:5ce64858c43a57fe49e41ecc95f7df9a34263ff00057348ef44cd2650dd927bd (seq 4)

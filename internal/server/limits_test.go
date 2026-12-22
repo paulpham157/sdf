@@ -161,10 +161,10 @@ func TestGRPCPerIPFollowsTheBindHost(t *testing.T) {
 		srv, _ := startOnHost(t, "127.0.0.1", lim)
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if _, err := traceClient(t, srv.GRPCAddress()).Export(ctx, spanReq(0)); err != nil {
+		if _, err := traceClient(t, grpcAddr(t, srv)).Export(ctx, spanReq(0)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := traceClient(t, srv.GRPCAddress()).Export(ctx, spanReq(0)); err != nil {
+		if _, err := traceClient(t, grpcAddr(t, srv)).Export(ctx, spanReq(0)); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -172,10 +172,10 @@ func TestGRPCPerIPFollowsTheBindHost(t *testing.T) {
 		srv, _ := startOnHost(t, "0.0.0.0", lim)
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if _, err := traceClient(t, srv.GRPCAddress()).Export(ctx, spanReq(0)); err != nil {
+		if _, err := traceClient(t, grpcAddr(t, srv)).Export(ctx, spanReq(0)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := traceClient(t, srv.GRPCAddress()).Export(ctx, spanReq(0)); err == nil {
+		if _, err := traceClient(t, grpcAddr(t, srv)).Export(ctx, spanReq(0)); err == nil {
 			t.Fatal("second gRPC connection was admitted on a 0.0.0.0 bind")
 		}
 	})
@@ -187,7 +187,7 @@ func TestPerTokenCapUnchangedWhenLoopbackPerIPIsExempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := &server.Server{
-		Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true, Token: "t",
+		Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true, Token: "t",
 		Limits: netlimit.Limits{
 			MaxConns:         8,
 			MaxConnsPerIP:    1,
@@ -349,7 +349,7 @@ func TestPerTokenCapIs429AndBadTokenStays401(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := &server.Server{
-		Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true, Token: "t",
+		Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true, Token: "t",
 		Limits: netlimit.Limits{
 			MaxConns:         8,
 			MaxConnsPerToken: 1,
@@ -405,7 +405,7 @@ func TestPerTokenCapIs429AndBadTokenStays401(t *testing.T) {
 func TestGRPCMessageSizeIsResourceExhaustedWithoutRetry(t *testing.T) {
 	const cap = 2048
 	srv, _ := startLimited(t, netlimit.Limits{MaxBodyBytes: cap, MaxInFlightBytes: cap})
-	client := traceClient(t, srv.GRPCAddress())
+	client := traceClient(t, grpcAddr(t, srv))
 	small := spanReq(0)
 	if n := proto.Size(small); n > cap {
 		t.Fatalf("fixture is %d bytes", n)
@@ -444,7 +444,7 @@ func TestGRPCTokenSlotIsReleasedBeforeTheNextCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := &server.Server{
-		Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true, Token: "t",
+		Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true, Token: "t",
 		Limits: netlimit.Limits{
 			MaxConnsPerToken: 1,
 			MaxBodyBytes:     4096,
@@ -459,7 +459,7 @@ func TestGRPCTokenSlotIsReleasedBeforeTheNextCall(t *testing.T) {
 		srv.Shutdown()
 		_ = db.Close()
 	})
-	client := traceClient(t, srv.GRPCAddress())
+	client := traceClient(t, grpcAddr(t, srv))
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer t")
@@ -491,7 +491,7 @@ func TestAdmitRPCOnCancelledContext(t *testing.T) {
 			for range loops {
 				ctx, cancel := context.WithCancel(context.Background())
 				cancel()
-				if _, err := srv.AdmitRPC(ctx); err != nil {
+				if _, err := grpcSide(t, srv).AdmitRPC(ctx); err != nil {
 					errc <- err
 					return
 				}
@@ -504,9 +504,9 @@ func TestAdmitRPCOnCancelledContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	for srv.BudgetUsed() != 0 || srv.ReadingRPCs() != 0 {
+	for srv.BudgetUsed() != 0 || grpcSide(t, srv).ReadingRPCs() != 0 {
 		if time.Now().After(deadline) {
-			t.Fatalf("after cancelled admissions: tracked %d, budget %d", srv.ReadingRPCs(), srv.BudgetUsed())
+			t.Fatalf("after cancelled admissions: tracked %d, budget %d", grpcSide(t, srv).ReadingRPCs(), srv.BudgetUsed())
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -519,7 +519,7 @@ func TestGRPCCancelDuringCommitKeepsAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := &server.Server{
-		Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true, Token: "t",
+		Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true, Token: "t",
 		Limits: netlimit.Limits{
 			MaxConnsPerToken: 1,
 			MaxBodyBytes:     body,
@@ -549,7 +549,7 @@ func TestGRPCCancelDuringCommitKeepsAdmission(t *testing.T) {
 	})
 	small := spanReq(0)
 	held := int64(proto.Size(small))
-	client := traceClient(t, srv.GRPCAddress())
+	client := traceClient(t, grpcAddr(t, srv))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer t")
@@ -620,7 +620,7 @@ func TestGRPCInFlightIsResourceExhaustedWithRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := &server.Server{
-		Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true,
+		Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true,
 		Limits: netlimit.Limits{MaxBodyBytes: cap, MaxInFlightBytes: cap, ReadTimeout: 5 * time.Second},
 	}
 	release := make(chan struct{})
@@ -651,7 +651,7 @@ func TestGRPCInFlightIsResourceExhaustedWithRetry(t *testing.T) {
 	if proto.Size(small) > cap {
 		t.Fatalf("fixture is %d bytes", proto.Size(small))
 	}
-	client := traceClient(t, srv.GRPCAddress())
+	client := traceClient(t, grpcAddr(t, srv))
 	errc := make(chan error, 1)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -681,7 +681,7 @@ func TestGRPCInFlightIsResourceExhaustedWithRetry(t *testing.T) {
 
 func TestGRPCSlowPrefaceIsClosed(t *testing.T) {
 	srv, _ := startLimited(t, netlimit.Limits{ReadHeaderTimeout: 250 * time.Millisecond})
-	c := dial(t, srv.GRPCAddress(), 3*time.Second)
+	c := dial(t, grpcAddr(t, srv), 3*time.Second)
 	// The server writes its HTTP/2 settings before it reads the client
 	// preface. The connection must still close once that read times out.
 	start := time.Now()
@@ -706,9 +706,9 @@ func TestGRPCTooManyConnectionsIsClosed(t *testing.T) {
 		MaxConnsPerIP:     1,
 		ReadHeaderTimeout: 5 * time.Second,
 	})
-	first := dial(t, srv.GRPCAddress(), 3*time.Second)
+	first := dial(t, grpcAddr(t, srv), 3*time.Second)
 	defer first.Close()
-	second := dial(t, srv.GRPCAddress(), time.Second)
+	second := dial(t, grpcAddr(t, srv), time.Second)
 	buf := make([]byte, 64)
 	start := time.Now()
 	n, err := second.Read(buf)
@@ -728,7 +728,7 @@ func TestGRPCShrinksTheReservationBeforeCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := &server.Server{
-		Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true,
+		Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true,
 		Limits: netlimit.Limits{MaxBodyBytes: body, MaxInFlightBytes: inflight, ReadTimeout: 5 * time.Second},
 	}
 	release := make(chan struct{})
@@ -770,7 +770,7 @@ func TestGRPCShrinksTheReservationBeforeCommit(t *testing.T) {
 	if int64(n)+int64(body) > inflight/2 {
 		t.Fatalf("fixture %d leaves no room to tell shrink from a full hold", n)
 	}
-	client := traceClient(t, srv.GRPCAddress())
+	client := traceClient(t, grpcAddr(t, srv))
 	errc := make(chan error, 1)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -803,7 +803,7 @@ func TestRefusedRequestDoesNotHoldTheByteBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := &server.Server{
-		Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true, Token: "t",
+		Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true, Token: "t",
 		Limits: netlimit.Limits{
 			MaxConns:         16,
 			MaxConnsPerIP:    16,
@@ -881,7 +881,7 @@ func TestTokenClosesUnauthenticatedResponses(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := &server.Server{
-		Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true, Token: "t",
+		Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true, Token: "t",
 	}
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
@@ -914,7 +914,7 @@ func TestShutdownWrites200AfterCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := &server.Server{
-		Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true,
+		Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true,
 	}
 	entered := make(chan struct{})
 	srv.SetBlockAfterInsert(func(ctx context.Context) {
@@ -996,7 +996,7 @@ func startOnHost(t *testing.T, host string, lim netlimit.Limits) (*server.Server
 		t.Fatal(err)
 	}
 	srv := &server.Server{
-		Host: host, HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true,
+		Host: host, HTTPPort: 0, Store: db, Quiet: true,
 		Limits: lim,
 	}
 	if err := srv.Start(); err != nil {
@@ -1146,7 +1146,7 @@ func TestStalledGRPCKeepsTheReservationUntilReadTimeout(t *testing.T) {
 		ReadHeaderTimeout: 2 * time.Second,
 		ReadTimeout:       400 * time.Millisecond,
 	})
-	statusc := writeStalledGRPC(t, srv.GRPCAddress(), true)
+	statusc := writeStalledGRPC(t, grpcAddr(t, srv), true)
 	deadline := time.Now().Add(time.Second)
 	for srv.BudgetUsed() != int64(capBytes) {
 		if time.Now().After(deadline) {
@@ -1184,7 +1184,7 @@ func TestShutdownReturnsWithAHeaderOnlyGRPCStream(t *testing.T) {
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 	})
-	_ = writeStalledGRPC(t, srv.GRPCAddress(), false)
+	_ = writeStalledGRPC(t, grpcAddr(t, srv), false)
 	deadline := time.Now().Add(2 * time.Second)
 	for srv.BudgetUsed() == 0 {
 		if time.Now().After(deadline) {
@@ -1207,7 +1207,7 @@ func TestPartialGRPCKeepsTheReservationPastHeaderTimeout(t *testing.T) {
 		ReadHeaderTimeout: 200 * time.Millisecond,
 		ReadTimeout:       800 * time.Millisecond,
 	})
-	statusc := writeStalledGRPC(t, srv.GRPCAddress(), true)
+	statusc := writeStalledGRPC(t, grpcAddr(t, srv), true)
 	deadline := time.Now().Add(time.Second)
 	for srv.BudgetUsed() != int64(capBytes) {
 		if time.Now().After(deadline) {
@@ -1244,7 +1244,7 @@ func TestRejectedGRPCStreamsLeaveNoPerStreamState(t *testing.T) {
 		if sent < 64 {
 			t.Fatalf("sent %d streams before the connection closed", sent)
 		}
-		if got := srv.ReadingRPCs(); got != 0 {
+		if got := grpcSide(t, srv).ReadingRPCs(); got != 0 {
 			t.Fatalf("bad-token streams left %d tracked RPCs", got)
 		}
 		if got := srv.BudgetUsed(); got != 0 {
@@ -1264,7 +1264,7 @@ func TestRejectedGRPCStreamsLeaveNoPerStreamState(t *testing.T) {
 		}
 		// The flood connection is still open, so the admitted stream is
 		// still waiting on its body. closeConn drops it.
-		if got := srv.ReadingRPCs(); got != 1 {
+		if got := grpcSide(t, srv).ReadingRPCs(); got != 1 {
 			t.Fatalf("token cap left %d tracked RPCs", got)
 		}
 		if got := srv.BudgetUsed(); got != body {
@@ -1272,7 +1272,7 @@ func TestRejectedGRPCStreamsLeaveNoPerStreamState(t *testing.T) {
 		}
 		closeConn()
 		waitForNoGRPCState(t, srv)
-		client := traceClient(t, srv.GRPCAddress())
+		client := traceClient(t, grpcAddr(t, srv))
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer t")
@@ -1289,7 +1289,7 @@ func TestRejectedGRPCStreamsLeaveNoPerStreamState(t *testing.T) {
 		if sent < 32 {
 			t.Fatalf("sent %d streams before the connection closed", sent)
 		}
-		if got := srv.ReadingRPCs(); got != 1 {
+		if got := grpcSide(t, srv).ReadingRPCs(); got != 1 {
 			t.Fatalf("inflight limit left %d tracked RPCs", got)
 		}
 		if got := srv.BudgetUsed(); got != body {
@@ -1307,7 +1307,7 @@ func startRejected(t *testing.T, token string, lim netlimit.Limits) *server.Serv
 		t.Fatal(err)
 	}
 	srv := &server.Server{
-		Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true,
+		Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true,
 		Token:  token,
 		Limits: lim,
 	}
@@ -1327,7 +1327,7 @@ func TestShutdownWritesGRPCStatusAfterCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := &server.Server{
-		Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true,
+		Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true,
 		Limits: netlimit.Limits{
 			MaxBodyBytes:      4096,
 			MaxInFlightBytes:  16384,
@@ -1353,7 +1353,7 @@ func TestShutdownWritesGRPCStatusAfterCommit(t *testing.T) {
 		srv.Shutdown()
 		_ = db.Close()
 	})
-	_ = writeStalledGRPC(t, srv.GRPCAddress(), false)
+	_ = writeStalledGRPC(t, grpcAddr(t, srv), false)
 	deadline := time.Now().Add(2 * time.Second)
 	for srv.BudgetUsed() == 0 {
 		if time.Now().After(deadline) {
@@ -1361,7 +1361,7 @@ func TestShutdownWritesGRPCStatusAfterCommit(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	client := traceClient(t, srv.GRPCAddress())
+	client := traceClient(t, grpcAddr(t, srv))
 	errc := make(chan error, 1)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
@@ -1510,7 +1510,7 @@ func readUntilSettings(fr *http2.Framer) (*http2.SettingsFrame, error) {
 // ends.
 func floodRejectedStreams(t *testing.T, srv *server.Server, authorization string, admit int, budgetCap int64) (int, func()) {
 	t.Helper()
-	c, err := net.DialTimeout("tcp", srv.GRPCAddress(), time.Second)
+	c, err := net.DialTimeout("tcp", grpcAddr(t, srv), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1535,16 +1535,16 @@ func floodRejectedStreams(t *testing.T, srv *server.Server, authorization string
 	}
 	var id uint32 = 1
 	for i := 0; i < admit; i++ {
-		if err := writeExportHeaders(fr, id, srv.GRPCAddress(), authorization); err != nil {
+		if err := writeExportHeaders(fr, id, grpcAddr(t, srv), authorization); err != nil {
 			t.Fatal(err)
 		}
 		id += 2
 	}
 	if admit > 0 {
 		deadline := time.Now().Add(2 * time.Second)
-		for srv.ReadingRPCs() != admit || srv.BudgetUsed() != budgetCap {
+		for grpcSide(t, srv).ReadingRPCs() != admit || srv.BudgetUsed() != budgetCap {
 			if time.Now().After(deadline) {
-				t.Fatalf("admitted %d budget %d, want %d and %d", srv.ReadingRPCs(), srv.BudgetUsed(), admit, budgetCap)
+				t.Fatalf("admitted %d budget %d, want %d and %d", grpcSide(t, srv).ReadingRPCs(), srv.BudgetUsed(), admit, budgetCap)
 			}
 			time.Sleep(5 * time.Millisecond)
 		}
@@ -1554,7 +1554,7 @@ func floodRejectedStreams(t *testing.T, srv *server.Server, authorization string
 	runtime.ReadMemStats(&before)
 	sent := 0
 	for i := 0; i < 4000; i++ {
-		if err := writeExportHeaders(fr, id, srv.GRPCAddress(), authorization); err != nil {
+		if err := writeExportHeaders(fr, id, grpcAddr(t, srv), authorization); err != nil {
 			break
 		}
 		if err := fr.WriteData(id, false, []byte{0}); err != nil {
@@ -1562,7 +1562,7 @@ func floodRejectedStreams(t *testing.T, srv *server.Server, authorization string
 		}
 		sent++
 		id += 2
-		if got := srv.ReadingRPCs(); got > admit {
+		if got := grpcSide(t, srv).ReadingRPCs(); got > admit {
 			t.Fatalf("after %d rejected streams: tracked %d, want at most %d", sent, got, admit)
 		}
 		if got := srv.BudgetUsed(); got > budgetCap {
@@ -1581,7 +1581,7 @@ func floodRejectedStreams(t *testing.T, srv *server.Server, authorization string
 		id += 2
 	}
 	drainFrames(c, fr)
-	if got := srv.ReadingRPCs(); got > admit {
+	if got := grpcSide(t, srv).ReadingRPCs(); got > admit {
 		t.Fatalf("after the flood: tracked %d, want at most %d", got, admit)
 	}
 	if got := srv.BudgetUsed(); got > budgetCap {
@@ -1601,9 +1601,9 @@ func floodRejectedStreams(t *testing.T, srv *server.Server, authorization string
 func waitForNoGRPCState(t *testing.T, srv *server.Server) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
-	for srv.ReadingRPCs() != 0 || srv.BudgetUsed() != 0 {
+	for grpcSide(t, srv).ReadingRPCs() != 0 || srv.BudgetUsed() != 0 {
 		if time.Now().After(deadline) {
-			t.Fatalf("after close: tracked %d, budget %d", srv.ReadingRPCs(), srv.BudgetUsed())
+			t.Fatalf("after close: tracked %d, budget %d", grpcSide(t, srv).ReadingRPCs(), srv.BudgetUsed())
 		}
 		time.Sleep(5 * time.Millisecond)
 	}

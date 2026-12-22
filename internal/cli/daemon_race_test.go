@@ -33,10 +33,7 @@ func newDaemonHome(t *testing.T) *daemonHome {
 	h := &daemonHome{t: t, bin: daemonBinary(t), home: t.TempDir()}
 	h.env = append(os.Environ(), "HOME="+h.home)
 	h.args = []string{
-		"--no-ui",
 		"--port", freeDaemonPort(t),
-		"--grpc-port", freeDaemonPort(t),
-		"--ui-addr", "127.0.0.1:" + freeDaemonPort(t),
 	}
 	if out, err := h.cmd("install").CombinedOutput(); err != nil {
 		t.Fatalf("install: %v\n%s", err, out)

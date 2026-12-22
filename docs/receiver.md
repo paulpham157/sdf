@@ -1,13 +1,21 @@
 # Receiver
 
 `./sdf serve` (foreground) and `sdf start` (daemon mode on macOS/Linux) listen
-for OTLP/HTTP on `http://127.0.0.1:4318` and OTLP/gRPC on `127.0.0.1:4317`, and
-write `~/.sdf/data/sdf-telemetry.sqlite` by default. 4318 is the OTLP/HTTP
-default. 4317 is the OTLP/gRPC default, which is where pi-otel exports unless
-you change it. Authentication is off by default; keep the bind address on
-localhost. Override with `--host`, `--port` (HTTP), `--grpc-port`, and `--db`.
-`--otlp-token`, `--otlp-token-file`, `SDF_OTLP_TOKEN`, or `SDF_OTLP_TOKEN_FILE`
-is optional bearer authentication, described below.
+for OTLP/HTTP on `http://127.0.0.1:4318` and write
+`~/.sdf/data/sdf-telemetry.sqlite` by default. They do not listen for gRPC
+and they do not serve the UI or `/api`. The foreground `sdf-server` binary
+listens for that same OTLP/HTTP port, for OTLP/gRPC on `127.0.0.1:4317`, and
+serves the UI at `http://127.0.0.1:4320/`. 4318 is the OTLP/HTTP default.
+4317 is the OTLP/gRPC default. pi-otel exports there unless you change it,
+and that default reaches `sdf-server`, not `sdf serve`. `sdf init pi` writes
+http/json on 4318 for `sdf serve`. Authentication is off by default; keep
+the bind address on localhost. On `sdf` override with `--host`, `--port`
+(HTTP), and `--db`.
+`--grpc-port` and `--ui-addr` on `sdf serve` or `sdf start` exit 2 and name
+`sdf-server`. `sdf-server` accepts `--host`, `--port`, `--grpc-port`,
+`--ui-addr`, `--db`, and the token flags. `--otlp-token`,
+`--otlp-token-file`, `SDF_OTLP_TOKEN`, or `SDF_OTLP_TOKEN_FILE` is optional
+bearer authentication, described below.
 
 ### SDF home and daemon mode
 
@@ -49,9 +57,9 @@ the daemon is not running and creates nothing. Optional OS logrotate and newsysl
 [examples/sdf.logrotate](examples/sdf.logrotate) and
 [examples/sdf.newsyslog.conf](examples/sdf.newsyslog.conf).
 
-[![sdf serve: agent exporters, session hooks, and git hooks each POST to HTTP :4318 on their own (OTLP, JSON /v1/sessions, and /v1/logs); agents may also use gRPC :4317; an optional bearer token applies to both listeners; both paths run record.Redact inside Store.Insert before the row is written to local SQLite; the UI and read-only commands read that store.](diagrams/02-receiver.png)](diagrams/02-receiver.png)
+[![sdf serve: agent exporters, session hooks, and git hooks each POST to HTTP :4318 on their own (OTLP, JSON /v1/sessions, and /v1/logs); agents may also use gRPC :4317 on sdf-server; an optional bearer token applies to both listeners; both paths run record.Redact inside Store.Insert before the row is written to local SQLite; the UI and read-only commands read that store.](diagrams/02-receiver.png)](diagrams/02-receiver.png)
 
-Source: [02-receiver.tldr](diagrams/02-receiver.tldr) (open in [tldraw](https://www.tldraw.com); the official file extension is `.tldr`).
+Source: [02-receiver.excalidraw](diagrams/02-receiver.excalidraw) (open in [Excalidraw](https://excalidraw.com); PNG from `npm run render` under `docs/diagrams`).
 
 The HTTP receiver stores a body only for `Content-Type: application/json`
 or `application/x-protobuf`. The type match is case-insensitive, and
@@ -72,13 +80,15 @@ written. That stops a page that rebinds its own name onto 127.0.0.1.
 `--host` set to a non-loopback address does not apply this list. A remote
 exporter sends whatever address it was given, and that bind is already an
 exposure; `Origin` and the media-type check still apply. gRPC on 4317 is
-unchanged. Browsers do not speak that protocol.
+`sdf-server`, and that listener has no `Host` check. Browsers do not speak
+that protocol.
 
-The same process serves a read-only UI at `http://127.0.0.1:4320/` unless
+`sdf-server` serves a read-only UI at `http://127.0.0.1:4320/` unless
 you pass `--no-ui`. `--ui-addr` moves the UI. `--host` does not: the page
 stays on localhost when the receivers are bound wider. `--prices`, `--repo`,
 `--github`, and `--budget` match `sdf summary` and apply to the page. `--budget`
-names one local ceiling file; without it the page has no budget.
+names one local ceiling file; without it the page has no budget. `sdf serve`
+and `sdf start` do not serve this page.
 
 `GET /health` on the OTLP/HTTP port (`http://127.0.0.1:4318/health`)
 returns `{"status":"ok"}`. The UI port does not serve it. HTTP exports are
@@ -95,8 +105,8 @@ gRPC clients call the OTLP `TraceService`,
 
 ### Resource limits
 
-Each listener (OTLP/HTTP, OTLP/gRPC, and the UI) has its own connection
-cap. The numbers below are the defaults. They are large enough for several
+Each listener has its own connection cap. `sdf` has the OTLP/HTTP listener.
+`sdf-server` has that listener, the OTLP/gRPC listener, and the UI. The numbers below are the defaults. They are large enough for several
 local agents and small enough that a client cannot open connections, or
 hold request bytes, without bound. A flag overrides the matching
 environment variable. Leaving both unset uses the default. `0` and a
@@ -134,7 +144,8 @@ timeout. A connection that sends nothing still holds its slot until the
 header timeout (default 5s, `--read-header-timeout`). That is one slot
 per silent connection.
 
-On a loopback `--host`, the OTLP/HTTP and OTLP/gRPC listeners do not
+On a loopback `--host`, the OTLP/HTTP listener (`sdf` and `sdf-server`)
+and the OTLP/gRPC listener (`sdf-server`) do not
 apply the per-address cap unless `--max-conns-per-ip` or
 `SDF_MAX_CONNS_PER_IP` is set. A value that is only whitespace is unset.
 Only the exact bind strings `127.0.0.1`, `localhost`, and `::1` are
@@ -593,29 +604,94 @@ settings are in [docs/agents.md](agents.md#optional-receiver-token).
 
 ### Hooks and the token
 
-The session hooks (`sdf init claude-code`, `codex`, `grok`, `qwen`, and
-`pi` with `--write`) and the git hooks (`sdf init --git-hooks`) read the
-token when they run, from the same variables `sdf serve` reads:
+The session hooks (`sdf init claude-code`, `codex`, `grok`, and `pi` with
+`--write`) and the git hooks (`sdf init --git-hooks`) post by running
+`sdf hook emit`. Qwen's session file has no session post. The command reads
+the token when it runs, from the same variables `sdf serve` reads:
 `SDF_OTLP_TOKEN`, else the file named by `SDF_OTLP_TOKEN_FILE`, with
-whitespace trimmed from the ends only, as `sdf serve` trims it (a space
-inside the token is kept; CRLF line ends are fine). With both variables set
-`sdf serve` refuses to start, so the hooks send no token and print
-`sdf: SDF_OTLP_TOKEN and SDF_OTLP_TOKEN_FILE are both set` to stderr; a
-blank `SDF_OTLP_TOKEN` counts as unset, as it does for `sdf serve`. With a token they add `Authorization: Bearer <token>`;
-without one they post as before, so an open receiver needs nothing. The
+whitespace trimmed from the ends (a space inside the token is kept; CRLF
+line ends are fine). The command uses the first non-blank line, so a token
+file with a second non-blank line differs from `sdf serve`, which trims the
+whole file; a file with only blanks counts as no token. With both variables set
+the command sends no token and prints
+`sdf: SDF_OTLP_TOKEN and SDF_OTLP_TOKEN_FILE are both set (sdf serve refuses that too); not sending a token`
+to stderr, then exits 0. `sdf serve` still refuses to start in that case.
+A blank `SDF_OTLP_TOKEN` counts as unset, as it does for `sdf serve`. With a token the command adds `Authorization: Bearer <token>`;
+without one it posts as before, so an open receiver needs nothing. The
 token is never written into a hook file, a settings file, or a repository's
-`.git/hooks`. curl gets the header on stdin (`-H @-`), and the git hook's
-wget fallback gets it from a temporary wgetrc that is removed after the
-post, and by a trap if the hook is interrupted or killed with SIGTERM (only
-SIGKILL can leave it behind, in `$TMPDIR` with mode 0600), so the token is not on a command line. The JavaScript hook (Pi)
-reads the same variables with `process.env` and `node:fs`.
+`.git/hooks`, and it is not an argument of `sdf hook emit`. The hook file
+does not read the variables. The command does.
 
-The token is only sent to a loopback receiver (`localhost`, `127.0.0.0/8`,
-or `::1`), because the hooks post plain HTTP. `sdf init AGENT --host`
-with any other host writes session hooks that never read or send the token,
-and `sdf init` says so; the git hooks post only to loopback in any case.
-`sdf serve` refuses a non-loopback `Host`, so such a hook could not be
-accepted anyway.
+Before the command posts a payload, it runs a value scanner. When the
+scanner matches nothing, the original bytes are posted unchanged, with no
+envelope. When a rule matches, the command also runs the record redactor
+and posts one JSON object. It keeps the original keys, replaces the
+matched secret with `[redacted]`, and adds `sdf.redactor` (`version`,
+`ruleset_sha256`, `policy`, `counts`). The scanner removes provider keys,
+`sdf_` tokens, JWTs, PEM blocks, a token after `Authorization:` or
+`Bearer`, and URL userinfo or secret query parameters. A key or token
+must start on a word boundary, be long enough, and contain a digit, so a
+branch such as `feature/task-queue-bugfix` or the words "bearer
+authentication" stay as written. Paths are not rewritten, and the
+receiver's link attributes (`sdf.git.repo`, `cwd`, `sdf.session.cwd`) are
+never changed, so commits stay linked to their checkout. The scanner reads
+values, not key names: a value under `password` or `DB_PASSWORD` that has
+no token shape, a `Basic` credential without a digit, and an email address
+are posted as they are. The receiver is loopback-only.
+
+The command posts only over plain HTTP and only to the literal hosts
+`127.0.0.1` and `[::1]`. Any other URL (`localhost`, `127.0.0.2`, a name,
+and any `https` URL, loopback included) sends nothing, event or token, and
+the command exits 0. A redirect is not followed. Sending hook data or the
+token to another machine is not part of this command. `sdf init AGENT --host` makes
+that work for you: `localhost` and any `127.0.0.0/8` address are written into
+the session hooks as `127.0.0.1`, as the git hooks already do. Any other
+host is still written into the session hook, but the hook sends nothing
+there, and `sdf init` says so. The git hooks post only to `127.0.0.1`
+or `[::1]` in any case. `sdf serve` refuses a non-loopback `Host`, so such
+a hook could not be accepted anyway.
+
+Only a 2xx response counts as sent. A down receiver, a refused connection,
+a request cut off before it was fully written, or a 408, 429, or 5xx keeps those
+already-redacted bytes in `~/.sdf/spool` and exits 0. Every other status (any
+3xx, since a redirect is not followed, and every other 4xx) is dropped
+and does not create the spool directory. The spool has one queue
+directory per hook kind and URL, so a file is only sent by a later emit
+with the same kind and URL: a session event goes to `/v1/sessions`, a git
+payload to `/v1/logs`, each to its own port, with that emit's token.
+A request that was fully written but got no answer within the budget may
+already be stored, so it counts as sent and is not kept: a payload is
+never delivered twice, and a receiver that dropped it loses that one
+payload. A queue whose URL changes (a new port or query string) is not
+sent again and expires after 7 days.
+Directories are mode `0700` and each file is mode `0600`. Each file is written
+to a temp file, synced, and renamed into place. Only regular `payload-*`
+files are read. A symlink or any other name is skipped and left alone,
+a symlinked `~/.sdf/spool` is refused, and a file over 1 MiB is removed
+unread. File names start with the write time in nanoseconds, so files
+are sent and evicted in write order. The spool holds about 256 MiB, and
+over that the oldest file is dropped. A file whose mtime is older than 7
+days is removed whenever `sdf hook emit` lists the spool, which every emit
+does. When `HOME` is not an absolute path, nothing is kept.
+
+Each run has one 1 second budget. A later `sdf hook emit` first sends up
+to 16 files from its own queue, oldest first, in at most half the budget,
+then posts the new payload in the rest. A spooled file's post starts only
+when at least 0.25 seconds of that half are left. The remaining files
+wait for the next emit, so with more than 16 queued the new payload can
+arrive before older ones. Each file is claimed by renaming it before it is posted, so
+emits that run at the same time never post the same file twice. A 2xx
+deletes the file. A dropped status, or a file that cannot be read, deletes
+it and the drain goes on, so one bad file does not block the queue. A
+kept status puts the file back and stops the drain. When a claim or a
+delete fails, the drain stops, so no file is posted again. A claim left by
+an emit that died goes back into the queue after a minute and is sent by
+that same emit. Each payload
+is tried once per run. A successful post of a new payload leaves no new
+file. An `https` URL or any non-loopback URL still sends nothing and
+does not spool. A redactor failure sends nothing, creates nothing under
+the home directory, and exits 0. `sdf rollback` does not restore
+`~/.sdf/spool`.
 
 Checked live on 2026-11-23 with a signed-in `grok` 1.0.92 and a receiver
 started with `--otlp-token-file`: with `SDF_OTLP_TOKEN_FILE` exported where
@@ -700,8 +776,8 @@ on localhost unless you trust the network.
 
 ## The UI
 
-The process prints `UI listening on http://127.0.0.1:4320/` (the default).
-Open that URL on the same machine.
+`sdf-server` prints `UI listening on http://127.0.0.1:4320/` (the default).
+Open that URL on the same machine. `sdf serve` does not print that line.
 
 The UI checks `Host` before every route, including the HTML, the
 stylesheets (`/tokens.css` and `/app.css`), the script, and the favicons.
@@ -719,8 +795,8 @@ decision-link recall over time, unlinked commits and unlinked decisions
 (the same gaps `sdf decision audit` reports), and sessions and computed
 cost by UTC day. The charts are inline SVG with a data table under each
 plot, and they are omitted when the store has no commits, decisions, or
-dated sessions. Sessions lists every
-stored session, newest first, with the agent, start time, duration, models,
+dated sessions. Sessions lists one page of stored sessions, 20 by
+default, newest first, with the agent, start time, duration, models,
 input and output tokens, computed cost, the cost the agent reported, the
 linked commit or pull request, and whether the link was exact, hook, trailer,
 heuristic, or none. Filter the list by agent, or click a column to sort it. A session
@@ -744,7 +820,28 @@ report is kept, and it is replaced when the snapshot or the catalog
 changes.
 `GET /api/snapshot` is that report newest-first, plus the per-agent totals
 and `activity_by_day` (session counts and computed cost by the UTC day
-the session started). The series holds at most 366 rows: the latest dated
+the session started). `sessions` is one page. `limit` defaults to 20 and
+is at most 200. `offset` defaults to 0. Optional `agent`, `sort`, and
+`dir` (`asc` or `desc`) filter and sort across the full store before
+paging. The response names `total` for the matching sessions and does not
+include the other pages. Totals, agents, and `activity_by_day` stay on
+the whole report. `GET /api/session?id=<id>` returns one stored session
+by id so direct detail links, reloads, and decision-graph links open
+sessions outside the current page without loading other pages into the
+list. The Sessions view asks for that page and offers the next and
+previous page when more sessions are stored. `GET /api/recall/review`
+uses the same `limit`, `offset`, `agent`, `sort`, and `dir`. It reads
+the review file `SDF_RECALL_REVIEW` names (schema
+`sdf.decision.recall.review/v1`) and returns only the review entries for
+the session ids on that snapshot page, with each decision statement, each
+commit link, and the choices `accept`, `override`, and `reject`. A
+session outside the page is left out, including its turn text. `POST
+/api/recall/review` requires `Content-Type: application/json` and
+same-origin headers (`Origin` and `Sec-Fetch-Site`), serializes writes to
+that file, and leaves every unset label `pending`. It does not insert a
+decision or an edge, and it does not call GitHub. When `SDF_RECALL_REVIEW` is unset both
+review routes are 404 and the rest of the page still loads. The
+`activity_by_day` series holds at most 366 rows: the latest dated
 day and the 365 days before it. A session that started earlier than that
 window is left out of the series. A session with no start time, or a start
 before 2020-01-01T00:00:00Z, is `undated_sessions`, not a day. A start at
@@ -758,8 +855,9 @@ read-only connection so a long read does not hold the writer's mutex
 in the store, so they are not counted (issue #281). Days are UTC
 calendar dates; a quiet day between the first and last event is included
 with zeros, and a day with no commits omits daily recall rather than
-calling it zero. All four routes are
-read-only. There is no route that writes or deletes. A response that cannot
+calling it zero. The summary, snapshot, decisions, and overview-charts
+routes do not write. `POST /api/recall/review` updates only the review
+file named above. No route writes or deletes the store. A response that cannot
 be encoded is `500` with a JSON error, not an empty `200` (issue #267).
 
 A known `0` is a published price of zero, such as a `:free` model whose
@@ -781,12 +879,13 @@ every outcome is known and nothing merged, the status is `none`, not zero.
 A merged session with no price makes the status `partial` and keeps the sum
 of the costs that are known. The number is not yet checked against a verdict.
 
-The UI is on by default, so `sdf serve` and a browser are all it takes.
-`--no-ui` leaves the OTLP ports only. It is a second listener, embedded in
-the sdf binary (HTML, CSS, and script). The page does not load fonts,
-scripts, or anything else from the network.
+The UI is on by default in `sdf-server`, so that binary and a browser are
+all it takes. `--no-ui` leaves the OTLP ports only. It is a second listener,
+embedded in the `sdf-server` binary (HTML, CSS, and script). The page does
+not load fonts, scripts, or anything else from the network. `sdf` does not
+embed that page.
 
-`sdf serve --host 0.0.0.0` exposes the OTLP receivers on every interface.
+`sdf-server --host 0.0.0.0` exposes the OTLP receivers on every interface.
 Those payloads can include prompts and filesystem paths when the agent is
 opted in. A bearer token is a shared secret, not a substitute for a trusted
 network. On that bind the HTTP receiver still rejects an `Origin` and a
@@ -1032,8 +1131,10 @@ sdf init --check
 counts as reachable. With an agent name it also prints whether that agent's
 config or environment already points at this receiver. `--check` together
 with `--write` prints that again after the write, from the files just
-written. The receiver probe still runs once, before the write. `--host`,
-`--port`, and `--grpc-port` match `sdf serve`.
+written. The receiver probe still runs once, before the write. `--host`
+and `--port` match `sdf serve`. `--grpc-port` is the port `sdf init` writes
+into an agent config and the port `sdf-server` listens on. `sdf serve`
+does not accept `--grpc-port`.
 `--host` must be a host name (a fully qualified name may end in one dot,
 `example.com.`; `localhost.` is written as `localhost`), a dotted-decimal
 IPv4 address (short, hex, and octal forms such as `127.1`, `0x7f.0.0.1`, or
@@ -1234,9 +1335,11 @@ Grok hook sends `cwd`; the other agents' hooks are unchanged. Grok
 substitutes `$VAR` in a hook command from its own
 environment when it loads the file, and refuses a command with a `$VAR` it
 cannot resolve unless the command assigns it; the sdf command uses
-`sdf_`-prefixed local names, `${PATH:-}`, `${GROK_SESSION_ID:-}`,
-`${SDF_OTLP_TOKEN:-}`, and `${SDF_OTLP_TOKEN_FILE:-}` for that reason.
-`SessionEnd` hooks get 1.5 seconds by default, so the post uses `curl -m 1`.
+`sdf_`-prefixed local names, `${PATH:-}`, and `${GROK_SESSION_ID:-}` for
+that reason. The token stays in the process environment. The hook command
+does not name `SDF_OTLP_TOKEN` or `SDF_OTLP_TOKEN_FILE`.
+`SessionEnd` hooks get 1.5 seconds by default. `sdf hook emit` stops the
+post at 1 second.
 Sources: grok-build `user-guide/10-hooks.md` ("Hook Locations", "Hook Events"),
 `docs/custom-hooks.md` ("Variable Substitution"), and
 `xai-grok-hooks/src/event.rs` (`HookEventEnvelope`, `HookPayload`) at
@@ -1287,7 +1390,7 @@ Environment overrides both. Either write copies an existing file into the
 command's backup set first and leaves a file that is not valid JSON
 untouched. The
 protocol in that file is `http/json`. pi-otel's own default is gRPC on port
-4317, which this receiver also accepts. `sdf init --check pi` reports whether
+4317, which `sdf-server` accepts. `sdf serve` does not. `sdf init --check pi` reports whether
 the process environment, the project file, and the global file point at this
 receiver.
 
@@ -1384,9 +1487,9 @@ and does not replace a hook that already exists. A new clone, and `git init`
 of a new directory, pick the template up. `GIT_TEMPLATE_DIR` still overrides
 the config value.
 
-The hook is POSIX `sh`. It uses `curl` when that is on `PATH`, otherwise
-`wget`. A missing client, a refused connection, or a slow receiver does not
-fail the commit (`--connect-timeout 1 --max-time 1`). The POST body is an
+The hook is POSIX `sh`. It runs `sdf hook emit git-commit` and passes the
+payload on stdin. A missing `sdf`, a refused connection, or a slow receiver
+does not fail the commit. The command stops at 1 second and exits 0. The POST body is an
 OTLP log named `sdf.git.commit` with the commit SHA, the checkout toplevel,
 the branch name, the agent session id, and any `SDF-Decision` trailer
 values. It does not include the subject, the body, other trailers, or the

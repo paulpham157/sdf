@@ -16,7 +16,7 @@ type command struct {
 }
 
 var commands = []command{
-	{"serve", "Run the OTLP receiver and the read-only UI at http://127.0.0.1:4320/ (foreground)"},
+	{"serve", "Run the loopback OTLP/HTTP receiver (foreground). gRPC and the UI are sdf-server."},
 	{"install", "Create ~/.sdf, copy this binary to ~/.sdf/bin/sdf, migrate ~/.config/sdf"},
 	{"start", "Self-daemonize the OTLP receiver (macOS/Linux); logs under ~/.sdf/log/"},
 	{"stop", "Stop the sdf daemon recorded in ~/.sdf/sdf.pid"},
@@ -32,7 +32,7 @@ var commands = []command{
 	{"report", "Print a task, its criteria, evidence, and verdict hashes from the ledger"},
 	{"verify", "Warn when the working tree lacks an active decision or a test that fails without the change"},
 	{"redact", "Drop stored prompt, response, tool, and error text from a database"},
-	{"hook", "On agent stop, remind once per session to record an unrecorded decision"},
+	{"hook", "Remind once per session on agent stop, or POST a git or session hook body to loopback"},
 	{"version", "Print the version, commit, build date, Go version, and platform"},
 }
 
@@ -52,8 +52,8 @@ func writeTopHelp(w io.Writer) {
 	var b strings.Builder
 	b.WriteString(usageLine + "\n\n")
 	b.WriteString("Start here: sdf install, then sdf start (or sdf serve in a terminal), then\n")
-	b.WriteString("sdf init <agent> --write, restart the agent, and open http://127.0.0.1:4320/\n")
-	b.WriteString("or run sdf summary.\n\n")
+	b.WriteString("sdf init <agent> --write, restart the agent, and run sdf summary.\n")
+	b.WriteString("gRPC and the UI are the sdf-server binary.\n\n")
 	b.WriteString("Commands:\n")
 	for _, c := range commands {
 		fmt.Fprintf(&b, "  %-9s %s\n", c.name, c.summary)
@@ -86,7 +86,20 @@ func cmdHelp(args []string, stdout, stderr io.Writer) int {
 	return mainWith([]string{name, "--help"}, stdout, stderr)
 }
 
-const serveHelp = `Runs the OTLP receiver and, unless --no-ui, the read-only UI. Leave it running
+const serveHelp = `Runs the loopback OTLP/HTTP receiver. It does not listen for gRPC and it
+does not serve the UI. Leave it running while an agent works; stop it with
+Ctrl-C. OTLP/gRPC, the UI, and /api are the sdf-server binary.
+
+  --host HOST            OTLP bind host (default 127.0.0.1; keep it on localhost)
+  --port PORT            OTLP/HTTP port (default 4318)
+  --db PATH              SQLite file (default ~/.sdf/data/sdf-telemetry.sqlite;
+                         an explicit --db wins, then SDF_DB, then serve.json
+                         db. A sdf-telemetry.sqlite in the current directory
+                         is not used unless one of those names it)
+  --otlp-token TOKEN     require Authorization: Bearer TOKEN on OTLP writes
+  --otlp-token-file PATH read that token from a file`
+
+const serverHelp = `Runs the OTLP receiver and, unless --no-ui, the read-only UI. Leave it running
 while an agent works; stop it with Ctrl-C.
 
   --host HOST            OTLP bind host (default 127.0.0.1; keep it on localhost)
@@ -103,6 +116,28 @@ while an agent works; stop it with Ctrl-C.
   --prices, --repo, --github, --budget   as for sdf summary, applied to the UI`
 
 func limitsHelp() string {
+	return fmt.Sprintf(`Resource limits apply to the OTLP/HTTP listener. Each flag overrides the matching environment variable. Omitting both uses the default. 0 is rejected; it does not disable the limit.
+
+  --max-conns N              concurrent connections (default %d; SDF_MAX_CONNS)
+  --max-conns-per-ip N       of those, from one remote address (default %d; SDF_MAX_CONNS_PER_IP). Not applied on a loopback --host unless this flag or SDF_MAX_CONNS_PER_IP is set. 0.0.0.0 keeps it.
+  --max-conns-per-token N    authenticated requests in flight, not idle connections (default %d; SDF_MAX_CONNS_PER_TOKEN)
+  --max-body-bytes N         one request body, including after gzip (default %d; SDF_MAX_BODY_BYTES)
+  --max-inflight-bytes N     bytes buffered at once (default %d; SDF_MAX_INFLIGHT_BYTES)
+  --read-header-timeout DUR  time to send headers (default %s; SDF_READ_HEADER_TIMEOUT)
+  --read-timeout DUR         time to send an HTTP body (default %s; SDF_READ_TIMEOUT)
+  --idle-timeout DUR         keep-alive idle time (default %s; SDF_IDLE_TIMEOUT)`,
+		netlimit.DefaultMaxConns,
+		netlimit.DefaultMaxConnsPerIP,
+		netlimit.DefaultMaxConnsPerToken,
+		netlimit.DefaultMaxBodyBytes,
+		netlimit.DefaultMaxInFlightBytes,
+		secondsLabel(netlimit.DefaultReadHeaderTimeout),
+		secondsLabel(netlimit.DefaultReadTimeout),
+		secondsLabel(netlimit.DefaultIdleTimeout),
+	)
+}
+
+func limitsHelpServer() string {
 	return fmt.Sprintf(`Resource limits apply to OTLP/HTTP, OTLP/gRPC, and the UI. Each flag overrides the matching environment variable. Omitting both uses the default. 0 is rejected; it does not disable the limit.
 
   --max-conns N              concurrent connections on each listener (default %d; SDF_MAX_CONNS)
@@ -229,6 +264,7 @@ pull requests in the same SQLite file as sdf serve.
   brief    sdf decision brief [--format text|json] [--max-items N] [--max-bytes N]
   check    sdf decision check <action> [--json]
   retract  sdf decision retract --id ID [--reason TEXT]
+  confirm  sdf decision confirm --id ID [--db PATH]
   audit    sdf decision audit [--json] [--since RFC3339] [--until RFC3339]
   recall   sdf decision recall [--json] [--since DURATION|RFC3339] [--until RFC3339]
   scope    sdf decision scope --id ID --path GLOB...

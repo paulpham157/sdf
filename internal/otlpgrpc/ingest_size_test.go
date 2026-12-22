@@ -1,4 +1,4 @@
-package server
+package otlpgrpc
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/paulpham157/sdf/internal/otlp"
+	"github.com/paulpham157/sdf/internal/server"
 	"github.com/paulpham157/sdf/internal/store"
 )
 
@@ -33,7 +34,7 @@ func TestIngestRejectsAnOversizedProto(t *testing.T) {
 			}},
 		}},
 	}
-	err = ingest(context.Background(), &Server{Store: db, Quiet: true}, "logs", req)
+	err = ingest(context.Background(), &Side{srv: &server.Server{Store: db, Quiet: true}}, "logs", req)
 	if status.Code(err) != codes.ResourceExhausted {
 		t.Fatalf("code %v err %v", status.Code(err), err)
 	}

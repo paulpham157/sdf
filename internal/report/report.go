@@ -14,8 +14,7 @@
 // Every scalar in the report is a traced value: the JSON value and the
 // ledger seq it was read from. The ledger object on a record is that
 // entry's seq, kind, id, and payload hash. The verdict hash is ledger.hash
-// on the verdict. Payload keys cost, acceptance, agent_reported, and
-// computed are left out (those belong to a later report).
+// on the verdict.
 package report
 
 import (
@@ -239,6 +238,7 @@ func join(taskID string, evidence, verdicts []stored) ([]any, []string, error) {
 			if err != nil {
 				return nil, nil, fmt.Errorf("task %q: %w", taskID, err)
 			}
+			markMissingCostUnknown(projected, g.verdict.entry.Seq)
 			node["verdict"] = projected
 		} else {
 			messages = append(messages, NoVerdictMessage(id))
@@ -327,12 +327,37 @@ func trace(raw json.RawMessage, seq int64) (any, error) {
 }
 
 func skipKey(k string) bool {
-	switch k {
-	case "cost", "acceptance", "agent_reported", "computed", "ledger":
-		return true
-	default:
-		return false
+	return k == "ledger"
+}
+
+func markMissingCostUnknown(node map[string]any, seq int64) {
+	raw, ok := node["cost"]
+	if !ok || nullLeaf(raw) {
+		node["cost"] = map[string]any{
+			"usd":   unknownLeaf(seq),
+			"basis": unknownLeaf(seq),
+		}
+		return
 	}
+	obj, ok := raw.(map[string]any)
+	if !ok {
+		return
+	}
+	if _, ok := obj["usd"]; !ok || nullLeaf(obj["usd"]) {
+		obj["usd"] = unknownLeaf(seq)
+	}
+	if _, ok := obj["basis"]; !ok || nullLeaf(obj["basis"]) {
+		obj["basis"] = unknownLeaf(seq)
+	}
+}
+
+func nullLeaf(v any) bool {
+	t, ok := v.(traced)
+	return ok && bytes.Equal(bytes.TrimSpace(t.Value), []byte("null"))
+}
+
+func unknownLeaf(seq int64) traced {
+	return leaf(rawJSON("unknown"), seq)
 }
 
 func leaf(raw json.RawMessage, seq int64) traced {

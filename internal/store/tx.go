@@ -65,6 +65,13 @@ func (t *Tx) LoadDecisionPathsContext(ctx context.Context) ([]DecisionPath, erro
 	return loadDecisionPaths(ctx, t.q)
 }
 
+func (t *Tx) LoadDecisionConfirmationsContext(ctx context.Context) ([]DecisionConfirmation, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return loadDecisionConfirmations(ctx, t.q)
+}
+
 func (t *Tx) KnownSession(id string) (bool, error) {
 	return knownSession(context.Background(), t.q, id)
 }

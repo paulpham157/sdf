@@ -13,7 +13,7 @@ import (
 
 const reportUsage = "usage: sdf report --task ID [--format md|json] [--ledger PATH]"
 
-const reportHelp = `Prints one task from the ledger, the criteria stored in that task record, the evidence for that task, and each verdict's payload hash. It does not read the telemetry store and it does not append. Cost and acceptance are not in this report.
+const reportHelp = `Prints one task from the ledger, the criteria stored in that task record, the evidence for that task, and each verdict's payload hash. It does not read the telemetry store and it does not append. A verdict's cost prints with its basis, computed or agent_reported. A verdict with no cost prints usd and basis as unknown. Acceptance is the object stored on that verdict.
 
   --task ID         task id (required)
   --format md|json  md is the default

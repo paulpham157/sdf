@@ -2,9 +2,12 @@ package setup
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -27,11 +30,65 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	}
+	bin, err := buildHookSDF()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "setup tests: build sdf: %v\n", err)
+		os.Exit(1)
+	}
+	if err := os.Setenv("PATH", filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
+		fmt.Fprintf(os.Stderr, "setup tests: set PATH: %v\n", err)
+		os.Exit(1)
+	}
 	code := m.Run()
 	if err := os.RemoveAll(home); err != nil {
 		fmt.Fprintf(os.Stderr, "setup tests: %v\n", err)
 	}
 	os.Exit(code)
+}
+
+var (
+	hookSDFOnce sync.Once
+	hookSDF     string
+	hookSDFErr  error
+)
+
+// buildHookSDF builds this tree's sdf once. Hook tests post through
+// `sdf hook emit`, so PATH has to name this binary rather than an older
+// install. The binary lives outside the temporary HOME.
+func buildHookSDF() (string, error) {
+	hookSDFOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "sdf-hook-bin-")
+		if err != nil {
+			hookSDFErr = err
+			return
+		}
+		bin := filepath.Join(dir, "sdf")
+		cmd := exec.Command("go", "build", "-o", bin, "./cmd/sdf")
+		root, err := os.Getwd()
+		if err != nil {
+			hookSDFErr = err
+			return
+		}
+		for {
+			if _, err := os.Stat(filepath.Join(root, "go.mod")); err == nil {
+				break
+			}
+			parent := filepath.Dir(root)
+			if parent == root {
+				hookSDFErr = errors.New("go.mod not found")
+				return
+			}
+			root = parent
+		}
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			hookSDFErr = fmt.Errorf("go build: %w\n%s", err, out)
+			return
+		}
+		hookSDF = bin
+	})
+	return hookSDF, hookSDFErr
 }
 
 // pinGoBuildEnv keeps the go command's caches under the inherited home. A

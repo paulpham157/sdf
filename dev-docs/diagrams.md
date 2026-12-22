@@ -77,11 +77,11 @@ collection. The Action does not open a ledger. `sdf task` is gone.
 
 ### 02 Receiver
 
-OTLP on HTTP `:4318` and gRPC `:4317`, guards, `record.Redact` before
-insert, local SQLite, and the read-only UI.
+OTLP on HTTP `:4318` and gRPC `:4317` (`sdf-server`), guards,
+`record.Redact` before insert, local SQLite, and the read-only UI.
 
 - Source: `docs/receiver.md`; `internal/server`; `internal/store/store.go`; `internal/record/redact.go`; `internal/ui/ui.go`
-- Files: [02-receiver.tldr](../docs/diagrams/02-receiver.tldr), [02-receiver.png](../docs/diagrams/02-receiver.png)
+- Files: [02-receiver.excalidraw](../docs/diagrams/02-receiver.excalidraw), [02-receiver.png](../docs/diagrams/02-receiver.png) (converted from tldraw; `.tldr` kept for comparison until removed)
 - Embedded in: [receiver.md](../docs/receiver.md)
 
 ### 03 Decision relations

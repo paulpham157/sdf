@@ -1,0 +1,241 @@
+{
+  "task": {
+    "base_sha": {
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "seq": 1
+    },
+    "base_tree": {
+      "value": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "seq": 1
+    },
+    "criteria": [
+      {
+        "argv": [
+          {
+            "value": "go",
+            "seq": 1
+          },
+          {
+            "value": "test",
+            "seq": 1
+          },
+          {
+            "value": "./...",
+            "seq": 1
+          }
+        ],
+        "designated": [
+          {
+            "value": "x_test.go",
+            "seq": 1
+          }
+        ],
+        "expect_exit": {
+          "value": 0,
+          "seq": 1
+        },
+        "name": {
+          "value": "unit",
+          "seq": 1
+        },
+        "timeout_s": {
+          "value": 600,
+          "seq": 1
+        }
+      }
+    ],
+    "designated_files": [
+      {
+        "git_blob": {
+          "value": "cccccccccccccccccccccccccccccccccccccccc",
+          "seq": 1
+        },
+        "mode": {
+          "value": "100644",
+          "seq": 1
+        },
+        "path": {
+          "value": "x_test.go",
+          "seq": 1
+        },
+        "sha256": {
+          "value": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "seq": 1
+        }
+      }
+    ],
+    "id": {
+      "value": "fixture-cost",
+      "seq": 1
+    },
+    "ledger": {
+      "hash": {
+        "value": "sha256:f0e5d228215f715e35e6bb03240d46d807a7e06a438abd6aad893a9b886fe400",
+        "seq": 1
+      },
+      "id": {
+        "value": "fixture-cost",
+        "seq": 1
+      },
+      "kind": {
+        "value": "sdf.task/v1",
+        "seq": 1
+      },
+      "seq": {
+        "value": 1,
+        "seq": 1
+      }
+    },
+    "objective": {
+      "value": "Declared before any attempt",
+      "seq": 1
+    },
+    "schema": {
+      "value": "sdf.task/v1",
+      "seq": 1
+    },
+    "secret_scan": {
+      "value": true,
+      "seq": 1
+    },
+    "title": {
+      "value": "Leave cost out",
+      "seq": 1
+    }
+  },
+  "attempts": [
+    {
+      "evidence": [
+        {
+          "agent_reported": {
+            "value": "9",
+            "seq": 2
+          },
+          "id": {
+            "value": "attempt-cost.01.criterion",
+            "seq": 2
+          },
+          "kind": {
+            "value": "criterion",
+            "seq": 2
+          },
+          "ledger": {
+            "hash": {
+              "value": "sha256:fa8419c3062dfe66afe83584e8a4e8bac63541bbda425a3af3ca692ab0fac54c",
+              "seq": 2
+            },
+            "id": {
+              "value": "attempt-cost.01.criterion",
+              "seq": 2
+            },
+            "kind": {
+              "value": "sdf.evidence/v1",
+              "seq": 2
+            },
+            "seq": {
+              "value": 2,
+              "seq": 2
+            }
+          },
+          "name": {
+            "value": "unit",
+            "seq": 2
+          },
+          "schema": {
+            "value": "sdf.evidence/v1",
+            "seq": 2
+          },
+          "status": {
+            "value": "pass",
+            "seq": 2
+          },
+          "task_hash": {
+            "value": "sha256:f0e5d228215f715e35e6bb03240d46d807a7e06a438abd6aad893a9b886fe400",
+            "seq": 2
+          },
+          "task_id": {
+            "value": "fixture-cost",
+            "seq": 2
+          },
+          "verification_id": {
+            "value": "attempt-cost",
+            "seq": 2
+          }
+        }
+      ],
+      "verdict": {
+        "acceptance": {
+          "by": {
+            "value": "henry",
+            "seq": 3
+          }
+        },
+        "computed": {
+          "value": "1.00",
+          "seq": 3
+        },
+        "cost": {
+          "basis": {
+            "value": "computed",
+            "seq": 3
+          },
+          "usd": {
+            "value": "1.00",
+            "seq": 3
+          }
+        },
+        "evidence": [
+          {
+            "hash": {
+              "value": "sha256:fa8419c3062dfe66afe83584e8a4e8bac63541bbda425a3af3ca692ab0fac54c",
+              "seq": 3
+            },
+            "id": {
+              "value": "attempt-cost.01.criterion",
+              "seq": 3
+            }
+          }
+        ],
+        "id": {
+          "value": "attempt-cost",
+          "seq": 3
+        },
+        "ledger": {
+          "hash": {
+            "value": "sha256:1567cdd7fc21c51b1209c5fe6ee36455223c87b8819843db20b69fbfcc590d6b",
+            "seq": 3
+          },
+          "id": {
+            "value": "attempt-cost",
+            "seq": 3
+          },
+          "kind": {
+            "value": "sdf.verdict/v1",
+            "seq": 3
+          },
+          "seq": {
+            "value": 3,
+            "seq": 3
+          }
+        },
+        "schema": {
+          "value": "sdf.verdict/v1",
+          "seq": 3
+        },
+        "status": {
+          "value": "PASS",
+          "seq": 3
+        },
+        "task_hash": {
+          "value": "sha256:f0e5d228215f715e35e6bb03240d46d807a7e06a438abd6aad893a9b886fe400",
+          "seq": 3
+        },
+        "task_id": {
+          "value": "fixture-cost",
+          "seq": 3
+        }
+      }
+    }
+  ],
+  "messages": []
+}

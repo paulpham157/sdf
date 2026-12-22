@@ -47,8 +47,8 @@ func configuredDB() (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	cfg, err := loadServeConfig(cfgPath, serveOpts{})
-	if err != nil || !cfg.dbSet {
+	cfg, err := loadServeConfig(cfgPath, ServeOpts{})
+	if err != nil || !cfg.DBSet {
 		return "", false
 	}
 	return cfg.DBPath, true

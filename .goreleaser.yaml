@@ -37,10 +37,30 @@ builds:
       - -X github.com/paulpham157/sdf/internal/version.Version=v{{ .Version }}
       - -X github.com/paulpham157/sdf/internal/version.Commit={{ .FullCommit }}
       - -X github.com/paulpham157/sdf/internal/version.Date={{ .CommitDate }}
+  - id: sdf-server
+    main: ./cmd/sdf-server
+    binary: sdf-server
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -s -w
+      - -X github.com/paulpham157/sdf/internal/version.Version=v{{ .Version }}
+      - -X github.com/paulpham157/sdf/internal/version.Commit={{ .FullCommit }}
+      - -X github.com/paulpham157/sdf/internal/version.Date={{ .CommitDate }}
 
 archives:
   - id: sdf
-    ids: [sdf]
+    ids: [sdf, sdf-server]
     formats: [tar.gz]
     # sdf_0.1.0_linux_amd64.tar.gz, sdf_0.1.0_windows_arm64.zip, ...
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"

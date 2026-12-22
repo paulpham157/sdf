@@ -15,8 +15,8 @@ import (
 	"github.com/paulpham157/sdf/internal/store"
 )
 
-// ExportOptions selects how many sessions to keep and whether log bodies
-// are copied. Content is off unless set. Limit 0 means DefaultLimit.
+// ExportOptions selects how many sessions to keep and whether log text
+// is copied. Content is off unless set. Limit 0 means DefaultLimit.
 type ExportOptions struct {
 	Limit   int
 	Content bool
@@ -133,23 +133,29 @@ func buildCase(b *sessionBucket, commits []string, g decision.Graph, content boo
 	sort.SliceStable(logs, func(i, j int) bool {
 		return nanoOf(logs[i]) < nanoOf(logs[j])
 	})
-	logs, truncated := selectLogs(logs, content)
+	truncated := false
+	if content {
+		var dropped bool
+		logs, dropped = keepTextTurns(logs)
+		truncated = dropped
+	} else if len(logs) > maxTurns {
+		logs = logs[len(logs)-maxTurns:]
+		truncated = true
+	}
 	turns := make([]Turn, 0, len(logs))
 	for _, rec := range logs {
-		turn := Turn{Time: formatNano(nanoOf(rec)), Name: eventName(rec), Role: roleOf(rec)}
+		text, source := "", ""
 		if content {
-			raw, inferredRole := turnText(rec)
-			if raw != "" {
-				body := scrubText(raw)
-				short, cut := trimRunes(body, maxBodyRunes)
-				if cut {
-					truncated = true
-				}
-				turn.Body = short
-				if turn.Role == "" {
-					turn.Role = inferredRole
-				}
+			text, source = turnText(rec)
+		}
+		turn := Turn{Time: formatNano(nanoOf(rec)), Name: eventName(rec), Role: roleFor(rec, source)}
+		if text != "" {
+			body := scrubText(text)
+			short, cut := trimRunes(body, maxBodyRunes)
+			if cut {
+				truncated = true
 			}
+			turn.Body = short
 		}
 		turns = append(turns, turn)
 	}
@@ -243,57 +249,83 @@ func roleOf(rec record.Record) string {
 	return ""
 }
 
+// roleFor keeps an attribute role. Text taken from prompt or response
+// is user or assistant when neither attribute is set. A log body does
+// not invent a role, and neither does an export without content.
+func roleFor(rec record.Record, source string) string {
+	if role := roleOf(rec); role != "" {
+		return role
+	}
+	switch source {
+	case "prompt":
+		return "user"
+	case "response":
+		return "assistant"
+	default:
+		return ""
+	}
+}
+
+// turnText is the log body when it is non-empty, otherwise the string
+// attribute prompt, then response. The source is empty when there is
+// no text. A non-string attribute is not text.
 func turnText(rec record.Record) (string, string) {
 	if rec.Body != nil && *rec.Body != "" {
-		return *rec.Body, ""
+		return *rec.Body, "body"
 	}
-	if p, ok := rec.Attributes["prompt"].(string); ok && p != "" {
-		return p, "user"
+	if s, ok := stringAttr(rec, "prompt"); ok {
+		return s, "prompt"
 	}
-	if r, ok := rec.Attributes["response"].(string); ok && r != "" {
-		return r, "assistant"
+	if s, ok := stringAttr(rec, "response"); ok {
+		return s, "response"
 	}
 	return "", ""
 }
 
-func selectLogs(logs []record.Record, content bool) ([]record.Record, bool) {
-	if !content {
-		if len(logs) > maxTurns {
-			return logs[len(logs)-maxTurns:], true
-		}
-		return logs, false
+func stringAttr(rec record.Record, key string) (string, bool) {
+	s, ok := rec.Attributes[key].(string)
+	if !ok || s == "" {
+		return "", false
 	}
-	hasText := make([]bool, len(logs))
-	textCount := 0
+	return s, true
+}
+
+// keepTextTurns keeps every log that carries text, in log order. Logs
+// with no text fill the remaining slots up to maxTurns, newest first.
+// When the text logs are already maxTurns or more, only those are kept.
+// dropped is true when any log was left out.
+func keepTextTurns(logs []record.Record) ([]record.Record, bool) {
+	text := make([]bool, len(logs))
+	nText := 0
 	for i, rec := range logs {
-		if text, _ := turnText(rec); text != "" {
-			hasText[i] = true
-			textCount++
+		if _, source := turnText(rec); source != "" {
+			text[i] = true
+			nText++
 		}
 	}
-	remaining := maxTurns - textCount
-	if remaining < 0 {
-		remaining = 0
+	keepNon := maxTurns - nText
+	if keepNon < 0 {
+		keepNon = 0
 	}
+	keptNon := 0
 	keep := make([]bool, len(logs))
-	dropped := false
 	for i := len(logs) - 1; i >= 0; i-- {
-		if hasText[i] {
+		if text[i] {
 			keep[i] = true
-		} else if remaining > 0 {
+			continue
+		}
+		if keptNon < keepNon {
 			keep[i] = true
-			remaining--
-		} else {
-			dropped = true
+			keptNon++
 		}
 	}
-	selected := make([]record.Record, 0, len(logs))
+	out := make([]record.Record, 0, nText+keptNon)
 	for i, rec := range logs {
 		if keep[i] {
-			selected = append(selected, rec)
+			out = append(out, rec)
 		}
 	}
-	return selected, dropped
+	return out, len(out) < len(logs)
 }
 
 func nanoOf(rec record.Record) int64 {
@@ -364,7 +396,7 @@ func WriteDir(dir string, cases []SessionCase) error {
 		if err != nil {
 			return err
 		}
-		if err := writePrivate(filepath.Join(dir, name), append(body, '\n')); err != nil {
+		if err := writePrivate(filepath.Join(dir, name), append(body, '\n'), ""); err != nil {
 			return err
 		}
 		manifest.Sessions = append(manifest.Sessions, ManifestSession{File: name, SessionID: c.SessionID})
@@ -373,7 +405,7 @@ func WriteDir(dir string, cases []SessionCase) error {
 	if err != nil {
 		return err
 	}
-	return writePrivate(filepath.Join(dir, "manifest.json"), append(body, '\n'))
+	return writePrivate(filepath.Join(dir, "manifest.json"), append(body, '\n'), "")
 }
 
 // ReadDir loads an export directory. The manifest order is the order
@@ -433,7 +465,38 @@ func parseCase(body []byte) (SessionCase, error) {
 	return c, nil
 }
 
-func writePrivate(path string, body []byte) error {
+// writePrivate writes body at path with mode 0600. exclusive creates the
+// file and fails when it exists. replace writes a temp file in the same
+// directory and renames it onto path, so a reader sees the old file or
+// the new file.
+func writePrivate(path string, body []byte, mode string) error {
+	if mode == "replace" {
+		dir := filepath.Dir(path)
+		f, err := os.CreateTemp(dir, ".review-*.tmp")
+		if err != nil {
+			return err
+		}
+		tmp := f.Name()
+		if _, err := f.Write(body); err != nil {
+			_ = f.Close()
+			_ = os.Remove(tmp)
+			return err
+		}
+		if err := f.Chmod(0o600); err != nil {
+			_ = f.Close()
+			_ = os.Remove(tmp)
+			return err
+		}
+		if err := f.Close(); err != nil {
+			_ = os.Remove(tmp)
+			return err
+		}
+		if err := os.Rename(tmp, path); err != nil {
+			_ = os.Remove(tmp)
+			return err
+		}
+		return nil
+	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err

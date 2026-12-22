@@ -5,13 +5,22 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/paulpham157/sdf/internal/cli"
 	"github.com/paulpham157/sdf/internal/decision"
 )
 
 func TestMain(m *testing.M) {
+	// post-commit runs this binary as `sdf hook emit`. Without this, the
+	// first argument is `hook`, Go leaves -test.run at .*, and the suite
+	// starts again inside git commit.
+	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-test.") {
+		os.Exit(cli.Main(os.Args[1:]))
+	}
 	cli.SetIdentityRunner(func(context.Context, string, ...string) ([]byte, error) {
 		return nil, errors.New("identity lookup disabled in tests")
 	})
@@ -32,4 +41,24 @@ func TestMain(m *testing.M) {
 		}
 	}
 	os.Exit(code)
+}
+
+// TestHookEmitOnTheTestBinaryDoesNotRerunTheSuite is the post-commit path.
+// The installed hook execs this binary with `hook` first. That must run
+// sdf hook emit and return. A missing dispatch leaves -test.run at .* and
+// the suite starts again.
+func TestHookEmitOnTheTestBinaryDoesNotRerunTheSuite(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "hook", "emit", "--help")
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() == context.DeadlineExceeded {
+		t.Fatalf("test binary re-ran the suite: %s", out)
+	}
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "usage: sdf hook emit") {
+		t.Fatalf("%s", out)
+	}
 }

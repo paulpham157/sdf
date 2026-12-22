@@ -24,6 +24,7 @@ import (
 	"github.com/paulpham157/sdf/internal/otlp"
 	"github.com/paulpham157/sdf/internal/pricing"
 	"github.com/paulpham157/sdf/internal/samplepath"
+	"github.com/paulpham157/sdf/internal/sdfserver"
 	"github.com/paulpham157/sdf/internal/store"
 	"github.com/paulpham157/sdf/internal/ui"
 )
@@ -427,35 +428,42 @@ func clearLimitEnv(t *testing.T) {
 
 func startServeWithUI(t *testing.T, uiAddr string) (string, <-chan int) {
 	t.Helper()
-	return startServeArgs(t, "--ui-addr", uiAddr)
+	return startServerArgs(t, "--ui-addr", uiAddr)
+}
+
+func startServerArgs(t *testing.T, extra ...string) (string, <-chan int) {
+	t.Helper()
+	httpAddr := freeLoopback(t)
+	_, httpPort, err := net.SplitHostPort(httpAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(t.TempDir(), "telemetry.sqlite")
+	args := []string{"--db", dbPath, "--port", httpPort, "--grpc-port", "0"}
+	args = append(args, extra...)
+	done := make(chan int, 1)
+	go func() {
+		var stdout, stderr syncBuffer
+		done <- sdfserver.Run(args, &stdout, &stderr)
+	}()
+	registerServeStop(done)
+	t.Cleanup(func() { stopServe(t, done) })
+	base := "http://" + httpAddr
+	if err := waitForServe(base+"/health", done); err != nil {
+		t.Fatal(err)
+	}
+	return base, done
 }
 
 func startServeArgs(t *testing.T, extra ...string) (string, <-chan int) {
 	t.Helper()
 	httpAddr := freeLoopback(t)
-	grpcAddr := freeLoopback(t)
 	_, httpPort, err := net.SplitHostPort(httpAddr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, grpcPort, err := net.SplitHostPort(grpcAddr)
-	if err != nil {
-		t.Fatal(err)
-	}
 	dbPath := filepath.Join(t.TempDir(), "telemetry.sqlite")
-	// --no-ui is the default here. A later --ui-addr does not turn the UI
-	// back on, so a caller that passes --ui-addr drops --no-ui.
-	args := []string{"serve", "--db", dbPath, "--port", httpPort, "--grpc-port", grpcPort}
-	ui := false
-	for _, a := range extra {
-		if a == "--ui-addr" || strings.HasPrefix(a, "--ui-addr=") {
-			ui = true
-			break
-		}
-	}
-	if !ui {
-		args = append(args, "--no-ui")
-	}
+	args := []string{"serve", "--db", dbPath, "--port", httpPort}
 	args = append(args, extra...)
 	done := make(chan int, 1)
 	go func() {
@@ -504,16 +512,23 @@ func getFresh(t *testing.T, url string) int {
 
 func TestServeHelpMentionsTheLocalUI(t *testing.T) {
 	out := run(t, "serve", "--help")
-	if out.code != 0 || !strings.Contains(out.stdout, "--no-ui") || !strings.Contains(out.stdout, "127.0.0.1:4320") || !strings.Contains(out.stdout, "--host does not change it") || !strings.Contains(out.stdout, "--otlp-token") || !strings.Contains(out.stdout, "--otlp-token-file") || !strings.Contains(out.stdout, "SDF_OTLP_TOKEN") || !strings.Contains(out.stdout, "SDF_OTLP_TOKEN_FILE") {
+	if out.code != 0 || !strings.Contains(out.stdout, "sdf-server") || !strings.Contains(out.stdout, "--otlp-token") || !strings.Contains(out.stdout, "--otlp-token-file") || !strings.Contains(out.stdout, "SDF_OTLP_TOKEN") || !strings.Contains(out.stdout, "SDF_OTLP_TOKEN_FILE") {
 		t.Fatalf("%d %s", out.code, out.stdout)
 	}
+	if strings.Contains(out.stdout, "--no-ui") || strings.Contains(out.stdout, "--grpc-port") || strings.Contains(out.stdout, "127.0.0.1:4320") {
+		t.Fatalf("sdf serve --help still documents the UI: %s", out.stdout)
+	}
 	bad := run(t, "serve", "--ui-addr")
-	if bad.code != 2 || !strings.Contains(bad.stderr, "--ui-addr") {
+	if bad.code != 2 || !strings.Contains(bad.stderr, "sdf-server") {
 		t.Fatalf("%d %s", bad.code, bad.stderr)
 	}
 	worse := run(t, "serve", "--ui-addr", "not-an-address")
-	if worse.code != 2 {
+	if worse.code != 2 || !strings.Contains(worse.stderr, "sdf-server") {
 		t.Fatalf("%d %s", worse.code, worse.stderr)
+	}
+	grpc := run(t, "serve", "--grpc-port", "4317")
+	if grpc.code != 2 || !strings.Contains(grpc.stderr, "sdf-server") {
+		t.Fatalf("%d %s", grpc.code, grpc.stderr)
 	}
 	missing := run(t, "serve", "--otlp-token")
 	if missing.code != 2 || !strings.Contains(missing.stderr, "--otlp-token") {
@@ -531,12 +546,12 @@ func TestServeHelpMentionsTheLocalUI(t *testing.T) {
 	if err := os.WriteFile(emptyPath, []byte("\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	empty := run(t, "serve", "--no-ui", "--otlp-token-file", emptyPath, "--db", filepath.Join(t.TempDir(), "telemetry.sqlite"), "--port", "0", "--grpc-port", "0")
+	empty := run(t, "serve", "--otlp-token-file", emptyPath, "--db", filepath.Join(t.TempDir(), "telemetry.sqlite"), "--port", "0")
 	if empty.code != 1 || !strings.Contains(empty.stderr, "empty") || !strings.Contains(empty.stderr, emptyPath) {
 		t.Fatalf("%d %s", empty.code, empty.stderr)
 	}
 	missingPath := filepath.Join(t.TempDir(), "missing-otlp-token")
-	absent := run(t, "serve", "--no-ui", "--otlp-token-file", missingPath, "--db", filepath.Join(t.TempDir(), "telemetry.sqlite"), "--port", "0", "--grpc-port", "0")
+	absent := run(t, "serve", "--otlp-token-file", missingPath, "--db", filepath.Join(t.TempDir(), "telemetry.sqlite"), "--port", "0")
 	if absent.code != 1 || !strings.Contains(absent.stderr, "could not read") || !strings.Contains(absent.stderr, missingPath) {
 		t.Fatalf("%d %s", absent.code, absent.stderr)
 	}
@@ -619,17 +634,12 @@ type otlpResp struct {
 func startServeOTLP(t *testing.T, flagToken, tokenFile string) (string, <-chan int) {
 	t.Helper()
 	httpAddr := freeLoopback(t)
-	grpcAddr := freeLoopback(t)
 	_, httpPort, err := net.SplitHostPort(httpAddr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, grpcPort, err := net.SplitHostPort(grpcAddr)
-	if err != nil {
-		t.Fatal(err)
-	}
 	dbPath := filepath.Join(t.TempDir(), "telemetry.sqlite")
-	args := []string{"serve", "--no-ui", "--db", dbPath, "--port", httpPort, "--grpc-port", grpcPort}
+	args := []string{"serve", "--db", dbPath, "--port", httpPort}
 	if flagToken != "" {
 		args = append(args, "--otlp-token", flagToken)
 	}
@@ -977,7 +987,8 @@ func TestServeBudgetReachesTheSummaryAPI(t *testing.T) {
 	// write never returns. The UI listener starts only after those writes.
 	done := make(chan int, 1)
 	go func() {
-		done <- cli.Main([]string{"serve", "--db", dbPath, "--prices", "bundled", "--budget", budgetPath, "--ui-addr", uiAddr, "--port", "0", "--grpc-port", "0"})
+		var stdout, stderr syncBuffer
+		done <- sdfserver.Run([]string{"--db", dbPath, "--prices", "bundled", "--budget", budgetPath, "--ui-addr", uiAddr, "--port", "0", "--grpc-port", "0"}, &stdout, &stderr)
 	}()
 	// An unrecognized --budget returns before the UI listens. Stop there,
 	// instead of waiting out a server that was never going to start.

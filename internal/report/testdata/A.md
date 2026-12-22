@@ -49,6 +49,9 @@ attempts
         verifier: sdf-verify (seq 2)
     verdict
       base_sha: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (seq 5)
+      cost
+        basis: unknown (seq 5)
+        usd: unknown (seq 5)
       ended_at: 2026-12-06T00:00:01.000000000Z (seq 5)
       evidence
         -

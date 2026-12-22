@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/paulpham157/sdf/internal/otlpgrpc"
 	"github.com/paulpham157/sdf/internal/server"
 	"github.com/paulpham157/sdf/internal/store"
 )
@@ -24,9 +25,14 @@ func startReceiver(t *testing.T, token string) ([]string, *store.Store) {
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
 	}
+	side, err := otlpgrpc.Attach(srv, "127.0.0.1", 0)
+	if err != nil {
+		srv.Shutdown()
+		t.Fatal(err)
+	}
 	t.Cleanup(srv.Shutdown)
 	_, httpPort, _ := net.SplitHostPort(srv.HTTPAddress())
-	_, grpcPort, _ := net.SplitHostPort(srv.GRPCAddress())
+	_, grpcPort, _ := net.SplitHostPort(side.Address())
 	return []string{"--port", httpPort, "--grpc-port", grpcPort}, db
 }
 

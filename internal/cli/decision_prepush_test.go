@@ -116,7 +116,7 @@ func (f *pushFixture) startReceiver() {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, GRPCPort: 0, Store: db, Quiet: true}
+	srv := &server.Server{Host: "127.0.0.1", HTTPPort: 0, Store: db, Quiet: true}
 	if err := srv.Start(); err != nil {
 		f.t.Fatal(err)
 	}

@@ -9,8 +9,8 @@ same Matt → pstack loop. Content is synced from host `~/.grok` via
 | `overlay.manifest` | Allowlist (`[skills]`, optional `[skills.local]`, agents, workflows) |
 | `scripts/sync-grok-overlay.sh` | Re-copy from `~/.grok` (does not overwrite config/lsp/README) |
 | `skills/` | Pipeline + stack skills (Go/GitHub/domain-modeling) |
-| `agents/` | `poteto-agent`, `comment-sicko` |
-| `workflows/` | e.g. `implement-spec.js` |
+| `agents/` | `poteto-agent`, `test-writer`, `comment-sicko` |
+| `workflows/` | `implement-spec.js`: a `test-writer` agent commits the tests, the commit is sealed, a second agent writes the code, the seal is checked |
 | `config.toml` / `lsp.json` | Repo permissions + LSP |
 
 ## Sync

@@ -3,6 +3,7 @@ package corpus
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -85,6 +86,140 @@ func TestExportRedactsAndKeepsTheNewest(t *testing.T) {
 	}
 	if turnBody(hidden[0]) != "" || strings.Contains(turnBody(hidden[0]), "Use WAL") {
 		t.Fatalf("content flag off still copied %q", turnBody(hidden[0]))
+	}
+}
+
+func TestExportContentKeepsGrokPromptText(t *testing.T) {
+	db := openDB(t)
+	db.KeepContent(func(record.Record) bool { return true })
+	const session = "grok"
+	prompt := "Send Bearer tokentokentoken and key " + secret
+	reply := "Use WAL mode."
+	base := int64(1_000_000)
+	insertAttrLog(t, db, session, base, "grok_code.user_prompt", nil, map[string]any{
+		"event.name": "grok_code.user_prompt",
+		"prompt":     prompt,
+	})
+	insertAttrLog(t, db, session, base+1, "grok_code.assistant_response", nil, map[string]any{
+		"event.name": "grok_code.assistant_response",
+		"response":   reply,
+	})
+	for i := 0; i < 60; i++ {
+		insertAttrLog(t, db, session, base+2+int64(i), "grok_code.tool_decision", nil, map[string]any{
+			"event.name": "grok_code.tool_decision",
+		})
+	}
+
+	full, err := Export(db, ExportOptions{Content: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(full) != 1 || full[0].SessionID != session {
+		t.Fatalf("sessions %+v", ids(full))
+	}
+	if !full[0].Truncated {
+		t.Fatal("truncated should be set when tool logs are dropped")
+	}
+	if len(full[0].Turns) != maxTurns {
+		t.Fatalf("turns %d, want %d", len(full[0].Turns), maxTurns)
+	}
+	if full[0].Turns[0].Name != "grok_code.user_prompt" || full[0].Turns[1].Name != "grok_code.assistant_response" {
+		t.Fatalf("oldest text turns were dropped: %+v", full[0].Turns[:2])
+	}
+	user := full[0].Turns[0]
+	assistant := full[0].Turns[1]
+	if user.Role != "user" || assistant.Role != "assistant" {
+		t.Fatalf("roles %q %q", user.Role, assistant.Role)
+	}
+	if assistant.Body != reply {
+		t.Fatalf("response %q", assistant.Body)
+	}
+	if !strings.Contains(user.Body, "Bearer [redacted]") || !strings.Contains(user.Body, "key [redacted]") {
+		t.Fatalf("redacted prompt %q", user.Body)
+	}
+	if strings.Contains(user.Body, secret) || strings.Contains(user.Body, "tokentokentoken") {
+		t.Fatalf("raw token in %q", user.Body)
+	}
+	raw, err := json.Marshal(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), secret) || strings.Contains(string(raw), "tokentokentoken") {
+		t.Fatalf("export leaked a token: %s", raw)
+	}
+
+	hidden, err := Export(db, ExportOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, turn := range hidden[0].Turns {
+		if turn.Body != "" {
+			t.Fatalf("content flag off still copied %q", turn.Body)
+		}
+	}
+}
+
+func TestExportContentKeepsEveryTextTurn(t *testing.T) {
+	db := openDB(t)
+	db.KeepContent(func(record.Record) bool { return true })
+	const session = "many"
+	base := int64(2_000_000)
+	for i := 0; i < 41; i++ {
+		insertAttrLog(t, db, session, base+int64(i), "grok_code.user_prompt", record.Str(fmt.Sprintf("line-%02d", i)), map[string]any{
+			"event.name": "grok_code.user_prompt",
+		})
+	}
+	for i := 0; i < 3; i++ {
+		insertAttrLog(t, db, session, base+41+int64(i), "grok_code.tool_decision", nil, map[string]any{
+			"event.name": "grok_code.tool_decision",
+		})
+	}
+
+	full, err := Export(db, ExportOptions{Content: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(full) != 1 || !full[0].Truncated {
+		t.Fatalf("truncated %v sessions %+v", full[0].Truncated, ids(full))
+	}
+	if len(full[0].Turns) != 41 {
+		t.Fatalf("turns %d", len(full[0].Turns))
+	}
+	for i, turn := range full[0].Turns {
+		if turn.Name != "grok_code.user_prompt" || turn.Body != fmt.Sprintf("line-%02d", i) {
+			t.Fatalf("turn %d %+v", i, turn)
+		}
+	}
+}
+
+func TestExportContentPrefersBodyAndKeepsRole(t *testing.T) {
+	db := openDB(t)
+	db.KeepContent(func(record.Record) bool { return true })
+	const session = "prefer"
+	insertAttrLog(t, db, session, 3_000_000, "with.body", record.Str("from the body"), map[string]any{
+		"event.name": "with.body",
+		"prompt":     "from the attribute",
+	})
+	insertAttrLog(t, db, session, 3_000_001, "with.role", nil, map[string]any{
+		"event.name":  "with.role",
+		"prompt":      "from the prompt",
+		"recall.role": "system",
+	})
+
+	full, err := Export(db, ExportOptions{Content: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(full) != 1 || len(full[0].Turns) != 2 {
+		t.Fatalf("%+v", full)
+	}
+	body := full[0].Turns[0]
+	if body.Name != "with.body" || body.Body != "from the body" || body.Role != "" {
+		t.Fatalf("body turn %+v", body)
+	}
+	role := full[0].Turns[1]
+	if role.Name != "with.role" || role.Body != "from the prompt" || role.Role != "system" {
+		t.Fatalf("role turn %+v", role)
 	}
 }
 
@@ -284,6 +419,18 @@ func insertLog(t *testing.T, db *store.Store, session string, nano int64, body s
 		Signal: "logs", SessionID: record.Str(session), Name: record.Str("recall.turn"),
 		TimeUnixNano: record.Int64(nano), Body: record.Str(body),
 		Attributes: map[string]any{"event.name": "recall.turn", "recall.role": "user"},
+		Resource:   map[string]any{},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func insertAttrLog(t *testing.T, db *store.Store, session string, nano int64, name string, body *string, attrs map[string]any) {
+	t.Helper()
+	if _, err := db.Insert([]record.Record{{
+		Signal: "logs", SessionID: record.Str(session), Name: record.Str(name),
+		TimeUnixNano: record.Int64(nano), Body: body,
+		Attributes: attrs,
 		Resource:   map[string]any{},
 	}}); err != nil {
 		t.Fatal(err)

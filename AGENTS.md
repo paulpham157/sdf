@@ -7,21 +7,21 @@ Per-user layout after `sdf install`: `~/.sdf/{bin,config,log,data}`. Daemon
 commands are `sdf start|stop|status|restart` (macOS/Linux self-daemonize;
 Windows refuses them). Foreground remains `sdf serve`. The default DB for serve, start, and the
 other commands is `~/.sdf/data/sdf-telemetry.sqlite` (`SDF_DB` or `--db`
-overrides; an existing `./sdf-telemetry.sqlite` is still used when neither
-is set). Daemon logs:
+overrides; a `sdf-telemetry.sqlite` in the working directory is not opened).
+Daemon logs:
 `~/.sdf/log/sdf.log` and `sdf-error.log` (in-process rotate ~50MB × 10).
 
 Go 1.26 or newer. The SQLite driver is pure Go (`modernc.org/sqlite`), so keep
 `CGO_ENABLED=0`. `make build` does.
 
 ```bash
-make build         # static binary ./sdf
+make build         # static binaries ./sdf and ./sdf-server
 make test          # go test ./...
 make fmt-check     # gofmt -l, fails if anything differs
 make staticcheck   # staticcheck 2026.2.2 (honnef.co/go/tools v0.8.2)
 make vet
 make race          # go test -race
-make e2e           # builds ./sdf, then tests/e2e over HTTP and gRPC
+make e2e           # builds ./sdf and ./sdf-server; HTTP on sdf, gRPC and the UI on sdf-server
 make pricing-audit # go run ./tools/pricingaudit -format text
 ```
 

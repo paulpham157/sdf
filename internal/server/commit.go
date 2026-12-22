@@ -85,8 +85,8 @@ func newCommitter(st *store.Store, afterFirst, beforeTx func()) *committer {
 }
 
 // Submit queues p and waits for its commit. A full queue or a committer
-// that has been closed returns immediately. The error is errQueueFull or
-// errStopping.
+// that has been closed returns immediately. The error is ErrQueueFull or
+// ErrStopping.
 func (c *committer) Submit(p store.PreparedInsert) error {
 	return c.submitItem(commitItem{prep: p, rows: p.Rows(), done: make(chan error, 1)})
 }
@@ -101,14 +101,14 @@ func (c *committer) submitItem(item commitItem) error {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
-		return errStopping
+		return ErrStopping
 	}
 	select {
 	case c.queue <- item:
 		c.mu.Unlock()
 	default:
 		c.mu.Unlock()
-		return errQueueFull
+		return ErrQueueFull
 	}
 	return <-item.done
 }

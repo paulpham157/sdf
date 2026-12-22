@@ -32,7 +32,7 @@ Spend disproportionate effort here. **Be aggressive. Be creative. Refuse to give
 1. **Failing test** at whatever seam reaches the bug: unit, integration, e2e.
 2. **Curl / HTTP script** against a running dev server.
 3. **CLI invocation** with a fixture input, diffing stdout against a known-good snapshot.
-4. **Browser-driven repro** via the `browseros-neo` skill (default) or `ego-browser` (only when explicitly requested) to drive the UI and assert on DOM/console/network.
+4. **Browser-driven repro** via the `browseros-neo` skill to drive the UI and assert on DOM/console/network.
 5. **Replay a captured trace.** Save a real network request / payload / event log to disk; replay it through the code path in isolation.
 6. **Throwaway harness.** Spin up a minimal subset of the system (one service, mocked deps) that exercises the bug code path with a single function call.
 7. **Property / fuzz loop.** If the bug is "sometimes wrong output", run 1000 random inputs and look for the failure mode.
@@ -116,7 +116,9 @@ Each probe maps to a specific prediction from Phase E. **Change one variable at 
 
 Write the regression test **before the fix**, but only if there is a **correct seam** — one where the test exercises the **real bug pattern** as it occurs at the call site. If the only seam is too shallow, the test gives false confidence: **note the missing seam as the finding** (the architecture is preventing lockdown) and flag it.
 
-1. Turn the minimised repro into a failing test at that seam.
+The test and the fix come from different agents. A `test-writer` agent (`.grok/agents/test-writer.md`) gets the minimised repro and the behavior that is right, and commits the failing test. This session writes the fix and leaves that test as committed. When `orca-e2b-grok/docs/phase-sessions.md` is on disk, seal and check that commit as its One session section says.
+
+1. The `test-writer` agent turns the minimised repro into a failing test at that seam.
 2. Watch it fail. 3. Apply the fix. 4. Watch it pass.
 5. Re-run the Phase A/B loop against the original (un-minimised) scenario.
 
