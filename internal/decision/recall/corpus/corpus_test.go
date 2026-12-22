@@ -223,6 +223,72 @@ func TestExportContentPrefersBodyAndKeepsRole(t *testing.T) {
 	}
 }
 
+func TestExportGrokAttributesSurviveTurnCap(t *testing.T) {
+	db := openDB(t)
+	db.KeepContent(func(record.Record) bool { return true })
+
+	recs := []record.Record{
+		{
+			Signal: "logs", SessionID: record.Str("grok-1"), Name: record.Str("grok_code.user_prompt"),
+			TimeUnixNano: record.Int64(1_000),
+			Attributes: map[string]any{
+				"event.name": "grok_code.user_prompt",
+				"prompt":     "Keep the index clean. Bearer " + secret,
+			},
+			Resource: map[string]any{},
+		},
+		{
+			Signal: "logs", SessionID: record.Str("grok-1"), Name: record.Str("grok_code.assistant_response"),
+			TimeUnixNano: record.Int64(2_000),
+			Attributes: map[string]any{
+				"event.name": "grok_code.assistant_response",
+				"response":   "I will keep the index clean.",
+			},
+			Resource: map[string]any{},
+		},
+	}
+	for i := 0; i < 60; i++ {
+		recs = append(recs, record.Record{
+			Signal: "logs", SessionID: record.Str("grok-1"), Name: record.Str("grok_code.tool_decision"),
+			TimeUnixNano: record.Int64(int64(3_000 + i)),
+			Attributes:   map[string]any{"event.name": "grok_code.tool_decision"},
+			Resource:     map[string]any{},
+		})
+	}
+	if _, err := db.Insert(recs); err != nil {
+		t.Fatal(err)
+	}
+
+	withContent, err := Export(db, ExportOptions{Content: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(withContent) != 1 {
+		t.Fatalf("expected 1 session, got %d", len(withContent))
+	}
+	c := withContent[0]
+	if !c.Truncated {
+		t.Fatalf("expected Truncated=true when 62 logs are capped to %d", maxTurns)
+	}
+	if len(c.Turns) != maxTurns {
+		t.Fatalf("expected %d turns, got %d", maxTurns, len(c.Turns))
+	}
+	if c.Turns[0].Role != "user" || !strings.Contains(c.Turns[0].Body, "Keep the index clean.") || strings.Contains(c.Turns[0].Body, secret) || !strings.Contains(c.Turns[0].Body, "[redacted]") {
+		t.Fatalf("unexpected user prompt turn: %+v", c.Turns[0])
+	}
+	if c.Turns[1].Role != "assistant" || c.Turns[1].Body != "I will keep the index clean." {
+		t.Fatalf("unexpected assistant response turn: %+v", c.Turns[1])
+	}
+
+	withoutContent, err := Export(db, ExportOptions{Content: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := turnBody(withoutContent[0]); body != "" {
+		t.Fatalf("expected empty bodies without --content, got %q", body)
+	}
+}
+
 func TestProposeReviewAndScore(t *testing.T) {
 	cas := SessionCase{
 		Schema: SchemaSession, SessionID: "new", Content: true,
