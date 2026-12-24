@@ -1,0 +1,23 @@
+# fixtures: good session grok-reasoning-drive-good (three blocks); bad-truncated (cut to 64 bytes); bad-unknown (only table other); bad-locked (another process holds BEGIN EXCLUSIVE)
+$ sdf serve  --db $TMP/db/telemetry.sqlite --port 51356 &
+GET /health -> 200
+GET /health after 5s more (two more polls): 200
+POST /v1/logs (empty sdf.fixture=sample batch): 200
+--- serve stdout+stderr
+OTLP/HTTP listening on http://127.0.0.1:51356 db=$TMP/db/telemetry.sqlite
+sdf serve: session files: skip $TMP/h/.grok/agent-host/sessions/bad-locked/session.sqlite: database is locked (5) (SQLITE_BUSY)
+sdf serve: session files: skip $TMP/h/.grok/agent-host/sessions/bad-truncated/session.sqlite: database disk image is malformed (11)
+sdf serve: session files: skip $TMP/h/.grok/agent-host/sessions/bad-unknown/session.sqlite: unknown session.sqlite shape
+"GET" "/health" 200
+"GET" "/health" 200
+"POST" "/v1/logs" 200
+
+stopped
+serve stopped exit=0
+
+reasoning rows for grok-reasoning-drive-good: 2
+serve log lines naming bad-truncated/session.sqlite: 1
+serve log lines naming bad-unknown/session.sqlite: 1
+serve log lines naming bad-locked/session.sqlite: 1
+checks: each bad file one log line over three polls; good session stored; /health 200 and OTLP accepted after the skips
+result: pass

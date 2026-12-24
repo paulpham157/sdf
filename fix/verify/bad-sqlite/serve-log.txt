@@ -1,0 +1,9 @@
+OTLP/HTTP listening on http://127.0.0.1:51356 db=$TMP/db/telemetry.sqlite
+sdf serve: session files: skip $TMP/h/.grok/agent-host/sessions/bad-locked/session.sqlite: database is locked (5) (SQLITE_BUSY)
+sdf serve: session files: skip $TMP/h/.grok/agent-host/sessions/bad-truncated/session.sqlite: database disk image is malformed (11)
+sdf serve: session files: skip $TMP/h/.grok/agent-host/sessions/bad-unknown/session.sqlite: unknown session.sqlite shape
+"GET" "/health" 200
+"GET" "/health" 200
+"POST" "/v1/logs" 200
+
+stopped

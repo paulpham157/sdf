@@ -1,0 +1,4 @@
+$ sdf start --port 51313
+started sdf daemon pid=36006 db=$TMP/json/telemetry.sqlite log=$TMP/h/.sdf/log/sdf.log
+$ sdf stop
+stopped sdf daemon pid=36006

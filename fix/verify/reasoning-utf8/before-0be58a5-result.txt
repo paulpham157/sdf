@@ -1,0 +1,1 @@
+ingest-session stored reasoning over 16384 bytes, not valid UTF-8, or with U+FFFD

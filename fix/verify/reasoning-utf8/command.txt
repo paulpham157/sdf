@@ -1,0 +1,2 @@
+sdf ingest-session --path $TMP/sandbox-copy/grok-reasoning-drive-utf8 --db $TMP/idb/telemetry.sqlite
+sdf serve  --db $TMP/db/telemetry.sqlite --port 51251

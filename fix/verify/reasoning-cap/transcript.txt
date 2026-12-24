@@ -1,0 +1,12 @@
+# fixture: one reasoning block of 16485 bytes: <fake sk- token, 36 bytes> + space + 16448 x r
+$ sdf serve  --db $TMP/db/telemetry.sqlite --port 51352 &
+GET /health -> 200
+--- serve stdout+stderr
+OTLP/HTTP listening on http://127.0.0.1:51352 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+serve stopped exit=0
+
+checks: stored reasoning is 16384 bytes, starts with <REDACTED>, and the token bytes are in neither telemetry.sqlite nor its WAL
+result: pass

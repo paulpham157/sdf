@@ -1,0 +1,6 @@
+$ sdf start --port 51375
+sdf serve: --read-sessions, SDF_READ_SESSIONS, and read_sessions are deprecated and ignored; session reading stays on
+$ sdf stop
+$ sdf serve --help
+$ sdf start --help
+$ sdf-server --help

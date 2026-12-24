@@ -1,0 +1,7 @@
+OTLP/HTTP listening on http://127.0.0.1:51325 db=$TMP/srv/telemetry.sqlite
+OTLP/gRPC listening on 127.0.0.1:51326
+sdf serve: --read-sessions, SDF_READ_SESSIONS, and read_sessions are deprecated and ignored; session reading stays on
+"GET" "/health" 200
+"GET" "/health" 200
+
+stopped

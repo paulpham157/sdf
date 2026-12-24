@@ -1,0 +1,5 @@
+OTLP/HTTP listening on http://127.0.0.1:51308 db=$TMP/flag/telemetry.sqlite
+sdf serve: --read-sessions, SDF_READ_SESSIONS, and read_sessions are deprecated and ignored; session reading stays on
+"GET" "/health" 200
+
+stopped

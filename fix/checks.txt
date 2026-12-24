@@ -1,0 +1,3 @@
+# at 42ac4b82a23f90d943f933de653d6a0eccbd4cd9
+make fmt-check, make vet, make staticcheck: exit 0 (run before the push)
+make test: fails only on the same 4 baseline tests as at base: TestServeHTTPOnlyWritesTheSharedStore, TestGitInCheckoutKeepsWaitDelayInsideTheDeadline, TestPrePushIsInTheTemplateAndTheChainInstructions, TestQwenDanglingSymlinkInsideSettingsDirCreatesParents. Seal check OK at 42ac4b8.

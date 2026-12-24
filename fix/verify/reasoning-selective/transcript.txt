@@ -1,0 +1,15 @@
+# fixture: session.sqlite for grok-selective-drive-1, and drive-selective-otlp.py grok-session (same session.id: prompt with a fake token, read_file output, edit payload, passing and failing command)
+$ sdf serve  --db $TMP/db/telemetry.sqlite --port 51364 &
+GET /health -> 200
+POST /v1/logs grok-session.json -> 200
+--- serve stdout+stderr
+OTLP/HTTP listening on http://127.0.0.1:51364 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/logs" 200
+
+stopped
+serve stopped exit=0
+
+reasoning rows for grok-selective-drive-1: 2
+checks: reasoning kept on grok-selective-drive-1; on the same session read_file output, edit payload and passing output dropped; prompt kept with <REDACTED>
+result: pass

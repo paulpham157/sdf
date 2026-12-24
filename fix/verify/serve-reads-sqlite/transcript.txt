@@ -1,0 +1,25 @@
+# fixture: $HOME/.grok/agent-host/sessions/grok-reasoning-drive-1/session.sqlite: 6 cursorDiskKV values (2 not JSON, 1 user message, 3 assistant reasoning blocks, the middle one empty) + meta.json sessionId=grok-reasoning-drive-1
+$ sdf serve  --db $TMP/db/telemetry.sqlite --port 51342 &
+GET /health -> 200
+reasoning rows for grok-reasoning-drive-1: 2
+records after the first poll: 2 rows sha256=a69eff6f03932d7d5f52870fde37073e130241492ac3e1a8d89ad714b3546098
+records after 5s more (two more polls at 2s): 2 rows sha256=a69eff6f03932d7d5f52870fde37073e130241492ac3e1a8d89ad714b3546098
+--- serve stdout+stderr
+OTLP/HTTP listening on http://127.0.0.1:51342 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+serve stopped exit=0
+
+$ sdf serve  --db $TMP/db/telemetry.sqlite --port 51347 &
+GET /health -> 200
+--- serve stdout+stderr
+OTLP/HTTP listening on http://127.0.0.1:51347 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+serve stopped exit=0
+
+records after a restarted serve read the same file again: 2 rows sha256=a69eff6f03932d7d5f52870fde37073e130241492ac3e1a8d89ad714b3546098
+checks: 2 rows for grok-reasoning-drive-1 in order 0,1; empty block, non-JSON values, user and assistant text not stored; dedup_key set; no new rows after later polls or a restart
+result: pass

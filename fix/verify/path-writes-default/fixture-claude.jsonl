@@ -1,0 +1,1 @@
+{"type":"assistant","sessionId":"session-claude-drive","timestamp":"2026-12-24T14:59:00Z","message":{"role":"assistant","content":[{"type":"text","text":"DRIVE_CLAUDE_TEXT must not be stored"},{"type":"tool_use","name":"Write","input":{"file_path":"claude-written.go","content":"DRIVE_CLAUDE_CONTENT must not be stored"}}]}}

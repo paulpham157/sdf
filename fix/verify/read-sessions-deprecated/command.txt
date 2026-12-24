@@ -1,0 +1,8 @@
+sdf serve --read-sessions=0 --db $TMP/flag/telemetry.sqlite --port 51370
+SDF_READ_SESSIONS=0 sdf serve  --db $TMP/env/telemetry.sqlite --port 51372
+sdf start --port 51375
+sdf stop
+sdf-server --read-sessions=0 --db $TMP/srv/telemetry.sqlite --port 51378 --grpc-port 51379 --no-ui
+sdf serve --help
+sdf start --help
+sdf-server --help

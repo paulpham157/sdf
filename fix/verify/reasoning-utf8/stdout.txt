@@ -1,0 +1,2 @@
+$ sdf ingest-session --path $TMP/sandbox-copy/grok-reasoning-drive-utf8 --db $TMP/idb/telemetry.sqlite
+stored reasoning from $TMP/sandbox-copy/grok-reasoning-drive-utf8

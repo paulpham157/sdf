@@ -1,0 +1,18 @@
+# fixture: one reasoning block of 16383 x a + U+20AC + TAIL (16391 bytes; byte 16384 falls inside the euro sign), at $HOME/.grok/agent-host/sessions/grok-reasoning-drive-utf8 and at $TMP/sandbox-copy/grok-reasoning-drive-utf8
+$ sdf ingest-session --path $TMP/sandbox-copy/grok-reasoning-drive-utf8 --db $TMP/idb/telemetry.sqlite
+stored reasoning from $TMP/sandbox-copy/grok-reasoning-drive-utf8
+exit=0
+
+ingest-session utf8 check (exit 0): row=1 reasoning_utf8_bytes=16383 attributes_json_valid_utf8=True has_U+FFFD=False tail_hex=616161616161 ends_with="aaaaaa"
+$ sdf serve  --db $TMP/db/telemetry.sqlite --port 51251 &
+GET /health -> 200
+--- serve stdout+stderr
+OTLP/HTTP listening on http://127.0.0.1:51251 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+serve stopped exit=0
+
+serve utf8 check (exit 0): row=1 reasoning_utf8_bytes=16383 attributes_json_valid_utf8=True has_U+FFFD=False tail_hex=616161616161 ends_with="aaaaaa"
+checks: ingest-session and serve each stored one row of at most 16384 bytes, valid UTF-8, no U+FFFD
+result: pass

@@ -1,0 +1,2 @@
+row=1 session.id=grok-reasoning-drive-space attr.session.id=grok-reasoning-drive-space order=0 dedup_key=evt:logs::grok-reasoning-drive-space:801ca0f1522fdbd75fdec9621da93f6d8fe51a25c1fd7bae0de932b6c934e292 bytes=7 reasoning="   \n\t  "
+row=2 session.id=grok-reasoning-drive-space attr.session.id=grok-reasoning-drive-space order=1 dedup_key=evt:logs::grok-reasoning-drive-space:0337336022969705af5f1a97995fbd3bd24e8973a6d62d1c7aa245165889904c bytes=68 reasoning="**Plan**\n\nDRIVE_REASONING_FIRST read the receiver before editing it."

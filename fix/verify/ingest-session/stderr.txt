@@ -1,0 +1,3 @@
+$ sdf ingest-session --help
+$ sdf ingest-session --path $TMP/sandbox-copy/grok-reasoning-drive-copied --db $TMP/db/telemetry.sqlite
+$ sdf ingest-session --path $TMP/sandbox-copy/grok-reasoning-drive-copied --db $TMP/db/telemetry.sqlite

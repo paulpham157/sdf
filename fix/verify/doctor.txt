@@ -1,0 +1,8 @@
+# doctor at 42ac4b82a23f90d943f933de653d6a0eccbd4cd9
+$ test -x $RUN/sdf
+exit=0
+$ sdf ingest-session --help | grep -F -- --path
+usage: sdf ingest-session --path DIR [--db PATH]
+exit=0
+$ command -v python3 curl
+exit=0

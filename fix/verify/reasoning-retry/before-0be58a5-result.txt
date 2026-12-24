@@ -1,0 +1,1 @@
+0 reasoning rows after the trigger was dropped, want 2 (the cursor moved past the refused rows)

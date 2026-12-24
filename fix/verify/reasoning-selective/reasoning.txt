@@ -1,0 +1,2 @@
+row=1 session.id=grok-selective-drive-1 attr.session.id=grok-selective-drive-1 order=0 dedup_key=evt:logs::grok-selective-drive-1:be7cdfdedaefeaf6b368f661787fac976ca5e4ec6f2845dfbfc2f9d3d51ee352 bytes=68 reasoning="**Plan**\n\nDRIVE_REASONING_FIRST read the receiver before editing it."
+row=2 session.id=grok-selective-drive-1 attr.session.id=grok-selective-drive-1 order=1 dedup_key=evt:logs::grok-selective-drive-1:ca6a29d26da5ad1b8b2cbebc3d02fb37a1f2ea931f5440f0370c071b965b517d bytes=66 reasoning="**Check**\n\nDRIVE_REASONING_SECOND the test covers the empty block."

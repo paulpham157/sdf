@@ -1,0 +1,27 @@
+# at 42ac4b82a23f90d943f933de653d6a0eccbd4cd9
+$ rg -n "read-sessions|read_sessions|SDF_READ_SESSIONS|off unless set|off by default|turns it off" CHANGELOG.md
+13:- **BREAKING:** Session reading is always on ([#566](https://github.com/paulpham157/sdf/issues/566)). `sdf serve`, `sdf start`, and `sdf-server` always read local Claude Code and Grok Build session files, for tool-write paths and for Grok reasoning. `--read-sessions`, `--read-sessions=VALUE`, `SDF_READ_SESSIONS`, and the `read_sessions` key in `~/.sdf/config/serve.json` are still accepted, have no effect, and print one deprecation line at start. `sdf start` no longer writes `--read-sessions` into the daemon arguments. Usage text no longer lists the option.
+66:- `sdf serve`, `sdf start`, and `sdf-server` record a local tool write from Claude Code and Grok Build agent-host transcripts: the agent, the repo, the branch when the record already names one, the path, and the time ([#227](https://github.com/paulpham157/sdf/issues/227)). Session reading is always on. `--read-sessions`, `SDF_READ_SESSIONS`, and `read_sessions` in `~/.sdf/config/serve.json` are still accepted, have no effect, and are ignored, including a false value (see the #566 bullet). Those path writes are recorded with no option set. Selective storage still keeps prompt and response te
+250:- When a stable GitHub Release is published, open a pull request that sets `version`, `date-released`, and the release tag's commit in `CITATION.cff`. A `GITHUB_TOKEN` pull request does not start PR CI, so the job dispatches a fresh `base..head` gitleaks scan on `citation/vMAJOR.MINOR.PATCH` and waits for it. The ruleset check is named `gitleaks (full history)`; that scan is the pull request range, not every branch. Posting that status and merging happen only when the repository variable `CITATION_AUTOMERGE` is exactly `true` (off by default). Before turning it on, pin ruleset 26272056's c
+exit=0
+
+$ rg -c "off unless set|turns it off" CHANGELOG.md
+exit=1 (1 = no match)
+
+$ git show fd2547f:CHANGELOG.md | rg -n "off unless set|turns it off"
+62:- `sdf serve --read-sessions` (or `SDF_READ_SESSIONS=1`, or `read_sessions` in `~/.sdf/config/serve.json` for `sdf start`) records a local tool write from Claude Code and Grok Build agent-host transcripts: the agent, the repo, the branch when the record already names one, the path, and the time (
+
+$ rg -n "whitespace" docs/receiver.md docs/summary.md CHANGELOG.md
+CHANGELOG.md:53:- sdf stores Grok reasoning text from local `session.sqlite` files ([#566](https://github.com/paulpham157/sdf/issues/566)). Each non-empty `reasoning` block becomes one `sdf.session.reasoning` log with `session.id`, the block order, and a `reasoning` attribute. Empty blocks and block
+docs/summary.md:52:`session.sqlite`, skips a block whose text is empty or only whitespace,
+docs/receiver.md:150:`SDF_MAX_CONNS_PER_IP` is set. A value that is only whitespace is unset.
+docs/receiver.md:536:or only whitespace is skipped.
+docs/receiver.md:572:leading and trailing whitespace. An empty or unreadable file is a startup
+docs/receiver.md:624:whitespace trimmed from the ends (a space inside the token is kept; CRLF
+
+$ rg -n -A4 "session reader also stores" docs/summary.md
+51:The session reader also stores each non-empty Grok reasoning block from
+52-`session.sqlite`, skips a block whose text is empty or only whitespace,
+53-and caps the stored text at 16 KB (see
+54-[receiver.md](receiver.md#grok-reasoning)).
+55-

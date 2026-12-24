@@ -1,0 +1,1 @@
+{"role":"assistant","timestamp":"2026-12-24T15:00:00Z","message":{"content":[{"type":"tool_use","name":"search_replace","input":{"path":"grok-written.go","old_string":"DRIVE_GROK_OLD must not be stored","new_string":"x"}},{"type":"tool_result","content":"DRIVE_GROK_OUTPUT must not be stored"}]}}

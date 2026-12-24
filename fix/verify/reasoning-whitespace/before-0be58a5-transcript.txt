@@ -1,0 +1,12 @@
+# fixture: two messages: a reasoning block of only spaces, a tab and a newline, then a real block (DRIVE_REASONING_FIRST)
+$ sdf serve  --db $TMP/db/telemetry.sqlite --port 51290 &
+GET /health -> 200
+--- serve stdout+stderr
+OTLP/HTTP listening on http://127.0.0.1:51290 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+serve stopped exit=0
+
+reasoning rows for grok-reasoning-drive-space after 5s more (two more polls): 2
+FAIL: 2 reasoning rows, want 1 (the whitespace-only block is skipped)

@@ -1,0 +1,12 @@
+# at 42ac4b82a23f90d943f933de653d6a0eccbd4cd9
+$ sealed command
+ok  	github.com/paulpham157/sdf/internal/cli	10.323s
+$ new tests from the fix review
+=== RUN   TestGrokReasoningCapCutsOnUTF8Boundary
+--- PASS: TestGrokReasoningCapCutsOnUTF8Boundary (0.01s)
+PASS
+ok  	github.com/paulpham157/sdf/internal/cli	0.550s
+=== RUN   TestSDFServerReadSessionsZeroStillStoresReasoning
+--- PASS: TestSDFServerReadSessionsZeroStillStoresReasoning (1.52s)
+PASS
+ok  	github.com/paulpham157/sdf/internal/sdfserver	2.182s

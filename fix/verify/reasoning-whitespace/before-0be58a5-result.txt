@@ -1,0 +1,1 @@
+2 reasoning rows, want 1 (the whitespace-only block is skipped)

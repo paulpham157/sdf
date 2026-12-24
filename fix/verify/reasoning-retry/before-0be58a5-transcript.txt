@@ -1,0 +1,17 @@
+$ sdf serve  --db $TMP/db/telemetry.sqlite --port 51297 &
+GET /health -> 200
+# trigger drive_refuse_reasoning added to the running serve's store: every sdf.session.reasoning insert aborts
+# fixture: session.sqlite for grok-reasoning-drive-retry (three blocks, one empty) planted after the trigger
+reasoning rows while the trigger refuses the insert (5s, two polls): 0
+# trigger dropped; the same serve keeps polling
+reasoning rows 10s after the trigger was dropped, same serve process: 0
+--- serve stdout+stderr
+OTLP/HTTP listening on http://127.0.0.1:51297 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+sdf serve: session files: constraint failed: drive refuses reasoning insert (1811)
+
+stopped
+serve stopped exit=0
+
+serve log lines naming the refused insert: 1
+FAIL: 0 reasoning rows after the trigger was dropped, want 2 (the cursor moved past the refused rows)

@@ -1,0 +1,10 @@
+# throwaway worktree at 42ac4b8 with the three added run.go lines removed (NoteReadSessionsDeprecated, StartSessionReader, defer stopSessions)
+ internal/sdfserver/run.go | 3 ---
+ 1 file changed, 3 deletions(-)
+$ CGO_ENABLED=0 go test ./internal/sdfserver -count=1 -run TestSDFServerReadSessionsZeroStillStoresReasoning
+--- FAIL: TestSDFServerReadSessionsZeroStillStoresReasoning (12.02s)
+    run_test.go:84: timed out waiting for 2 sdf.session.reasoning records, got 0: stdout "OTLP/HTTP listening on http://127.0.0.1:51415 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestSDFServerReadSessionsZeroStillStoresReasoning3039692766/002/telemetry.sqlite\nOTLP/gRPC listening on 127.0.0.1:51416\n" stderr ""
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/sdfserver	12.771s
+FAIL
+exit=1

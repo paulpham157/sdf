@@ -1,0 +1,5 @@
+OTLP/HTTP listening on http://127.0.0.1:51297 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+sdf serve: session files: constraint failed: drive refuses reasoning insert (1811)
+
+stopped

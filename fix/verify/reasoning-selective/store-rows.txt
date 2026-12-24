@@ -1,0 +1,115 @@
+--- row 1 sdf.session.reasoning
+event.name=sdf.session.reasoning
+order=0
+reasoning="**Plan**\n\nDRIVE_REASONING_FIRST read the receiver before editing it."
+sdf.event_id=be7cdfdedaefeaf6b368f661787fac976ca5e4ec6f2845dfbfc2f9d3d51ee352
+session.id=grok-selective-drive-1
+--- row 2 sdf.session.reasoning
+event.name=sdf.session.reasoning
+order=1
+reasoning="**Check**\n\nDRIVE_REASONING_SECOND the test covers the empty block."
+sdf.event_id=ca6a29d26da5ad1b8b2cbebc3d02fb37a1f2ea931f5440f0370c071b965b517d
+session.id=grok-selective-drive-1
+--- row 3 grok_code.user_prompt
+body=grok_code.user_prompt
+event.name=grok_code.user_prompt
+model=grok-4.7
+prompt=Read notes.txt, edit main.go, then run the two shell commands. Use key <REDACTED> for the API.
+session.id=grok-selective-drive-1
+user_prompt=Read notes.txt, edit main.go, then run the two shell commands. Use key <REDACTED> for the API.
+--- row 4 grok_code.tool_decision
+body=grok_code.tool_decision
+decision=allow
+event.name=grok_code.tool_decision
+file_path=~/notes.txt
+sdf.redacted=tool_input,tool_parameters
+session.id=grok-selective-drive-1
+tool_input_bytes=102
+tool_name=read_file
+tool_parameters_bytes=100
+tool_use_id=call-read-1
+--- row 5 grok_code.tool_result
+body=grok_code.tool_result
+event.name=grok_code.tool_result
+file_path=~/notes.txt
+outcome=success
+sdf.redacted=tool_output,tool_parameters
+session.id=grok-selective-drive-1
+success=True
+tool_name=read_file
+tool_output_bytes=61
+tool_parameters_bytes=92
+tool_use_id=call-read-1
+--- row 6 grok_code.tool_result
+body=grok_code.tool_result
+event.name=grok_code.tool_result
+file_path=~/src/main.go
+outcome=success
+sdf.redacted=tool_parameters
+session.id=grok-selective-drive-1
+success=True
+tool_name=search_replace
+tool_parameters_bytes=196
+tool_use_id=call-edit-1
+--- row 7 grok_code.tool_decision
+body=grok_code.tool_decision
+decision=allow
+event.name=grok_code.tool_decision
+full_command_bytes=23
+sdf.redacted=full_command,tool_input,tool_parameters
+session.id=grok-selective-drive-1
+tool_input_bytes=23
+tool_name=run_terminal_command
+tool_parameters_bytes=23
+tool_use_id=call-pass-1
+--- row 8 grok_code.tool_result
+body=grok_code.tool_result
+event.name=grok_code.tool_result
+full_command=echo SELECTIVE_PASS_CMD
+outcome=success
+sdf.redacted=tool_input,tool_output,tool_parameters
+session.id=grok-selective-drive-1
+success=True
+tool_input_bytes=23
+tool_name=run_terminal_command
+tool_output_bytes=37
+tool_parameters_bytes=23
+tool_use_id=call-pass-1
+--- row 9 grok_code.tool_decision
+body=grok_code.tool_decision
+decision=allow
+event.name=grok_code.tool_decision
+full_command_bytes=31
+sdf.redacted=full_command,tool_input,tool_parameters
+session.id=grok-selective-drive-1
+tool_input_bytes=31
+tool_name=run_terminal_command
+tool_parameters_bytes=31
+tool_use_id=call-fail-1
+--- row 10 grok_code.tool_result
+body=grok_code.tool_result
+event.name=grok_code.tool_result
+exit_code=7
+full_command=echo SELECTIVE_FAIL_CMD; exit 7
+outcome=error
+sdf.redacted=tool_input,tool_parameters
+session.id=grok-selective-drive-1
+success=False
+tool_input_bytes=31
+tool_name=run_terminal_command
+tool_output=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...<4096 bytes>...xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxFAIL_OUTPUT_TAIL_MARKER
+tool_parameters_bytes=31
+tool_use_id=call-fail-1
+--- row 11 grok_code.assistant_response
+body=grok_code.assistant_response
+event.name=grok_code.assistant_response
+response=Read notes.txt, edited main.go, and the second command failed.
+response_text=Read notes.txt, edited main.go, and the second command failed.
+session.id=grok-selective-drive-1
+--- row 12 grok_code.api_request
+body=grok_code.api_request
+event.name=grok_code.api_request
+input_tokens=1200
+model=grok-4.7
+output_tokens=80
+session.id=grok-selective-drive-1
