@@ -20,7 +20,7 @@ command -v python3 >/dev/null || { echo "python3 is not on PATH" >&2; exit 2; }
 command -v curl >/dev/null || { echo "curl is not on PATH" >&2; exit 2; }
 
 case "$feature" in
-  serve-reads-sqlite|reasoning-cap|reasoning-utf8|reasoning-whitespace|reasoning-retry|bad-sqlite|ingest-session|reasoning-selective|path-writes-default) ;;
+  serve-reads-sqlite|reasoning-cap|reasoning-utf8|reasoning-whitespace|reasoning-retry|bad-sqlite|ingest-session|reasoning-selective|path-writes-default|reasoning-append) ;;
   read-sessions-deprecated)
     [[ -x "${VERIFY_SDF_SERVER_BIN:-}" ]] || { echo "read-sessions-deprecated needs VERIFY_SDF_SERVER_BIN" >&2; exit 2; } ;;
   base-before)
@@ -570,6 +570,55 @@ read-sessions-deprecated)
   ok sdf-server -- "$VERIFY_SDF_SERVER_BIN" --help
   ! grep -qi 'read.sessions' "$tmp/stdout" || fail "sdf-server --help lists read-sessions"
   note "checks: each deprecated setting started the server, printed one deprecation line, and 2 reasoning rows were stored; no help text lists read-sessions"
+  ;;
+
+reasoning-append)
+  M=grok-reasoning-drive-main
+  W=grok-reasoning-drive-wal
+  THIRD='DRIVE_REASONING_THIRD written while sdf serve runs.'
+  db="$tmp/db/telemetry.sqlite"; mkdir -p "$tmp/db"
+  fixture three "$(grok_dir "$H" "$M")" "$M"
+  python3 "$here/drive-session-fixture.py" wal-hold "$(grok_dir "$H" "$W")" "$W" &
+  holder_pid=$!
+  disown "$holder_pid"
+  for _ in $(seq 1 50); do [[ -f "$(grok_dir "$H" "$W")/wal.ready" ]] && break; sleep 0.1; done
+  [[ -f "$(grok_dir "$H" "$W")/wal.ready" ]] || fail "WAL holder did not start"
+  note "# fixtures: $M (three blocks, rollback journal); $W (three blocks, WAL mode, another process holds it open so the WAL is not checkpointed)"
+  stats() {
+    for s in "$M" "$W"; do
+      for f in session.sqlite session.sqlite-wal; do
+        p="$(grok_dir "$H" "$s")/$f"
+        [[ -f "$p" ]] && python3 -c 'import os,sys; st=os.stat(sys.argv[1]); print("%s size=%d mtime_ns=%d" % (sys.argv[2], st.st_size, st.st_mtime_ns))' "$p" "$s/$f"
+      done
+    done
+  }
+  start_serve sdf "$bin" "$db"
+  wait_reasoning "$db" 4
+  sleep 5
+  h1=$(table_hash "$db"); note "records after the first poll and 5s more (two unchanged polls): $h1"
+  [[ "$(count_reasoning "$db")" == 4 ]] || fail "unchanged files stored new rows"
+  stats >"$out/stat-before.txt"
+  fixture append "$(grok_dir "$H" "$M")" "$M"
+  note "# appended DRIVE_REASONING_THIRD to $M/session.sqlite while serve runs"
+  wait_reasoning "$db" 5
+  reasoning "$db" | shown >"$out/reasoning-after-main-append.txt"
+  grep -q "session.id=$M order=2 .*$THIRD" "$out/reasoning-after-main-append.txt" || fail "main-file append not stored as $M order=2"
+  touch "$(grok_dir "$H" "$W")/wal.go"
+  for _ in $(seq 1 50); do [[ -f "$(grok_dir "$H" "$W")/wal.done" ]] && break; sleep 0.1; done
+  [[ -f "$(grok_dir "$H" "$W")/wal.done" ]] || fail "WAL holder did not write the block"
+  note "# appended DRIVE_REASONING_THIRD to $W through its open WAL connection while serve runs"
+  wait_reasoning "$db" 6
+  stats >"$out/stat-after.txt"
+  w1=$(grep "^$W/session.sqlite " "$out/stat-before.txt"); w2=$(grep "^$W/session.sqlite " "$out/stat-after.txt")
+  note "WAL session main file before: $w1"
+  note "WAL session main file after:  $w2"
+  [[ "$w1" == "$w2" ]] || fail "the WAL write changed $W/session.sqlite; the case does not isolate the -wal file"
+  sleep 5
+  [[ "$(count_reasoning "$db")" == 6 ]] || fail "later unchanged polls stored new rows"
+  stop_serve serve
+  reasoning "$db" | shown >"$out/reasoning.txt"
+  grep -q "session.id=$W order=2 .*$THIRD" "$out/reasoning.txt" || fail "WAL append not stored as $W order=2"
+  note "checks: two unchanged polls stored nothing; a write to session.sqlite and a write only to session.sqlite-wal were each stored as order=2 on a later poll of the same serve; no rows after"
   ;;
 
 base-before)

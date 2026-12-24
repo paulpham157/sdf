@@ -3,9 +3,11 @@ package sessionread
 import (
 	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -35,17 +37,24 @@ type Skip struct {
 }
 
 type sqliteCursor struct {
-	rowid int64
-	order int
-	size  int64
-	mtime int64
+	rowid    int64
+	order    int
+	size     int64
+	mtime    int64
+	walSize  int64
+	walMtime int64
+	hasWAL   bool
+	change   uint32
 }
 
 const grokBlobPrefix = "agentKv:blob:"
 
 // PollReasoning reads Grok session.sqlite files under home that have new
-// cursorDiskKV rows since the last call. A bad file is returned as a Skip
-// once. Later polls retry it and do not report the same skip again.
+// cursorDiskKV rows since the last call. SQLite is not opened when
+// session.sqlite and its -wal sibling, if present, still match the last
+// committed size and mtime and the file-header change counter is unchanged.
+// A bad file is returned as a Skip once. Later polls retry it and do not
+// report the same skip again.
 func (t *Tail) PollReasoning(home string, stop <-chan struct{}) ([]Reasoning, []Skip, error) {
 	if t.sqlite == nil {
 		t.sqlite = map[string]sqliteCursor{}
@@ -146,8 +155,22 @@ func readSessionSQLite(dir, path string, cur sqliteCursor, stop <-chan struct{})
 		return nil, cur, err
 	}
 	mtime := info.ModTime().UnixNano()
+	walSize, walMtime, hasWAL, walErr := sessionWALStat(path)
+	if walErr != nil {
+		return nil, cur, walErr
+	}
 	if info.Size() < cur.size {
 		cur = sqliteCursor{}
+	}
+	if sessionSQLiteUnchanged(info.Size(), mtime, walSize, walMtime, hasWAL, cur) {
+		counter, counterErr := sqliteChangeCounter(path)
+		if counterErr != nil {
+			if errors.Is(counterErr, fs.ErrPermission) {
+				return nil, cur, nil
+			}
+		} else if counter == cur.change {
+			return nil, cur, nil
+		}
 	}
 	db, err := openSessionRO(path)
 	if err != nil {
@@ -204,8 +227,71 @@ func readSessionSQLite(dir, path string, cur sqliteCursor, stop <-chan struct{})
 	if err := rows.Err(); err != nil {
 		return nil, cur, err
 	}
-	next := sqliteCursor{rowid: last, order: order, size: info.Size(), mtime: mtime}
+	counter, err := sqliteChangeCounter(path)
+	if err != nil {
+		return nil, cur, err
+	}
+	next := sqliteCursor{
+		rowid:    last,
+		order:    order,
+		size:     info.Size(),
+		mtime:    mtime,
+		walSize:  walSize,
+		walMtime: walMtime,
+		hasWAL:   hasWAL,
+		change:   counter,
+	}
 	return out, next, nil
+}
+
+// sqliteChangeCounter reads the SQLite file-header change counter. A commit
+// increments it even when the filesystem leaves size and mtime unchanged.
+func sqliteChangeCounter(path string) (uint32, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	var hdr [28]byte
+	if _, err := io.ReadFull(f, hdr[:]); err != nil {
+		return 0, err
+	}
+	if string(hdr[:16]) != "SQLite format 3\x00" {
+		return 0, errUnknownSessionSQLite
+	}
+	return binary.BigEndian.Uint32(hdr[24:28]), nil
+}
+
+// sessionWALStat reports the size and mtime of path+"-wal". A missing WAL
+// is hasWAL false. Stat does not need read permission on the file.
+func sessionWALStat(path string) (size, mtime int64, hasWAL bool, err error) {
+	info, err := os.Stat(path + "-wal")
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, 0, false, nil
+		}
+		return 0, 0, false, err
+	}
+	return info.Size(), info.ModTime().UnixNano(), true, nil
+}
+
+// sessionSQLiteUnchanged reports whether the main file and its WAL sibling
+// still match the committed cursor. A zero cursor never matches, so the
+// first poll of a path still opens SQLite.
+func sessionSQLiteUnchanged(size, mtime, walSize, walMtime int64, hasWAL bool, cur sqliteCursor) bool {
+	if cur.mtime == 0 {
+		return false
+	}
+	if size != cur.size || mtime != cur.mtime {
+		return false
+	}
+	if hasWAL != cur.hasWAL {
+		return false
+	}
+	if !hasWAL {
+		return true
+	}
+	return walSize == cur.walSize && walMtime == cur.walMtime
 }
 
 func openSessionRO(path string) (*sql.DB, error) {
