@@ -1,6 +1,6 @@
 ---
 name: verify-sdf
-description: "Drive the sdf CLI the way a user does and keep the proof. Use for sdf init grok internal spans, sdf verify on the working tree, an owner confirm that makes that hypothesis active for sdf verify, the backup journal and sdf rollback, selective storage and sdf redact on a raw store, session labels with sdf compare and sdf reverts, or any time a change must be shown on the built binary rather than a unit test."
+description: "Drive the sdf CLI the way a user does and keep the proof. Use for sdf init grok internal spans, sdf verify on the working tree, an owner confirm that makes that hypothesis active for sdf verify, the backup journal and sdf rollback, selective storage and sdf redact on a raw store, session labels with sdf compare and sdf reverts, Grok session.sqlite reasoning (the 16 KB cut on a UTF-8 boundary, whitespace-only blocks, retry after a failed insert), sdf ingest-session and the deprecated --read-sessions, or any time a change must be shown on the built binary rather than a unit test."
 ---
 
 # Verify sdf
@@ -63,6 +63,13 @@ Before a labels-compare drive, these have to succeed:
 command -v curl jq git sqlite3
 ```
 
+Before a session-reasoning drive, these have to succeed:
+
+```bash
+"$VERIFY_SDF_BIN" ingest-session --help | grep -F -- --path
+command -v python3 curl
+```
+
 ## Drive
 
 The drive is `.grok/skills/verify-sdf/scripts/drive-init-grok.sh`. It is one shot per feature. Each shot uses its own temp directory for `HOME` and `GROK_HOME`, unsets `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` and `GROK_INTERNAL_OTLP_HEADERS`, and writes stdout, stderr, the sdf exit code, and `result.txt` under `$VERIFY_SDF_EVIDENCE/<feature>/`.
@@ -115,6 +122,14 @@ Session labels, `sdf compare` and `sdf reverts` use a fifth helper. It seeds ses
 
 `<feature>` is one of `label-cap`, `label-no-content`, `compare-variants`, `compare-task-repeats`, `compare-parent-run`, `reverts-flagged`, `labels-docs`.
 
+Session reading uses a sixth helper. It plants hand-written Grok `session.sqlite` folders and transcripts under a temp `HOME`, starts `sdf serve` on a temp `--db` and a free port, and reads the stored rows. `read-sessions-deprecated` also needs `VERIFY_SDF_SERVER_BIN`, and `base-before` needs `VERIFY_SDF_BASE_BIN`, an `sdf` built at the commit before session reading was always on.
+
+```bash
+.grok/skills/verify-sdf/scripts/drive-session-reasoning.sh <feature>
+```
+
+`<feature>` is one of `serve-reads-sqlite`, `reasoning-cap`, `reasoning-utf8`, `reasoning-whitespace`, `reasoning-retry`, `bad-sqlite`, `ingest-session`, `reasoning-selective`, `path-writes-default`, `read-sessions-deprecated`, `base-before`. It needs `python3` and `curl`.
+
 Read `features/README.md` and the feature file before driving. Drive the feature the file names. Do not call a Go test and call that the proof.
 
 ## Evidence
@@ -144,4 +159,4 @@ Leave `stdout.txt`, `stderr.txt`, `exit-code.txt`, `command.txt`, and `result.tx
 
 ## Helpers
 
-`.grok/skills/verify-sdf/scripts/drive-init-grok.sh` drives `sdf init grok`. `.grok/skills/verify-sdf/scripts/drive-verify-trust.sh` drives `sdf verify`. `.grok/skills/verify-sdf/scripts/drive-rollback.sh` drives the backup journal and `sdf rollback`. `.grok/skills/verify-sdf/scripts/drive-confirm.sh` drives an owner confirm. `.grok/skills/verify-sdf/scripts/drive-selective-storage.sh` drives selective storage and `sdf redact`, with payloads from `drive-selective-otlp.py`. `.grok/skills/verify-sdf/scripts/drive-labels-compare.sh` drives `sdf label`, `sdf compare` and `sdf reverts`. Invoke each with `VERIFY_SDF_BIN` and `VERIFY_SDF_EVIDENCE` set, as in Drive.
+`.grok/skills/verify-sdf/scripts/drive-init-grok.sh` drives `sdf init grok`. `.grok/skills/verify-sdf/scripts/drive-verify-trust.sh` drives `sdf verify`. `.grok/skills/verify-sdf/scripts/drive-rollback.sh` drives the backup journal and `sdf rollback`. `.grok/skills/verify-sdf/scripts/drive-confirm.sh` drives an owner confirm. `.grok/skills/verify-sdf/scripts/drive-selective-storage.sh` drives selective storage and `sdf redact`, with payloads from `drive-selective-otlp.py`. `.grok/skills/verify-sdf/scripts/drive-labels-compare.sh` drives `sdf label`, `sdf compare` and `sdf reverts`. `.grok/skills/verify-sdf/scripts/drive-session-reasoning.sh` drives session reading and `sdf ingest-session`, with session folders from `drive-session-fixture.py`. Invoke each with `VERIFY_SDF_BIN` and `VERIFY_SDF_EVIDENCE` set, as in Drive.

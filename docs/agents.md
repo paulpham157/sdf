@@ -838,8 +838,14 @@ to the same id as `GROK_SESSION_ID` (checked live on 2.0.13). The git hook
 reads `GROK_SESSION_ID` only, so a commit from that shell is attributed once,
 to `grok`, and `CURSOR_CONVERSATION_ID` on its own attributes nothing.
 Grok 2.0 keeps a session transcript, when it writes one, under
-`~/.grok/agent-host/projects/<slug>/agent-transcripts/<session-id>/`; sdf does
-not read it ([research note](https://github.com/paulpham157/sdf/blob/main/dev-docs/research/user-prompt-extraction.md)).
+`~/.grok/agent-host/projects/<slug>/agent-transcripts/<session-id>/`.
+sdf reads that transcript for tool-write paths. It does not take prompt
+text from it ([research note](https://github.com/paulpham157/sdf/blob/main/dev-docs/research/user-prompt-extraction.md)).
+Reasoning text is not in that transcript. sdf reads it from
+`~/.grok/agent-host/sessions/<session-id>/session.sqlite`, read-only
+(see [receiver.md](receiver.md#grok-reasoning)). The text is what the
+provider returns, often a short summary with a bold heading, and many
+blocks are empty. Claude Code `thinking` blocks are a follow-up.
 
 > Mapping below was first sketched from the public xAI guide
 > [Monitoring Usage (External OpenTelemetry)](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/24-monitoring-usage.md)

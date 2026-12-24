@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/paulpham157/sdf/internal/record"
 	"github.com/paulpham157/sdf/internal/sessionread"
 	"github.com/paulpham157/sdf/internal/store"
 	"github.com/paulpham157/sdf/internal/summary"
@@ -17,33 +18,44 @@ import (
 // stored before the interval elapses. A file that did not grow is not opened.
 const sessionPollInterval = 2 * time.Second
 
-// parseReadSessions treats empty, 0, false, off, and no as off, and 1, true,
-// on, and yes as on. Anything else is an error.
+const readSessionsDeprecated = "--read-sessions, SDF_READ_SESSIONS, and read_sessions are deprecated and ignored; session reading stays on"
+
+// parseReadSessions accepts the old flag values. Session reading stays on
+// for every value, so the parsed bool is unused.
 func parseReadSessions(v string) (bool, error) {
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "", "0", "false", "off", "no":
-		return false, nil
-	case "1", "true", "on", "yes":
-		return true, nil
-	default:
-		return false, fmt.Errorf("--read-sessions: unrecognized value %q", strings.TrimSpace(v))
-	}
+	_ = v
+	return true, nil
 }
 
 func resolveReadSessions(opts ServeOpts, getenv func(string) string) (bool, string, int) {
-	if opts.ReadSessionsSet {
-		return opts.ReadSessions, "--read-sessions", 0
-	}
-	on, err := parseReadSessions(getenv("SDF_READ_SESSIONS"))
-	if err != nil {
-		return false, "SDF_READ_SESSIONS: " + err.Error(), 2
-	}
-	return on, "SDF_READ_SESSIONS", 0
+	_ = opts
+	_ = getenv
+	return true, "", 0
 }
 
-// startSessionReader scans the process home for local tool writes and keeps
-// scanning until the returned stop function runs. A missing transcript root
-// stores nothing.
+func readSessionsDeprecatedUsed(opts ServeOpts, getenv func(string) string) bool {
+	if opts.ReadSessionsSet {
+		return true
+	}
+	if getenv == nil {
+		return false
+	}
+	return strings.TrimSpace(getenv("SDF_READ_SESSIONS")) != ""
+}
+
+func noteReadSessionsDeprecated(opts ServeOpts, getenv func(string) string, log io.Writer) {
+	noteReadSessionsDeprecatedAs("sdf serve", opts, getenv, log)
+}
+
+func noteReadSessionsDeprecatedAs(prefix string, opts ServeOpts, getenv func(string) string, log io.Writer) {
+	if readSessionsDeprecatedUsed(opts, getenv) {
+		fmt.Fprintf(log, "%s: %s\n", prefix, readSessionsDeprecated)
+	}
+}
+
+// startSessionReader scans the process home for local tool writes and
+// Grok reasoning blocks and keeps scanning until the returned stop
+// function runs. A missing transcript root stores nothing.
 func startSessionReader(db *store.Store, log io.Writer) func() {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -92,6 +104,50 @@ func pollSessions(db *store.Store, tail *sessionread.Tail, home string, log io.W
 			fmt.Fprintf(log, "sdf serve: session files: %s\n", displayErr(err))
 			return
 		}
+	}
+	blocks, skips, err := tail.PollReasoning(home, stop)
+	if err != nil {
+		fmt.Fprintf(log, "sdf serve: session files: %s\n", displayErr(err))
+		return
+	}
+	for _, skip := range skips {
+		fmt.Fprintf(log, "sdf serve: session files: skip %s: %s\n", skip.Path, skip.Reason)
+	}
+	if err := storeReasoning(db, blocks); err != nil {
+		fmt.Fprintf(log, "sdf serve: session files: %s\n", displayErr(err))
+		return
+	}
+	tail.CommitReasoning()
+}
+
+func storeReasoning(db *store.Store, blocks []sessionread.Reasoning) error {
+	if len(blocks) == 0 {
+		return nil
+	}
+	recs := make([]record.Record, 0, len(blocks))
+	for _, block := range blocks {
+		recs = append(recs, reasoningRecord(block))
+	}
+	_, err := db.Insert(recs)
+	return err
+}
+
+func reasoningRecord(block sessionread.Reasoning) record.Record {
+	name := "sdf.session.reasoning"
+	session := block.SessionID
+	event := block.EventID
+	return record.Record{
+		Signal:    "logs",
+		SessionID: &session,
+		Name:      &name,
+		Attributes: map[string]any{
+			"session.id":   session,
+			"reasoning":    block.Text,
+			"order":        int64(block.Order),
+			"sdf.event_id": event,
+			"event.name":   name,
+		},
+		Resource: map[string]any{},
 	}
 }
 

@@ -76,6 +76,8 @@ func mainWith(args []string, stdout, stderr io.Writer) int {
 		return cmdReport(args[1:], stdout, stderr)
 	case "redact":
 		return cmdRedact(args[1:], stdout, stderr)
+	case "ingest-session":
+		return cmdIngestSession(args[1:], stdout, stderr)
 	case "hook":
 		return cmdHook(args[1:], stdout, stderr)
 	case "label":
@@ -179,16 +181,9 @@ func runServe(opts ServeOpts, stdout, stderr io.Writer) int {
 	}
 	defer db.Close()
 	warnUnscrubbed(db, dbPath, stderr)
-	readSessions, readErr, code := resolveReadSessions(opts, os.Getenv)
-	if code != 0 {
-		fmt.Fprintf(stderr, "sdf serve: %s\n", readErr)
-		return 2
-	}
-	var stopSessions func()
-	if readSessions {
-		stopSessions = startSessionReader(db, stderr)
-		defer stopSessions()
-	}
+	noteReadSessionsDeprecated(opts, os.Getenv, stderr)
+	stopSessions := startSessionReader(db, stderr)
+	defer stopSessions()
 	srv := &server.Server{
 		Host:     host,
 		HTTPPort: port,

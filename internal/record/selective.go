@@ -10,12 +10,13 @@ import (
 )
 
 const (
-	promptCap   = 16 << 10
-	responseCap = 16 << 10
-	commandCap  = 2 << 10
-	pathCap     = 2 << 10
-	failOutCap  = 4 << 10
-	errorCap    = 2 << 10
+	promptCap    = 16 << 10
+	responseCap  = 16 << 10
+	reasoningCap = 16 << 10
+	commandCap   = 2 << 10
+	pathCap      = 2 << 10
+	failOutCap   = 4 << 10
+	errorCap     = 2 << 10
 )
 
 var pathKeys = []string{"file_path", "path", "filePath", "target_file", "notebook_path"}
@@ -81,6 +82,7 @@ func redactOne(rec Record) (Record, bool) {
 	save(responseKeys)
 	save(pathKeys)
 	save(errorMessageKeys)
+	save([]string{"reasoning"})
 	if result && !decision {
 		if v, ok := attrs["full_command"]; ok {
 			saved["full_command"] = v
@@ -109,6 +111,13 @@ func redactOne(rec Record) (Record, bool) {
 			attrs[k] = keepValue(v, responseCap)
 		} else if ok {
 			attrs[k] = v
+		}
+	}
+	if v, ok := saved["reasoning"]; ok {
+		if s, ok := v.(string); ok {
+			attrs["reasoning"] = KeepReasoning(s)
+		} else {
+			attrs["reasoning"] = v
 		}
 	}
 	for _, k := range pathKeys {
@@ -265,6 +274,15 @@ func capUTF8(s string, cap int) string {
 		cap--
 	}
 	return s[:cap]
+}
+
+// KeepReasoning caps one reasoning block at 16 KB and replaces a
+// secret-shaped token with <REDACTED>. The secret check runs before the
+// cap, so a token at the start cannot survive a cut. The cut walks back
+// to a UTF-8 boundary, so a multi-byte character on the cap never leaves
+// more than 16 KB or a replacement character.
+func KeepReasoning(s string) string {
+	return capUTF8(redactSecrets(s), reasoningCap)
 }
 
 func keepTail(s string, cap int) string {

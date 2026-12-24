@@ -459,12 +459,8 @@ func parseServeArgsMode(args []string, cmd string, stdout, stderr io.Writer, loa
 		case arg == "--read-sessions":
 			opts.ReadSessions, opts.ReadSessionsSet = true, true
 		case strings.HasPrefix(arg, "--read-sessions="):
-			on, err := parseReadSessions(strings.TrimPrefix(arg, "--read-sessions="))
-			if err != nil {
-				fmt.Fprintf(stderr, "sdf %s: %s\n", cmd, err.Error())
-				return ServeOpts{}, 2
-			}
-			opts.ReadSessions, opts.ReadSessionsSet = on, true
+			_, _ = parseReadSessions(strings.TrimPrefix(arg, "--read-sessions="))
+			opts.ReadSessions, opts.ReadSessionsSet = true, true
 		default:
 			unrecognizedArgs(stderr, arg)
 			return ServeOpts{}, 2
@@ -475,7 +471,7 @@ func parseServeArgsMode(args []string, cmd string, stdout, stderr io.Writer, loa
 }
 
 func writeServerHelp(stdout io.Writer) {
-	fmt.Fprintln(stdout, "usage: sdf-server [--host HOST] [--port PORT] [--grpc-port PORT] [--db PATH] [--ui-addr HOST:PORT] [--no-ui] [--otlp-token TOKEN | --otlp-token-file PATH] [--read-sessions]")
+	fmt.Fprintln(stdout, "usage: sdf-server [--host HOST] [--port PORT] [--grpc-port PORT] [--db PATH] [--ui-addr HOST:PORT] [--no-ui] [--otlp-token TOKEN | --otlp-token-file PATH]")
 	fmt.Fprintln(stdout, "       sdf-server [--prices bundled|PATH] [--repo PATH] [--github] [--budget PATH]")
 	fmt.Fprintln(stdout, "       sdf-server [--max-conns N] [--max-conns-per-ip N] [--max-conns-per-token N] [--max-body-bytes N] [--max-inflight-bytes N] [--read-header-timeout DUR] [--read-timeout DUR] [--idle-timeout DUR]")
 	fmt.Fprintln(stdout, "Runs the OTLP/HTTP receiver, the OTLP/gRPC receiver, and, unless --no-ui, the read-only UI. Leave it running; stop it with Ctrl-C.")
@@ -486,10 +482,10 @@ func writeServerHelp(stdout io.Writer) {
 }
 
 func writeServeHelp(stdout io.Writer) {
-	fmt.Fprintln(stdout, "usage: sdf serve [--host HOST] [--port PORT] [--db PATH] [--otlp-token TOKEN | --otlp-token-file PATH] [--read-sessions]")
+	fmt.Fprintln(stdout, "usage: sdf serve [--host HOST] [--port PORT] [--db PATH] [--otlp-token TOKEN | --otlp-token-file PATH]")
 	fmt.Fprintln(stdout, "       sdf serve [--max-conns N] [--max-conns-per-ip N] [--max-conns-per-token N] [--max-body-bytes N] [--max-inflight-bytes N] [--read-header-timeout DUR] [--read-timeout DUR] [--idle-timeout DUR]")
 	fmt.Fprintln(stdout, "Selective storage is always on. The store keeps prompt and response text, file paths, one shell command per tool call, the tail of a failed command, and error class and message.")
-	fmt.Fprintln(stdout, "--read-sessions (or SDF_READ_SESSIONS=1) records the agent, repo, branch, path, and time of a local tool write. It does not store prompt text. Default off.")
+	fmt.Fprintln(stdout, "Local Claude Code and Grok Build session files are always read: tool-write paths, and Grok reasoning blocks.")
 	fmt.Fprintln(stdout, "Optional OTLP token: --otlp-token TOKEN, --otlp-token-file PATH, SDF_OTLP_TOKEN, or SDF_OTLP_TOKEN_FILE. Unset leaves the receiver open.")
 	fmt.Fprintln(stdout, "OTLP/gRPC and the UI are the sdf-server binary.")
 	fmt.Fprintln(stdout, limitsHelp())
@@ -507,7 +503,7 @@ func writeStartHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "Fails if a live daemon is already recorded in ~/.sdf/sdf.pid.")
 	fmt.Fprintln(stdout, "Windows: not supported.")
 	fmt.Fprintln(stdout, "")
-	fmt.Fprintln(stdout, "Serve flags match sdf serve (host, port, db, token, limits, read-sessions).")
+	fmt.Fprintln(stdout, "Serve flags match sdf serve (host, port, db, token, limits).")
 	fmt.Fprintln(stdout, "OTLP/gRPC and the UI are the sdf-server binary.")
 }
 
@@ -571,13 +567,6 @@ func (o ServeOpts) argv() []string {
 	}
 	if o.TokenFileSet {
 		args = append(args, "--otlp-token-file", o.OTLPTokenFile)
-	}
-	if o.ReadSessionsSet {
-		if o.ReadSessions {
-			args = append(args, "--read-sessions")
-		} else {
-			args = append(args, "--read-sessions=0")
-		}
 	}
 	if o.Limits.maxConnsSet {
 		args = append(args, "--max-conns", o.Limits.maxConns)
