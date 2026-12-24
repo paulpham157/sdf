@@ -169,6 +169,8 @@ Support for four legacy agents is dropped.
 
 ### Fixes
 
+- `sdf serve`, `sdf start`, and `sdf-server` skip a Grok `session.sqlite` on the 2-second session poll when that file and its `session.sqlite-wal` sibling, if present, have the same size and mtime as the last committed read ([#572](https://github.com/paulpham157/sdf/issues/572)). Before, every poll opened every `session.sqlite` with SQLite. A later write to the main file or to the WAL is still read on the next poll.
+
 - `sdf-recall --export-sessions --content` includes Grok conversation text. An empty log body is filled from the string attribute `prompt`, then `response`, and those turns are `user` or `assistant`. A turn that has text is kept. Before, `--content` copied only log bodies and kept the last 40 logs, so a Grok export had no conversation text ([#533](https://github.com/paulpham157/sdf/issues/533)).
 
 - `sdf decision brief --format json --max-bytes` sizes store rows as JSON when the default branch has no file sentences. The trim probe now returns JSON for an empty store result, so a cap between the text length and the JSON length omits a row that does not fit. Before, that probe was empty and each row was counted as a shorter text line, and the printed object could exceed the cap. A brief with no file sentences and no store rows still prints nothing.
