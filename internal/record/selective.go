@@ -6,12 +6,14 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
 	promptCap   = 16 << 10
 	responseCap = 16 << 10
 	commandCap  = 2 << 10
+	pathCap     = 2 << 10
 	failOutCap  = 4 << 10
 	errorCap    = 2 << 10
 )
@@ -112,14 +114,14 @@ func redactOne(rec Record) (Record, bool) {
 	for _, k := range pathKeys {
 		if v, ok := saved[k]; ok {
 			if s, ok := v.(string); ok {
-				attrs[k] = rewriteHome(s)
+				attrs[k] = keepPath(s)
 			} else {
 				attrs[k] = v
 			}
 		}
 	}
 	if path != "" {
-		attrs["file_path"] = rewriteHome(path)
+		attrs["file_path"] = keepPath(path)
 	}
 
 	keepFailError := failOut != ""
@@ -249,6 +251,20 @@ func keepText(s string, cap int) string {
 		s = s[:cap]
 	}
 	return s
+}
+
+func keepPath(path string) string {
+	return capUTF8(redactSecrets(rewriteHome(path)), pathCap)
+}
+
+func capUTF8(s string, cap int) string {
+	if cap <= 0 || len(s) <= cap {
+		return s
+	}
+	for cap > 0 && !utf8.RuneStart(s[cap]) {
+		cap--
+	}
+	return s[:cap]
 }
 
 func keepTail(s string, cap int) string {

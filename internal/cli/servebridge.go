@@ -92,7 +92,7 @@ func DisplayErr(err error) string { return displayErr(err) }
 func DisplayPath(path string) string { return displayPath(path) }
 
 // WarnUnscrubbed prints the serve-start warning when the database still
-// holds rows from before content was dropped by default.
+// holds rows written before selective storage kept only these fields.
 func WarnUnscrubbed(db *store.Store, path string, stderr io.Writer) {
 	warnUnscrubbed(db, path, stderr)
 }
