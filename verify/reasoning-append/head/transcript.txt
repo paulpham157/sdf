@@ -1,0 +1,17 @@
+# fixtures: grok-reasoning-drive-main (three blocks, rollback journal); grok-reasoning-drive-wal (three blocks, WAL mode, another process holds it open so the WAL is not checkpointed)
+$ sdf serve  --db $TMP/db/telemetry.sqlite --port 50749 &
+GET /health -> 200
+records after the first poll and 5s more (two unchanged polls): 4 rows sha256=bfa395bfee33b4a95e149e527749f88afb2448c88d38319ebd736aee26c1aed4
+# appended DRIVE_REASONING_THIRD to grok-reasoning-drive-main/session.sqlite while serve runs
+# appended DRIVE_REASONING_THIRD to grok-reasoning-drive-wal through its open WAL connection while serve runs
+WAL session main file before: grok-reasoning-drive-wal/session.sqlite size=20480 mtime_ns=1798135013389733951
+WAL session main file after:  grok-reasoning-drive-wal/session.sqlite size=20480 mtime_ns=1798135013389733951
+--- serve stdout+stderr
+OTLP/HTTP listening on http://127.0.0.1:50749 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+serve stopped exit=0
+
+checks: two unchanged polls stored nothing; a write to session.sqlite and a write only to session.sqlite-wal were each stored as order=2 on a later poll of the same serve; no rows after
+result: pass

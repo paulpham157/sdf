@@ -1,0 +1,15 @@
+$ CGO_ENABLED=0 go test ./internal/sessionread -count=1 -timeout 60s -run TestPollReasoning -v
+head 60022e14da93d333c5bcd31672c93aaef79ce5d5
+=== RUN   TestPollReasoningSkipsUnchangedSessionSQLite
+=== RUN   TestPollReasoningSkipsUnchangedSessionSQLite/main
+=== RUN   TestPollReasoningSkipsUnchangedSessionSQLite/wal
+--- PASS: TestPollReasoningSkipsUnchangedSessionSQLite (0.01s)
+    --- PASS: TestPollReasoningSkipsUnchangedSessionSQLite/main (0.01s)
+    --- PASS: TestPollReasoningSkipsUnchangedSessionSQLite/wal (0.00s)
+=== RUN   TestPollReasoningPicksUpSessionSQLiteWrite
+--- PASS: TestPollReasoningPicksUpSessionSQLiteWrite (0.01s)
+=== RUN   TestPollReasoningPicksUpSessionWALWrite
+--- PASS: TestPollReasoningPicksUpSessionWALWrite (0.01s)
+PASS
+ok  	github.com/paulpham157/sdf/internal/sessionread	0.639s
+exit=0

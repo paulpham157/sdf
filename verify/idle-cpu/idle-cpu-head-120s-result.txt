@@ -1,0 +1,1 @@
+folders=804 average_cpu=4.2%

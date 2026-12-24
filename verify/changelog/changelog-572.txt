@@ -1,0 +1,21 @@
+$ grep -n "572" CHANGELOG.md
+172:- `sdf serve`, `sdf start`, and `sdf-server` skip a Grok `session.sqlite` on the 2-second session poll when that file and its `session.sqlite-wal` sibling, if present, have the same size and mtime as the last committed read ([#572](https://github.com/paulpham157/sdf/issues/572)). Before, every poll opened every `session.sqlite` with SQLite. A later write to the main file or to the WAL is still read on the next poll.
+
+$ sed -n 165,175p CHANGELOG.md  (head 60022e14da93d333c5bcd31672c93aaef79ce5d5)
+- Add the Software Decision Fabric logo to the centered README opening ([#320](https://github.com/paulpham157/sdf/pull/320)).
+- Link [softwaredecisionfabric.tech](https://softwaredecisionfabric.tech/) from the centered README opening ([#329](https://github.com/paulpham157/sdf/pull/329)).
+- The current page in the docs sidebar is an inverse chip at medium weight, at every level and in the phone drawer. In light the chip is charcoal with cream text (10.84:1). In dark it is cream with charcoal text (13.34:1). Hover and focus keep that pair. The focus ring is drawn inside the chip and uses the focus-on-inverse token in both schemes. In light that token is rust-400 (3.98:1 on the charcoal chip). No rust step clears 3:1 on both that chip and the cream page. That token is only an inset ring on an inverse surface. The local UI uses the regular outset focus ring. The rust inset edge is gone, and the label does not shift. Ancestor and section titles stay plain ([#363](https://github.com/paulpham157/sdf/pull/363), [#365](https://github.com/paulpham157/sdf/pull/365), [#369](https://github.com/paulpham157/sdf/pull/369)).
+- The sticky sidebar title no longer lays its shadow across the current-page chip. The chip sits fully below the title in light and dark, on a nested page as well as Home, and the on-this-page title gets the same treatment. One 8px gradient under the sticky titles fades links that scroll beneath them. Its opacity is 0 unless the browser supports scroll-driven animations, and then it eases in over the first 8px of scroll. Firefox before 159 and Safari before 26 keep the hard edge. The title stays sticky while the nav scrolls. The phone drawer keeps its own title; in light its current page is the same charcoal chip ([#363](https://github.com/paulpham157/sdf/pull/363), [#365](https://github.com/paulpham157/sdf/pull/365), [#369](https://github.com/paulpham157/sdf/pull/369)).
+
+### Fixes
+
+- `sdf serve`, `sdf start`, and `sdf-server` skip a Grok `session.sqlite` on the 2-second session poll when that file and its `session.sqlite-wal` sibling, if present, have the same size and mtime as the last committed read ([#572](https://github.com/paulpham157/sdf/issues/572)). Before, every poll opened every `session.sqlite` with SQLite. A later write to the main file or to the WAL is still read on the next poll.
+
+- `sdf-recall --export-sessions --content` includes Grok conversation text. An empty log body is filled from the string attribute `prompt`, then `response`, and those turns are `user` or `assistant`. A turn that has text is kept. Before, `--content` copied only log bodies and kept the last 40 logs, so a Grok export had no conversation text ([#533](https://github.com/paulpham157/sdf/issues/533)).
+
+
+$ grep -n "^## \|^### " CHANGELOG.md | head -4
+7:## [Unreleased]
+11:### Breaking changes
+40:### Removed
+51:### Features

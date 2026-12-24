@@ -1,0 +1,11 @@
+$ CGO_ENABLED=0 go test ./internal/sessionread -count=1 -timeout 60s -run TestPollReasoning
+head fb2eeb841ad1ff998255278144f32fab74e2e956
+--- FAIL: TestPollReasoningSkipsUnchangedSessionSQLite (0.01s)
+    --- FAIL: TestPollReasoningSkipsUnchangedSessionSQLite/main (0.01s)
+        reasoning_poll_test.go:29: second PollReasoning re-opened an unchanged session.sqlite: [{Path:/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestPollReasoningSkipsUnchangedSessionSQLitemain144283862/001/.grok/agent-host/sessions/session-grok-reason-poll/session.sqlite Reason:unable to open database file (14)}]
+    --- FAIL: TestPollReasoningSkipsUnchangedSessionSQLite/wal (0.00s)
+        reasoning_poll_test.go:36: second PollReasoning re-opened an unchanged session.sqlite: [{Path:/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestPollReasoningSkipsUnchangedSessionSQLitewal2982069900/001/.grok/agent-host/sessions/session-grok-reason-poll/session.sqlite Reason:unable to open database file (14)}]
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/sessionread	1.137s
+FAIL
+exit=1

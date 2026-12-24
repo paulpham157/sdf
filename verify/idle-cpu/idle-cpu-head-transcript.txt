@@ -1,0 +1,35 @@
+source folders with session.sqlite: 804 (of 804 entries in the source tree); with -wal: 804; copied size 7.0G
+$ env -i HOME=$TMP/h sdf-server --db $TMP/db/telemetry.sqlite --port 51795 --grpc-port 51796 --no-ui &
+t=0s reasoning rows=0 cpu_time=0.14s
+t=5s reasoning rows=0 cpu_time=3.47s
+t=10s reasoning rows=0 cpu_time=6.64s
+t=15s reasoning rows=0 cpu_time=9.95s
+t=20s reasoning rows=0 cpu_time=13.05s
+t=25s reasoning rows=0 cpu_time=15.72s
+t=30s reasoning rows=0 cpu_time=17.78s
+t=36s reasoning rows=11117 cpu_time=18.72s
+t=41s reasoning rows=11117 cpu_time=19.00s
+t=46s reasoning rows=11117 cpu_time=19.24s
+t=51s reasoning rows=11117 cpu_time=19.38s
+t=56s reasoning rows=11117 cpu_time=19.63s
+t=61s reasoning rows=11117 cpu_time=19.80s
+t=66s reasoning rows=11117 cpu_time=20.01s
+initial scan settled at t=66s with 11117 reasoning rows
+--- idle window: 60s, ps -o %cpu= every 5s, and cpu time from ps -o time= at both ends
+t=5s %cpu=0.0
+t=10s %cpu=2.8
+t=15s %cpu=0.0
+t=20s %cpu=1.3
+t=25s %cpu=0.0
+t=30s %cpu=1.3
+t=35s %cpu=0.0
+t=40s %cpu=0.7
+t=45s %cpu=0.0
+t=50s %cpu=0.4
+t=55s %cpu=15.5
+t=60s %cpu=0.5
+cpu_time start=20.01s end=22.48s wall=60.6s average_cpu=4.1%
+reasoning rows at the end of the window: 11117
+server log skip lines: /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.nGT6VkOmTD/server.out:0
+server log skip lines: /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.nGT6VkOmTD/server.err:0
+result: folders=804 average_cpu=4.1%

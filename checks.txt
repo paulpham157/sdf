@@ -1,0 +1,17 @@
+$ make fmt-check && make vet && make staticcheck && make test
+head 60022e14da93d333c5bcd31672c93aaef79ce5d5
+fmt-check exit=0 vet exit=0 staticcheck exit=0
+make test exit=2 (FAIL lines below; the same four tests fail on the Mac at base per the memory baseline)
+--- FAIL: TestServeHTTPOnlyWritesTheSharedStore (0.01s)
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/cli	228.007s
+--- FAIL: TestGitInCheckoutKeepsWaitDelayInsideTheDeadline (0.33s)
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/decision	22.044s
+ok  	github.com/paulpham157/sdf/internal/sessionread	2.042s
+--- FAIL: TestPrePushIsInTheTemplateAndTheChainInstructions (1.54s)
+--- FAIL: TestQwenDanglingSymlinkInsideSettingsDirCreatesParents (0.00s)
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/setup	115.467s
+FAIL
+exit=2

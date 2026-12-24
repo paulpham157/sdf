@@ -1,0 +1,2 @@
+row=1 session.id=grok-reasoning-drive-1 attr.session.id=grok-reasoning-drive-1 order=0 dedup_key=evt:logs::grok-reasoning-drive-1:1f652037b944cb061956d7b1a5d77cc9fe629a60c4f94e48e2f26a6dae19e394 bytes=68 reasoning="**Plan**\n\nDRIVE_REASONING_FIRST read the receiver before editing it."
+row=2 session.id=grok-reasoning-drive-1 attr.session.id=grok-reasoning-drive-1 order=1 dedup_key=evt:logs::grok-reasoning-drive-1:cebb996e25b1b8e73a86d24d351308be91609d5b41d2874cd41e6492793b7576 bytes=66 reasoning="**Check**\n\nDRIVE_REASONING_SECOND the test covers the empty block."

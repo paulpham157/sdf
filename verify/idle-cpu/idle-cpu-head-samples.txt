@@ -1,0 +1,12 @@
+t=5s %cpu=0.0
+t=10s %cpu=2.8
+t=15s %cpu=0.0
+t=20s %cpu=1.3
+t=25s %cpu=0.0
+t=30s %cpu=1.3
+t=35s %cpu=0.0
+t=40s %cpu=0.7
+t=45s %cpu=0.0
+t=50s %cpu=0.4
+t=55s %cpu=15.5
+t=60s %cpu=0.5

@@ -1,0 +1,24 @@
+# Mac, Apple M1 Pro, 10 cores. Load average during the runs about 14-22 (other agents running).
+# The user's own sdf-server (pid 18996) on the real tree kept running and was not touched.
+$ ls ~/.grok/agent-host/sessions | wc -l
+804
+# Every real session has session.sqlite-wal and -shm. A read-only open of a WAL database can write -shm,
+# so the binaries did not read the real tree. drive-idle-cpu.sh cloned session.sqlite, session.sqlite-wal
+# and meta.json of all 804 folders with cp -c (APFS copy-on-write, 7.0G) into a throwaway HOME, and ran
+# sdf-server under env -i HOME=<throwaway> with a throwaway --db. The throwaway HOME was deleted at exit.
+# Base: 1910b1a (git worktree add --detach /tmp/e2b-ticket-572-base 1910b1a). Head: 60022e1.
+$ CGO_ENABLED=0 go build -o $E/sdf-server ./cmd/sdf-server            # head worktree
+$ CGO_ENABLED=0 go build -o $E/sdf-server-base ./cmd/sdf-server       # in /tmp/e2b-ticket-572-base
+$ VERIFY_SDF_IDLE_BIN=$E/sdf-server-base VERIFY_SDF_EVIDENCE=$E .grok/skills/verify-sdf/scripts/drive-idle-cpu.sh base
+$ VERIFY_SDF_IDLE_BIN=$E/sdf-server VERIFY_SDF_EVIDENCE=$E .grok/skills/verify-sdf/scripts/drive-idle-cpu.sh head
+$ VERIFY_SDF_IDLE_SECONDS=120 VERIFY_SDF_IDLE_BIN=$E/sdf-server VERIFY_SDF_EVIDENCE=$E .grok/skills/verify-sdf/scripts/drive-idle-cpu.sh head-120s
+# Settled = sdf.session.reasoning row count above 0 and unchanged for 6 checks 5s apart.
+# Average = 100 * (ps -o time= at end - at start) / wall seconds. %cpu samples are ps -o %cpu= every 5s.
+# During the base and head 60s windows, a second shell ran: lsof -Fn -p <pid> every 0.25s, 80 samples,
+# counting open paths ending in /session.sqlite (lsof-open-session-sqlite-*.txt).
+
+base: folders=804 average_cpu=48.9%   cpu_time start=35.40s end=64.97s wall=60.4s average_cpu=48.9%
+head: folders=804 average_cpu=4.1%   cpu_time start=20.01s end=22.48s wall=60.6s average_cpu=4.1%
+head-120s: folders=804 average_cpu=4.2%   cpu_time start=19.84s end=24.91s wall=120.6s average_cpu=4.2%
+lsof base: samples=80 samples_with_a_session_sqlite_open=71
+lsof head: samples=80 samples_with_a_session_sqlite_open=0
