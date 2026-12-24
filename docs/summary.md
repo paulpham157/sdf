@@ -92,18 +92,18 @@ calls follow the same rule: `qwen-code.tool` spans by trace and span id,
 span is marked in the text tree
 (`status=ERROR`, plus the status message when one was exported, and
 `error_type=` when the span's `error.type`, `error_type`, or
-`exception.type` is not already in that message). By default the stored
-message is sdf's own, built from the kept error class and code, such as
-`tool error: FileNotFoundError` (see
+`exception.type` is not already in that message). Selective storage keeps
+that ERROR status message, capped at 2 KB and passed through the
+secret-token check (see
 [content storage](receiver.md#content-storage)). `--json` includes
 `status_code`, `status_message`, and `error_type` on every span; a span
 with no status is `UNSET`. A Qwen Code `qwen-code.hook` span for
 `PreToolUse` or `PostToolUse` is shown as `hook returned no output` when
 the span lasted at most 5ms and the status message is "hook runner returned
 no output without error detail". A span with no start or end, or an end
-before the start, stays `status=ERROR`. Selective storage rewrites that
-ERROR status to sdf's own text and keeps the error message, so a freshly
-ingested short hook span stays `status=ERROR`. An older row whose status
+before the start, stays `status=ERROR`. Selective storage keeps that
+ERROR status message, so a freshly ingested short hook span stays
+`status=ERROR` and still takes the same label. An older row whose status
 was rewritten and whose `error_bytes` is 51 still takes the same label.
 A longer span stays `status=ERROR` either way. The stored row of a span this rule
 relabels stays `ERROR`, with the ingested status message and `error.type`.

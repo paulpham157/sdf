@@ -2,8 +2,6 @@ package record
 
 import (
 	"encoding/json"
-	"fmt"
-	"net/http"
 	"regexp"
 	"sort"
 	"strconv"
@@ -271,69 +269,6 @@ var RedactedKeys = func() []string {
 	return out
 }()
 
-// errorKind is "hook error" for a hook span, "tool error" for a tool span,
-// and "error" otherwise. It reads the words of the span name in any case
-// and separator (Qwen-Code.Hook, execute_tool bash, tool_call), then
-// gen_ai.operation.name and a tool name attribute.
-func errorKind(rec Record) string {
-	words := strings.FieldsFunc(strings.ToLower(name(rec)), func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
-	})
-	has := func(w ...string) bool {
-		for _, x := range words {
-			for _, y := range w {
-				if x == y {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	switch {
-	case has("hook", "hooks"):
-		return "hook error"
-	case has("tool", "tools"):
-		return "tool error"
-	}
-	if op, ok := rec.Attributes["gen_ai.operation.name"].(string); ok && strings.EqualFold(op, "execute_tool") {
-		return "tool error"
-	}
-	for _, k := range []string{"gen_ai.tool.name", "tool_name", "tool.name"} {
-		if s, ok := rec.Attributes[k].(string); ok && s != "" {
-			return "tool error"
-		}
-	}
-	return "error"
-}
-
-// errorDetail is the kept error class and status code of a span, written
-// by sdf: "FileNotFoundError", "HTTP 429 Too Many Requests", "gRPC code
-// 14". Only token values are used, and the HTTP reason phrase comes from
-// net/http, never from the sent text.
-func errorDetail(attrs map[string]any) string {
-	var bits []string
-	for _, k := range []string{"error.type", "error_type", "exception.type"} {
-		if s, ok := attrs[k].(string); ok && tokenPattern.MatchString(s) {
-			bits = append(bits, s)
-			break
-		}
-	}
-	for _, k := range []string{"http.response.status_code", "http.status_code"} {
-		if code, ok := intOf(attrs[k]); ok && code >= 100 && code <= 999 {
-			if reason := http.StatusText(code); reason != "" {
-				bits = append(bits, fmt.Sprintf("HTTP %d %s", code, reason))
-			} else {
-				bits = append(bits, fmt.Sprintf("HTTP %d", code))
-			}
-			break
-		}
-	}
-	if code, ok := intOf(attrs["rpc.grpc.status_code"]); ok && code >= 0 && code <= 99 {
-		bits = append(bits, fmt.Sprintf("gRPC code %d", code))
-	}
-	return strings.Join(bits, ", ")
-}
-
 func intOf(v any) (int, bool) {
 	switch t := v.(type) {
 	case int64:
@@ -516,16 +451,6 @@ func parameterCommit(v any) string {
 	}
 	if s, ok := m["git_commit_id"].(string); ok {
 		return strings.TrimSpace(s)
-	}
-	return ""
-}
-
-func name(rec Record) string {
-	if s, ok := rec.Attributes["event.name"].(string); ok && s != "" {
-		return s
-	}
-	if rec.Name != nil {
-		return *rec.Name
 	}
 	return ""
 }

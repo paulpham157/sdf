@@ -656,11 +656,9 @@ and `~/.qwen/memories/`), `response_text`, and `function_args`; on spans,
 `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result`
 (`qwen-code.tool`) and `gen_ai.input.messages`, `gen_ai.output.messages`,
 and `gen_ai.system_instructions` (`qwen-code.llm_request`); error text; and
-span status messages (an ERROR `qwen-code.hook` becomes "hook error", a tool
-span "tool error: tool_error", with the kept `error.type`). Selective
-storage keeps prompt and response text, the path, one shell command, a
-failed call's tail, and error class and message; see
-[content storage](receiver.md#content-storage).
+an ERROR span status message. Selective storage keeps prompt and response
+text, the path, one shell command, a failed call's tail, and error class
+and message; see [content storage](receiver.md#content-storage).
 
 No setting turns off tool arguments: every `qwen-code.tool_call` log carries
 the full JSON arguments of the call in `function_args` (the shell command,
@@ -722,14 +720,13 @@ shell command, and a failed call's error text, and records
   UI label a span `hook returned no output` when the service is `qwen-code`,
   the span name is `qwen-code.hook`, `hook_event` is `PreToolUse` or
   `PostToolUse`, the span lasted at most 5ms, and the status message is that
-  sentence. Selective storage rewrites that ERROR status to sdf's own text
-  and keeps the error message, so a freshly ingested short hook span stays
-  `status=ERROR`. An older row whose status was rewritten and whose
-  `error_bytes` is 51 still takes the same label. A longer span stays
-  `status=ERROR`. The label is not a tool failure. The stored status and
-  `error.type` stay as ingested. The status message is rewritten to sdf's
-  own text. A `Stop` event, any other event, and the same span name from
-  another service stay `status=ERROR`. sdf does not read
+  sentence. Selective storage keeps that ERROR status message, so a freshly
+  ingested short hook span stays `status=ERROR` and still takes the same
+  label. An older row whose status was rewritten and whose `error_bytes`
+  is 51 still takes the same label. A longer span stays `status=ERROR`.
+  The label is not a tool failure. The stored status, status message, and
+  `error.type` stay as ingested. A `Stop` event, any other event, and the
+  same span name from another service stay `status=ERROR`. sdf does not read
   `sdf.hook.unconfigured`. The same empty-output sentence was also reported
   for an earlier release (spencerclark.dev, 2026-10-10).
 

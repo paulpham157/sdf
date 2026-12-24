@@ -184,6 +184,8 @@ line per case. not_checked is reported and is not a failure. No network.
 
 const initHelp = `Prints the settings that point an agent at sdf serve. Nothing is written
 without --write. Agents: claude-code, codex, pi, qwen, grok.
+Init turns the content gates on for claude-code, codex, qwen, and grok.
+Pi has no content gate.
 
   --write                write the settings to the agent's file; every file it changes
                          is first backed up to a backup set in ~/.sdf/backups, which

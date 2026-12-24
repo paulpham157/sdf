@@ -187,13 +187,9 @@ func redactOne(rec Record) (Record, bool) {
 	status := rec.StatusMessage
 	if rec.StatusMessage != nil && *rec.StatusMessage != "" {
 		if rec.StatusCode == "ERROR" {
-			text := errorKind(rec)
-			if detail := errorDetail(attrs); detail != "" {
-				text += ": " + detail
-			}
-			if *rec.StatusMessage != text {
-				s.dropped = append(s.dropped, "status.message")
-				status = &text
+			kept := keepText(*rec.StatusMessage, errorCap)
+			if kept != *rec.StatusMessage {
+				status = &kept
 			}
 		} else {
 			s.dropped = append(s.dropped, "status.message")
