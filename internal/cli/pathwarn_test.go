@@ -22,8 +22,8 @@ func TestReadSessionsFlagDefaultsOff(t *testing.T) {
 	t.Setenv("SDF_READ_SESSIONS", "")
 	t.Setenv("SDF_STORE_CONTENT", "")
 	dbPath := filepath.Join(t.TempDir(), "telemetry.sqlite")
-	plantSessionFiles(t, home)
 	base, done := startServeArgs(t, "--db", dbPath)
+	plantSessionFiles(t, home)
 	waitForPathWrite(t, dbPath, "receiver.go")
 	stopServe(t, done)
 	_ = base
@@ -35,8 +35,8 @@ func TestReadSessionsDoesNotEnableStoreContent(t *testing.T) {
 	t.Setenv("SDF_STORE_CONTENT", "")
 	t.Setenv("SDF_READ_SESSIONS", "")
 	dbPath := filepath.Join(home, "telemetry.sqlite")
-	plantSessionFiles(t, home)
 	_, done := startServeArgs(t, "--db", dbPath)
+	plantSessionFiles(t, home)
 	waitForPathWrite(t, dbPath, "receiver.go")
 	stopServe(t, done)
 
@@ -69,8 +69,8 @@ func TestReadSessionsEnvOnAndFlagOff(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("SDF_READ_SESSIONS", "1")
 	dbPath := filepath.Join(home, "telemetry.sqlite")
-	plantSessionFiles(t, home)
 	_, done := startServeArgs(t, "--db", dbPath, "--read-sessions=0")
+	plantSessionFiles(t, home)
 	waitForPathWrite(t, dbPath, "receiver.go")
 	stopServe(t, done)
 }
@@ -241,7 +241,6 @@ func TestServeJSONReadSessionsPassesThrough(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(cfgDir, "serve.json"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	plantSessionFiles(t, home)
 	bin := daemonBinary(t)
 	httpPort := freePort(t)
 	env := append(os.Environ(), "HOME="+home)
@@ -256,6 +255,7 @@ func TestServeJSONReadSessionsPassesThrough(t *testing.T) {
 		stop.Env = env
 		_ = stop.Run()
 	})
+	plantSessionFiles(t, home)
 	waitForPathWrite(t, dbPath, "receiver.go")
 	stop := exec.Command(bin, "stop")
 	stop.Env = env

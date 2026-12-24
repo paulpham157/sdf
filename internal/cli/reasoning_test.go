@@ -40,6 +40,7 @@ const (
 
 func TestGrokSessionSQLiteStoresReasoningInRowidOrder(t *testing.T) {
 	home, dbPath := isolateReasonHome(t)
+	_, done := startServeArgs(t, "--db", dbPath)
 	plantReasoningSession(t, home, reasonSession, [][]byte{
 		[]byte("not-json-blob"),
 		[]byte{},
@@ -47,7 +48,6 @@ func TestGrokSessionSQLiteStoresReasoningInRowidOrder(t *testing.T) {
 		grokReasoningMessage(reasonEmpty),
 		grokReasoningMessage(reasonSecond),
 	})
-	_, done := startServeArgs(t, "--db", dbPath)
 	rows := waitForReasoning(t, dbPath, 2)
 	stopServe(t, done)
 
@@ -81,12 +81,12 @@ func TestGrokSessionSQLiteStoresReasoningInRowidOrder(t *testing.T) {
 
 func TestGrokSessionSQLiteRereadStoresNoNewRows(t *testing.T) {
 	home, dbPath := isolateReasonHome(t)
+	_, done := startServeArgs(t, "--db", dbPath)
 	plantReasoningSession(t, home, reasonSession, [][]byte{
 		grokReasoningMessage(reasonFirst),
 		grokReasoningMessage(reasonEmpty),
 		grokReasoningMessage(reasonSecond),
 	})
-	_, done := startServeArgs(t, "--db", dbPath)
 	first := waitForReasoning(t, dbPath, 2)
 	time.Sleep(2500 * time.Millisecond)
 	again := loadReasoning(t, dbPath)
@@ -107,10 +107,10 @@ func TestGrokSessionSQLiteRereadStoresNoNewRows(t *testing.T) {
 func TestGrokReasoningIsCappedAndSecretRedacted(t *testing.T) {
 	home, dbPath := isolateReasonHome(t)
 	long := reasonSecret + " " + strings.Repeat("r", reasonCap+64)
+	_, done := startServeArgs(t, "--db", dbPath)
 	plantReasoningSession(t, home, reasonSession, [][]byte{
 		grokReasoningMessage(long),
 	})
-	_, done := startServeArgs(t, "--db", dbPath)
 	rows := waitForReasoning(t, dbPath, 1)
 	stopServe(t, done)
 	if len(rows) != 1 {
@@ -140,6 +140,8 @@ func TestBadGrokSessionSQLiteIsSkippedAndServeKeepsRunning(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			home, dbPath := isolateReasonHome(t)
+			base, logs, stop := startServeProc(t, home, dbPath)
+			defer stop()
 			dir := grokSessionDir(home, reasonSkipSession)
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				t.Fatal(err)
@@ -150,9 +152,6 @@ func TestBadGrokSessionSQLiteIsSkippedAndServeKeepsRunning(t *testing.T) {
 			plantReasoningSession(t, home, reasonSession, [][]byte{
 				grokReasoningMessage(reasonFirst),
 			})
-
-			base, logs, stop := startServeProc(t, home, dbPath)
-			defer stop()
 			rows := waitForReasoning(t, dbPath, 1)
 			if reasoningText(rows[0]) != reasonFirst {
 				t.Fatalf("good session was not stored: %+v", rows)
@@ -223,10 +222,10 @@ func TestIngestSessionReadsCopiedFolderAndIsIdempotent(t *testing.T) {
 
 func TestReasoningKeepsSelectiveStorageDrops(t *testing.T) {
 	home, dbPath := isolateReasonHome(t)
+	base, done := startSelectiveServe(t, dbPath)
 	plantReasoningSession(t, home, reasonSession, [][]byte{
 		grokReasoningMessage(reasonFirst),
 	})
-	base, done := startSelectiveServe(t, dbPath)
 	waitForReasoning(t, dbPath, 1)
 	body := grokLogsJSON([]map[string]any{
 		{"name": "grok_code.user_prompt", "attrs": map[string]any{
@@ -259,8 +258,8 @@ func TestReasoningKeepsSelectiveStorageDrops(t *testing.T) {
 
 func TestSessionReadingDefaultsOnForPathWrites(t *testing.T) {
 	home, dbPath := isolateReasonHome(t)
-	plantSessionFiles(t, home)
 	_, done := startServeArgs(t, "--db", dbPath)
+	plantSessionFiles(t, home)
 	waitForPathWrite(t, dbPath, "receiver.go")
 	stopServe(t, done)
 
@@ -293,9 +292,9 @@ func TestSessionReadingDefaultsOnForPathWrites(t *testing.T) {
 func TestDeprecatedReadSessionsStaysOn(t *testing.T) {
 	t.Run("flag", func(t *testing.T) {
 		home, dbPath := isolateReasonHome(t)
-		plantSessionFiles(t, home)
 		base, logs, stop := startServeProc(t, home, dbPath, "--read-sessions=0")
 		defer stop()
+		plantSessionFiles(t, home)
 		waitForPathWrite(t, dbPath, "receiver.go")
 		assertOneDeprecation(t, logs.String(), "--read-sessions")
 		if got := getFresh(t, base+"/health"); got != http.StatusOK {
@@ -304,10 +303,10 @@ func TestDeprecatedReadSessionsStaysOn(t *testing.T) {
 	})
 	t.Run("env", func(t *testing.T) {
 		home, dbPath := isolateReasonHome(t)
-		plantSessionFiles(t, home)
 		t.Setenv("SDF_READ_SESSIONS", "0")
 		base, logs, stop := startServeProc(t, home, dbPath)
 		defer stop()
+		plantSessionFiles(t, home)
 		waitForPathWrite(t, dbPath, "receiver.go")
 		assertOneDeprecation(t, logs.String(), "SDF_READ_SESSIONS")
 		if got := getFresh(t, base+"/health"); got != http.StatusOK {
@@ -316,7 +315,6 @@ func TestDeprecatedReadSessionsStaysOn(t *testing.T) {
 	})
 	t.Run("serve.json", func(t *testing.T) {
 		home, dbPath := isolateReasonHome(t)
-		plantSessionFiles(t, home)
 		cfgDir := filepath.Join(home, ".sdf", "config")
 		if err := os.MkdirAll(cfgDir, 0o700); err != nil {
 			t.Fatal(err)
@@ -339,6 +337,7 @@ func TestDeprecatedReadSessionsStaysOn(t *testing.T) {
 			stop.Env = env
 			_ = stop.Run()
 		})
+		plantSessionFiles(t, home)
 		waitForPathWrite(t, dbPath, "receiver.go")
 		logBody, _ := os.ReadFile(filepath.Join(home, ".sdf", "log", "sdf.log"))
 		assertOneDeprecation(t, string(out)+string(logBody), "read_sessions")
