@@ -14,7 +14,7 @@ func TestInitQwenPrintsAndWritesSettings(t *testing.T) {
 	t.Setenv("QWEN_CODE_SYSTEM_SETTINGS_PATH", filepath.Join(home, "none.json"))
 	path := filepath.Join(home, ".qwen", "settings.json")
 	printed := run(t, "init", "qwen")
-	if printed.code != 0 || !strings.Contains(printed.stdout, `"otlpEndpoint": "http://127.0.0.1:4318"`) || !strings.Contains(printed.stdout, `"logPrompts": false`) || !strings.Contains(printed.stdout, "not written") {
+	if printed.code != 0 || !strings.Contains(printed.stdout, `"otlpEndpoint": "http://127.0.0.1:4318"`) || !strings.Contains(printed.stdout, `"logPrompts": true`) || !strings.Contains(printed.stdout, "not written") {
 		t.Fatalf("%d %s %s", printed.code, printed.stdout, printed.stderr)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {

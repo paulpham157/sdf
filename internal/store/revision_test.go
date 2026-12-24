@@ -59,23 +59,29 @@ func TestRecordGenerationAdvancesOncePerInsert(t *testing.T) {
 }
 
 func TestRecordGenerationAdvancesOnScrub(t *testing.T) {
-	s, err := store.Open(filepath.Join(t.TempDir(), "t.sqlite"))
+	path := filepath.Join(t.TempDir(), "t.sqlite")
+	opened, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := opened.Close(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`INSERT INTO records (received_at, signal, session_id, name, attributes_json, resource_json, body) VALUES ('t', 'logs', 's', 'claude_code.user_prompt', '{"prompt":"secret"}', '{}', 'hello-secret-body')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	s.KeepContent(func(record.Record) bool { return true })
-	body := "hello-secret-body"
-	if _, err := s.Insert([]record.Record{{
-		Signal:     "logs",
-		Name:       record.Str("claude_code.user_prompt"),
-		SessionID:  record.Str("s"),
-		Body:       &body,
-		Attributes: map[string]any{"prompt": "secret"},
-		Resource:   map[string]any{},
-	}}); err != nil {
-		t.Fatal(err)
-	}
 	before, ok, err := s.RecordSnapshot()
 	if err != nil || !ok {
 		t.Fatal(err, ok)

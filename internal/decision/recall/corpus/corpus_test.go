@@ -70,14 +70,16 @@ func TestExportRedactsAndKeepsTheNewest(t *testing.T) {
 	}
 
 	kept := openDB(t)
-	kept.KeepContent(func(record.Record) bool { return true })
-	insertLog(t, kept, "kept", 4_000, "Use WAL mode for the store. Bearer "+secret)
+	insertAttrLog(t, kept, "kept", 4_000, "recall.turn", nil, map[string]any{
+		"event.name": "recall.turn", "recall.role": "user",
+		"prompt": "Use WAL mode for the store. key " + secret,
+	})
 	full, err := Export(kept, ExportOptions{Content: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	body := turnBody(full[0])
-	if !strings.Contains(body, "Use WAL mode for the store.") || strings.Contains(body, secret) || !strings.Contains(body, "[redacted]") {
+	if !strings.Contains(body, "Use WAL mode for the store.") || strings.Contains(body, secret) || !strings.Contains(body, "<REDACTED>") {
 		t.Fatalf("content body %q", body)
 	}
 	hidden, err := Export(kept, ExportOptions{})
@@ -93,7 +95,7 @@ func TestExportContentKeepsGrokPromptText(t *testing.T) {
 	db := openDB(t)
 	db.KeepContent(func(record.Record) bool { return true })
 	const session = "grok"
-	prompt := "Send Bearer tokentokentoken and key " + secret
+	prompt := "Send the review and key " + secret
 	reply := "Use WAL mode."
 	base := int64(1_000_000)
 	insertAttrLog(t, db, session, base, "grok_code.user_prompt", nil, map[string]any{
@@ -134,17 +136,17 @@ func TestExportContentKeepsGrokPromptText(t *testing.T) {
 	if assistant.Body != reply {
 		t.Fatalf("response %q", assistant.Body)
 	}
-	if !strings.Contains(user.Body, "Bearer [redacted]") || !strings.Contains(user.Body, "key [redacted]") {
+	if !strings.Contains(user.Body, "key <REDACTED>") {
 		t.Fatalf("redacted prompt %q", user.Body)
 	}
-	if strings.Contains(user.Body, secret) || strings.Contains(user.Body, "tokentokentoken") {
+	if strings.Contains(user.Body, secret) {
 		t.Fatalf("raw token in %q", user.Body)
 	}
 	raw, err := json.Marshal(full)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(raw), secret) || strings.Contains(string(raw), "tokentokentoken") {
+	if strings.Contains(string(raw), secret) {
 		t.Fatalf("export leaked a token: %s", raw)
 	}
 
@@ -165,8 +167,9 @@ func TestExportContentKeepsEveryTextTurn(t *testing.T) {
 	const session = "many"
 	base := int64(2_000_000)
 	for i := 0; i < 41; i++ {
-		insertAttrLog(t, db, session, base+int64(i), "grok_code.user_prompt", record.Str(fmt.Sprintf("line-%02d", i)), map[string]any{
+		insertAttrLog(t, db, session, base+int64(i), "grok_code.user_prompt", nil, map[string]any{
 			"event.name": "grok_code.user_prompt",
+			"prompt":     fmt.Sprintf("line-%02d", i),
 		})
 	}
 	for i := 0; i < 3; i++ {
@@ -214,7 +217,7 @@ func TestExportContentPrefersBodyAndKeepsRole(t *testing.T) {
 		t.Fatalf("%+v", full)
 	}
 	body := full[0].Turns[0]
-	if body.Name != "with.body" || body.Body != "from the body" || body.Role != "" {
+	if body.Name != "with.body" || body.Body != "from the attribute" || body.Role != "user" {
 		t.Fatalf("body turn %+v", body)
 	}
 	role := full[0].Turns[1]
@@ -233,7 +236,7 @@ func TestExportGrokAttributesSurviveTurnCap(t *testing.T) {
 			TimeUnixNano: record.Int64(1_000),
 			Attributes: map[string]any{
 				"event.name": "grok_code.user_prompt",
-				"prompt":     "Keep the index clean. Bearer " + secret,
+				"prompt":     "Keep the index clean. key " + secret,
 			},
 			Resource: map[string]any{},
 		},
@@ -273,7 +276,7 @@ func TestExportGrokAttributesSurviveTurnCap(t *testing.T) {
 	if len(c.Turns) != maxTurns {
 		t.Fatalf("expected %d turns, got %d", maxTurns, len(c.Turns))
 	}
-	if c.Turns[0].Role != "user" || !strings.Contains(c.Turns[0].Body, "Keep the index clean.") || strings.Contains(c.Turns[0].Body, secret) || !strings.Contains(c.Turns[0].Body, "[redacted]") {
+	if c.Turns[0].Role != "user" || !strings.Contains(c.Turns[0].Body, "Keep the index clean.") || strings.Contains(c.Turns[0].Body, secret) || !strings.Contains(c.Turns[0].Body, "<REDACTED>") {
 		t.Fatalf("unexpected user prompt turn: %+v", c.Turns[0])
 	}
 	if c.Turns[1].Role != "assistant" || c.Turns[1].Body != "I will keep the index clean." {

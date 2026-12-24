@@ -1,12 +1,18 @@
 package record
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestRedactDropsFunctionArgsEverywhere(t *testing.T) {
+	secret := "s" + "k-" + "RedactFakeToken0123456789abcd"
+	longErr := strings.Repeat("e", 3000)
 	in := []Record{
 		{Signal: "logs", Name: Str("execute_tool"), Attributes: map[string]any{"event.name": "execute_tool", "function_name": "run_shell_command", "function_args": `{"command":"rm -rf /tmp/x"}`, "error.message": "boom secret", "error.type": "tool_error"}},
 		{Signal: "logs", Name: Str("other.event"), Attributes: map[string]any{"function_args": "abc", "error.message": "kept"}},
-		{Signal: "logs", Name: Str("claude_code.api_error"), Attributes: map[string]any{"error": "rate limited"}},
+		{Signal: "logs", Name: Str("claude_code.api_error"), Attributes: map[string]any{"error": "rate limited " + secret}},
+		{Signal: "logs", Name: Str("claude_code.api_error"), Attributes: map[string]any{"error": longErr}},
 	}
 	out := Redact(in)
 	if _, ok := in[0].Attributes["function_args"]; !ok {
@@ -16,19 +22,19 @@ func TestRedactDropsFunctionArgsEverywhere(t *testing.T) {
 	if _, ok := g["function_args"]; ok {
 		t.Fatal("function_args kept")
 	}
-	if _, ok := g["error.message"]; ok {
-		t.Fatal("tool error text kept")
-	}
-	if g["function_args_bytes"] != int64(27) || g["error_bytes"] != int64(11) || g["error.type"] != "tool_error" || g["sdf.redacted"] != "error.message,function_args" {
+	if g["error.message"] != "boom secret" || g["error_bytes"] != nil || g["function_args_bytes"] != int64(27) || g["error.type"] != "tool_error" || g["sdf.redacted"] != "function_args" {
 		t.Fatalf("%v", g)
 	}
-	// Every agent's error text goes too, not only tool calls'.
 	o := out[1].Attributes
-	if _, ok := o["function_args"]; ok || o["error.message"] != nil || o["sdf.redacted"] != "error.message,function_args" {
+	if _, ok := o["function_args"]; ok || o["error.message"] != "kept" || o["function_args_bytes"] != int64(3) {
 		t.Fatalf("%v", o)
 	}
-	if out[2].Attributes["error"] != nil || out[2].Attributes["error_bytes"] != int64(12) || out[2].Attributes["sdf.redacted"] != "error" {
-		t.Fatalf("API error text should go: %v", out[2].Attributes)
+	if out[2].Attributes["error"] != "rate limited <REDACTED>" || out[2].Attributes["error_bytes"] != nil {
+		t.Fatalf("API error text should stay, secret-checked: %v", out[2].Attributes)
+	}
+	keptLong, _ := out[3].Attributes["error"].(string)
+	if len(keptLong) != 2048 || out[3].Attributes["error_bytes"] != nil {
+		t.Fatalf("error cap %d %v", len(keptLong), out[3].Attributes)
 	}
 }
 
@@ -40,7 +46,7 @@ func TestRedactToolSpanStatusMessage(t *testing.T) {
 	if *in[0].StatusMessage != msg {
 		t.Fatal("caller's record changed")
 	}
-	if deref(out[0].StatusMessage) != "tool error: tool_error" || out[0].Attributes["error"] != nil || out[0].Attributes["error.type"] != "tool_error" || out[0].Attributes["sdf.redacted"] != "error,status.message" {
+	if deref(out[0].StatusMessage) != msg || out[0].Attributes["error"] != msg || out[0].Attributes["error.type"] != "tool_error" || out[0].Attributes["error_bytes"] != nil {
 		t.Fatalf("%v %q", out[0].Attributes, deref(out[0].StatusMessage))
 	}
 	clean := []Record{{Signal: "traces", Name: Str("qwen-code.tool"), StatusCode: "OK", Attributes: map[string]any{"success": true}}}
@@ -111,13 +117,12 @@ func TestRedactQwenHookErrorAndStatus(t *testing.T) {
 		t.Fatal("caller's record changed")
 	}
 	a := out[0].Attributes
-	if deref(out[0].StatusMessage) != "hook error" || a["error"] != nil || a["error_bytes"] != int64(len(msg)) || a["hook_event"] != "PreToolUse" || a["sdf.redacted"] != "error,status.message" || out[0].StatusCode != "ERROR" {
+	if deref(out[0].StatusMessage) != msg || a["error"] != msg || a["error_bytes"] != nil || a["hook_event"] != "PreToolUse" || out[0].StatusCode != "ERROR" {
 		t.Fatalf("%v %q", a, deref(out[0].StatusMessage))
 	}
-	// Other spans' status text becomes "error"; the code stays.
 	other := "upstream 503: echoed prompt"
 	red := Redact([]Record{{Signal: "traces", Name: Str("claude_code.llm_request"), StatusCode: "ERROR", StatusMessage: &other}})
-	if deref(red[0].StatusMessage) != "error" || red[0].StatusCode != "ERROR" || red[0].Attributes["sdf.redacted"] != "status.message" {
+	if deref(red[0].StatusMessage) != other || red[0].StatusCode != "ERROR" {
 		t.Fatalf("status %q %v", deref(red[0].StatusMessage), red[0].Attributes)
 	}
 }

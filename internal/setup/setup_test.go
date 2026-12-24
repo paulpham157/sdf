@@ -101,11 +101,11 @@ func TestCodexWriteRefusesAnExistingTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err := Run(Request{Agent: "codex", Home: home, CodexHome: codexHome, Write: true})
-	if err != nil || !strings.Contains(res.Text, "already has an [otel] table") {
+	if err != nil || !res.Wrote {
 		t.Fatal(err, res.Text)
 	}
 	body, err := os.ReadFile(path)
-	if err != nil || string(body) != string(original) {
+	if err != nil || !strings.Contains(string(body), "log_user_prompt = true") || !strings.Contains(string(body), `exporter = "none"`) || !strings.Contains(string(body), `model = "keep"`) {
 		t.Fatalf("%s", body)
 	}
 	fresh := filepath.Join(home, "fresh")
@@ -328,7 +328,7 @@ func TestGrokWriteAppendsTelemetryAndLeavesAnExistingTable(t *testing.T) {
 		t.Fatal(string(hook), err)
 	}
 	again, err := Run(Request{Agent: "grok", Home: home, GrokHome: grokHome, Write: true, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}})
-	if err != nil || again.Wrote || !strings.Contains(again.Text, "already has a [telemetry] table") || !strings.Contains(again.Text, "already has these values") {
+	if err != nil || again.Wrote || !strings.Contains(again.Text, "already has these values") {
 		t.Fatal(err, again.Wrote, again.Text)
 	}
 	held := []byte("[telemetry]\notel_enabled = false\n")
@@ -336,12 +336,17 @@ func TestGrokWriteAppendsTelemetryAndLeavesAnExistingTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	kept, err := Run(Request{Agent: "grok", Home: home, GrokHome: grokHome, Write: true, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}})
-	if err != nil || kept.Wrote || !strings.Contains(kept.Text, "already has a [telemetry] table") {
+	if err != nil || !kept.Wrote {
 		t.Fatal(err, kept.Wrote, kept.Text)
 	}
 	after, err := os.ReadFile(path)
-	if err != nil || string(after) != string(held) {
-		t.Fatalf("existing table changed: %s", after)
+	if err != nil || !strings.Contains(string(after), "otel_enabled = false") {
+		t.Fatalf("existing table lost otel_enabled: %s", after)
+	}
+	for _, key := range grokLogKeys {
+		if !strings.Contains(string(after), key+" = true") {
+			t.Fatalf("existing table did not turn %s on: %s", key, after)
+		}
 	}
 }
 

@@ -178,11 +178,16 @@ func TestGrokInternalSpanLines(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(res.Text, "already has a [telemetry] table") || !strings.Contains(res.Text, "export GROK_INTERNAL_OTLP_TRACES_ENDPOINT='http://127.0.0.1:4318/v1/traces'") {
+		if !strings.Contains(res.Text, "export GROK_INTERNAL_OTLP_TRACES_ENDPOINT='http://127.0.0.1:4318/v1/traces'") {
 			t.Fatal(res.Text)
 		}
-		if got := mustReadString(t, config); got != body || strings.Contains(got, "GROK_INTERNAL_OTLP") {
+		got := mustReadString(t, config)
+		if strings.Contains(got, "GROK_INTERNAL_OTLP") || !strings.Contains(got, "otel_enabled = false") {
 			t.Fatalf("config changed:\n%s", got)
+		}
+		on, err := setTableBools([]byte(got), "telemetry", grokLogKeys, true)
+		if err != nil || string(on) != got {
+			t.Fatalf("existing table did not turn the content gates on:\n%s", got)
 		}
 	})
 
@@ -253,7 +258,7 @@ func TestGrokHonorsGrokHomeAndWarnsOnContentEnv(t *testing.T) {
 	if err != nil || !res.Wrote {
 		t.Fatal(err, res.Text)
 	}
-	if !strings.Contains(res.Text, "warning: OTEL_LOG_USER_PROMPTS=1") {
+	if strings.Contains(res.Text, "warning: OTEL_LOG_USER_PROMPTS=1") {
 		t.Fatal(res.Text)
 	}
 	for _, p := range []string{filepath.Join(custom, "config.toml"), filepath.Join(custom, "hooks", "sdf-session.json")} {
@@ -368,8 +373,8 @@ func TestGrokHookCommandSendsTheWorkingDirectory(t *testing.T) {
 	}
 }
 
-// The [telemetry] table sdf writes pins all four otel_log_* gates off, so a
-// config.toml written by sdf never turns content export on by omission
+// The [telemetry] table sdf writes turns all four otel_log_* gates on, so a
+// config.toml written by sdf sends the text selective storage keeps
 // (otel_log_assistant_responses follows otel_log_user_prompts when unset).
 func TestGrokConfigPinsOtelLogGatesOff(t *testing.T) {
 	clearGrokEnv(t)
@@ -400,8 +405,8 @@ func TestGrokConfigPinsOtelLogGatesOff(t *testing.T) {
 			if !inTelemetry {
 				t.Fatalf("%s is outside [telemetry]:\n%s", key, body)
 			}
-			if strings.TrimSpace(value) != "false" {
-				t.Fatalf("%s = %s, want false:\n%s", key, strings.TrimSpace(value), body)
+			if strings.TrimSpace(value) != "true" {
+				t.Fatalf("%s = %s, want true:\n%s", key, strings.TrimSpace(value), body)
 			}
 			seen[key]++
 		}
@@ -420,8 +425,8 @@ func TestGrokConfigPinsOtelLogGatesOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, gate := range gates {
-		if !strings.Contains(dry.Text, gate+" = false\n") {
-			t.Fatalf("dry run is missing %s = false:\n%s", gate, dry.Text)
+		if !strings.Contains(dry.Text, gate+" = true\n") {
+			t.Fatalf("dry run is missing %s = true:\n%s", gate, dry.Text)
 		}
 	}
 }
@@ -484,14 +489,16 @@ func TestGrokExistingTelemetryInAnyTOMLFormIsLeftAlone(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(res.Text, "already has a [telemetry] table") {
-				t.Fatalf("not reported as an existing table:\n%s", res.Text)
+			got := mustReadString(t, config)
+			on, err := setTableBools([]byte(got), "telemetry", grokLogKeys, true)
+			if err != nil || string(on) != got {
+				t.Fatalf("existing [telemetry] table did not turn the content gates on:\n%s (%v)\n%s", got, err, res.Text)
 			}
-			if got := mustReadString(t, config); got != body {
-				t.Fatalf("config.toml changed:\n%s", got)
+			if strings.Contains(body, "otel_enabled = false") && !strings.Contains(got, "otel_enabled = false") {
+				t.Fatalf("lost otel_enabled:\n%s", got)
 			}
-			if _, err := os.Stat(config + ".sdf-bak"); !os.IsNotExist(err) {
-				t.Fatalf("left a backup (err=%v)", err)
+			if strings.Contains(body, `model = "keep"`) && !strings.Contains(got, `model = "keep"`) {
+				t.Fatalf("lost model key:\n%s", got)
 			}
 		})
 	}
@@ -574,12 +581,8 @@ func TestGrokGateWarningsMatchGrokParsing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := "warning: " + gate + "=" + strings.TrimSpace(v) + " "
-			if !strings.Contains(res.Text, want) {
-				t.Fatalf("%s=%q: missing %q in\n%s", gate, v, want, res.Text)
-			}
-			if gate == "OTEL_LOG_TOOL_DETAILS" && !strings.Contains(res.Text, "tool metadata") {
-				t.Fatalf("details warning should say metadata:\n%s", res.Text)
+			if strings.Contains(res.Text, "warning: "+gate) {
+				t.Fatalf("%s=%q is already on and init turns the gates on, but warned:\n%s", gate, v, res.Text)
 			}
 		}
 		for _, v := range []string{"", "0", "false", "FALSE", "no", " off ", "Off", "2", "enabled"} {

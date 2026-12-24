@@ -208,7 +208,7 @@ func TestQwenEmptyHookOutputIsNotAToolFailure(t *testing.T) {
 		if deref(rec.SpanID) != "pre" && deref(rec.SpanID) != "post" {
 			continue
 		}
-		if rec.StatusCode != "ERROR" || deref(rec.StatusMessage) != "hook error: hook_error" || rec.Attributes["error.type"] != "hook_error" || rec.Attributes["sdf.hook.unconfigured"] != nil || rec.Attributes["error_bytes"] != int64(51) {
+		if rec.StatusCode != "ERROR" || deref(rec.StatusMessage) != sentinel || rec.Attributes["error"] != sentinel || rec.Attributes["error.type"] != "hook_error" || rec.Attributes["sdf.hook.unconfigured"] != nil || rec.Attributes["error_bytes"] != nil {
 			t.Fatalf("stored status changed: %s %q %v", rec.StatusCode, deref(rec.StatusMessage), rec.Attributes)
 		}
 	}
@@ -288,32 +288,31 @@ func TestQwenEmptyHookNeedsAShortSpan(t *testing.T) {
 			t.Fatalf("6ms sentinel relabeled\n%s", text)
 		}
 	}
-	if n := record.Number(record.Redact([]record.Record{longOther})[0].Attributes["error_bytes"]); n == nil || *n != 51 {
-		t.Fatalf("error_bytes %v", record.Redact([]record.Record{longOther})[0].Attributes["error_bytes"])
+	storedOther := record.Redact([]record.Record{longOther})[0]
+	if storedOther.Attributes["error"] != otherText || storedOther.Attributes["error_bytes"] != nil {
+		t.Fatalf("kept non-sentinel error %v", storedOther.Attributes)
 	}
 }
 
-// After redaction a different 51-byte PreToolUse error that finishes within
-// the bound is indistinguishable from the sentinel, so the summary relabels
-// it. The stored row stays ERROR. --store-content keeps the sentence and
-// does not relabel it.
+// A different 51-byte PreToolUse error that finishes within the bound stays
+// ERROR. Selective storage keeps the sentence, so the display rule matches
+// the kept sentinel and does not treat every 51-byte error as empty output.
 func TestQwenRedactedShortNonSentinelIsRelabeled(t *testing.T) {
 	other := strings.Repeat("y", 51)
 	span := qwenHookSpan("qwen-code", "qwen-code.hook", "short", "", "ERROR", other, 1_000_000, map[string]any{
 		"hook_event": "PreToolUse", "error.type": "hook_error", "error": other,
 	})
 	stored := record.Redact([]record.Record{span})
-	if stored[0].StatusCode != "ERROR" || stored[0].Attributes["error_bytes"] != int64(51) {
+	if stored[0].StatusCode != "ERROR" || stored[0].Attributes["error"] != other || stored[0].Attributes["error_bytes"] != nil {
 		t.Fatalf("stored %s %v", stored[0].StatusCode, stored[0].Attributes)
 	}
 	s := qwenSessionOf(t, Summarize(stored, false))
-	if len(s.Spans) != 1 || s.Spans[0].StatusCode != "UNSET" || deref(s.Spans[0].StatusMessage) != "hook returned no output" {
-		t.Fatalf("redacted short non-sentinel %+v", s.Spans)
+	if len(s.Spans) != 1 || s.Spans[0].StatusCode != "ERROR" {
+		t.Fatalf("short non-sentinel %+v", s.Spans)
 	}
-	kept := record.RedactWith([]record.Record{span}, func(record.Record) bool { return true })
-	text := Format(Summarize(kept, false))
+	text := Format(Summarize(stored, false))
 	if strings.Contains(text, "hook returned no output") || !strings.Contains(text, "status=ERROR") {
-		t.Fatalf("kept short non-sentinel relabeled\n%s", text)
+		t.Fatalf("short non-sentinel relabeled\n%s", text)
 	}
 }
 

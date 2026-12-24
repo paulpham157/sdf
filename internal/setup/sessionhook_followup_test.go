@@ -176,11 +176,12 @@ func TestCodexInitMergesHooksWhenOtelTableExists(t *testing.T) {
 	writeSettings(t, hooks, `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo stop"}]}]}}`)
 	req := Request{Agent: "codex", Home: home, CodexHome: codexHome, Write: true, Endpoint: Endpoint{Host: "127.0.0.1", HTTPPort: 4318}}
 	res, err := Run(req)
-	if err != nil || !res.Wrote || !strings.Contains(res.Text, "already has an [otel] table") || !strings.Contains(res.Text, "wrote "+hooks) {
+	if err != nil || !res.Wrote || !strings.Contains(res.Text, "wrote "+config) || !strings.Contains(res.Text, "wrote "+hooks) {
 		t.Fatal(err, res.Text)
 	}
-	if got, _ := os.ReadFile(config); string(got) != original {
-		t.Fatalf("config.toml changed: %s", got)
+	got, _ := os.ReadFile(config)
+	if !strings.Contains(string(got), "log_user_prompt = true") || !strings.Contains(string(got), `exporter = "none"`) || !strings.Contains(string(got), `model = "keep"`) {
+		t.Fatalf("config.toml: %s", got)
 	}
 	sameList(t, "SessionStart", eventCommands(t, hooks, "SessionStart"), []string{"|sdf http://127.0.0.1:4318/v1/sessions", "|sdf-brief"})
 	sameList(t, "SessionEnd", eventCommands(t, hooks, "SessionEnd"), []string{"|sdf http://127.0.0.1:4318/v1/sessions"})
