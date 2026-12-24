@@ -1,0 +1,26 @@
+$ sdf redact --db $TMP/tw/telemetry.sqlite
+$TMP/tw/telemetry.sqlite: 90 of 90 rows scrubbed; 2105344 bytes before, 126976 bytes after; file vacuumed
+$ sdf redact --db $TMP/tw/telemetry.sqlite
+$TMP/tw/telemetry.sqlite: 0 of 90 rows scrubbed; 126976 bytes before, 126976 bytes after; file vacuumed
+$ sdf rollback --json
+{
+  "sets": [
+    {
+      "id": "20261224-142312-01",
+      "time": "2026-12-24T14:23:12Z",
+      "command": "redact --db $TMP/tw/telemetry.sqlite",
+      "state": "complete",
+      "rollback_of": null,
+      "bytes": 0,
+      "files": [
+        {
+          "path": "$TMP/tw/telemetry.sqlite.bak",
+          "action": "created",
+          "backup": "",
+          "before_sha256": "",
+          "after_sha256": "853d7f596d949a8815a2f759b8a76a10307fa712ee84c5296c902022faaf2982"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+sdf serve  --db $TMP/ic/telemetry.sqlite --port 58253
+sdf decision audit --db $TMP/ic/telemetry.sqlite --json

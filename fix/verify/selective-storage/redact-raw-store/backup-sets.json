@@ -1,0 +1,10 @@
+[
+  {
+    "id": "20261224-142316-01",
+    "state": "complete",
+    "command": "redact --db $TMP/copy/telemetry.sqlite",
+    "files": [
+      "$TMP/copy/telemetry.sqlite.bak"
+    ]
+  }
+]

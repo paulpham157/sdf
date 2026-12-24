@@ -1,0 +1,1 @@
+$ sdf decision audit --db $TMP/ic/telemetry.sqlite --json

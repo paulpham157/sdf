@@ -1,0 +1,15 @@
+head 752464603faaef7ab24fcbc01a3200fb6739cc41
+Not driven. TestSnapshotBytesIncludesUncheckpointedWALRows is internal/store/snapshot_bytes_test.go:13, added in sealed test commit ce33fee.
+fix/green.txt line 54: --- PASS: TestSnapshotBytesIncludesUncheckpointedWALRows (0.01s)
+
+Pre-fix check: the same test file run against c01297d (production before the fix; internal/store has no production change between c01297d and 752464603faaef7ab24fcbc01a3200fb6739cc41):
+$ git diff c01297d 752464603faaef7ab24fcbc01a3200fb6739cc41 --stat -- internal/store
+ internal/store/snapshot_bytes_test.go | 101 ++++++++++++++++++++++++++++++++++
+$ git worktree add --detach /tmp/v565f-pre c01297d && git show ce33fee:internal/store/snapshot_bytes_test.go > /tmp/v565f-pre/internal/store/snapshot_bytes_test.go
+$ CGO_ENABLED=0 go test ./internal/store -run TestSnapshotBytesIncludesUncheckpointedWALRows -count=1 -v
+=== RUN   TestSnapshotBytesIncludesUncheckpointedWALRows
+--- PASS: TestSnapshotBytesIncludesUncheckpointedWALRows (0.01s)
+PASS
+ok  	github.com/paulpham157/sdf/internal/store	0.620s
+exit=0
+$ git worktree remove --force /tmp/v565f-pre

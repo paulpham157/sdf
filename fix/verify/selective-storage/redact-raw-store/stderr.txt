@@ -1,0 +1,10 @@
+$ sdf decision add --db $TMP/copy/telemetry.sqlite --id keep-commits --status decision --statement Keep commit links across selective storage.
+$ sdf decision link --db $TMP/copy/telemetry.sqlite --relation implements --from commit:cccccccccccccccccccccccccccccccccccccccc --to decision:keep-commits
+$ sdf summary --db $TMP/copy/telemetry.sqlite --json --prices bundled
+$ sdf decision audit --db $TMP/copy/telemetry.sqlite --json
+$ sdf redact --db $TMP/copy/telemetry.sqlite
+$ sdf rollback --json
+$ sdf summary --db $TMP/copy/telemetry.sqlite --json --prices bundled
+$ sdf decision audit --db $TMP/copy/telemetry.sqlite --json
+$ sdf redact --db $TMP/copy/telemetry.sqlite
+$ sdf decision link --db $TMP/copy/telemetry.sqlite --relation implements --from commit:dddddddddddddddddddddddddddddddddddddddd --to decision:keep-commits

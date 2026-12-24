@@ -1,0 +1,28 @@
+head 752464603faaef7ab24fcbc01a3200fb6739cc41
+$ rg -c store-content docs/diagrams/
+exit=1 (1 = no match)
+
+$ rg -n "\"text\": \"(sdf serve|record.Redact)" docs/diagrams/01-architecture.excalidraw docs/diagrams/02-receiver.excalidraw
+docs/diagrams/01-architecture.excalidraw:208:      "text": "sdf serve\nOTLP/HTTP 127.0.0.1:4318. gRPC on\n127.0.0.1:4317 needs sdf-server. Applies\nselective storage before SQLite is written.",
+docs/diagrams/02-receiver.excalidraw:503:      "text": "sdf serve: OTLP/HTTP :4318\nPOST /v1/traces, /v1/metrics, /v1/logs, and\n/v1/sessions. GET /health. JSON or protobuf.\ngzip is accepted. Hook logs arrive on POST\n/v1/logs.",
+docs/diagrams/02-receiver.excalidraw:974:      "text": "record.Redact\nKeeps prompt, response, path, command,\nfailed-call tail, and error text. Drops\nread, edit, and successful tool output.",
+exit=0
+
+$ rg -o "\"text\":\"(record.Redact|Keeps prompt[^\"]*|failed-call tail[^\"]*|read, edit[^\"]*)\"" docs/diagrams/02-receiver.tldr
+"text":"record.Redact"
+"text":"Keeps prompt, response, path, command,"
+"text":"failed-call tail, and error text. Drops"
+"text":"read, edit, and successful tool output."
+exit=0
+
+$ rg -n -o "\[!\[Overall architecture[^]]*\]" docs/index.md
+61:[![Overall architecture: coding agents export OTLP to sdf serve, which applies selective storage and writes local SQLite; the UI and sdf summary / sdf decision read that store. sdf verify, the ledger, and the GitHub Action sit beside collection. sdf task is gone. sdf verify checks the working tree and does not open a ledger. The Action does not open a ledger.]
+exit=0
+
+$ git show --stat --format=%h 7524646 -- docs/diagrams/01-architecture.png docs/diagrams/02-receiver.png
+7524646
+
+ docs/diagrams/01-architecture.png | Bin 227949 -> 412155 bytes
+ docs/diagrams/02-receiver.png     | Bin 310668 -> 564285 bytes
+ 2 files changed, 0 insertions(+), 0 deletions(-)
+exit=0

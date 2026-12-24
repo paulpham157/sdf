@@ -1,0 +1,2 @@
+$ sdf redact --db $TMP/wal/telemetry.sqlite
+$TMP/wal/telemetry.sqlite: 90 of 90 rows scrubbed; 2105344 bytes before, 126976 bytes after; file vacuumed

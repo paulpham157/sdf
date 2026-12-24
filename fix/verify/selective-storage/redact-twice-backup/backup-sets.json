@@ -1,0 +1,13 @@
+[
+  {
+    "id": "20261224-142312-01",
+    "state": "complete",
+    "command": "redact --db $TMP/tw/telemetry.sqlite",
+    "files": [
+      {
+        "path": "$TMP/tw/telemetry.sqlite.bak",
+        "action": "created"
+      }
+    ]
+  }
+]

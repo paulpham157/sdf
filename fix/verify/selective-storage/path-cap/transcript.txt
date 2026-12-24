@@ -1,0 +1,16 @@
+# input: call-path-long file_path of 3000 bytes; call-path-short file_path=/tmp/short/main.go
+$ sdf serve  --db $TMP/pc/telemetry.sqlite --port 58224 &
+$ curl -X POST http://127.0.0.1:<port>/v1/logs --data-binary @path-cap.json
+HTTP 200
+
+OTLP/HTTP listening on http://127.0.0.1:58224 db=$TMP/pc/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/logs" 200
+
+stopped
+serve stopped exit=0
+
+call-path-long file_path bytes=2048 value=/tmp/long-pppppppppppppppppppppppppppppppppppppppppppppppppp...pppppppppppppppppppppppppppppp
+call-path-short file_path bytes=18 value=/tmp/short/main.go
+long path stored at 2048 bytes (<= 2048); short path stored unchanged
+result: pass

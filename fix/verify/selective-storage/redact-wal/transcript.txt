@@ -1,0 +1,19 @@
+# seed: the base binary writes a raw store, then is killed so the rows stay in the WAL
+$ sdf-base serve --store-content --db $TMP/wal/telemetry.sqlite --port 58228 &
+$ curl -X POST http://127.0.0.1:<port>/v1/logs --data-binary @grok-session.json
+HTTP 200
+
+$ curl -X POST http://127.0.0.1:<port>/v1/logs --data-binary @bulk.json
+HTTP 200
+
+$ kill -KILL <serve pid>   (no checkpoint on exit)
+
+before redact: telemetry.sqlite 4096 bytes, telemetry.sqlite-wal 2228952 bytes
+$ sdf redact --db $TMP/wal/telemetry.sqlite
+$TMP/wal/telemetry.sqlite: 90 of 90 rows scrubbed; 2105344 bytes before, 126976 bytes after; file vacuumed
+exit=0
+
+printed bytes before: 2105344
+telemetry.sqlite.bak size: 2105344 bytes
+printed bytes before == .bak size, and it is larger than the main file alone (4096)
+result: pass

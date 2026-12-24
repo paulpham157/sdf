@@ -1,0 +1,1 @@
+sdf serve  --db $TMP/ps/telemetry.sqlite --port 58211

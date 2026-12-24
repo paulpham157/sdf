@@ -1,0 +1,102 @@
+# seed: the base binary (still has --store-content) writes the old raw store
+$ sdf-base serve --store-content --db $TMP/raw/telemetry.sqlite --port 58257 &
+$ curl -X POST http://127.0.0.1:<port>/v1/logs --data-binary @grok-session.json
+HTTP 200
+
+$ curl -X POST http://127.0.0.1:<port>/v1/logs --data-binary @commits.json
+HTTP 200
+
+$ curl -X POST http://127.0.0.1:<port>/v1/logs --data-binary @bulk.json
+HTTP 200
+
+$ curl -X POST http://127.0.0.1:<port>/v1/logs --data-binary @grok2_logs.json
+HTTP 200
+
+$ curl -X POST http://127.0.0.1:<port>/v1/metrics --data-binary @grok2_metrics.json
+HTTP 200
+
+OTLP/HTTP listening on http://127.0.0.1:58257 db=$TMP/raw/telemetry.sqlite
+sdf serve: storing prompt, response, tool, and error text for every agent (--store-content); rows are marked sdf.content=kept
+"GET" "/health" 200
+"POST" "/v1/logs" 200
+"POST" "/v1/logs" 200
+"POST" "/v1/logs" 200
+"POST" "/v1/logs" 200
+"POST" "/v1/metrics" 200
+
+stopped
+serve stopped exit=0
+
+# the drive works on a copy: $TMP/copy/telemetry.sqlite
+raw copy: rows with sdf.content=kept: 115; rows holding read_file output: 81; rows with tool_parameters: 94
+$ sdf decision add --db $TMP/copy/telemetry.sqlite --id keep-commits --status decision --statement Keep commit links across selective storage.
+exit=0
+
+$ sdf decision link --db $TMP/copy/telemetry.sqlite --relation implements --from commit:cccccccccccccccccccccccccccccccccccccccc --to decision:keep-commits
+exit=0
+
+$ sdf summary --db $TMP/copy/telemetry.sqlite --json --prices bundled
+(46608 bytes of JSON on stdout; full text in stdout.txt)
+exit=0
+
+$ sdf decision audit --db $TMP/copy/telemetry.sqlite --json
+(2240 bytes of JSON on stdout; full text in stdout.txt)
+exit=1
+
+implements edges from commits before: 1
+size before: 2125824 bytes
+dir before: telemetry.sqlite 
+records before redact: 115 rows sha256=2d2434116a17eed795b8b533c0cf38c2c4aa24b451bd9a8a94cd711c8e621820
+$ sdf redact --db $TMP/copy/telemetry.sqlite
+$TMP/copy/telemetry.sqlite: 115 of 115 rows scrubbed; 2125824 bytes before, 151552 bytes after; file vacuumed
+exit=0
+
+dir after: telemetry.sqlite telemetry.sqlite.bak telemetry.sqlite.lock 
+records in telemetry.sqlite.bak: 115 rows sha256=2d2434116a17eed795b8b533c0cf38c2c4aa24b451bd9a8a94cd711c8e621820
+$ sdf rollback --json
+{
+  "sets": [
+    {
+      "id": "20261224-142316-01",
+      "time": "2026-12-24T14:23:16Z",
+      "command": "redact --db $TMP/copy/telemetry.sqlite",
+      "state": "complete",
+      "rollback_of": null,
+      "bytes": 0,
+      "files": [
+        {
+          "path": "$TMP/copy/telemetry.sqlite.bak",
+          "action": "created",
+          "backup": "",
+          "before_sha256": "",
+          "after_sha256": "9c3307343f78b139faf7c4fb52d9a6f5177581f3302cdb4ae6195857bc9f1172"
+        }
+      ]
+    }
+  ]
+}
+exit=0
+
+size after: 151552 bytes; shrank by 92%
+$ sdf summary --db $TMP/copy/telemetry.sqlite --json --prices bundled
+(46608 bytes of JSON on stdout; full text in stdout.txt)
+exit=0
+
+summary-before.json == summary-after.json (tokens, cost_usd, computed_cost_usd per session)
+$ sdf decision audit --db $TMP/copy/telemetry.sqlite --json
+(2240 bytes of JSON on stdout; full text in stdout.txt)
+exit=1
+
+audit-before.json == audit-after.json
+implements edges from commits after: 1
+records after first redact: 115 rows sha256=1ae5a1ba4ea66248b2387421777e9d20ffb33ee69fc3520d214a8e482c4dbfe3; 151552 bytes
+$ sdf redact --db $TMP/copy/telemetry.sqlite
+$TMP/copy/telemetry.sqlite: 0 of 115 rows scrubbed; 151552 bytes before, 151552 bytes after; file vacuumed
+exit=0
+
+records after second redact: 115 rows sha256=1ae5a1ba4ea66248b2387421777e9d20ffb33ee69fc3520d214a8e482c4dbfe3; 151552 bytes
+$ sdf decision link --db $TMP/copy/telemetry.sqlite --relation implements --from commit:dddddddddddddddddddddddddddddddddddddddd --to decision:keep-commits
+exit=0
+
+implements edges from commits after linking the telemetry-only SHA: 2
+result: pass

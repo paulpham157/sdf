@@ -1,0 +1,39 @@
+--- row 1 logs claude_code.tool_result
+body=claude_code.tool_result
+event.name=tool_result
+full_command=git commit -m selective
+sdf.git_commit_id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sdf.redacted=tool_parameters
+session.id=sess-commit
+success=true
+tool_name=Bash
+tool_parameters_bytes=104
+--- row 2 logs claude_code.tool_result
+body=claude_code.tool_result
+event.name=tool_result
+full_command=git commit -m linked
+sdf.git_commit_id=cccccccccccccccccccccccccccccccccccccccc
+sdf.redacted=tool_parameters
+session.id=sess-commit
+success=true
+tool_name=Bash
+tool_parameters_bytes=101
+--- row 3 logs claude_code.tool_result
+body=claude_code.tool_result
+event.name=tool_result
+full_command=git commit -m other
+sdf.git_commit_id=dddddddddddddddddddddddddddddddddddddddd
+sdf.redacted=tool_parameters
+session.id=sess-commit
+success=true
+tool_name=Bash
+tool_parameters_bytes=84
+--- row 4 logs sdf.git.commit
+body=sdf.git.commit
+event.name=sdf.git.commit
+sdf.git.agent=grok
+sdf.git.branch=main
+sdf.git.hook=1
+sdf.git.repo=/tmp/repo
+session.id=grok-selective-drive-1
+vcs.ref.head.revision=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb

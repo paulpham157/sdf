@@ -1,0 +1,11 @@
+--- row 1 logs grok_code.tool_result
+body=grok_code.tool_result
+event.name=grok_code.tool_result
+file_path=/tmp/<REDACTED>/main.go
+outcome=success
+sdf.redacted=tool_parameters
+session.id=grok-selective-drive-1
+success=True
+tool_name=search_replace
+tool_parameters_bytes=125
+tool_use_id=call-path-secret

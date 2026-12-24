@@ -1,0 +1,6 @@
+$ sdf serve --store-content --db $TMP/rf/telemetry.sqlite --port 58249
+selective storage is always on
+$ SDF_STORE_CONTENT=all sdf serve --db $TMP/rf/telemetry.sqlite --port 58249
+selective storage is always on
+$ sdf-server --store-content --db $TMP/rf/telemetry.sqlite --port 58249 --grpc-port 58250 --no-ui
+selective storage is always on

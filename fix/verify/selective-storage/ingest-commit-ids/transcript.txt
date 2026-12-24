@@ -1,0 +1,101 @@
+$ sdf serve  --db $TMP/ic/telemetry.sqlite --port 58253 &
+$ curl -X POST http://127.0.0.1:<port>/v1/logs --data-binary @commits.json
+HTTP 200
+
+OTLP/HTTP listening on http://127.0.0.1:58253 db=$TMP/ic/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/logs" 200
+
+stopped
+serve stopped exit=0
+
+store-rows.txt: every stored row after ingest, decoded
+$ sdf decision audit --db $TMP/ic/telemetry.sqlite --json
+{
+  "schema": "sdf.decision.audit/v1",
+  "window": {},
+  "totals": {
+    "commits_total": 4,
+    "commits_with_session": 4,
+    "commits_in_decision_sessions": 0,
+    "commits_linked": 0,
+    "decisions_active": 0,
+    "decisions_active_with_implements": 0,
+    "edges_checked": 0
+  },
+  "commits": [
+    {
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "session_id": "sess-commit",
+      "source": "event",
+      "timestamp": "2026-12-12T12:00:00.000000+00:00",
+      "session_has_decision": false,
+      "linked": false
+    },
+    {
+      "sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "session_id": "sess-commit",
+      "source": "event",
+      "timestamp": "2026-12-12T12:00:00.001000+00:00",
+      "session_has_decision": false,
+      "linked": false
+    },
+    {
+      "sha": "dddddddddddddddddddddddddddddddddddddddd",
+      "session_id": "sess-commit",
+      "source": "event",
+      "timestamp": "2026-12-12T12:00:00.002000+00:00",
+      "session_has_decision": false,
+      "linked": false
+    },
+    {
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "session_id": "grok-selective-drive-1",
+      "source": "event",
+      "timestamp": "2026-12-12T12:00:00.000000+00:00",
+      "session_has_decision": false,
+      "linked": false
+    }
+  ],
+  "finding_count": 4,
+  "findings": {
+    "active_without_implements": [],
+    "unlinked_session_commits": [
+      {
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "session_id": "sess-commit",
+        "timestamp": "2026-12-12T12:00:00.000000+00:00",
+        "source": "event",
+        "event": "claude_code.tool_result"
+      },
+      {
+        "sha": "cccccccccccccccccccccccccccccccccccccccc",
+        "session_id": "sess-commit",
+        "timestamp": "2026-12-12T12:00:00.001000+00:00",
+        "source": "event",
+        "event": "claude_code.tool_result"
+      },
+      {
+        "sha": "dddddddddddddddddddddddddddddddddddddddd",
+        "session_id": "sess-commit",
+        "timestamp": "2026-12-12T12:00:00.002000+00:00",
+        "source": "event",
+        "event": "claude_code.tool_result"
+      },
+      {
+        "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "session_id": "grok-selective-drive-1",
+        "timestamp": "2026-12-12T12:00:00.000000+00:00",
+        "source": "event",
+        "event": "sdf.git.commit",
+        "repo": "/tmp/repo",
+        "branch": "main"
+      }
+    ],
+    "stale_edges": [],
+    "unverified_edges": []
+  }
+}
+exit=1
+
+result: pass

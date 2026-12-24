@@ -1,0 +1,13 @@
+$ make fmt-check
+result=0
+$ make vet
+go vet ./...
+result=0
+$ make staticcheck
+go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags e2e ./...
+result=0
+$ make build
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o sdf ./cmd/sdf
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o sdf-server ./cmd/sdf-server
+result=0
+head 752464603faaef7ab24fcbc01a3200fb6739cc41

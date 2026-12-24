@@ -1,0 +1,2 @@
+sdf-base serve --store-content --db $TMP/wal/telemetry.sqlite --port 58228
+sdf redact --db $TMP/wal/telemetry.sqlite

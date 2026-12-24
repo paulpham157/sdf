@@ -1,0 +1,3 @@
+$ sdf redact --db $TMP/tw/telemetry.sqlite
+$ sdf redact --db $TMP/tw/telemetry.sqlite
+$ sdf rollback --json

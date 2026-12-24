@@ -1,0 +1,4 @@
+sdf-base serve --store-content --db $TMP/tw/telemetry.sqlite --port 58239
+sdf redact --db $TMP/tw/telemetry.sqlite
+sdf redact --db $TMP/tw/telemetry.sqlite
+sdf rollback --json

@@ -1,0 +1,14 @@
+# input: tool_parameters.file_path = /tmp/<fake sk- token, 33 bytes>/main.go
+$ sdf serve  --db $TMP/ps/telemetry.sqlite --port 58211 &
+$ curl -X POST http://127.0.0.1:<port>/v1/logs --data-binary @path-secret.json
+HTTP 200
+
+OTLP/HTTP listening on http://127.0.0.1:58211 db=$TMP/ps/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/logs" 200
+
+stopped
+serve stopped exit=0
+
+stored: file_path=/tmp/<REDACTED>/main.go
+result: pass

@@ -1,0 +1,60 @@
+$ CGO_ENABLED=0 go test ./... -count=1
+head 752464603faaef7ab24fcbc01a3200fb6739cc41
+ok  	github.com/paulpham157/sdf/bench/concurrency	10.939s
+ok  	github.com/paulpham157/sdf/internal/accept	0.957s
+ok  	github.com/paulpham157/sdf/internal/backup	22.674s
+ok  	github.com/paulpham157/sdf/internal/check	0.963s
+ok  	github.com/paulpham157/sdf/internal/citeupdate	1.372s
+--- FAIL: TestServeHTTPOnlyWritesTheSharedStore (0.01s)
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/cli	189.407s
+ok  	github.com/paulpham157/sdf/internal/dbfile	0.624s
+--- FAIL: TestGitInCheckoutKeepsWaitDelayInsideTheDeadline (0.30s)
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/decision	17.614s
+ok  	github.com/paulpham157/sdf/internal/decision/brief	2.039s
+ok  	github.com/paulpham157/sdf/internal/decision/recall	2.880s
+ok  	github.com/paulpham157/sdf/internal/decision/recall/corpus	1.190s
+ok  	github.com/paulpham157/sdf/internal/decision/recall/judge	0.704s
+ok  	github.com/paulpham157/sdf/internal/decision/recall/live	14.467s
+ok  	github.com/paulpham157/sdf/internal/decisiongraph	1.759s
+ok  	github.com/paulpham157/sdf/internal/genai	0.631s
+ok  	github.com/paulpham157/sdf/internal/httphost	0.582s
+ok  	github.com/paulpham157/sdf/internal/ledger	2.954s
+ok  	github.com/paulpham157/sdf/internal/netlimit	0.644s
+ok  	github.com/paulpham157/sdf/internal/otlp	0.687s
+ok  	github.com/paulpham157/sdf/internal/otlpgrpc	0.974s
+ok  	github.com/paulpham157/sdf/internal/outcome	12.948s
+ok  	github.com/paulpham157/sdf/internal/pricing	0.700s
+ok  	github.com/paulpham157/sdf/internal/promptextract	0.826s
+ok  	github.com/paulpham157/sdf/internal/record	0.614s
+ok  	github.com/paulpham157/sdf/internal/report	1.847s
+ok  	github.com/paulpham157/sdf/internal/rotatelog	0.624s
+ok  	github.com/paulpham157/sdf/internal/sdfhome	0.623s
+ok  	github.com/paulpham157/sdf/internal/server	33.309s
+ok  	github.com/paulpham157/sdf/internal/sessionread	1.755s
+--- FAIL: TestPrePushIsInTheTemplateAndTheChainInstructions (1.15s)
+--- FAIL: TestQwenDanglingSymlinkInsideSettingsDirCreatesParents (0.00s)
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/setup	85.934s
+ok  	github.com/paulpham157/sdf/internal/store	8.984s
+ok  	github.com/paulpham157/sdf/internal/summary	1.009s
+ok  	github.com/paulpham157/sdf/internal/ui	33.349s
+ok  	github.com/paulpham157/sdf/internal/version	0.588s
+ok  	github.com/paulpham157/sdf/skills/sdf-decisions/scripts	4.257s
+ok  	github.com/paulpham157/sdf/tests/action	7.375s
+ok  	github.com/paulpham157/sdf/tools/pricingaudit	0.628s
+FAIL
+exit=1
+
+The review's new tests at this head:
+--- PASS: TestSelectiveRedactStoresSecretShapedPathTokenAsRedacted (0.00s)
+--- PASS: TestSelectiveRedactCapsKeptFilePathAt2048Bytes (0.00s)
+ok  	github.com/paulpham157/sdf/internal/record	0.376s
+--- PASS: TestSnapshotBytesIncludesUncheckpointedWALRows (0.01s)
+ok  	github.com/paulpham157/sdf/internal/store	0.427s
+--- PASS: TestSelectiveRedactSecondRunLeavesFirstBackup (0.08s)
+--- PASS: TestSelectiveRedactBytesBeforeMatchesCheckpointedBackup (0.15s)
+ok  	github.com/paulpham157/sdf/internal/cli	0.803s
+
+The four failures are the known Mac ones, as in the first green.txt (a local daemon holds 127.0.0.1:4317; two internal/setup tests and one internal/decision test are also red on main).

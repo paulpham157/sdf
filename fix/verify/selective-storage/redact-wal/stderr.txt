@@ -1,0 +1,1 @@
+$ sdf redact --db $TMP/wal/telemetry.sqlite

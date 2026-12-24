@@ -1,0 +1,53 @@
+$ sdf-base serve --store-content --db $TMP/tw/telemetry.sqlite --port 58239 &
+$ curl -X POST http://127.0.0.1:<port>/v1/logs --data-binary @grok-session.json
+HTTP 200
+
+$ curl -X POST http://127.0.0.1:<port>/v1/logs --data-binary @bulk.json
+HTTP 200
+
+OTLP/HTTP listening on http://127.0.0.1:58239 db=$TMP/tw/telemetry.sqlite
+sdf serve: storing prompt, response, tool, and error text for every agent (--store-content); rows are marked sdf.content=kept
+"GET" "/health" 200
+"POST" "/v1/logs" 200
+"POST" "/v1/logs" 200
+
+stopped
+serve stopped exit=0
+
+raw store: READ_FILE_OUTPUT_MARKER occurrences in telemetry.sqlite: 82
+$ sdf redact --db $TMP/tw/telemetry.sqlite
+$TMP/tw/telemetry.sqlite: 90 of 90 rows scrubbed; 2105344 bytes before, 126976 bytes after; file vacuumed
+exit=0
+
+after run 1: telemetry.sqlite.bak sha256=853d7f596d949a8815a2f759b8a76a10307fa712ee84c5296c902022faaf2982, READ_FILE_OUTPUT_MARKER occurrences=82
+$ sdf redact --db $TMP/tw/telemetry.sqlite
+$TMP/tw/telemetry.sqlite: 0 of 90 rows scrubbed; 126976 bytes before, 126976 bytes after; file vacuumed
+exit=0
+
+after run 2: telemetry.sqlite.bak sha256=853d7f596d949a8815a2f759b8a76a10307fa712ee84c5296c902022faaf2982, READ_FILE_OUTPUT_MARKER occurrences=82
+$ sdf rollback --json
+{
+  "sets": [
+    {
+      "id": "20261224-142312-01",
+      "time": "2026-12-24T14:23:12Z",
+      "command": "redact --db $TMP/tw/telemetry.sqlite",
+      "state": "complete",
+      "rollback_of": null,
+      "bytes": 0,
+      "files": [
+        {
+          "path": "$TMP/tw/telemetry.sqlite.bak",
+          "action": "created",
+          "backup": "",
+          "before_sha256": "",
+          "after_sha256": "853d7f596d949a8815a2f759b8a76a10307fa712ee84c5296c902022faaf2982"
+        }
+      ]
+    }
+  ]
+}
+exit=0
+
+backup sets: 1 (one per redact that changed rows)
+result: pass
