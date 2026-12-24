@@ -71,7 +71,13 @@ reverts.
 
 Text output lists the same groups. Two labelled sessions with different
 variants appear side by side with cost and merge outcome. Repeats of one
-task show the count.
+task show the count and the 95% Wilson interval, with each bound rounded
+to 6 decimal places:
+
+```
+tasks
+ticket-567 with-skill count=2 wilson95_low=0.094531 wilson95_high=0.905469
+```
 
 ## Reverts
 

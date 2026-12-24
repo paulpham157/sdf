@@ -6,6 +6,7 @@ import (
 	"io"
 	"math/big"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/paulpham157/sdf/internal/decision"
@@ -319,6 +320,14 @@ func wilsonOf(k, n int) *compareWilson {
 	return &compareWilson{Low: iv.Low, High: iv.High}
 }
 
+func wilsonText(w *compareWilson) string {
+	if w == nil {
+		return "wilson95_low=unknown wilson95_high=unknown"
+	}
+	return "wilson95_low=" + strconv.FormatFloat(w.Low, 'f', 6, 64) +
+		" wilson95_high=" + strconv.FormatFloat(w.High, 'f', 6, 64)
+}
+
 func costText(sum *big.Rat, unknown bool) string {
 	if unknown || sum == nil {
 		return "unknown"
@@ -341,7 +350,7 @@ func formatCompare(doc compareDoc) string {
 	}
 	b.WriteString("tasks\n")
 	for _, row := range doc.Tasks {
-		fmt.Fprintf(&b, "%s %s count=%d\n", row.Task, row.Variant, row.Count)
+		fmt.Fprintf(&b, "%s %s count=%d %s\n", row.Task, row.Variant, row.Count, wilsonText(row.Wilson95))
 	}
 	b.WriteString("parent_runs\n")
 	for _, row := range doc.ParentRuns {

@@ -189,6 +189,9 @@ case "$feature" in
     ok label --db "$DB" --session sess-t2 --variant with-skill --task ticket-567 --trial 2 --gate fail
     ok compare --db "$DB" --prices bundled
     has "$tmp/stdout" ticket-567 "compare text lacks the task"
+    has "$tmp/stdout" "ticket-567 with-skill count=2" "compare text lacks the repeat count"
+    has "$tmp/stdout" "wilson95_low=0.094531" "compare text lacks the Wilson low bound"
+    has "$tmp/stdout" "wilson95_high=0.905469" "compare text lacks the Wilson high bound"
     compare_json
     row=$(jq -c '.tasks[] | select(.task == "ticket-567" and .variant == "with-skill")' "$out/compare.json")
     [[ "$(jq -r .count <<<"$row")" == 2 ]] || fail "repeat count is not 2: $row"
