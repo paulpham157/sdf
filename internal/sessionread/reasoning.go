@@ -53,8 +53,24 @@ func (t *Tail) PollReasoning(home string, stop <-chan struct{}) ([]Reasoning, []
 	if t.skipped == nil {
 		t.skipped = map[string]struct{}{}
 	}
+	t.sqlitePending = map[string]sqliteCursor{}
 	root := filepath.Join(home, ".grok", "agent-host", "sessions")
 	return t.collectReasoning(root, stop, true)
+}
+
+// CommitReasoning copies the sqlite cursors staged by the last
+// PollReasoning onto the Tail. Call it only after those blocks were stored.
+func (t *Tail) CommitReasoning() {
+	if t == nil || t.sqlitePending == nil {
+		return
+	}
+	if t.sqlite == nil {
+		t.sqlite = map[string]sqliteCursor{}
+	}
+	for path, cur := range t.sqlitePending {
+		t.sqlite[path] = cur
+	}
+	t.sqlitePending = nil
 }
 
 // ReadSessionDir reads one copied session folder. dir holds session.sqlite
@@ -108,7 +124,10 @@ func (t *Tail) collectReasoning(root string, stop <-chan struct{}, reportSkip bo
 			return nil
 		}
 		delete(t.skipped, path)
-		t.sqlite[path] = next
+		if t.sqlitePending == nil {
+			t.sqlitePending = map[string]sqliteCursor{}
+		}
+		t.sqlitePending[path] = next
 		out = append(out, blocks...)
 		return nil
 	})
@@ -170,7 +189,7 @@ func readSessionSQLite(dir, path string, cur sqliteCursor, stop <-chan struct{})
 		}
 		blocks := reasoningBlocks(blobBytes(raw))
 		for i, text := range blocks {
-			if text == "" {
+			if strings.TrimSpace(text) == "" {
 				continue
 			}
 			out = append(out, Reasoning{

@@ -92,11 +92,13 @@ type fileCursor struct {
 
 // Tail is the cursor for a running serve. Poll reads only the bytes added
 // since the previous call. A file that did not grow is not opened.
-// PollReasoning reads Grok session.sqlite rows past the last rowid.
+// PollReasoning reads Grok session.sqlite rows past the last rowid and
+// stages the next sqlite cursor until CommitReasoning.
 type Tail struct {
-	files   map[string]fileCursor
-	sqlite  map[string]sqliteCursor
-	skipped map[string]struct{}
+	files         map[string]fileCursor
+	sqlite        map[string]sqliteCursor
+	sqlitePending map[string]sqliteCursor
+	skipped       map[string]struct{}
 }
 
 // Scan reads Claude Code and Grok Build agent-host transcripts under home.

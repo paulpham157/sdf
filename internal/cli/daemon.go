@@ -68,7 +68,7 @@ func startAs(recordAs string, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if opts.ReadSessionsSet {
-		fmt.Fprintln(stderr, readSessionsDeprecated)
+		fmt.Fprintln(stderr, "sdf serve: "+readSessionsDeprecated)
 	}
 	return startDaemonFrom(recordAs, home, opts, stdout, stderr)
 }

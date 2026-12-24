@@ -533,7 +533,7 @@ read-only, beside `meta.json`. It reads `cursorDiskKV` in rowid order.
 A key `agentKv:blob:<sha256>` whose value is JSON with a `content` list
 can hold blocks of type `reasoning`. About two thirds of values are not
 JSON, and some are empty: those are skipped. A block whose text is empty
-is skipped.
+or only whitespace is skipped.
 
 Each non-empty block becomes one log named `sdf.session.reasoning`, with
 `session.id`, the block's order inside the session, and an attribute

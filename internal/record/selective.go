@@ -278,9 +278,11 @@ func capUTF8(s string, cap int) string {
 
 // KeepReasoning caps one reasoning block at 16 KB and replaces a
 // secret-shaped token with <REDACTED>. The secret check runs before the
-// cap, so a token at the start cannot survive a cut.
+// cap, so a token at the start cannot survive a cut. The cut walks back
+// to a UTF-8 boundary, so a multi-byte character on the cap never leaves
+// more than 16 KB or a replacement character.
 func KeepReasoning(s string) string {
-	return keepText(s, reasoningCap)
+	return capUTF8(redactSecrets(s), reasoningCap)
 }
 
 func keepTail(s string, cap int) string {

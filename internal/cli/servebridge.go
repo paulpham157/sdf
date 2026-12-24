@@ -50,8 +50,9 @@ func ReadSessionsFrom(opts ServeOpts, getenv func(string) string) (bool, string,
 
 // NoteReadSessionsDeprecated prints one line when a deprecated
 // read-sessions setting was present. Reading stays on either way.
+// sdf-server uses this path, so the prefix is sdf-server.
 func NoteReadSessionsDeprecated(opts ServeOpts, getenv func(string) string, log io.Writer) {
-	noteReadSessionsDeprecated(opts, getenv, log)
+	noteReadSessionsDeprecatedAs("sdf-server", opts, getenv, log)
 }
 
 // StartSessionReader scans the process home until the returned function runs.

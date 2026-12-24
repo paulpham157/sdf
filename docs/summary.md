@@ -48,6 +48,11 @@ not warn. The same path on two branches still warns. A different path stays
 quiet. The UI overview shows the same lines. `sdf redact` deletes the rows,
 and the warning is gone after that. `sdf audit` does not print it.
 
+The session reader also stores each non-empty Grok reasoning block from
+`session.sqlite`, skips a block whose text is empty or only whitespace,
+and caps the stored text at 16 KB (see
+[receiver.md](receiver.md#grok-reasoning)).
+
 One block per real session (`session.id`, `conversation.id`,
 `pi.session.id`, or `gen_ai.conversation.id`), then an `unattributed` block
 for records that could not be joined. CamelCase `sessionID` is accepted as

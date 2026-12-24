@@ -18,7 +18,7 @@ import (
 // stored before the interval elapses. A file that did not grow is not opened.
 const sessionPollInterval = 2 * time.Second
 
-const readSessionsDeprecated = "sdf serve: --read-sessions, SDF_READ_SESSIONS, and read_sessions are deprecated and ignored; session reading stays on"
+const readSessionsDeprecated = "--read-sessions, SDF_READ_SESSIONS, and read_sessions are deprecated and ignored; session reading stays on"
 
 // parseReadSessions accepts the old flag values. Session reading stays on
 // for every value, so the parsed bool is unused.
@@ -44,8 +44,12 @@ func readSessionsDeprecatedUsed(opts ServeOpts, getenv func(string) string) bool
 }
 
 func noteReadSessionsDeprecated(opts ServeOpts, getenv func(string) string, log io.Writer) {
+	noteReadSessionsDeprecatedAs("sdf serve", opts, getenv, log)
+}
+
+func noteReadSessionsDeprecatedAs(prefix string, opts ServeOpts, getenv func(string) string, log io.Writer) {
 	if readSessionsDeprecatedUsed(opts, getenv) {
-		fmt.Fprintln(log, readSessionsDeprecated)
+		fmt.Fprintf(log, "%s: %s\n", prefix, readSessionsDeprecated)
 	}
 }
 
@@ -111,7 +115,9 @@ func pollSessions(db *store.Store, tail *sessionread.Tail, home string, log io.W
 	}
 	if err := storeReasoning(db, blocks); err != nil {
 		fmt.Fprintf(log, "sdf serve: session files: %s\n", displayErr(err))
+		return
 	}
+	tail.CommitReasoning()
 }
 
 func storeReasoning(db *store.Store, blocks []sessionread.Reasoning) error {
