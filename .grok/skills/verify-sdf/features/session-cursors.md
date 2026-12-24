@@ -31,7 +31,7 @@ Preconditions:
 ## Gotchas
 
 - Every call runs under `env -i HOME=<temp>`, so the reader never opens the real `~/.grok` or `~/.claude`. Temp paths show as `$TMP`. Store reads use `sqlite3 -readonly`.
-- A `session.sqlite` bookmarked at start numbers its first new block `order=0`, not its position in the session. A later `sdf import-sessions` stores the first historical block also as `order=0`, so one session can hold two `order=0` rows. `serve-bookmark` prints both rows; it does not fail on them.
+- A `session.sqlite` bookmarked at start numbers its first new block from the count of non-empty historical blocks. A later `sdf import-sessions` stores those historical blocks at orders 0, 1, …, so the live row keeps the same order.
 - `drive-session-reasoning.sh` features that plant files before `sdf serve` starts (`serve-reads-sqlite`, `path-writes-default`, `reasoning-append`) expect the old read-from-start behavior. Since session cursors, start-up bookmarks those files, so those features need the file planted after the start or an `sdf import-sessions` first.
 - Mode 000 changes the ctime, not the size or mtime. The reader compares size and mtime, so the file still counts as unchanged.
 - The reader polls every 2 seconds. "Nothing stored at start" waits 5 seconds, so at least two polls ran.

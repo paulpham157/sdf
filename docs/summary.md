@@ -60,7 +60,8 @@ and caps the stored text at 16 KB (see
 [receiver.md](receiver.md#grok-reasoning)). Startup bookmarks an existing
 `session.sqlite` at `MAX(rowid)` and stores no historical reasoning.
 `sdf import-sessions` backfills those blocks and updates the saved
-cursors.
+cursors. A bookmarked `session.sqlite` numbers the next live block from
+the count of non-empty historical blocks, matching a later import.
 
 One block per real session (`session.id`, `conversation.id`,
 `pi.session.id`, or `gen_ai.conversation.id`), then an `unattributed` block

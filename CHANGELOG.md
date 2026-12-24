@@ -171,6 +171,8 @@ Support for four legacy agents is dropped.
 
 ### Fixes
 
+- Session-reader bookmarks keep the Grok user clock, retry a locked `session.sqlite`, and record historical reasoning order ([#574](https://github.com/paulpham157/sdf/issues/574)). A Grok write after a bookmark or a restart uses the preceding user `<timestamp>`, not time 0. A `session.sqlite` held under `BEGIN EXCLUSIVE` at start is not bookmarked as if it were read; the bookmark is retried, and after the lock is released the saved cursor is at the current end with no historical rows stored. A live reasoning block after a bookmark is numbered from the count of non-empty historical blocks, so a later import keeps those historical blocks at the same orders.
+
 - `sdf serve`, `sdf start`, and `sdf-server` skip a Grok `session.sqlite` on the 2-second session poll when that file and its `session.sqlite-wal` sibling, if present, have the same size and mtime as the last committed read ([#572](https://github.com/paulpham157/sdf/issues/572)). Before, every poll opened every `session.sqlite` with SQLite. A later write to the main file or to the WAL is still read on the next poll.
 
 - `sdf-recall --export-sessions --content` includes Grok conversation text. An empty log body is filled from the string attribute `prompt`, then `response`, and those turns are `user` or `assistant`. A turn that has text is kept. Before, `--content` copied only log bodies and kept the last 40 logs, so a Grok export had no conversation text ([#533](https://github.com/paulpham157/sdf/issues/533)).

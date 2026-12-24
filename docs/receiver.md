@@ -481,8 +481,14 @@ re-opening SQLite or re-reading the `.jsonl` file.
 On startup, a session file that has no saved cursor is bookmarked at its
 current end (`offset` equals size for `.jsonl`, `rowid` equals
 `MAX(rowid)` for `session.sqlite`). Historical lines and rows already in
-that file are not stored. A file that appears after serve has started is
-read from the start. `sdf import-sessions [--db PATH]` backfills
+that file are not stored. A `session.sqlite` bookmark also records the
+count of non-empty historical reasoning blocks as `order`, so a later
+live block keeps its place in the session. A `session.sqlite` that
+cannot be read at start, including one held under `BEGIN EXCLUSIVE`, is
+not bookmarked as if it were read. The bookmark is retried, and after
+the file can be read the saved cursor is at the then-current end with
+no historical rows stored. A file that appears after serve has started
+is read from the start. `sdf import-sessions [--db PATH]` backfills
 historical Claude Code and Grok sessions on demand. The command is
 idempotent: a second run stores no duplicate `path_writes` or
 `sdf.session.reasoning` rows. It updates the saved cursors so a later
@@ -514,6 +520,8 @@ JSON timestamp. The write time is the nearest preceding user `<timestamp>`
 in that file, a wall clock such as `Saturday, Dec 12, 2026, 10:00 PM (UTC+7)`,
 parsed to an absolute time. The user text is not stored. The clock is kept
 for the next poll, so a line added later in that file still uses it. A
+bookmark or a restart recovers that preceding user timestamp from the
+lines already passed, so the next write does not store time 0. A
 missing or unparsed stamp stores the write with no time. Claude Code keeps the JSON
 `timestamp` field on its own record.
 

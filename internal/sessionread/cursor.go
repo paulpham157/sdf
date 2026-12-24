@@ -81,13 +81,19 @@ func (t *Tail) Snapshot() []Cursor {
 
 // BookmarkUnseen records the current end of every session file that has
 // no cursor yet. A .jsonl file is bookmarked at its size. A session.sqlite
-// file is bookmarked at MAX(rowid) of cursorDiskKV. Existing cursors stay.
+// file is bookmarked at MAX(rowid) of cursorDiskKV, with order set to the
+// count of non-empty historical reasoning blocks. A session.sqlite that
+// cannot be read is left unread and BookmarkUnseen returns that error so
+// a later call can retry. Existing cursors stay.
 func (t *Tail) BookmarkUnseen(home string, stop <-chan struct{}) error {
 	if t.files == nil {
 		t.files = map[string]fileCursor{}
 	}
 	if t.sqlite == nil {
 		t.sqlite = map[string]sqliteCursor{}
+	}
+	if t.sqliteHold == nil {
+		t.sqliteHold = map[string]struct{}{}
 	}
 	if err := t.bookmarkJSONL(filepath.Join(home, ".claude", "projects"), true, stop); err != nil {
 		return err
@@ -151,7 +157,8 @@ func (t *Tail) bookmarkSQLite(root string, stop <-chan struct{}) error {
 	if !info.IsDir() {
 		return nil
 	}
-	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	var firstErr error
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if stopped(stop) {
 			return errStop
 		}
@@ -167,13 +174,25 @@ func (t *Tail) bookmarkSQLite(root string, stop <-chan struct{}) error {
 		if _, ok := t.sqlite[path]; ok {
 			return nil
 		}
-		cur, err := bookmarkSessionSQLite(path)
-		if err != nil {
+		cur, bookErr := bookmarkSessionSQLite(path)
+		if bookErr != nil {
+			if t.sqliteHold == nil {
+				t.sqliteHold = map[string]struct{}{}
+			}
+			t.sqliteHold[path] = struct{}{}
+			if firstErr == nil {
+				firstErr = bookErr
+			}
 			return nil
 		}
+		delete(t.sqliteHold, path)
 		t.sqlite[path] = cur
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	return firstErr
 }
 
 func bookmarkSessionSQLite(path string) (sqliteCursor, error) {
@@ -202,12 +221,17 @@ func bookmarkSessionSQLite(path string) (sqliteCursor, error) {
 	if max.Valid {
 		last = max.Int64
 	}
+	order, err := countSessionReasoning(db, last)
+	if err != nil {
+		return sqliteCursor{}, err
+	}
 	counter, err := sqliteChangeCounter(path)
 	if err != nil {
 		return sqliteCursor{}, err
 	}
 	return sqliteCursor{
 		rowid:    last,
+		order:    order,
 		size:     info.Size(),
 		mtime:    mtime,
 		walSize:  walSize,
@@ -215,4 +239,33 @@ func bookmarkSessionSQLite(path string) (sqliteCursor, error) {
 		hasWAL:   hasWAL,
 		change:   counter,
 	}, nil
+}
+
+// countSessionReasoning is the number of non-empty reasoning blocks in
+// cursorDiskKV rows up to last. Bookmark stores that count as order and
+// does not emit the historical blocks.
+func countSessionReasoning(db *sql.DB, last int64) (int, error) {
+	rows, err := db.Query(`SELECT key, value FROM cursorDiskKV WHERE rowid <= ? ORDER BY rowid`, last)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	order := 0
+	for rows.Next() {
+		var key string
+		var raw any
+		if err := rows.Scan(&key, &raw); err != nil {
+			return 0, err
+		}
+		if !strings.HasPrefix(key, grokBlobPrefix) {
+			continue
+		}
+		for _, text := range reasoningBlocks(blobBytes(raw)) {
+			if strings.TrimSpace(text) == "" {
+				continue
+			}
+			order++
+		}
+	}
+	return order, rows.Err()
 }
