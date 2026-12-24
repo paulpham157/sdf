@@ -1,0 +1,11 @@
+$ sdf --help | grep -n -e ingest -e "^usage"
+1:usage: sdf <serve|install|start|stop|status|restart|summary|check|init|prices|rollback|decision|audit|report|verify|redact|hook|version> [flags]
+24:  ingest-session Store reasoning blocks from a copied Grok session folder
+lines naming ingest: 1 (the command list, line 24; the usage line 1 does not list it)
+
+$ sdf ingest-session --help
+usage: sdf ingest-session --path DIR [--db PATH]
+Reads reasoning blocks from a copied Grok session folder (session.sqlite
+and meta.json) and stores them. A second run stores nothing new.
+The folder is opened read-only. sdf does not write beside session.sqlite.
+exit=0

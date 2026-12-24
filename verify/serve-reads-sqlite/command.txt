@@ -1,0 +1,2 @@
+sdf serve  --db $TMP/db/telemetry.sqlite --port 52000
+sdf serve  --db $TMP/db/telemetry.sqlite --port 52010

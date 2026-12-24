@@ -1,0 +1,74 @@
+$ rg -n -e "always read|always on|reading is always|session\.sqlite|sdf\.session\.reasoning|16 KB|<REDACTED>|not a guaranteed|internal format|ingest-session|read-sessions|read_sessions|For tool writes, sdf does not read|providerOptions|empty" docs/receiver.md docs/security.md docs/summary.md docs/agents.md   (repo at d41e2d798f6d145ab91b8fb6f99454b11cc68f21)
+docs/security.md:6:reading is always on, so they also hold the agent, repo, branch, path,
+docs/security.md:8:`session.sqlite` (see [receiver.md](receiver.md#local-session-writes)
+docs/security.md:13:`<REDACTED>`. `sdf redact` deletes the path-write rows and keeps
+docs/agents.md:64:event. A non-empty brief writes a pending file outside the project and
+docs/agents.md:68:delivers the brief again. An empty brief from an existing store writes the
+docs/agents.md:730:  `sdf.hook.unconfigured`. The same empty-output sentence was also reported
+docs/agents.md:819:Grok Build builds its OTLP resource with `Resource::builder_empty()` and a
+docs/agents.md:845:`~/.grok/agent-host/sessions/<session-id>/session.sqlite`, read-only
+docs/agents.md:848:blocks are empty. Claude Code `thinking` blocks are a follow-up.
+docs/agents.md:912:Live logs arrived with an empty body and no `event.name` attribute. sdf
+docs/agents.md:945:  `Resource::builder_empty()` so the env detector never runs, and `TelemetryConfig` has no service-name field. `sdf init grok` does not set one.
+docs/agents.md:976:# SDF_OTLP_TOKEN is unset or empty. An empty header leaves the xAI bearer.
+docs/agents.md:989:`GROK_INTERNAL_OTLP_HEADERS` is non-empty after trimming. The line does not
+docs/summary.md:26:reads as an empty store (exit 0; see [docs/receiver.md](receiver.md)), and
+docs/summary.md:35:[receiver.md](receiver.md#local-session-writes); reading is always on),
+docs/receiver.md:248:unset (JSON `{}`, or an empty protobuf). The caller goroutine redacts and
+docs/receiver.md:307:existing directory reports an empty store and leaves no file behind; a
+docs/receiver.md:311:empty `-wal`) beside it, and a reader leaves them there. In a read-only
+docs/receiver.md:372:(a match is stored as `<REDACTED>`):
+docs/receiver.md:374:- User prompt text, capped at 16 KB.
+docs/receiver.md:375:- Assistant response text, capped at 16 KB.
+docs/receiver.md:383:- Grok reasoning text stored by the session reader, capped at 16 KB.
+docs/receiver.md:404:at startup with exit 2 and one line saying selective storage is always on.
+docs/receiver.md:461:`sdf serve`, `sdf start`, and `sdf-server` always read local session files
+docs/receiver.md:465:They also store Grok reasoning blocks from `session.sqlite`, described
+docs/receiver.md:468:`--read-sessions`, `--read-sessions=VALUE`, `SDF_READ_SESSIONS`, and the
+docs/receiver.md:469:`read_sessions` key in `~/.sdf/config/serve.json` are still accepted. They
+docs/receiver.md:472:not write `--read-sessions` into the daemon arguments. Usage text does not
+docs/receiver.md:495:id is the session directory name. For tool writes, sdf does not read
+docs/receiver.md:510:`git_branch`. Otherwise the branch is empty. sdf does not run git to find
+docs/receiver.md:531:The reader opens `~/.grok/agent-host/sessions/<session id>/session.sqlite`
+docs/receiver.md:535:JSON, and some are empty: those are skipped. A block whose text is empty
+docs/receiver.md:538:Each non-empty block becomes one log named `sdf.session.reasoning`, with
+docs/receiver.md:540:`reasoning` that holds the text. The text is capped at 16 KB and passed
+docs/receiver.md:541:through the secret-token check; a match is stored as `<REDACTED>`. The
+docs/receiver.md:548:like a summary with a bold heading, not a guaranteed raw chain of
+docs/receiver.md:549:thought. Many blocks are empty. The stored block carries extra fields
+docs/receiver.md:550:(`signature`, `providerOptions`) that sdf does not keep.
+docs/receiver.md:551:`session.sqlite` is an internal format and can change between Grok
+docs/receiver.md:553:receiver. A locked, truncated, or unknown `session.sqlite` is skipped
+docs/receiver.md:556:`sdf ingest-session --path DIR` reads a copied session folder, so a
+docs/receiver.md:557:workflow can feed a sandbox's `session.sqlite` after copying it and
+docs/receiver.md:572:leading and trailing whitespace. An empty or unreadable file is a startup
+docs/receiver.md:596:`sdf init --check` also posts an empty body with no `Content-Type` to
+docs/receiver.md:750:log and metric line is then `Authorization=Bearer ` with an empty token,
+docs/receiver.md:860:that instant is dated. `GET /api/decisions` reads the decision records. It is empty when none have
+docs/receiver.md:873:be encoded is `500` with a JSON error, not an empty `200` (issue #267).
+docs/receiver.md:913:An empty database shows an empty state that points at `sdf init`.
+docs/receiver.md:997:`action` is `created`, `overwrote`, or `removed`. `backup` is empty for a
+docs/receiver.md:1009:empty, and undoing the rollback makes it again with the mode it had. A file
+docs/receiver.md:1048:  you roll back the first one before the second, the empty directory stays.
+docs/receiver.md:1188:or that is not a JSON object is left untouched, and so is an existing empty
+docs/receiver.md:1357:else the first `sessionId` or `session_id` on the event. A non-empty brief
+docs/receiver.md:1362:again. An empty brief from an existing store writes the done marker
+docs/receiver.md:1460:template into it when the directory is empty (so new repositories still get
+docs/receiver.md:1570:git commit --allow-empty -m "try sdf git hook"
+
+$ awk "/^## \[Unreleased\]/{u=1} /^## \[/&&!/Unreleased/{u=0} u" CHANGELOG.md | rg -n "#566"
+7:- **BREAKING:** Session reading is always on ([#566](https://github.com/paulpham157/sdf/issues/566)). `sdf serve`, `sdf start`, and `sdf-server` always read local Claude Code and Grok Build session files, for tool-write paths and for Grok reasoning. `--read-sessions`, `--read-sessions=VALUE`, `SDF_READ_SESSIONS`, and the `read_sessions` key in `~/.sdf/config/serve.json` are still accepted, have no effect, and print one deprecation line at start. `sdf start` no longer writes `--read-sessions` into the daemon arguments. Usage text no longer lists the option.
+47:- sdf stores Grok reasoning text from local `session.sqlite` files ([#566](https://github.com/paulpham157/sdf/issues/566)). Each non-empty `reasoning` block becomes one `sdf.session.reasoning` log with `session.id`, the block order, and a `reasoning` attribute. Empty blocks are skipped. The text is capped at 16 KB, a secret-shaped token is stored as `<REDACTED>`, and a re-read stores nothing twice. The `reasoning` key is exempt from the selective-storage content drop. A locked, truncated, or unknown `session.sqlite` is skipped with one log line and the receiver keeps running. `sdf ingest-session --path DIR` reads a copied session folder and is idempotent. The text is what the provider returns, not a guaranteed raw chain of thought. `session.sqlite` is an internal format; the reader skips values it cannot parse. Claude Code `thinking` blocks are a follow-up.
+
+$ git diff 2585238 HEAD -- docs/receiver.md | rg -n -e "does not read" -e "prompt_history" -e "agent-host/sessions/"
+46:-`~/.sdf/config/serve.json`. Foreground `sdf serve` does not read that file.
+83:-does not read `session.sqlite`, `prompt_history.jsonl`,
+84:-`chat_history.jsonl`, or `~/.grok/agent-host/sessions/`. A Grok line has no
+85:+id is the session directory name. For tool writes, sdf does not read
+86:+`prompt_history.jsonl` or `chat_history.jsonl`. A Grok line has no
+98:+The reader opens `~/.grok/agent-host/sessions/<session id>/session.sqlite`
+
+$ rg -n '#566|The flag is off unless set' CHANGELOG.md | cut -c1-240   ([Unreleased] starts at line 7, [0.1.0] at line 251)
+13:- **BREAKING:** Session reading is always on ([#566](https://github.com/paulpham157/sdf/issues/566)). `sdf serve`, `sdf start`, and `sdf-server` always read local Claude Code and Grok Build session files, for tool-write paths and for Gro
+53:- sdf stores Grok reasoning text from local `session.sqlite` files ([#566](https://github.com/paulpham157/sdf/issues/566)). Each non-empty `reasoning` block becomes one `sdf.session.reasoning` log with `session.id`, the block order, and 
+65:- `sdf serve --read-sessions` (or `SDF_READ_SESSIONS=1`, or `read_sessions` in `~/.sdf/config/serve.json` for `sdf start`) records a local tool write from Claude Code and Grok Build agent-host transcripts: the agent, the repo, the branch

@@ -1,0 +1,9 @@
+$ test -x "$VERIFY_SDF_BIN"
+exit=0
+$ "$VERIFY_SDF_BIN" ingest-session --help | grep -F -- --path
+usage: sdf ingest-session --path DIR [--db PATH]
+exit=0
+$ command -v python3 curl
+/opt/homebrew/bin/python3
+/usr/bin/curl
+exit=0

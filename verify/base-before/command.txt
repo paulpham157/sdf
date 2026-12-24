@@ -1,0 +1,3 @@
+sdf-base serve --help
+sdf-base ingest-session --path $TMP/h/.grok/agent-host/sessions/grok-reasoning-drive-1
+sdf-base serve  --db $TMP/db/telemetry.sqlite --port 52050

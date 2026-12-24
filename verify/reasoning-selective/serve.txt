@@ -1,0 +1,5 @@
+OTLP/HTTP listening on http://127.0.0.1:52028 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/logs" 200
+
+stopped

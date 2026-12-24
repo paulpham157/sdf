@@ -1,0 +1,12 @@
+--- row 1 sdf.session.reasoning
+event.name=sdf.session.reasoning
+order=0
+reasoning="**Plan**\n\nDRIVE_REASONING_FIRST read the receiver before editing it."
+sdf.event_id=1f652037b944cb061956d7b1a5d77cc9fe629a60c4f94e48e2f26a6dae19e394
+session.id=grok-reasoning-drive-1
+--- row 2 sdf.session.reasoning
+event.name=sdf.session.reasoning
+order=1
+reasoning="**Check**\n\nDRIVE_REASONING_SECOND the test covers the empty block."
+sdf.event_id=cebb996e25b1b8e73a86d24d351308be91609d5b41d2874cd41e6492793b7576
+session.id=grok-reasoning-drive-1

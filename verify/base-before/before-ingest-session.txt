@@ -1,0 +1,2 @@
+exit=2
+unrecognized command "ingest-session"; run sdf --help for the list

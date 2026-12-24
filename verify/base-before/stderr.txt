@@ -1,0 +1,3 @@
+$ sdf-base serve --help
+$ sdf-base ingest-session --path $TMP/h/.grok/agent-host/sessions/grok-reasoning-drive-1
+unrecognized command "ingest-session"; run sdf --help for the list

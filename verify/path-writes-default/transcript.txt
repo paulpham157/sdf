@@ -1,0 +1,12 @@
+# fixtures: $HOME/.claude/projects/-tmp-proj/session-claude-drive.jsonl (Write claude-written.go) and $HOME/.grok/agent-host/projects/tmp-proj/agent-transcripts/session-grok-drive/session-grok-drive.jsonl (search_replace grok-written.go)
+$ sdf serve  --db $TMP/db/telemetry.sqlite --port 52032 &
+GET /health -> 200
+--- serve stdout+stderr
+OTLP/HTTP listening on http://127.0.0.1:52032 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+serve stopped exit=0
+
+checks: with no option, one path_writes row per transcript write; no transcript text in telemetry.sqlite or its WAL
+result: pass

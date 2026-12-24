@@ -1,0 +1,31 @@
+# fixture: a copied session folder outside HOME: $TMP/sandbox-copy/grok-reasoning-drive-copied (session.sqlite + meta.json)
+$ sdf ingest-session --help
+usage: sdf ingest-session --path DIR [--db PATH]
+Reads reasoning blocks from a copied Grok session folder (session.sqlite
+and meta.json) and stores them. A second run stores nothing new.
+The folder is opened read-only. sdf does not write beside session.sqlite.
+exit=0
+
+$ sdf ingest-session --path $TMP/sandbox-copy/grok-reasoning-drive-copied --db $TMP/db/telemetry.sqlite
+stored reasoning from $TMP/sandbox-copy/grok-reasoning-drive-copied
+exit=0
+
+reasoning rows for grok-reasoning-drive-copied: 2
+records after run 1: 2 rows sha256=80b678b0b783c938e428587f105026f1b29d71398acfb99e4cfb99cdb8a1ac64
+$ sdf ingest-session --path $TMP/sandbox-copy/grok-reasoning-drive-copied --db $TMP/db/telemetry.sqlite
+stored reasoning from $TMP/sandbox-copy/grok-reasoning-drive-copied
+exit=0
+
+records after run 2: 2 rows sha256=80b678b0b783c938e428587f105026f1b29d71398acfb99e4cfb99cdb8a1ac64
+# the same folder read by sdf serve from $HOME/.grok/agent-host/sessions, into a second store
+$ sdf serve  --db $TMP/sdb/telemetry.sqlite --port 52025 &
+GET /health -> 200
+--- serve stdout+stderr
+OTLP/HTTP listening on http://127.0.0.1:52025 db=$TMP/sdb/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+serve stopped exit=0
+
+checks: ingest-session stored the same session.id, order, dedup_key and text as serve; run 2 left the records table unchanged
+result: pass

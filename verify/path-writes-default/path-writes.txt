@@ -1,0 +1,2 @@
+id=1 agent=claude-code session_id=session-claude-drive repo=/tmp/proj branch= path=claude-written.go written_unix_nano=1798124340000000000
+id=2 agent=grok session_id=session-grok-drive repo=/tmp/proj branch= path=grok-written.go written_unix_nano=1798124400000000000

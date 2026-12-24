@@ -1,0 +1,105 @@
+$ CGO_ENABLED=0 go test ./internal/cli -count=1 -run 'TestGrokSessionSQLiteStoresReasoningInRowidOrder|TestGrokSessionSQLiteRereadStoresNoNewRows|TestGrokReasoningIsCappedAndSecretRedacted|TestBadGrokSessionSQLiteIsSkippedAndServeKeepsRunning|TestIngestSessionReadsCopiedFolderAndIsIdempotent|TestReasoningKeepsSelectiveStorageDrops|TestSessionReadingDefaultsOnForPathWrites|TestDeprecatedReadSessionsStaysOn|TestServeHelpOmitsReadSessions|TestStartDoesNotWriteReadSessionsIntoDaemonArgs|TestReadSessionsFlagDefaultsOff|TestReadSessionsDoesNotEnableStoreContent|TestReadSessionsEnvOnAndFlagOff|TestServeJSONReadSessionsPassesThrough'
+head 1a44e6572e3f94e75ed31603be51803bc315038a
+OTLP/HTTP listening on http://127.0.0.1:54086 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestReadSessionsFlagDefaultsOff3260539017/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+--- FAIL: TestReadSessionsFlagDefaultsOff (5.04s)
+    pathwarn_test.go:27: timed out waiting for path write receiver.go
+OTLP/HTTP listening on http://127.0.0.1:54103 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestReadSessionsDoesNotEnableStoreContent1526857234/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+--- FAIL: TestReadSessionsDoesNotEnableStoreContent (5.05s)
+    pathwarn_test.go:40: timed out waiting for path write receiver.go
+OTLP/HTTP listening on http://127.0.0.1:54112 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestReadSessionsEnvOnAndFlagOff2379602280/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+--- FAIL: TestReadSessionsEnvOnAndFlagOff (5.04s)
+    pathwarn_test.go:74: timed out waiting for path write receiver.go
+--- FAIL: TestServeJSONReadSessionsPassesThrough (9.27s)
+    pathwarn_test.go:259: timed out waiting for path write receiver.go
+OTLP/HTTP listening on http://127.0.0.1:54144 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestGrokSessionSQLiteStoresReasoningInRowidOrder3999376559/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+--- FAIL: TestGrokSessionSQLiteStoresReasoningInRowidOrder (10.06s)
+    reasoning_test.go:51: timed out waiting for 2 sdf.session.reasoning records, got 0
+OTLP/HTTP listening on http://127.0.0.1:54155 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestGrokSessionSQLiteRereadStoresNoNewRows2696866161/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+--- FAIL: TestGrokSessionSQLiteRereadStoresNoNewRows (10.07s)
+    reasoning_test.go:90: timed out waiting for 2 sdf.session.reasoning records, got 0
+OTLP/HTTP listening on http://127.0.0.1:54171 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestGrokReasoningIsCappedAndSecretRedacted2136802116/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+--- FAIL: TestGrokReasoningIsCappedAndSecretRedacted (10.05s)
+    reasoning_test.go:114: timed out waiting for 1 sdf.session.reasoning records, got 0
+--- FAIL: TestBadGrokSessionSQLiteIsSkippedAndServeKeepsRunning (30.33s)
+    --- FAIL: TestBadGrokSessionSQLiteIsSkippedAndServeKeepsRunning/locked (10.14s)
+        reasoning_test.go:156: timed out waiting for 1 sdf.session.reasoning records, got 0
+    --- FAIL: TestBadGrokSessionSQLiteIsSkippedAndServeKeepsRunning/truncated (10.10s)
+        reasoning_test.go:156: timed out waiting for 1 sdf.session.reasoning records, got 0
+    --- FAIL: TestBadGrokSessionSQLiteIsSkippedAndServeKeepsRunning/unknown (10.09s)
+        reasoning_test.go:156: timed out waiting for 1 sdf.session.reasoning records, got 0
+--- FAIL: TestIngestSessionReadsCopiedFolderAndIsIdempotent (0.01s)
+    reasoning_test.go:201: sdf ingest-session --path DIR: 2 stdout "" stderr "unrecognized command \"ingest-session\"; run sdf --help for the list\n"
+OTLP/HTTP listening on http://127.0.0.1:54258 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestReasoningKeepsSelectiveStorageDrops2137243727/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+--- FAIL: TestReasoningKeepsSelectiveStorageDrops (10.08s)
+    reasoning_test.go:230: timed out waiting for 1 sdf.session.reasoning records, got 0
+OTLP/HTTP listening on http://127.0.0.1:54265 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestSessionReadingDefaultsOnForPathWrites1401382651/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+--- FAIL: TestSessionReadingDefaultsOnForPathWrites (5.07s)
+    reasoning_test.go:264: timed out waiting for path write receiver.go
+--- FAIL: TestDeprecatedReadSessionsStaysOn (16.88s)
+    --- FAIL: TestDeprecatedReadSessionsStaysOn/flag (5.15s)
+        reasoning_test.go:299: timed out waiting for path write receiver.go
+    --- FAIL: TestDeprecatedReadSessionsStaysOn/env (5.08s)
+        reasoning_test.go:311: timed out waiting for path write receiver.go
+    --- FAIL: TestDeprecatedReadSessionsStaysOn/serve.json (6.64s)
+        reasoning_test.go:342: timed out waiting for path write receiver.go
+--- FAIL: TestServeHelpOmitsReadSessions (0.00s)
+    reasoning_test.go:362: sdf serve --help still lists the read-sessions option:
+        usage: sdf serve [--host HOST] [--port PORT] [--db PATH] [--otlp-token TOKEN | --otlp-token-file PATH] [--read-sessions]
+               sdf serve [--max-conns N] [--max-conns-per-ip N] [--max-conns-per-token N] [--max-body-bytes N] [--max-inflight-bytes N] [--read-header-timeout DUR] [--read-timeout DUR] [--idle-timeout DUR]
+        Selective storage is always on. The store keeps prompt and response text, file paths, one shell command per tool call, the tail of a failed command, and error class and message.
+        --read-sessions (or SDF_READ_SESSIONS=1) records the agent, repo, branch, path, and time of a local tool write. It does not store prompt text. Default off.
+        Optional OTLP token: --otlp-token TOKEN, --otlp-token-file PATH, SDF_OTLP_TOKEN, or SDF_OTLP_TOKEN_FILE. Unset leaves the receiver open.
+        OTLP/gRPC and the UI are the sdf-server binary.
+        Resource limits apply to the OTLP/HTTP listener. Each flag overrides the matching environment variable. Omitting both uses the default. 0 is rejected; it does not disable the limit.
+        
+          --max-conns N              concurrent connections (default 128; SDF_MAX_CONNS)
+          --max-conns-per-ip N       of those, from one remote address (default 64; SDF_MAX_CONNS_PER_IP). Not applied on a loopback --host unless this flag or SDF_MAX_CONNS_PER_IP is set. 0.0.0.0 keeps it.
+          --max-conns-per-token N    authenticated requests in flight, not idle connections (default 64; SDF_MAX_CONNS_PER_TOKEN)
+          --max-body-bytes N         one request body, including after gzip (default 8000000; SDF_MAX_BODY_BYTES)
+          --max-inflight-bytes N     bytes buffered at once (default 67108864; SDF_MAX_INFLIGHT_BYTES)
+          --read-header-timeout DUR  time to send headers (default 5s; SDF_READ_HEADER_TIMEOUT)
+          --read-timeout DUR         time to send an HTTP body (default 30s; SDF_READ_TIMEOUT)
+          --idle-timeout DUR         keep-alive idle time (default 90s; SDF_IDLE_TIMEOUT)
+        
+        Runs the loopback OTLP/HTTP receiver. It does not listen for gRPC and it
+        does not serve the UI. Leave it running while an agent works; stop it with
+        Ctrl-C. OTLP/gRPC, the UI, and /api are the sdf-server binary.
+        
+          --host HOST            OTLP bind host (default 127.0.0.1; keep it on localhost)
+          --port PORT            OTLP/HTTP port (default 4318)
+          --db PATH              SQLite file (default ~/.sdf/data/sdf-telemetry.sqlite;
+                                 an explicit --db wins, then SDF_DB, then serve.json
+                                 db. A sdf-telemetry.sqlite in the current directory
+                                 is not used unless one of those names it)
+          --otlp-token TOKEN     require Authorization: Bearer TOKEN on OTLP writes
+          --otlp-token-file PATH read that token from a file
+--- FAIL: TestStartDoesNotWriteReadSessionsIntoDaemonArgs (1.58s)
+    reasoning_test.go:407: open /proc/55226/cmdline: no such file or directory
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/cli	120.039s
+FAIL
+exit=1

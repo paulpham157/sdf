@@ -1,0 +1,9 @@
+$ sdf ingest-session --help
+usage: sdf ingest-session --path DIR [--db PATH]
+Reads reasoning blocks from a copied Grok session folder (session.sqlite
+and meta.json) and stores them. A second run stores nothing new.
+The folder is opened read-only. sdf does not write beside session.sqlite.
+$ sdf ingest-session --path $TMP/sandbox-copy/grok-reasoning-drive-copied --db $TMP/db/telemetry.sqlite
+stored reasoning from $TMP/sandbox-copy/grok-reasoning-drive-copied
+$ sdf ingest-session --path $TMP/sandbox-copy/grok-reasoning-drive-copied --db $TMP/db/telemetry.sqlite
+stored reasoning from $TMP/sandbox-copy/grok-reasoning-drive-copied

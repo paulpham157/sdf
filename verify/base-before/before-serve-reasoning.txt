@@ -1,0 +1,1 @@
+sdf.session.reasoning rows after 3s of base sdf serve with the same three-block fixture: 0
