@@ -1,6 +1,6 @@
 ---
 name: verify-sdf
-description: "Drive the sdf CLI the way a user does and keep the proof. Use for sdf init grok internal spans, sdf verify on the working tree, an owner confirm that makes that hypothesis active for sdf verify, the backup journal and sdf rollback, session labels with sdf compare and sdf reverts, or any time a change must be shown on the built binary rather than a unit test."
+description: "Drive the sdf CLI the way a user does and keep the proof. Use for sdf init grok internal spans, sdf verify on the working tree, an owner confirm that makes that hypothesis active for sdf verify, the backup journal and sdf rollback, selective storage and sdf redact on a raw store, session labels with sdf compare and sdf reverts, or any time a change must be shown on the built binary rather than a unit test."
 ---
 
 # Verify sdf
@@ -99,6 +99,14 @@ An owner confirm uses a fourth helper. It builds nothing. It writes the same evi
 
 `<feature>` is one of `confirm-before`, `confirm-after`, `confirm-unconfirmed`, `confirm-closed`, `confirm-doc`. The script uses a temp git module and a temp `--db`. It does not open `~/.sdf`. `confirm-doc` reads `docs/verify.md` in this repo.
 
+Selective storage uses a fifth helper. It starts `sdf serve` on a temp `--db` and a free port, so it never touches a daemon on 4317, 4318 or 4320. `removed-flag` also needs `VERIFY_SDF_SERVER_BIN`, and `redact-raw-store`, `redact-wal` and `redact-twice-backup` need `VERIFY_SDF_BASE_BIN`, an `sdf` built at a commit that still has `--store-content` (see the feature file).
+
+```bash
+.grok/skills/verify-sdf/scripts/drive-selective-storage.sh <feature>
+```
+
+`<feature>` is one of `fresh-grok-session`, `removed-flag`, `ingest-commit-ids`, `redact-raw-store`, `path-secret`, `path-cap`, `redact-wal`, `redact-twice-backup`. It needs `jq`, `python3`, `curl` and `perl`.
+
 Session labels, `sdf compare` and `sdf reverts` use a fifth helper. It seeds sessions by POSTing the priced-session check case to a temp `sdf serve` on a spare port (`VERIFY_SDF_PORT`, default 14318), stops that server, then runs every `sdf` call under `env -i` with a temp `HOME` and `--db`. It needs `curl`, `jq`, `git` and `sqlite3`.
 
 ```bash
@@ -136,4 +144,4 @@ Leave `stdout.txt`, `stderr.txt`, `exit-code.txt`, `command.txt`, and `result.tx
 
 ## Helpers
 
-`.grok/skills/verify-sdf/scripts/drive-init-grok.sh` drives `sdf init grok`. `.grok/skills/verify-sdf/scripts/drive-verify-trust.sh` drives `sdf verify`. `.grok/skills/verify-sdf/scripts/drive-rollback.sh` drives the backup journal and `sdf rollback`. `.grok/skills/verify-sdf/scripts/drive-confirm.sh` drives an owner confirm. `.grok/skills/verify-sdf/scripts/drive-labels-compare.sh` drives `sdf label`, `sdf compare` and `sdf reverts`. Invoke each with `VERIFY_SDF_BIN` and `VERIFY_SDF_EVIDENCE` set, as in Drive.
+`.grok/skills/verify-sdf/scripts/drive-init-grok.sh` drives `sdf init grok`. `.grok/skills/verify-sdf/scripts/drive-verify-trust.sh` drives `sdf verify`. `.grok/skills/verify-sdf/scripts/drive-rollback.sh` drives the backup journal and `sdf rollback`. `.grok/skills/verify-sdf/scripts/drive-confirm.sh` drives an owner confirm. `.grok/skills/verify-sdf/scripts/drive-selective-storage.sh` drives selective storage and `sdf redact`, with payloads from `drive-selective-otlp.py`. `.grok/skills/verify-sdf/scripts/drive-labels-compare.sh` drives `sdf label`, `sdf compare` and `sdf reverts`. Invoke each with `VERIFY_SDF_BIN` and `VERIFY_SDF_EVIDENCE` set, as in Drive.

@@ -47,10 +47,14 @@ func TestInitGrokPrintsAndWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	kept := run(t, "init", "grok", "--write")
-	if kept.code != 0 || !strings.Contains(kept.stdout, "already has a [telemetry] table") || !strings.Contains(kept.stdout, "export GROK_INTERNAL_OTLP_TRACES_ENDPOINT='http://127.0.0.1:4318/v1/traces'") {
+	if kept.code != 0 || !strings.Contains(kept.stdout, "export GROK_INTERNAL_OTLP_TRACES_ENDPOINT='http://127.0.0.1:4318/v1/traces'") {
 		t.Fatalf("%d %s %s", kept.code, kept.stdout, kept.stderr)
 	}
-	if body := mustRead(t, config); body != "[telemetry]\notel_enabled = false\n" {
-		t.Fatalf("existing table changed: %q", body)
+	body := mustRead(t, config)
+	if !strings.Contains(body, "otel_enabled = false") {
+		t.Fatalf("existing table lost otel_enabled:\n%s", body)
+	}
+	for _, key := range grokContentKeys {
+		assertTOMLBool(t, body, key, true)
 	}
 }

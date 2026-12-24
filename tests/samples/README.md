@@ -28,8 +28,9 @@ with every content key sdf drops (`prompt`, `request_text`,
 resource, the log body, error text, span status, and metric attributes),
 each value marked `SDF-LEAK-NN-...`, next to values that must stay (token
 counts, tool names, models, and a Claude Code commit SHA inside
-`tool_parameters`). The store and e2e tests check that no marker is stored
-by default and that `--store-content` keeps them.
+`tool_parameters`). Selective storage keeps prompt and response text, the
+command, the failed-tool tail, and error text, and drops the other leak
+markers. The store and e2e tests check those keep and drop rules.
 
 Every resource carries `sdf.fixture=sample`. The shapes follow the attribute
 names documented for each tool (see [docs/agents.md](../../docs/agents.md)) so ingest and

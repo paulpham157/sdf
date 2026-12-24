@@ -8,15 +8,14 @@ import (
 	"testing"
 )
 
-// contentOptInNotice is the text sdf init --content must show: the daemon
-// still drops prompt text unless it was started with --store-content, and
-// the agent process has to be started again. The command must not edit
-// serve.json or restart the daemon.
-func contentOptInNotice(t *testing.T, stdout string) {
+// contentGatesOnNotice is the text sdf init shows now that content gates
+// are on by default: the receiver keeps selective text, and the agent
+// process has to be started again. The command must not edit serve.json.
+func contentGatesOnNotice(t *testing.T, stdout string) {
 	t.Helper()
 	low := strings.ToLower(stdout)
-	if !strings.Contains(stdout, "--store-content") || !strings.Contains(low, "restart") {
-		t.Fatalf("missing --store-content or restart notice:\n%s", stdout)
+	if strings.Contains(stdout, "--store-content") || strings.Contains(stdout, "--content") || !strings.Contains(low, "restart") {
+		t.Fatalf("missing restart notice, or a removed content flag is still named:\n%s", stdout)
 	}
 }
 
@@ -121,20 +120,24 @@ func claudeEnvMap(t *testing.T, path string) map[string]any {
 
 func TestInitContentHelpAndPi(t *testing.T) {
 	help := run(t, "init", "--help")
-	if help.code != 0 || !strings.Contains(help.stdout, "--content") {
+	if help.code != 0 || strings.Contains(help.stdout, "--content") || strings.Contains(help.stdout, "--store-content") {
 		t.Fatalf("help: %d\n%s", help.code, help.stdout)
 	}
 	home := contentHome(t)
 	pi := run(t, "init", "pi", "--content")
-	if pi.code != 2 || !strings.Contains(pi.stderr, "--content does not apply to pi") {
+	if pi.code != 2 || !strings.Contains(pi.stderr, "--content is removed") {
 		t.Fatalf("pi: %d %s %s", pi.code, pi.stdout, pi.stderr)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".pi")); !os.IsNotExist(err) {
 		t.Fatal("pi --content wrote a file")
 	}
 	missing := run(t, "init", "--content")
-	if missing.code != 2 || !strings.Contains(missing.stderr, "--content requires an agent") {
+	if missing.code != 2 || !strings.Contains(missing.stderr, "--content is removed") {
 		t.Fatalf("no agent: %d %s", missing.code, missing.stderr)
+	}
+	printed := run(t, "init", "pi")
+	if printed.code != 0 || strings.Contains(printed.stdout, "logPrompts") || strings.Contains(printed.stdout, "log_user_prompt") {
+		t.Fatalf("pi print: %d %s %s", printed.code, printed.stdout, printed.stderr)
 	}
 }
 
@@ -148,14 +151,14 @@ func TestInitFreshWriteLeavesContentOff(t *testing.T) {
 	}
 	grokConfig := mustRead(t, filepath.Join(home, ".grok", "config.toml"))
 	for _, key := range grokContentKeys {
-		assertTOMLBool(t, grokConfig, key, false)
+		assertTOMLBool(t, grokConfig, key, true)
 	}
 
 	codex := run(t, "init", "codex", "--write")
 	if codex.code != 0 {
 		t.Fatalf("codex: %d %s %s", codex.code, codex.stdout, codex.stderr)
 	}
-	assertTOMLBool(t, mustRead(t, filepath.Join(home, ".codex", "config.toml")), "log_user_prompt", false)
+	assertTOMLBool(t, mustRead(t, filepath.Join(home, ".codex", "config.toml")), "log_user_prompt", true)
 
 	qwen := run(t, "init", "qwen", "--write")
 	if qwen.code != 0 {
@@ -166,7 +169,7 @@ func TestInitFreshWriteLeavesContentOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	tel, _ := qwenRoot["telemetry"].(map[string]any)
-	if tel["logPrompts"] != false {
+	if tel["logPrompts"] != true {
 		t.Fatalf("logPrompts %#v", tel["logPrompts"])
 	}
 
@@ -176,8 +179,8 @@ func TestInitFreshWriteLeavesContentOff(t *testing.T) {
 	}
 	env := claudeEnvMap(t, filepath.Join(home, ".claude", "settings.json"))
 	for _, key := range claudeContentEnv {
-		if _, ok := env[key]; ok {
-			t.Fatalf("fresh claude env has %s: %#v", key, env[key])
+		if env[key] != "1" {
+			t.Fatalf("fresh claude env %s = %#v, want \"1\"", key, env[key])
 		}
 	}
 	assertServeJSON(t, servePath, serveBody)
@@ -224,11 +227,11 @@ func TestInitContentWriteOnExistingTableStaysOn(t *testing.T) {
 	}
 
 	for _, agent := range []string{"grok", "codex", "qwen", "claude-code"} {
-		out := run(t, "init", agent, "--content", "--write")
+		out := run(t, "init", agent, "--write")
 		if out.code != 0 {
 			t.Fatalf("%s: %d %s %s", agent, out.code, out.stdout, out.stderr)
 		}
-		contentOptInNotice(t, out.stdout)
+		contentGatesOnNotice(t, out.stdout)
 	}
 
 	grokBody := mustRead(t, grokPath)
@@ -341,11 +344,11 @@ func TestInitContentDryRunPrintsOnValues(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	grok := run(t, "init", "grok", "--content")
+	grok := run(t, "init", "grok")
 	if grok.code != 0 {
 		t.Fatalf("grok: %d %s %s", grok.code, grok.stdout, grok.stderr)
 	}
-	contentOptInNotice(t, grok.stdout)
+	contentGatesOnNotice(t, grok.stdout)
 	for _, key := range grokContentKeys {
 		if !strings.Contains(grok.stdout, key+" = true") {
 			t.Fatalf("grok dry-run missing %s = true\n%s", key, grok.stdout)
@@ -355,29 +358,29 @@ func TestInitContentDryRunPrintsOnValues(t *testing.T) {
 		t.Fatal("grok dry-run wrote the file")
 	}
 
-	codex := run(t, "init", "codex", "--content")
+	codex := run(t, "init", "codex")
 	if codex.code != 0 || !strings.Contains(codex.stdout, "log_user_prompt = true") {
 		t.Fatalf("codex: %d %s %s", codex.code, codex.stdout, codex.stderr)
 	}
-	contentOptInNotice(t, codex.stdout)
+	contentGatesOnNotice(t, codex.stdout)
 	if mustRead(t, codexPath) != codexBefore {
 		t.Fatal("codex dry-run wrote the file")
 	}
 
-	qwen := run(t, "init", "qwen", "--content")
+	qwen := run(t, "init", "qwen")
 	if qwen.code != 0 || !strings.Contains(qwen.stdout, `"logPrompts": true`) {
 		t.Fatalf("qwen: %d %s %s", qwen.code, qwen.stdout, qwen.stderr)
 	}
-	contentOptInNotice(t, qwen.stdout)
+	contentGatesOnNotice(t, qwen.stdout)
 	if mustRead(t, qwenPath) != qwenBefore {
 		t.Fatal("qwen dry-run wrote the file")
 	}
 
-	claude := run(t, "init", "claude-code", "--content")
+	claude := run(t, "init", "claude-code")
 	if claude.code != 0 {
 		t.Fatalf("claude: %d %s %s", claude.code, claude.stdout, claude.stderr)
 	}
-	contentOptInNotice(t, claude.stdout)
+	contentGatesOnNotice(t, claude.stdout)
 	for _, key := range claudeContentEnv {
 		if !strings.Contains(claude.stdout, key+"=1") {
 			t.Fatalf("claude dry-run missing %s=1\n%s", key, claude.stdout)
@@ -400,7 +403,7 @@ func TestInitContentRollbackRestoresAndSkipsServeJSON(t *testing.T) {
 	if err := os.WriteFile(grokPath, []byte(original), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	wrote := run(t, "init", "grok", "--content", "--write")
+	wrote := run(t, "init", "grok", "--write")
 	if wrote.code != 0 {
 		t.Fatalf("%d %s %s", wrote.code, wrote.stdout, wrote.stderr)
 	}

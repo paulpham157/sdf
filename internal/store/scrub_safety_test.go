@@ -67,7 +67,7 @@ func TestDryRunWritesNothing(t *testing.T) {
 		changed int
 		rows    int
 		err     error
-	}{{empty, 0, 0, nil}, {old, 2, 3, nil}, {other, 0, 0, ErrNotSDF}} {
+	}{{empty, 0, 0, nil}, {old, 1, 3, nil}, {other, 0, 0, ErrNotSDF}} {
 		before := fileHash(t, tc.path)
 		s, err := OpenForScrub(tc.path, true)
 		if tc.err != nil {
@@ -104,12 +104,15 @@ func TestDryRunWritesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res, err := s.Scrub(false); err != nil || res.Changed != 2 {
+	if res, err := s.Scrub(false); err != nil || res.Changed != 1 {
 		t.Fatalf("%+v %v", res, err)
 	}
 	_ = s.Close()
-	if dbContains(t, old, "SDF-LEAK-") {
-		t.Fatal("content left after scrubbing the old-schema file")
+	if !dbContains(t, old, "SDF-LEAK-old") {
+		t.Fatal("prompt row was dropped from the old-schema file")
+	}
+	if dbContains(t, old, "SDF-LEAK-name") {
+		t.Fatal("dropped name or body left after scrubbing the old-schema file")
 	}
 }
 
@@ -122,7 +125,6 @@ func TestScrubBatchesAndCleansTheName(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	s.KeepContent(func(record.Record) bool { return true })
 	n := 3*scrubBatch + 7
 	var recs []record.Record
 	for i := 0; i < n; i++ {
@@ -130,9 +132,7 @@ func TestScrubBatchesAndCleansTheName(t *testing.T) {
 		recs = append(recs, record.Record{Signal: "logs", ServiceName: record.Str("pi"), Name: record.Str(text), Body: record.Str(text),
 			Attributes: map[string]any{}, Resource: map[string]any{}})
 	}
-	if _, err := s.Insert(recs); err != nil {
-		t.Fatal(err)
-	}
+	insertRawRecords(t, s, recs)
 	res, err := s.Scrub(false)
 	if err != nil || res.Rows != n || res.Changed != n {
 		t.Fatalf("%+v %v", res, err)

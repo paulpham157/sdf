@@ -50,14 +50,21 @@ func TestCodexExistingOtelInAnyTOMLFormIsLeftAlone(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(res.Text, "already has an [otel] table") {
+			if !strings.Contains(res.Text, "already has an [otel] table") && !strings.Contains(res.Text, "wrote "+config) && !strings.Contains(res.Text, "already has these values") {
 				t.Fatalf("not reported as an existing table:\n%s", res.Text)
 			}
-			if got := mustReadString(t, config); got != body {
-				t.Fatalf("config.toml changed:\n%s", got)
+			got := mustReadString(t, config)
+			on, err := setTableBools([]byte(got), "otel", []string{"log_user_prompt"}, true)
+			if err != nil || string(on) != got {
+				t.Fatalf("existing [otel] table did not turn log_user_prompt on:\n%s (%v)", got, err)
 			}
-			if _, err := os.Stat(config + ".sdf-bak"); !os.IsNotExist(err) {
-				t.Fatalf("left a backup (err=%v)", err)
+			for _, keep := range []string{"exporter", "none"} {
+				if strings.Contains(body, keep) && !strings.Contains(got, keep) {
+					t.Fatalf("lost %q:\n%s", keep, got)
+				}
+			}
+			if strings.Contains(body, `model = "keep"`) && !strings.Contains(got, `model = "keep"`) {
+				t.Fatalf("lost model key:\n%s", got)
 			}
 		})
 	}

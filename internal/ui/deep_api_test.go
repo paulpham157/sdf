@@ -233,7 +233,7 @@ func TestSessionPageDrawsAChainPastTheEncoderLimit(t *testing.T) {
 	if !strings.Contains(page.Text, "Deeper spans not shown (depth limit 32).") || !strings.Contains(page.Text, "call_id=d0") {
 		t.Fatalf("expected the root and the depth-limit note:\n%.2000s", page.Text)
 	}
-	if !strings.Contains(page.Markup, `<p class="span-error-message">execute_tool: tool error</p>`) {
+	if !strings.Contains(page.Markup, `<p class="span-error-message">execute_tool: deep chain failed</p>`) {
 		t.Fatalf("banner lost the deep ERROR leaf:\n%.2000s", page.Text)
 	}
 	if strings.Contains(page.Text, "call_id=d34 ") || strings.Contains(page.Text, "call_id=d5499") {

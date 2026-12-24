@@ -1,22 +1,69 @@
 package store
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/paulpham157/sdf/internal/otlp"
 	"github.com/paulpham157/sdf/internal/record"
+	"github.com/paulpham157/sdf/internal/samplepath"
 )
 
+// insertRawRecords stores decoded rows as sent, the way an older sdf wrote
+// content before selective storage. Insert no longer keeps those dropped
+// payloads, so a legacy database has to be seeded by hand.
+func insertRawRecords(t *testing.T, s *Store, recs []record.Record) {
+	t.Helper()
+	for _, rec := range recs {
+		attrs, err := json.Marshal(rec.Attributes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := json.Marshal(rec.Resource)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec(`INSERT INTO records (received_at, signal, service_name, session_id, name, start_unix_nano, end_unix_nano, time_unix_nano, attributes_json, resource_json, body, trace_id, span_id, parent_span_id, status_code, status_message) VALUES ('t', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			rec.Signal, rec.ServiceName, rec.SessionID, rec.Name, rec.StartUnixNano, rec.EndUnixNano, rec.TimeUnixNano, string(attrs), string(res), rec.Body, rec.TraceID, rec.SpanID, rec.ParentSpanID, rec.StatusCode, rec.StatusMessage); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func decodeLeakSamples(t *testing.T) []record.Record {
+	t.Helper()
+	var sent []record.Record
+	for _, signal := range []string{"logs", "traces", "metrics"} {
+		body, err := os.ReadFile(filepath.Join(samplepath.Dir(), "leak_"+signal+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		recs, err := otlp.Decode(signal, body, "application/json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent = append(sent, recs...)
+	}
+	return sent
+}
+
 // legacyDB writes the leak samples with their content, as an sdf from before
-// the default content drop did, in WAL mode, and clears the policy stamp.
+// selective storage, in WAL mode, and clears the policy stamp.
 func legacyDB(t *testing.T) (string, *Store) {
 	t.Helper()
-	db, _, s := insertLeakSamples(t, func(record.Record) bool { return true })
+	db := filepath.Join(t.TempDir(), "t.sqlite")
+	s, err := Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	insertRawRecords(t, s, decodeLeakSamples(t))
 	if _, err := s.db.Exec(`PRAGMA user_version = 0`); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Close()
-	s, err := Open(db)
+	s, err = Open(db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,12 +71,8 @@ func legacyDB(t *testing.T) (string, *Store) {
 		t.Fatal(err)
 	}
 	// One more content row lands in the WAL.
-	s.KeepContent(func(record.Record) bool { return true })
-	if _, err := s.Insert([]record.Record{{Signal: "logs", Name: record.Str("claude_code.user_prompt"), ServiceName: record.Str("claude-code"),
-		Attributes: map[string]any{"prompt": "SDF-LEAK-WAL-prompt"}, Resource: map[string]any{}}}); err != nil {
-		t.Fatal(err)
-	}
-	s.KeepContent(nil)
+	insertRawRecords(t, s, []record.Record{{Signal: "logs", Name: record.Str("claude_code.user_prompt"), ServiceName: record.Str("claude-code"),
+		Attributes: map[string]any{"prompt": "SDF-LEAK-WAL-prompt", "event.name": "claude_code.user_prompt"}, Resource: map[string]any{}}})
 	return db, s
 }
 
@@ -59,7 +102,7 @@ func TestScrubRemovesStoredContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dry.Changed == 0 || dry.Rows < dry.Changed || !dbContains(t, db, "SDF-LEAK-") {
+	if dry.Changed == 0 || dry.Rows < dry.Changed || !dbContains(t, db, "SDF-LEAK-05-") || !dbContains(t, db, "SDF-LEAK-01-") {
 		t.Fatalf("dry run %+v wrote or found nothing", dry)
 	}
 	res, err := s.Scrub(false)
@@ -69,8 +112,29 @@ func TestScrubRemovesStoredContent(t *testing.T) {
 	if res != dry {
 		t.Fatalf("scrub %+v, dry run %+v", res, dry)
 	}
-	if dbContains(t, db, "SDF-LEAK-") {
-		t.Fatal("content left in the database files (main file, WAL, or free pages)")
+	for _, kept := range []string{
+		"SDF-LEAK-01-qwen_code_log_prompt",
+		"SDF-LEAK-03-qwen_code_log_response_text",
+		"SDF-LEAK-71-claude_code_log_prompt",
+		"SDF-LEAK-73-claude_code_log_response_text",
+		"SDF-LEAK-148-grok_error_message",
+		"SDF-LEAK-WAL-prompt",
+		"git commit -m 'SDF-LEAK-152-claude_commit_message'",
+	} {
+		if !dbContains(t, db, kept) {
+			t.Fatalf("kept marker %s missing after scrub", kept)
+		}
+	}
+	for _, dropped := range []string{
+		"SDF-LEAK-05-qwen_code_log_tool_output",
+		"SDF-LEAK-16-qwen_code_log_function_args",
+		"SDF-LEAK-146-body_string",
+		"SDF-LEAK-142-nested_prompt",
+		"SDF-LEAK-75-claude_code_log_tool_output",
+	} {
+		if dbContains(t, db, dropped) {
+			t.Fatalf("dropped marker %s left in the database files (main file, WAL, or free pages)", dropped)
+		}
 	}
 	if needs, err := s.NeedsScrub(); err != nil || needs {
 		t.Fatalf("still needs scrub: %v %v", needs, err)

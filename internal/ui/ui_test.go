@@ -937,9 +937,8 @@ func TestSessionPageShowsSpanTreeAndErrors(t *testing.T) {
 	}
 }
 
-// The default path: error text is dropped at ingest, and the page shows the
-// message sdf builds from the kept error class and HTTP code, the
-// error_type field, and the error banner, with none of the sent text.
+// The default path keeps the ERROR status message, still escaped, and the
+// page hides a non-ERROR status message.
 func TestSessionPageShowsErrorsWithoutContent(t *testing.T) {
 	db := openDB(t)
 	span := func(name, id, code, msg string, attrs map[string]any) record.Record {
@@ -967,17 +966,17 @@ func TestSessionPageShowsErrorsWithoutContent(t *testing.T) {
 		t.Fatalf("snapshot %+v", snap.Sessions)
 	}
 	rootNode := snap.Sessions[0].Summary.Spans[0]
-	if rootNode.StatusCode != "ERROR" || spanText(rootNode.StatusMessage) != "error" || rootNode.ErrorType != nil {
+	if rootNode.StatusCode != "ERROR" || spanText(rootNode.StatusMessage) != "turn failed SDF-UI-SECRET-1" || rootNode.ErrorType != nil {
 		t.Fatalf("root %+v", rootNode)
 	}
 	got := map[string]summary.SpanNode{}
 	for _, node := range rootNode.Children {
 		got[spanText(node.CallID)+node.Name] = node
 	}
-	if n := got["call_1execute_tool"]; n.StatusCode != "ERROR" || spanText(n.StatusMessage) != "tool error: FileNotFoundError" || spanText(n.ErrorType) != "FileNotFoundError" {
+	if n := got["call_1execute_tool"]; n.StatusCode != "ERROR" || spanText(n.StatusMessage) != "ENOENT: /home/me/SDF-UI-SECRET-2" || spanText(n.ErrorType) != "FileNotFoundError" {
 		t.Fatalf("tool %+v", n)
 	}
-	if n := got["chat m-1"]; n.StatusCode != "ERROR" || spanText(n.StatusMessage) != "error: HTTP 429 Too Many Requests" {
+	if n := got["chat m-1"]; n.StatusCode != "ERROR" || spanText(n.StatusMessage) != "429 slow down SDF-UI-SECRET-4" {
 		t.Fatalf("chat %+v", n)
 	}
 	if n := got["call_2execute_tool"]; n.StatusCode != "OK" || n.StatusMessage != nil {
@@ -985,9 +984,9 @@ func TestSessionPageShowsErrorsWithoutContent(t *testing.T) {
 	}
 	page := renderedPageAt(t, srv, "#/sessions/ses-default")
 	for _, want := range []string{
-		"status=ERROR (error)",
-		"status=ERROR (tool error: FileNotFoundError)",
-		"status=ERROR (error: HTTP 429 Too Many Requests)",
+		"status=ERROR (turn failed SDF-UI-SECRET-1)",
+		"status=ERROR (ENOENT: /home/me/SDF-UI-SECRET-2)",
+		"status=ERROR (429 slow down SDF-UI-SECRET-4)",
 		"This session has 3 spans with status=ERROR.",
 	} {
 		if !strings.Contains(page, want) {
@@ -995,8 +994,8 @@ func TestSessionPageShowsErrorsWithoutContent(t *testing.T) {
 		}
 	}
 	for _, body := range []string{page, apiSummary(t, srv), apiSnapshot(t, srv)} {
-		if strings.Contains(body, "SDF-UI-SECRET") || strings.Contains(body, "error_type=FileNotFoundError") {
-			t.Fatalf("sent error text, or a repeated type, on the page:\n%s", body)
+		if strings.Contains(body, "SDF-UI-SECRET-5") {
+			t.Fatalf("non-ERROR status message reached the page:\n%s", body)
 		}
 	}
 }
@@ -1124,15 +1123,14 @@ func TestSessionPageRendersDeepSpanTrees(t *testing.T) {
 	if !strings.Contains(page.Text, "call_id=d0") {
 		t.Fatalf("missing the root of the deep tree:\n%s", page.Text)
 	}
-	// The leaf's status message is redacted at insert (#224): an execute_tool
-	// ERROR span keeps only "tool error", so the banner names the span and
-	// that text, never the sent message.
+	// The leaf's ERROR status message is kept at insert, so the banner names
+	// the span and that text.
 	if !strings.Contains(page.Text, "This session has a span with status=ERROR.") ||
-		!strings.Contains(page.Markup, `<p class="span-error-message">execute_tool: tool error</p>`) {
-		t.Fatalf("banner should still report the deep ERROR, redacted:\n%s", page.Markup)
+		!strings.Contains(page.Markup, `<p class="span-error-message">execute_tool: deep chain failed</p>`) {
+		t.Fatalf("banner should still report the deep ERROR:\n%s", page.Markup)
 	}
-	if strings.Contains(page.Text, "deep chain failed") {
-		t.Fatalf("the sent status message reached the page:\n%s", page.Text)
+	if !strings.Contains(page.Text, "deep chain failed") {
+		t.Fatalf("the kept status message did not reach the page:\n%s", page.Text)
 	}
 }
 

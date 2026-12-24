@@ -10,8 +10,12 @@ import (
 	"github.com/paulpham157/sdf/internal/summary"
 )
 
-// contentAgents maps the names --store-content accepts to summary.ToolOf
-// classes. The short names match sdf init.
+// selectiveAlwaysOn is printed when a removed raw-content switch is used.
+const selectiveAlwaysOn = "selective storage is always on"
+
+// contentAgents maps the names the removed --store-content flag accepted
+// to summary.ToolOf classes. Serve no longer calls this parser: the flag
+// and SDF_STORE_CONTENT exit 2. The parser stays for its tests.
 var contentAgents = map[string]string{
 	"claude-code": "claude-code", "claude": "claude-code",
 	"codex": "codex",
@@ -22,8 +26,8 @@ var contentAgents = map[string]string{
 
 const contentAgentList = "claude-code, codex, pi, qwen-code, grok"
 
-// storeContentSpec is the parsed --store-content / SDF_STORE_CONTENT value:
-// off, every agent, or a set of agents.
+// storeContentSpec is the parsed value the removed --store-content flag
+// and SDF_STORE_CONTENT variable used: off, every agent, or a set of agents.
 type storeContentSpec struct {
 	all    bool
 	agents map[string]bool
@@ -31,9 +35,10 @@ type storeContentSpec struct {
 
 func (s storeContentSpec) on() bool { return s.all || len(s.agents) > 0 }
 
-// parseStoreContent reads "", "0", "false", "off" (off); "1", "true", "on",
-// "all" (every agent); or a comma-separated list of agent names, where all
-// in the list means every agent.
+// parseStoreContent reads the removed --store-content / SDF_STORE_CONTENT
+// values: "", "0", "false", "off" (off); "1", "true", "on", "all" (every
+// agent); or a comma-separated list of agent names, where all in the list
+// means every agent. Production serve paths no longer call it.
 func parseStoreContent(v string) (storeContentSpec, error) {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "", "0", "false", "off", "no":
@@ -62,7 +67,6 @@ func parseStoreContent(v string) (storeContentSpec, error) {
 		spec.agents[tool] = true
 	}
 	if all {
-		// all,qwen is every agent; the other names are still checked.
 		return storeContentSpec{all: true}, nil
 	}
 	if len(spec.agents) == 0 {
@@ -71,7 +75,6 @@ func parseStoreContent(v string) (storeContentSpec, error) {
 	return spec, nil
 }
 
-// keep is the store's content predicate, nil when off.
 func (s storeContentSpec) keep() func(record.Record) bool {
 	switch {
 	case s.all:

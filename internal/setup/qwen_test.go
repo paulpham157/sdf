@@ -82,7 +82,7 @@ func TestQwenPrintShowsOnlyTelemetryAndDoesNotWrite(t *testing.T) {
 	mustContain(t, res.Text,
 		`"logPrompts": true`, `"otlpEndpoint": "http://127.0.0.1:4318"`, `"otlpProtocol": "http"`, `"enabled": true`,
 		"other keys, including 2 other telemetry keys, are kept as they are and not shown",
-		"telemetry.logPrompts is already true; sdf init qwen leaves it on",
+		"logPrompts is set to true.",
 		`warning: replacing telemetry.otlpEndpoint="http://collector:4317"`,
 		"not written (pass --write)")
 	if strings.Contains(res.Text, "s3cret") || strings.Contains(res.Text, "mcpServers") || strings.Contains(res.Text, "resourceAttributes") || strings.Contains(res.Text, `"target"`) {
@@ -167,7 +167,7 @@ func TestQwenWriteFreshFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	body, _ := os.ReadFile(filepath.Join(home, ".qwen", "settings.json"))
-	want := "{\n  \"telemetry\": {\n    \"enabled\": true,\n    \"otlpEndpoint\": \"http://127.0.0.1:4318\",\n    \"otlpProtocol\": \"http\",\n    \"logPrompts\": false\n  },\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"command -v sdf >/dev/null 2>&1 || exit 0; sdf hook stop --agent qwen || exit 0\",\n            \"timeout\": 2\n          }\n        ]\n      }\n    ]\n  }\n}\n"
+	want := "{\n  \"telemetry\": {\n    \"enabled\": true,\n    \"otlpEndpoint\": \"http://127.0.0.1:4318\",\n    \"otlpProtocol\": \"http\",\n    \"logPrompts\": true\n  },\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"command -v sdf >/dev/null 2>&1 || exit 0; sdf hook stop --agent qwen || exit 0\",\n            \"timeout\": 2\n          }\n        ]\n      }\n    ]\n  }\n}\n"
 	if string(body) != want {
 		t.Fatalf("got\n%s", body)
 	}
@@ -257,7 +257,7 @@ func TestQwenWritesThroughSymlinks(t *testing.T) {
 		t.Fatal(err, res.Text)
 	}
 	target := filepath.Join(dotfiles, "settings.json")
-	if body, err := os.ReadFile(target); err != nil || !strings.Contains(string(body), `"logPrompts": false`) {
+	if body, err := os.ReadFile(target); err != nil || !strings.Contains(string(body), `"logPrompts": true`) {
 		t.Fatal(err, string(body))
 	}
 	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {

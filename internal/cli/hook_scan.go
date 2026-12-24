@@ -117,7 +117,7 @@ type hookScanResult struct {
 	counts map[string]int
 }
 
-// hookRedactBody runs the value scanner, then record.RedactWith only when
+// hookRedactBody runs the value scanner, then record.Redact only when
 // a rule matched. No match returns the original bytes, so a payload with
 // nothing secret is not remarshaled and gains no envelope. A match is one
 // JSON object: the original keys, the secret removed, and one
@@ -137,14 +137,14 @@ func hookRedactBody(raw []byte) (hookScanResult, error) {
 		if len(counts) == 0 {
 			return hookScanResult{body: raw}, nil
 		}
-		// The scanner already replaced the secret. RedactWith drops prompt
-		// and error text on this flat record.
+		// The scanner already replaced the secret. Redact then applies
+		// selective storage to this flat record.
 		rec := record.Record{
 			Signal:     "logs",
 			Attributes: doc,
 			Body:       &text,
 		}
-		redacted := record.RedactWith([]record.Record{rec}, nil)
+		redacted := record.Redact([]record.Record{rec})
 		if len(redacted) == 1 && redacted[0].Attributes != nil {
 			doc = redacted[0].Attributes
 		}

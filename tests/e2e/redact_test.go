@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -38,11 +39,17 @@ func TestQwenToolArgumentsNeverReachTheDatabase(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, banned := range []string{"SDF-FIXTURE-SECRET", "go test ./internal/summary", "func reset()", "reset_test.go:12"} {
+			for _, banned := range []string{"func reset()", "SDF-FIXTURE-SECRET-write-file"} {
 				if bytes.Contains(raw, []byte(banned)) {
 					t.Fatalf("%s: %s contains %q", protocol, filepath.Base(path), banned)
 				}
 			}
+		}
+		if !dbHas(t, db, "go test ./internal/summary") {
+			t.Fatalf("%s: shell command was not stored", protocol)
+		}
+		if !dbHas(t, db, "SDF-FIXTURE-SECRET-stderr") {
+			t.Fatalf("%s: failed tool error text was not stored", protocol)
 		}
 		out := summarize(t, db, "--json")
 		for _, want := range []string{`"session_id": "sample-qwen-1"`, `"run_shell_command"`, `"write_file"`} {
@@ -55,8 +62,8 @@ func TestQwenToolArgumentsNeverReachTheDatabase(t *testing.T) {
 
 // Workspace or system Qwen settings can turn on includeSensitiveSpanAttributes
 // and logPrompts over what sdf init wrote. The span and log GenAI content
-// (tool call arguments and results, input, output, and system messages) and
-// the hook error text marked SDF-FIXTURE-SECRET never reach the database.
+// (tool call arguments and results, input, output, and system messages)
+// never reach the database. The hook error text stays.
 func TestQwenSensitiveSpanAttributesNeverReachTheDatabase(t *testing.T) {
 	files := []string{"qwen_sensitive_logs.json", "qwen_sensitive_traces.json"}
 	for _, name := range files {
@@ -79,11 +86,14 @@ func TestQwenSensitiveSpanAttributesNeverReachTheDatabase(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, banned := range []string{"SDF-FIXTURE-SECRET", "sk-fixture", "BEGIN KEY", "token=abc"} {
+			for _, banned := range []string{"sk-fixture", "BEGIN KEY", "SDF-FIXTURE-SECRET prompt", "SDF-FIXTURE-SECRET QWEN.md"} {
 				if bytes.Contains(raw, []byte(banned)) {
 					t.Fatalf("%s: %s contains %q", protocol, filepath.Base(path), banned)
 				}
 			}
+		}
+		if !dbHas(t, db, "hook stderr") {
+			t.Fatalf("%s: hook error text was not stored", protocol)
 		}
 		out := summarize(t, db, "--json")
 		for _, want := range []string{`"session_id": "sample-qwen-sensitive"`, `"run_shell_command"`} {
@@ -103,6 +113,9 @@ func dbHas(t *testing.T, db, needle string) bool {
 		t.Fatalf("no database files: %v", err)
 	}
 	for _, path := range matches {
+		if strings.HasSuffix(path, ".bak") {
+			continue
+		}
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
@@ -115,18 +128,26 @@ func dbHas(t *testing.T, db, needle string) bool {
 }
 
 // Review's /tmp/r212 harness as samples: content from every agent, in every
-// place it can hide. By default none of it is stored, over either protocol,
-// and the summary still has the session, its tools, and the commit.
+// place it can hide. Selective storage keeps prompt and response text and
+// the commit SHA, and drops the other leak markers, over either protocol.
 func TestNoContentReachesTheDatabaseByDefault(t *testing.T) {
 	for _, protocol := range []string{"http", "grpc"} {
 		db := ingest(t, leakSamples, protocol)
-		if dbHas(t, db, "SDF-LEAK-") {
-			t.Fatalf("%s: content reached the database", protocol)
+		if !dbHas(t, db, "SDF-LEAK-01-qwen_code_log_prompt") || !dbHas(t, db, "SDF-LEAK-73-claude_code_log_response_text") {
+			t.Fatalf("%s: prompt or response text was not stored", protocol)
+		}
+		for _, dropped := range []string{
+			"SDF-LEAK-05-qwen_code_log_tool_output",
+			"SDF-LEAK-16-qwen_code_log_function_args",
+			"SDF-LEAK-146-body_string",
+			"SDF-LEAK-142-nested_prompt",
+			`"sdf.content":"kept"`,
+		} {
+			if dbHas(t, db, dropped) {
+				t.Fatalf("%s: dropped marker %s reached the database", protocol, dropped)
+			}
 		}
 		out := summarize(t, db, "--json")
-		if strings.Contains(out, "SDF-LEAK-") {
-			t.Fatalf("%s: content in the summary", protocol)
-		}
 		for _, want := range []string{`"session_id": "sample-leak-1"`, `"0123456789abcdef0123456789abcdef01234567"`} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("%s: summary lacks %s", protocol, want)
@@ -135,25 +156,33 @@ func TestNoContentReachesTheDatabaseByDefault(t *testing.T) {
 	}
 }
 
-// --store-content and SDF_STORE_CONTENT are the only ways to keep it.
+// --store-content and SDF_STORE_CONTENT are removed. Selective storage is
+// always on.
 func TestStoreContentOptIn(t *testing.T) {
-	srv := startServeArgs(t, "--store-content")
-	postSamples(t, srv.httpBase, leakSamples)
-	srv.stop(t)
-	if !dbHas(t, srv.db, "SDF-LEAK-01-") || !dbHas(t, srv.db, `"sdf.content":"kept"`) {
-		t.Fatal("--store-content did not keep content")
+	db := filepath.Join(t.TempDir(), "telemetry.sqlite")
+	cmd := exec.Command(binPath(t), "serve", "--store-content", "--db", db, "--port", "0")
+	out, err := cmd.CombinedOutput()
+	code := 0
+	if ee, ok := err.(*exec.ExitError); ok {
+		code = ee.ExitCode()
+	} else if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(srv.stderr.String(), "storing prompt, response, tool, and error text for every agent (--store-content)") {
-		t.Fatalf("no opt-in notice: %s", srv.stderr.String())
+	text := strings.ToLower(string(out))
+	if code != 2 || !strings.Contains(text, "selective storage") || !strings.Contains(text, "always on") {
+		t.Fatalf("serve --store-content: %d %s", code, out)
 	}
-	t.Setenv("SDF_STORE_CONTENT", "claude-code")
-	srv = startServeArgs(t)
-	postSamples(t, srv.httpBase, leakSamples)
-	srv.stop(t)
-	if !dbHas(t, srv.db, "claude_code_log_prompt") || dbHas(t, srv.db, "qwen_code_log_prompt") {
-		t.Fatal("SDF_STORE_CONTENT=claude-code should keep Claude Code content only")
+	t.Setenv("SDF_STORE_CONTENT", "all")
+	cmd = exec.Command(binPath(t), "serve", "--db", db, "--port", "0")
+	out, err = cmd.CombinedOutput()
+	code = 0
+	if ee, ok := err.(*exec.ExitError); ok {
+		code = ee.ExitCode()
+	} else if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(srv.stderr.String(), "for claude-code (SDF_STORE_CONTENT)") {
-		t.Fatalf("no opt-in notice: %s", srv.stderr.String())
+	text = strings.ToLower(string(out))
+	if code != 2 || !strings.Contains(text, "selective storage") || !strings.Contains(text, "always on") {
+		t.Fatalf("SDF_STORE_CONTENT=all: %d %s", code, out)
 	}
 }

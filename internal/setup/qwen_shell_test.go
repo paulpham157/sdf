@@ -64,7 +64,7 @@ func TestQwenInitQuotesExportsAndRejectsBadEndpoint(t *testing.T) {
 		"export QWEN_TELEMETRY_ENABLED='true'\n",
 		"export QWEN_TELEMETRY_OTLP_ENDPOINT='http://[::1]:4318'\n",
 		"export QWEN_TELEMETRY_OTLP_PROTOCOL='http'\n",
-		"export QWEN_TELEMETRY_LOG_PROMPTS='false'\n",
+		"export QWEN_TELEMETRY_LOG_PROMPTS='true'\n",
 		`"otlpEndpoint": "http://[::1]:4318"`)
 	req = qwenRequest(home, true)
 	req.Endpoint.Host = "x;touch pwned"
