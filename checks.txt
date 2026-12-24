@@ -224,3 +224,5 @@ exit=2
 NOTE: make test exit=2 on this Mac only because of four tests that also fail at base 2585238 (565 head) and at c01297d, none in this diff:
   TestServeHTTPOnlyWritesTheSharedStore (a local sdf-serve daemon holds 127.0.0.1:4317), TestGitInCheckoutKeepsWaitDelayInsideTheDeadline (internal/decision), TestPrePushIsInTheTemplateAndTheChainInstructions and TestQwenDanglingSymlinkInsideSettingsDirCreatesParents (internal/setup: husky hooksPath, /var vs /private/var).
 NOTE: red.txt was taken at the sealed commit before the rebase onto 2585238; the test blobs are identical after the rebase.
+
+NOTE (rebase onto origin/main fd2547f, head 0be58a5): build, vet, fmt-check, staticcheck pass. make test fails only on the same 4 baseline tests as at base: TestServeHTTPOnlyWritesTheSharedStore, TestGitInCheckoutKeepsWaitDelayInsideTheDeadline, TestPrePushIsInTheTemplateAndTheChainInstructions, TestQwenDanglingSymlinkInsideSettingsDirCreatesParents. The sealed command is green (green.txt). Seal re-checked OK at 5fa5be3.

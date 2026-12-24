@@ -26,3 +26,7 @@ Notes:
 - Known gap, not a Done Criterion: the top-level `sdf --help` usage line (line 1) does not list `ingest-session`, because the sealed `internal/cli/help_test.go` pins that line. The command list in the same help (line 24) does list it, and `sdf ingest-session --help` exits 0. See `verify/notes/sdf-help-usage.txt`.
 - `CHANGELOG.md` line 65, the older `[Unreleased]` bullet for #227, still says "`sdf serve --read-sessions` … The flag is off unless set". The #566 BREAKING bullet at line 13 says the opposite. This is a stale sentence in the same section, outside what this prove session may edit.
 - `checks.txt`: `make test` exit 2 on this Mac only because of four tests that also fail at the base. They are listed in that file, and none is in this diff.
+
+## Rebase note
+
+The drives above ran at `59a8d27`, on the 565 base. The branch was then rebased onto origin/main `fd2547f` (565 and 567 merged): head `0be58a5`. Between the two heads the diff outside `.grok/` adds only 567's files and one `CHANGELOG.md` bullet (line 55); `docs/receiver.md`, `docs/security.md`, `docs/summary.md`, `docs/agents.md` are byte-identical, so the line numbers above hold. `green.txt` and `checks.txt` were retaken at `0be58a5`. The drives were not re-run on the rebased binary.
