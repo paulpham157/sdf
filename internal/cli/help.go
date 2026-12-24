@@ -33,6 +33,9 @@ var commands = []command{
 	{"verify", "Warn when the working tree lacks an active decision or a test that fails without the change"},
 	{"redact", "Drop stored prompt, response, tool, and error text from a database"},
 	{"hook", "Remind once per session on agent stop, or POST a git or session hook body to loopback"},
+	{"label", "Store short analysis tags for one session (variant, harness, task, gate)"},
+	{"compare", "Group labelled sessions by variant, task, and parent run with cost"},
+	{"reverts", "Report whether commits linked to labelled sessions were reverted"},
 	{"version", "Print the version, commit, build date, Go version, and platform"},
 }
 
@@ -277,3 +280,36 @@ record. Nothing in this release appends a new task record.
 
   verify Walk the chain and check every entry's hash
   head   Print the hash of the last entry`
+
+const labelHelp = `Stores one set of short analysis tags for a session that is already in the
+store. Each text value is at most 64 characters. The command stores only
+those values. It does not store prompt or tool text. A later label for the
+same session replaces the previous set. Success prints nothing.
+
+  --session ID           session to label (required)
+  --variant TEXT         harness variant name
+  --harness TEXT         harness fingerprint
+  --parent-run ID        parent run that groups phases of one ticket
+  --phase TEXT           phase of a multi-session ticket
+  --trial N              repeat index of the same task
+  --task ID              task the session ran
+  --stop-reason TEXT     why the session stopped
+  --gate TEXT            gate result, such as pass or fail
+  --db PATH              SQLite file (default ~/.sdf/data/sdf-telemetry.sqlite)`
+
+const compareHelp = `Groups labelled sessions by variant, by task and variant, and by parent run.
+Costs use the same computed price as sdf summary. merge_outcome stays
+unknown until --github. This command does not scan git history for reverts.
+
+  --db PATH              SQLite file to read (default ~/.sdf/data/sdf-telemetry.sqlite)
+  --json                 machine-readable output, schema sdf.compare/v1
+  --prices bundled|PATH  price table for computed cost (default: cache, then bundled)
+  --repo PATH            git checkout used to link sessions to commits
+  --github               ask GitHub whether linked pull requests merged`
+
+const revertsHelp = `Reads git history of commits linked to labelled sessions and reports whether
+each commit was reverted. The scan runs only when this command is run.
+
+  --repo PATH            git checkout whose history is read (required)
+  --db PATH              SQLite file to read (default ~/.sdf/data/sdf-telemetry.sqlite)
+  --json                 machine-readable output, schema sdf.reverts/v1`
