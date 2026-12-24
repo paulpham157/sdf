@@ -1,0 +1,26 @@
+$ VERIFY_SDF_BIN=<run>/sdf VERIFY_SDF_SERVER_BIN=<run>/sdf-server .grok/skills/verify-sdf/scripts/drive-session-cursors.sh order
+head 486039e8ef26d3636b6d79747c1d19c6dce64db0
+# history planted before any sdf process: $HOME/.claude/projects/-tmp-proj/session-claude-cursor.jsonl (2 Write lines: history-one.go, history-two.go)
+# and $HOME/.grok/agent-host/sessions/grok-cursor-1/session.sqlite (3 reasoning blocks, one empty: 2 storable)
+$ sdf serve --port 59331 --db $TMP/db/telemetry.sqlite &   # first start
+GET /health -> 200
+counts after first start: path_writes=0 sdf.session.reasoning=0 session_cursors=2
+# appended third reasoning block (DRIVE_REASONING_THIRD) while serve runs
+live appended block order=2
+--- server log
+OTLP/HTTP listening on http://127.0.0.1:59331 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+server stopped exit=0
+$ sdf import-sessions --db $TMP/db/telemetry.sqlite
+imported session history into $TMP/db/telemetry.sqlite
+exit=0
+counts after import-sessions: path_writes=2 sdf.session.reasoning=3 session_cursors=2
+--- sdf.session.reasoning rows (session_id|order|text)
+grok-cursor-1|0|**Plan**  DRIVE_REASONING_FIRST read the
+grok-cursor-1|1|**Check**  DRIVE_REASONING_SECOND the te
+grok-cursor-1|2|**Append**  DRIVE_REASONING_THIRD writte
+orders are distinct and complete: 0,1,2 (0=FIRST, 1=SECOND, 2=THIRD)
+result: pass
+exit=0

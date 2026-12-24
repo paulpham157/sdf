@@ -1,0 +1,182 @@
+$ make fmt-check
+exit=0
+$ make vet
+go vet ./...
+exit=0
+$ make staticcheck
+go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags e2e ./...
+exit=0
+$ make build
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o sdf ./cmd/sdf
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o sdf-server ./cmd/sdf-server
+exit=0
+$ CGO_ENABLED=0 go test ./internal/store ./internal/cli ./internal/sessionread ./internal/sdfserver -count=1
+ok  	github.com/paulpham157/sdf/internal/store	8.889s
+sdf: /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestPrePushStrictBlockFailsClosed3395970293/004/corrupt.sqlite was mode 0644; changed it to 0600 (owner only)
+OTLP/HTTP listening on http://127.0.0.1:58134 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeMaxConnsFromEnv3535659164/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58138 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeLoopbackDefaultAdmitsPastThePerAddressCap759404593/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58211 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeLoopbackHonorsExplicitPerIPFlagAndEnvflag1987211087/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58219 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeLoopbackHonorsExplicitPerIPFlagAndEnvenv1050040733/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58227 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeLoopbackHonorsExplicitPerIPFlagAndEnvflag_overrides_en175965506/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58236 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeWhitespacePerIPEnvStaysExempt1905420477/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58386 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeExplicitPerIP64KeepsTheCap1909981840/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+warning: this receiver has no authentication; binding beyond localhost exposes telemetry that can include prompts and paths.
+OTLP/HTTP listening on http://[::]:58459 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeWildcardKeepsPerAddressCapForLoopbackPeer2344665075/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58532 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeMaxConnsFlagOverridesEnv4237756484/001/telemetry.sqlite
+"GET" "/health" 200
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58536 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeOTLPTokenFromFlagAndEnvflag1148776222/001/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/traces" 401
+"POST" "/v1/traces" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58541 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeOTLPTokenFromFlagAndEnvenv2363629118/001/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/traces" 401
+"POST" "/v1/traces" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58546 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeOTLPTokenFromFlagAndEnvflag_overrides_env195201708/001/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/traces" 401
+"POST" "/v1/traces" 200
+"POST" "/v1/traces" 401
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58551 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeOTLPTokenFromFlagAndEnvfile_flag2819229928/002/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/traces" 401
+"POST" "/v1/traces" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58556 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeOTLPTokenFromFlagAndEnvenv_file1236984011/002/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/traces" 401
+"POST" "/v1/traces" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58561 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeOTLPTokenFromFlagAndEnvfile_flag_beats_env_token2329608897/002/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/traces" 401
+"POST" "/v1/traces" 200
+"POST" "/v1/traces" 401
+
+stopped
+sdf: /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestDecisionListReadsWithoutWriting3905526252/001/old.sqlite was mode 0644; changed it to 0600 (owner only)
+sdf: git.commit: rejected auto-link of commit:eb835d4e03b71140ef9471ffc9ef30ab6358d67d to decision:no-such-decision: unknown reference: decision no-such-decision
+sdf: git.commit: rejected auto-link of commit:6ae8913f65c18706ce511812491e75413df7b3c9 to decision:old-idea: decision retracted: decision:old-idea takes no new edges
+"GET" "/health" 200
+"POST" "/v1/logs" 401
+"GET" "/health" 200
+"POST" "/v1/logs" 401
+"GET" "/health" 200
+"POST" "/v1/logs" 415
+"GET" "/health" 200
+"POST" "/v1/logs" 415
+"GET" "/health" 200
+"POST" "/v1/logs" 401
+"GET" "/health" 200
+"POST" "/v1/logs" 415
+OTLP/HTTP listening on http://127.0.0.1:58781 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestReadSessionsFlagDefaultsOff127773250/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58785 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestReadSessionsDoesNotEnableStoreContent703405731/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+sdf serve: --read-sessions, SDF_READ_SESSIONS, and read_sessions are deprecated and ignored; session reading stays on
+OTLP/HTTP listening on http://127.0.0.1:58789 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestReadSessionsEnvOnAndFlagOff736562117/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58798 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestGrokSessionSQLiteStoresReasoningInRowidOrder2366008350/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58801 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestGrokSessionSQLiteRereadStoresNoNewRows322207162/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58809 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestGrokSessionSQLiteRereadStoresNoNewRows322207162/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58812 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestGrokReasoningIsCappedAndSecretRedacted2939385844/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58834 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestReasoningKeepsSelectiveStorageDrops2730054443/002/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/logs" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58839 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestSessionReadingDefaultsOnForPathWrites437453394/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58881 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestSelectiveStorageFreshGrokSession1500322864/002/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/logs" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58885 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeBookmarksExistingSessionsAndStoresNoHistory404753565/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58888 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeBookmarksExistingSessionsAndStoresNoHistory404753565/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58895 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeRestartSkipsUnchangedSessionFiles3274288614/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58902 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeIngestsSessionFilesCreatedAfterStart397658715/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:58906 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestImportSessionsBackfillsHistoryAndIsIdempotent3012290540/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+warning: cannot take the lock file /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeHTTPOnlyWritesTheSharedStore2175938024/001/.sdf/data/sdf-telemetry.sqlite.lock (open /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeHTTPOnlyWritesTheSharedStore2175938024/001/.sdf/data/sdf-telemetry.sqlite.lock: no such file or directory); sdf redact will not see this serve
+OTLP/HTTP listening on http://127.0.0.1:58909 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeHTTPOnlyWritesTheSharedStore2175938024/001/.sdf/data/sdf-telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+--- FAIL: TestServeHTTPOnlyWritesTheSharedStore (0.01s)
+    split_test.go:87: default listener 127.0.0.1:4317 is open
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/cli	222.973s
+ok  	github.com/paulpham157/sdf/internal/sessionread	1.388s
+ok  	github.com/paulpham157/sdf/internal/sdfserver	4.805s
+FAIL
+exit=1

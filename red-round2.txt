@@ -1,0 +1,10 @@
+--- FAIL: TestGrokClockSurvivesBookmarkAndRestart (0.01s)
+    cursor_clock_test.go:38: B2: write after bookmark: next write carried timestamp 0, want preceding user timestamp 1797087600000000000
+--- FAIL: TestLockedSessionSQLiteBookmarkIsRetried (0.11s)
+    cursor_locked_test.go:30: B3: BookmarkUnseen of a session.sqlite held under BEGIN EXCLUSIVE succeeded, want a failure so the bookmark is retried
+--- FAIL: TestLiveReasoningOrderCountsHistoricalBlocks (0.01s)
+    cursor_order_regress_test.go:45: B4: live block order 0, want 2 (the count of non-empty historical blocks), not 0
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/sessionread	1.487s
+FAIL
+exit=1

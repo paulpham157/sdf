@@ -1,0 +1,22 @@
+$ VERIFY_SDF_BIN=<run>/sdf VERIFY_SDF_SERVER_BIN=<run>/sdf-server .grok/skills/verify-sdf/scripts/drive-session-cursors.sh locked-retry
+head 486039e8ef26d3636b6d79747c1d19c6dce64db0
+# planted grok-locked-1/session.sqlite (3 reasoning blocks, 2 non-empty) held under BEGIN EXCLUSIVE
+$ sdf serve --port 59327 --db $TMP/db/telemetry.sqlite &   # start while locked
+GET /health -> 200
+counts while locked: path_writes=0 sdf.session.reasoning=0 session_cursors=0
+# released BEGIN EXCLUSIVE lock on grok-locked-1/session.sqlite
+counts after lock release: path_writes=0 sdf.session.reasoning=0 session_cursors=1
+--- path_writes rows
+--- sdf.session.reasoning rows (session.id, order)
+--- session_cursors rows (path|size|offset|rowid|order|has_wal)
+$TMP/h/.grok/agent-host/sessions/grok-locked-1/session.sqlite|20480|0|6|2|0
+--- server log
+sdf serve: session files: database is locked (5) (SQLITE_BUSY)
+OTLP/HTTP listening on http://127.0.0.1:59327 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+sdf serve: session files: skip $TMP/h/.grok/agent-host/sessions/grok-locked-1/session.sqlite: database is locked (5) (SQLITE_BUSY)
+
+stopped
+server stopped exit=0
+result: pass
+exit=0

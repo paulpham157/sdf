@@ -1,0 +1,11 @@
+=== RUN   TestGrokClockSurvivesBookmarkAndRestart
+--- PASS: TestGrokClockSurvivesBookmarkAndRestart (0.02s)
+=== RUN   TestBookmarkSnapshotRestorePollSkipsJSONLHistory
+--- PASS: TestBookmarkSnapshotRestorePollSkipsJSONLHistory (0.02s)
+=== RUN   TestLockedSessionSQLiteBookmarkIsRetried
+--- PASS: TestLockedSessionSQLiteBookmarkIsRetried (0.25s)
+=== RUN   TestLiveReasoningOrderCountsHistoricalBlocks
+--- PASS: TestLiveReasoningOrderCountsHistoricalBlocks (0.01s)
+PASS
+ok  	github.com/paulpham157/sdf/internal/sessionread	1.147s
+exit=0

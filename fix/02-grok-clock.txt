@@ -1,0 +1,28 @@
+$ VERIFY_SDF_BIN=<run>/sdf VERIFY_SDF_SERVER_BIN=<run>/sdf-server .grok/skills/verify-sdf/scripts/drive-session-cursors.sh grok-clock
+head 486039e8ef26d3636b6d79747c1d19c6dce64db0
+# planted Grok transcript with user <timestamp>Saturday, Dec 12, 2026, 10:00 PM (UTC+7)</timestamp> (1797087600000000000) and history.go
+$ sdf serve --port 59400 --db $TMP/db/telemetry.sqlite &   # first start
+GET /health -> 200
+counts after first start: path_writes=0 sdf.session.reasoning=0 session_cursors=1
+# appended live.go with no new user line
+--- server log
+OTLP/HTTP listening on http://127.0.0.1:59400 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+server stopped exit=0
+$ sdf serve --port 59412 --db $TMP/db/telemetry.sqlite &   # restart on the same --db and HOME
+GET /health -> 200
+# after restart: appended second.go with no new user line
+--- server log
+OTLP/HTTP listening on http://127.0.0.1:59412 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+server stopped exit=0
+--- path_writes (agent|session_id|path|written_unix_nano)
+grok|session-grok-clock|live.go|1797087600000000000
+grok|session-grok-clock|second.go|1797087600000000000
+live.go and second.go both stored written_unix_nano=1797087600000000000
+result: pass
+exit=0

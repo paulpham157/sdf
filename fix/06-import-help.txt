@@ -1,0 +1,59 @@
+$ VERIFY_SDF_BIN=<run>/sdf VERIFY_SDF_SERVER_BIN=<run>/sdf-server .grok/skills/verify-sdf/scripts/drive-session-cursors.sh import-help
+head 486039e8ef26d3636b6d79747c1d19c6dce64db0
+$ sdf import-sessions --help
+usage: sdf import-sessions [--db PATH]
+Reads historical Claude Code and Grok session files under the home
+directory and stores path writes and Grok reasoning blocks. A second
+run stores nothing new. The saved session-reader cursors move to the
+end of each imported file, so sdf serve does not re-read that history.
+
+  --db PATH              SQLite file (default ~/.sdf/data/sdf-telemetry.sqlite)
+exit=0
+$ sdf help import-sessions
+usage: sdf import-sessions [--db PATH]
+Reads historical Claude Code and Grok session files under the home
+directory and stores path writes and Grok reasoning blocks. A second
+run stores nothing new. The saved session-reader cursors move to the
+end of each imported file, so sdf serve does not re-read that history.
+
+  --db PATH              SQLite file (default ~/.sdf/data/sdf-telemetry.sqlite)
+exit=0
+sdf import-sessions --help and sdf help import-sessions print the same bytes (396 bytes)
+$ sdf --help
+usage: sdf <serve|install|start|stop|status|restart|summary|check|init|prices|rollback|decision|audit|report|verify|redact|import-sessions|hook|label|compare|reverts|version> [flags]
+
+Start here: sdf install, then sdf start (or sdf serve in a terminal), then
+sdf init <agent> --write, restart the agent, and run sdf summary.
+gRPC and the UI are the sdf-server binary.
+
+Commands:
+  serve     Run the loopback OTLP/HTTP receiver (foreground). gRPC and the UI are sdf-server.
+  install   Create ~/.sdf, copy this binary to ~/.sdf/bin/sdf, migrate ~/.config/sdf
+  start     Self-daemonize the OTLP receiver (macOS/Linux); logs under ~/.sdf/log/
+  stop      Stop the sdf daemon recorded in ~/.sdf/sdf.pid
+  status    Show whether the daemon is running and where PID, DB, and logs live
+  restart   Stop then start the daemon with the saved or flag config
+  summary   Print one block per stored session (tokens, cost, tools, outcome)
+  check     Run the case set embedded in the binary against the summary
+  init      Print or write an agent's telemetry settings; --check probes the receiver
+  prices    Refresh the cached OpenRouter price table (the only network call for prices)
+  rollback  List the backup sets sdf keeps of the files it changed, roll one back, or prune them
+  decision  Record, link, list, or retract decisions (add, link, list, graph, brief, check, retract, confirm, audit, recall, scope, touches, pre-push)
+  audit     Verify the hash-chained ledger, or print its head
+  report    Print a task, its criteria, evidence, and verdict hashes from the ledger
+  verify    Warn when the working tree lacks an active decision or a test that fails without the change
+  redact    Apply selective storage to rows already in a database
+  import-sessions Backfill historical Claude Code and Grok session files
+  ingest-session Store reasoning blocks from a copied Grok session folder
+  hook      Remind once per session on agent stop, or POST a git or session hook body to loopback
+  label     Store short analysis tags for one session (variant, harness, task, gate)
+  compare   Group labelled sessions by variant, task, and parent run with cost
+  reverts   Report whether commits linked to labelled sessions were reverted
+  version   Print the version, commit, build date, Go version, and platform
+
+Agents for init: claude-code, codex, pi, qwen, grok
+Run sdf help <command> or sdf <command> --help for its flags.
+exit=0
+sdf --help lists import-sessions
+result: pass
+exit=0

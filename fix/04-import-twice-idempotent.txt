@@ -1,0 +1,35 @@
+$ VERIFY_SDF_BIN=<run>/sdf VERIFY_SDF_SERVER_BIN=<run>/sdf-server .grok/skills/verify-sdf/scripts/drive-session-cursors.sh import-sessions
+head 486039e8ef26d3636b6d79747c1d19c6dce64db0
+# history planted before any sdf process: $HOME/.claude/projects/-tmp-proj/session-claude-cursor.jsonl (2 Write lines: history-one.go, history-two.go)
+# and $HOME/.grok/agent-host/sessions/grok-cursor-1/session.sqlite (3 reasoning blocks, one empty: 2 storable)
+$ sdf import-sessions --db $TMP/db/telemetry.sqlite
+imported session history into $TMP/db/telemetry.sqlite
+exit=0
+counts after the first import: path_writes=2 sdf.session.reasoning=2 session_cursors=2
+--- path_writes rows
+claude-code|session-claude-cursor|history-one.go
+claude-code|session-claude-cursor|history-two.go
+--- sdf.session.reasoning rows (session.id, order)
+grok-cursor-1|0
+grok-cursor-1|1
+--- session_cursors rows (path|size|offset|rowid|order|has_wal)
+$TMP/h/.claude/projects/-tmp-proj/session-claude-cursor.jsonl|446|446|0|0|0
+$TMP/h/.grok/agent-host/sessions/grok-cursor-1/session.sqlite|20480|0|6|2|0
+records sha256=30d5eb510e35c0f1 path_writes sha256=8df156fc79ac34f8
+$ sdf import-sessions --db $TMP/db/telemetry.sqlite
+imported session history into $TMP/db/telemetry.sqlite
+exit=0
+counts after the second import: path_writes=2 sdf.session.reasoning=2 session_cursors=2
+records sha256=30d5eb510e35c0f1 path_writes sha256=8df156fc79ac34f8
+second import: same counts, same row hashes, same cursor rows
+$ sdf serve --port 59482 --db $TMP/db/telemetry.sqlite &   # serve after import
+GET /health -> 200
+counts 5 s after serve on the imported store: path_writes=2 sdf.session.reasoning=2 session_cursors=2
+--- server log
+OTLP/HTTP listening on http://127.0.0.1:59482 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+server stopped exit=0
+result: pass
+exit=0
