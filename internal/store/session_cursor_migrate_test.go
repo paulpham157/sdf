@@ -18,7 +18,6 @@ import (
 // rowid, order, and WAL stats so a restart can resume without re-scanning.
 func TestSessionCursorMigrationIsAdditiveAndIdempotent(t *testing.T) {
 	path := copyPythonDB(t)
-	before := tables(t, path)
 	if name := sessionCursorTable(t, path); name != "" {
 		t.Fatalf("fixture already has cursor table %s", name)
 	}
@@ -41,10 +40,23 @@ func TestSessionCursorMigrationIsAdditiveAndIdempotent(t *testing.T) {
 	if !reflect.DeepEqual(snapshots[0], snapshots[1]) {
 		t.Fatalf("second open changed the schema:\n%v\n%v", snapshots[0], snapshots[1])
 	}
-	for table, ddl := range before {
-		if snapshots[0][table] != ddl {
-			t.Fatalf("existing table %s changed:\n%s\n%s", table, ddl, snapshots[0][table])
-		}
+	// Additive: on a file already migrated except for the cursor table,
+	// Open adds that table and leaves every other definition the same.
+	// The first Open also adds columns to records, so the baseline is the
+	// fully migrated file, not the raw fixture.
+	dropSessionCursorTable(t, path, name)
+	without := tables(t, path)
+	s0, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s0.Close(); err != nil {
+		t.Fatal(err)
+	}
+	with := tables(t, path)
+	delete(with, name)
+	if !reflect.DeepEqual(without, with) {
+		t.Fatalf("the migration changed another table:\n%v\n%v", without, with)
 	}
 
 	fresh := filepath.Join(t.TempDir(), "db.sqlite")
@@ -60,6 +72,19 @@ func TestSessionCursorMigrationIsAdditiveAndIdempotent(t *testing.T) {
 		t.Fatal("session-reader cursor table was not created")
 	}
 	assertSessionCursorColumns(t, fresh, name)
+}
+
+func dropSessionCursorTable(t *testing.T, path, table string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	quoted := `"` + strings.ReplaceAll(table, `"`, `""`) + `"`
+	if _, err := db.Exec(`DROP TABLE ` + quoted); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func sessionCursorTable(t *testing.T, path string) string {
