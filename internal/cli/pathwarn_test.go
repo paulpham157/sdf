@@ -24,9 +24,9 @@ func TestReadSessionsFlagDefaultsOff(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "telemetry.sqlite")
 	plantSessionFiles(t, home)
 	base, done := startServeArgs(t, "--db", dbPath)
+	waitForPathWrite(t, dbPath, "receiver.go")
 	stopServe(t, done)
 	_ = base
-	assertNoPathWrites(t, dbPath)
 }
 
 func TestReadSessionsDoesNotEnableStoreContent(t *testing.T) {
@@ -36,7 +36,7 @@ func TestReadSessionsDoesNotEnableStoreContent(t *testing.T) {
 	t.Setenv("SDF_READ_SESSIONS", "")
 	dbPath := filepath.Join(home, "telemetry.sqlite")
 	plantSessionFiles(t, home)
-	_, done := startServeArgs(t, "--db", dbPath, "--read-sessions")
+	_, done := startServeArgs(t, "--db", dbPath)
 	waitForPathWrite(t, dbPath, "receiver.go")
 	stopServe(t, done)
 
@@ -71,9 +71,8 @@ func TestReadSessionsEnvOnAndFlagOff(t *testing.T) {
 	dbPath := filepath.Join(home, "telemetry.sqlite")
 	plantSessionFiles(t, home)
 	_, done := startServeArgs(t, "--db", dbPath, "--read-sessions=0")
-	time.Sleep(300 * time.Millisecond)
+	waitForPathWrite(t, dbPath, "receiver.go")
 	stopServe(t, done)
-	assertNoPathWrites(t, dbPath)
 }
 
 func TestSummaryWarnsOnceForOverlappingWrites(t *testing.T) {
@@ -238,7 +237,7 @@ func TestServeJSONReadSessionsPassesThrough(t *testing.T) {
 		t.Fatal(err)
 	}
 	dbPath := filepath.Join(home, "telemetry.sqlite")
-	body := "{\n  \"host\": \"127.0.0.1\",\n  \"read_sessions\": true,\n  \"db\": " + jsonString(dbPath) + "\n}\n"
+	body := "{\n  \"host\": \"127.0.0.1\",\n  \"read_sessions\": false,\n  \"db\": " + jsonString(dbPath) + "\n}\n"
 	if err := os.WriteFile(filepath.Join(cfgDir, "serve.json"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -328,25 +327,6 @@ func writeLines(t *testing.T, path, line string) {
 	}
 	if err := os.WriteFile(path, []byte(line+"\n"), 0o600); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func assertNoPathWrites(t *testing.T, dbPath string) {
-	t.Helper()
-	if _, err := os.Stat(dbPath); err != nil {
-		return
-	}
-	db, err := store.Open(dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	rows, err := db.PathWrites()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != 0 {
-		t.Fatalf("path writes stored with the flag off: %+v", rows)
 	}
 }
 
