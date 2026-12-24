@@ -22,7 +22,7 @@ for c in python3 curl sqlite3; do
 done
 
 case "$feature" in
-  serve-bookmark|restart-skips|import-sessions|cursor-schema|import-help) ;;
+  serve-bookmark|restart-skips|import-sessions|cursor-schema|import-help|grok-clock|locked-retry|order) ;;
   server-bookmark)
     [[ -x "${VERIFY_SDF_SERVER_BIN:-}" ]] || { echo "server-bookmark needs VERIFY_SDF_SERVER_BIN" >&2; exit 2; } ;;
   *) echo "unknown feature: $feature" >&2; exit 2 ;;
@@ -35,8 +35,10 @@ rm -f "$out/result.txt"
 
 tmp=$(cd "$(mktemp -d)" && pwd -P)
 serve_pid=""
+holder_pid=""
 cleanup() {
   [[ -n "$serve_pid" ]] && kill "$serve_pid" 2>/dev/null || true
+  [[ -n "$holder_pid" ]] && kill "$holder_pid" 2>/dev/null || true
   chmod -R u+rwX "$tmp" 2>/dev/null || true
   rm -rf "$tmp"
 }
@@ -332,6 +334,91 @@ import-help)
   run --help
   grep -q 'import-sessions' "$tmp/stdout" || fail "sdf --help does not list import-sessions"
   note "sdf --help lists import-sessions"
+  pass
+  ;;
+
+grok-clock)
+  grok="$H/.grok/agent-host/projects/tmp-proj/agent-transcripts/session-grok-clock/session-grok-clock.jsonl"
+  mkdir -p "$(dirname "$grok")"
+  printf '%s\n' '{"role":"user","message":{"content":[{"type":"text","text":"<timestamp>Saturday, Dec 12, 2026, 10:00 PM (UTC+7)</timestamp>\n<user_query>\nEdit history.go\n</user_query>"}]}}' >"$grok"
+  printf '%s\n' '{"role":"assistant","message":{"content":[{"type":"tool_use","name":"StrReplace","input":{"path":"history.go","old_string":"a","new_string":"b"}}]}}' >>"$grok"
+  note "# planted Grok transcript with user <timestamp>Saturday, Dec 12, 2026, 10:00 PM (UTC+7)</timestamp> (1797087600000000000) and history.go"
+  start "first start"
+  sleep 4
+  counts "after first start"
+  [[ "$(pw)" == 0 ]] || fail "startup stored $(pw) historical path_writes, want 0"
+  printf '%s\n' '{"role":"assistant","message":{"content":[{"type":"tool_use","name":"StrReplace","input":{"path":"live.go","old_string":"a","new_string":"b"}}]}}' >>"$grok"
+  note "# appended live.go with no new user line"
+  wait_counts 1 0 || fail "live.go was not ingested"
+  sleep 1
+  stop
+  start "restart on the same --db and HOME"
+  sleep 3
+  printf '%s\n' '{"role":"assistant","message":{"content":[{"type":"tool_use","name":"StrReplace","input":{"path":"second.go","old_string":"a","new_string":"b"}}]}}' >>"$grok"
+  note "# after restart: appended second.go with no new user line"
+  wait_counts 2 0 || fail "second.go was not ingested"
+  sleep 1
+  stop
+  note "--- path_writes (agent|session_id|path|written_unix_nano)"
+  q "SELECT agent, session_id, path, written_unix_nano FROM path_writes ORDER BY rowid" | tee "$tmp/pw" | tee -a "$out/transcript.txt"
+  [[ "$(q "SELECT written_unix_nano FROM path_writes WHERE path='live.go'")" == 1797087600000000000 ]] \
+    || fail "live.go written_unix_nano=$(q "SELECT written_unix_nano FROM path_writes WHERE path='live.go'"), want 1797087600000000000"
+  [[ "$(q "SELECT written_unix_nano FROM path_writes WHERE path='second.go'")" == 1797087600000000000 ]] \
+    || fail "second.go written_unix_nano=$(q "SELECT written_unix_nano FROM path_writes WHERE path='second.go'"), want 1797087600000000000"
+  note "live.go and second.go both stored written_unix_nano=1797087600000000000"
+  pass
+  ;;
+
+locked-retry)
+  d="$(grok_dir grok-locked-1)"
+  python3 "$here/drive-session-fixture.py" locked "$d" grok-locked-1 &
+  holder_pid=$!
+  for _ in $(seq 1 50); do [[ -f "$d/locked.ready" ]] && break; sleep 0.1; done
+  [[ -f "$d/locked.ready" ]] || fail "locked fixture did not become ready"
+  note "# planted grok-locked-1/session.sqlite (3 reasoning blocks, 2 non-empty) held under BEGIN EXCLUSIVE"
+  start "start while locked"
+  sleep 4
+  counts "while locked"
+  [[ "$(q 'SELECT COUNT(*) FROM session_cursors')" == 0 ]] || fail "while locked session_cursors=$(q 'SELECT COUNT(*) FROM session_cursors'), want 0"
+  [[ "$(rs)" == 0 ]] || fail "while locked reasoning=$(rs), want 0"
+  kill "$holder_pid"; wait "$holder_pid" 2>/dev/null || true; holder_pid=""
+  note "# released BEGIN EXCLUSIVE lock on grok-locked-1/session.sqlite"
+  for _ in $(seq 1 50); do
+    [[ "$(q 'SELECT COUNT(*) FROM session_cursors')" -ge 1 ]] && break
+    sleep 0.2
+  done
+  sleep 3
+  counts "after lock release"
+  show_rows
+  [[ "$(q 'SELECT COUNT(*) FROM session_cursors')" == 1 ]] || fail "after release session_cursors=$(q 'SELECT COUNT(*) FROM session_cursors'), want 1"
+  [[ "$(rs)" == 0 ]] || fail "after release reasoning=$(rs), want 0 (historical blocks must not be stored)"
+  stop
+  pass
+  ;;
+
+order)
+  plant_history
+  start "first start"
+  sleep 4
+  counts "after first start"
+  [[ "$(rs)" == 0 ]] || fail "startup stored $(rs) historical reasoning rows, want 0"
+  fixture append "$(grok_dir grok-cursor-1)" grok-cursor-1
+  note "# appended third reasoning block (DRIVE_REASONING_THIRD) while serve runs"
+  wait_counts 0 1 || fail "appended reasoning block was not ingested"
+  sleep 1
+  live_order=$(q "SELECT json_extract(attributes_json,'\$.order') FROM records WHERE name='sdf.session.reasoning'")
+  note "live appended block order=$live_order"
+  [[ "$live_order" == 2 ]] || fail "live appended block order=$live_order, want 2"
+  stop
+  run import-sessions --db "$db"
+  [[ "$status" == 0 ]] || fail "import-sessions exited $status"
+  counts "after import-sessions"
+  note "--- sdf.session.reasoning rows (session_id|order|text)"
+  q "SELECT session_id, json_extract(attributes_json,'\$.order'), replace(substr(json_extract(attributes_json,'\$.reasoning'),1,40),char(10),' ') FROM records WHERE name='sdf.session.reasoning' ORDER BY json_extract(attributes_json,'\$.order')" | tee "$tmp/orders" | tee -a "$out/transcript.txt"
+  [[ "$(rs)" == 3 ]] || fail "after import reasoning=$(rs), want 3"
+  got_orders=$(q "SELECT group_concat(o, ',') FROM (SELECT json_extract(attributes_json,'\$.order') AS o FROM records WHERE name='sdf.session.reasoning' ORDER BY o)")
+  [[ "$got_orders" == "0,1,2" ]] || fail "orders=$got_orders, want 0,1,2"
+  note "orders are distinct and complete: $got_orders (0=FIRST, 1=SECOND, 2=THIRD)"
   pass
   ;;
 esac
