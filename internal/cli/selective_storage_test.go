@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -454,6 +455,35 @@ func storeBlob(t *testing.T, dbPath string) string {
 		t.Fatal(err)
 	}
 	var b strings.Builder
+	var writeVal func(any)
+	writeVal = func(v any) {
+		switch val := v.(type) {
+		case string:
+			b.WriteString(val)
+		case []any:
+			for i, x := range val {
+				if i > 0 {
+					b.WriteByte(',')
+				}
+				writeVal(x)
+			}
+		case map[string]any:
+			keys := make([]string, 0, len(val))
+			for k := range val {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				b.WriteString(k)
+				b.WriteByte('=')
+				writeVal(val[k])
+				b.WriteByte(';')
+			}
+		case nil:
+		default:
+			fmt.Fprint(&b, val)
+		}
+	}
 	for _, rec := range rows {
 		if rec.Name != nil {
 			b.WriteString(*rec.Name)
@@ -463,12 +493,17 @@ func storeBlob(t *testing.T, dbPath string) string {
 			b.WriteString(*rec.Body)
 			b.WriteByte('\n')
 		}
-		raw, err := json.Marshal(rec.Attributes)
-		if err != nil {
-			t.Fatal(err)
+		keys := make([]string, 0, len(rec.Attributes))
+		for k := range rec.Attributes {
+			keys = append(keys, k)
 		}
-		b.Write(raw)
-		b.WriteByte('\n')
+		sort.Strings(keys)
+		for _, k := range keys {
+			b.WriteString(k)
+			b.WriteByte('=')
+			writeVal(rec.Attributes[k])
+			b.WriteByte('\n')
+		}
 	}
 	return b.String()
 }
