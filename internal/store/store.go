@@ -113,7 +113,6 @@ type Store struct {
 	mu     sync.Mutex
 	db     *sql.DB
 	insert *sql.Stmt
-	keep   func(record.Record) bool
 	// insertStmtHook, when set, runs before each insert statement while
 	// the write lock and the transaction are held. A non-nil error fails
 	// that statement and rolls the transaction back. Tests use it to force
@@ -122,13 +121,10 @@ type Store struct {
 	insertStmtHook func() error
 }
 
-// KeepContent sets which records Insert stores with their prompt, tool, and
-// error text (sdf serve --store-content). Nil, the default, drops that
-// content from every record; see record.Redact.
+// KeepContent is a no-op. Selective storage is the only mode, so Insert
+// always applies record.Redact. The method stays so existing callers compile.
 func (s *Store) KeepContent(keep func(record.Record) bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.keep = keep
+	_ = keep
 }
 
 // SetInsertStmtHook is test-only. It installs fn, called before each
@@ -1040,10 +1036,7 @@ func (s *Store) PrepareInsert(records []record.Record) (PreparedInsert, error) {
 	if len(records) == 0 {
 		return PreparedInsert{}, nil
 	}
-	s.mu.Lock()
-	keep := s.keep
-	s.mu.Unlock()
-	records = record.RedactWith(records, keep)
+	records = record.Redact(records)
 	rows, err := rowsForInsert(records)
 	if err != nil {
 		return PreparedInsert{}, err
@@ -1749,9 +1742,9 @@ func knownSession(ctx context.Context, q rowQuerier, id string) (bool, error) {
 // A SHA is known from an sdf.git.commit hook event, or from a
 // claude_code.tool_result log: sdf.git_commit_id (copied out of
 // tool_parameters at ingest, because tool_parameters itself is content and
-// is not stored by default), vcs.ref.head.revision, git_commit_id, or a
-// git_commit_id nested inside tool_parameters (rows stored before that, or
-// under --store-content). tool_parameters is read both
+// is not stored), vcs.ref.head.revision, git_commit_id, or a
+// git_commit_id nested inside tool_parameters (rows stored before that
+// copy). tool_parameters is read both
 // as an object and as a JSON string, matching how the outcome linker reads
 // it. The comparison ignores case, so a SHA stored in its original case
 // still matches the lowercase ref the decision endpoint passes in. This

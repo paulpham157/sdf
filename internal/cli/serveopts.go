@@ -32,7 +32,6 @@ type ServeOpts struct {
 	Budget        string `json:"budget,omitempty"`
 	OTLPToken     string `json:"otlp_token,omitempty"`
 	OTLPTokenFile string `json:"otlp_token_file,omitempty"`
-	StoreContent  string `json:"store_content,omitempty"`
 	ReadSessions  bool   `json:"read_sessions,omitempty"`
 
 	MaxConns          string `json:"max_conns,omitempty"`
@@ -49,7 +48,6 @@ type ServeOpts struct {
 	DBFromFlag      bool       `json:"-"`
 	TokenSet        bool       `json:"-"`
 	TokenFileSet    bool       `json:"-"`
-	ContentSet      bool       `json:"-"`
 	ReadSessionsSet bool       `json:"-"`
 	WriteConfig     bool       `json:"-"`
 	Limits          limitFlags `json:"-"`
@@ -113,10 +111,6 @@ func loadServeConfig(path string, base ServeOpts) (ServeOpts, error) {
 	if file.OTLPTokenFile != "" {
 		out.OTLPTokenFile = file.OTLPTokenFile
 		out.TokenFileSet = true
-	}
-	if file.StoreContent != "" {
-		out.StoreContent = file.StoreContent
-		out.ContentSet = true
 	}
 	on, present, err := decodeBoolField(body, "read_sessions")
 	if err != nil {
@@ -198,7 +192,6 @@ func (o ServeOpts) persistable() ServeOpts {
 	out.DBFromFlag = false
 	out.TokenSet = false
 	out.TokenFileSet = false
-	out.ContentSet = false
 	out.ReadSessionsSet = false
 	out.WriteConfig = false
 	out.Limits = limitFlags{}
@@ -460,14 +453,9 @@ func parseServeArgsMode(args []string, cmd string, stdout, stderr io.Writer, loa
 			opts.OTLPTokenFile, opts.TokenFileSet = v, true
 		case strings.HasPrefix(arg, "--otlp-token-file="):
 			opts.OTLPTokenFile, opts.TokenFileSet = strings.TrimPrefix(arg, "--otlp-token-file="), true
-		case arg == "--store-content":
-			opts.StoreContent, opts.ContentSet = "all", true
-		case strings.HasPrefix(arg, "--store-content="):
-			opts.StoreContent, opts.ContentSet = strings.TrimPrefix(arg, "--store-content="), true
-			if strings.TrimSpace(opts.StoreContent) == "" {
-				fmt.Fprintf(stderr, "sdf %s: --store-content= needs all or a list of agents\n", cmd)
-				return ServeOpts{}, 2
-			}
+		case arg == "--store-content" || strings.HasPrefix(arg, "--store-content="):
+			fmt.Fprintln(stderr, selectiveAlwaysOn)
+			return ServeOpts{}, 2
 		case arg == "--read-sessions":
 			opts.ReadSessions, opts.ReadSessionsSet = true, true
 		case strings.HasPrefix(arg, "--read-sessions="):
@@ -487,7 +475,7 @@ func parseServeArgsMode(args []string, cmd string, stdout, stderr io.Writer, loa
 }
 
 func writeServerHelp(stdout io.Writer) {
-	fmt.Fprintln(stdout, "usage: sdf-server [--host HOST] [--port PORT] [--grpc-port PORT] [--db PATH] [--ui-addr HOST:PORT] [--no-ui] [--otlp-token TOKEN | --otlp-token-file PATH] [--store-content[=AGENTS]] [--read-sessions]")
+	fmt.Fprintln(stdout, "usage: sdf-server [--host HOST] [--port PORT] [--grpc-port PORT] [--db PATH] [--ui-addr HOST:PORT] [--no-ui] [--otlp-token TOKEN | --otlp-token-file PATH] [--read-sessions]")
 	fmt.Fprintln(stdout, "       sdf-server [--prices bundled|PATH] [--repo PATH] [--github] [--budget PATH]")
 	fmt.Fprintln(stdout, "       sdf-server [--max-conns N] [--max-conns-per-ip N] [--max-conns-per-token N] [--max-body-bytes N] [--max-inflight-bytes N] [--read-header-timeout DUR] [--read-timeout DUR] [--idle-timeout DUR]")
 	fmt.Fprintln(stdout, "Runs the OTLP/HTTP receiver, the OTLP/gRPC receiver, and, unless --no-ui, the read-only UI. Leave it running; stop it with Ctrl-C.")
@@ -498,10 +486,10 @@ func writeServerHelp(stdout io.Writer) {
 }
 
 func writeServeHelp(stdout io.Writer) {
-	fmt.Fprintln(stdout, "usage: sdf serve [--host HOST] [--port PORT] [--db PATH] [--otlp-token TOKEN | --otlp-token-file PATH] [--store-content[=AGENTS]] [--read-sessions]")
+	fmt.Fprintln(stdout, "usage: sdf serve [--host HOST] [--port PORT] [--db PATH] [--otlp-token TOKEN | --otlp-token-file PATH] [--read-sessions]")
 	fmt.Fprintln(stdout, "       sdf serve [--max-conns N] [--max-conns-per-ip N] [--max-conns-per-token N] [--max-body-bytes N] [--max-inflight-bytes N] [--read-header-timeout DUR] [--read-timeout DUR] [--idle-timeout DUR]")
-	fmt.Fprintln(stdout, "Prompt, response, tool, and error text is dropped before storing, for every agent. --store-content (or SDF_STORE_CONTENT=1) keeps it; --store-content=qwen,claude-code (or SDF_STORE_CONTENT=qwen,claude-code) keeps it for those agents only.")
-	fmt.Fprintln(stdout, "--read-sessions (or SDF_READ_SESSIONS=1) records the agent, repo, branch, path, and time of a local tool write. It does not store prompt text, and it does not turn on --store-content. Default off.")
+	fmt.Fprintln(stdout, "Selective storage is always on. The store keeps prompt and response text, file paths, one shell command per tool call, the tail of a failed command, and error class and message.")
+	fmt.Fprintln(stdout, "--read-sessions (or SDF_READ_SESSIONS=1) records the agent, repo, branch, path, and time of a local tool write. It does not store prompt text. Default off.")
 	fmt.Fprintln(stdout, "Optional OTLP token: --otlp-token TOKEN, --otlp-token-file PATH, SDF_OTLP_TOKEN, or SDF_OTLP_TOKEN_FILE. Unset leaves the receiver open.")
 	fmt.Fprintln(stdout, "OTLP/gRPC and the UI are the sdf-server binary.")
 	fmt.Fprintln(stdout, limitsHelp())
@@ -519,7 +507,7 @@ func writeStartHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "Fails if a live daemon is already recorded in ~/.sdf/sdf.pid.")
 	fmt.Fprintln(stdout, "Windows: not supported.")
 	fmt.Fprintln(stdout, "")
-	fmt.Fprintln(stdout, "Serve flags match sdf serve (host, port, db, token, limits, store-content, read-sessions).")
+	fmt.Fprintln(stdout, "Serve flags match sdf serve (host, port, db, token, limits, read-sessions).")
 	fmt.Fprintln(stdout, "OTLP/gRPC and the UI are the sdf-server binary.")
 }
 
@@ -583,13 +571,6 @@ func (o ServeOpts) argv() []string {
 	}
 	if o.TokenFileSet {
 		args = append(args, "--otlp-token-file", o.OTLPTokenFile)
-	}
-	if o.ContentSet {
-		if o.StoreContent == "all" {
-			args = append(args, "--store-content")
-		} else {
-			args = append(args, "--store-content="+o.StoreContent)
-		}
 	}
 	if o.ReadSessionsSet {
 		if o.ReadSessions {

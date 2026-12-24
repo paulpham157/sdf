@@ -16,8 +16,9 @@ paths not taken, blocked or conflicting points, and the cost of that
 chapter's sessions.
 
 SDF runs entirely on your machine: it listens on `127.0.0.1` and stores
-data in SQLite. Prompt, response, tool, and error text is dropped before
-storing unless you opt in with `--store-content`. You can collect this
+data in SQLite. Selective storage is always on. The store keeps prompt
+and response text, file paths, one shell command per tool call, the tail
+of a failed command, and error class and message. You can collect this
 information without sending telemetry to an outside SaaS. It does not
 launch, route, or sandbox the agents; it only listens. The receiver needs
 no API key or network connection.
@@ -62,8 +63,8 @@ The full install notes, feature list, and command reference live in the
 Source: [01-architecture.excalidraw](diagrams/01-architecture.excalidraw) (open in [Excalidraw](https://excalidraw.com); PNG from `npm run render` under `docs/diagrams`).
 
 Agents export OTLP to the local receiver. sdf stores what it needs for
-summaries and outcomes, and (by default) drops prompt and tool text
-before the row is written. Decisions are recorded separately; the
+summaries and outcomes, and applies selective storage before the row
+is written. Decisions are recorded separately; the
 summary does not infer them from telemetry. `sdf verify` and the
 ledger sit beside collection, not in its path.
 `sdf verify` checks the working tree. It does not open a ledger. The repository workflow that ran the task exam is removed.

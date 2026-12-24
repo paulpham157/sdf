@@ -7,11 +7,12 @@ import (
 	"os"
 	"strings"
 
+	"github.com/paulpham157/sdf/internal/backup"
 	"github.com/paulpham157/sdf/internal/store"
 )
 
-// cmdRedact is sdf redact --db PATH [--dry-run]: apply the default content
-// drop to rows already stored, then VACUUM.
+// cmdRedact is sdf redact --db PATH [--dry-run]: apply selective storage
+// to rows already stored, then VACUUM.
 func cmdRedact(args []string, stdout, stderr io.Writer) int {
 	dbPath := ""
 	dryRun := false
@@ -55,10 +56,11 @@ func cmdRedact(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf redact: %s is a directory\n", displayPath(dbPath))
 		return 1
 	}
+	beforeSize := info.Size()
 	if !dryRun {
 		// sdf serve holds this lock shared while it runs; holding it
-		// exclusive keeps a serve from writing (content, under
-		// --store-content) into the file while it is rewritten and stamped.
+		// exclusive keeps a serve from writing into the file while it is
+		// rewritten and stamped.
 		lock, err := store.LockForScrub(dbPath)
 		if errors.Is(err, store.ErrLocked) {
 			fmt.Fprintf(stderr, "sdf redact: sdf serve (or another sdf redact%s) is using %s; stop it and run sdf redact again\n", store.LockHolder(dbPath), displayPath(dbPath))
@@ -69,6 +71,25 @@ func cmdRedact(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		defer lock.Release()
+		snap, err := store.SnapshotBytes(dbPath)
+		if err != nil {
+			fmt.Fprintf(stderr, "sdf redact: %s\n", displayErr(err))
+			return 1
+		}
+		run, err := beginBackup([]string{"redact", "--db", dbPath})
+		if err != nil {
+			fmt.Fprintf(stderr, "sdf redact: %v\n", err)
+			return 1
+		}
+		if _, err := run.Write(backup.Write{Path: dbPath + ".bak", Body: snap, Mode: 0o600}); err != nil {
+			fmt.Fprintf(stderr, "sdf redact: backup: %s\n", displayErr(err))
+			_, _ = run.Close()
+			return 1
+		}
+		if _, err := run.Close(); err != nil {
+			fmt.Fprintf(stderr, "sdf redact: backup: %s\n", displayErr(err))
+			return 1
+		}
 	}
 	db, err := store.OpenForScrub(dbPath, dryRun)
 	if err != nil {
@@ -85,16 +106,21 @@ func cmdRedact(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "%s: %d of %d rows would change; nothing written\n", dbPath, res.Changed, res.Rows)
 		return 0
 	}
-	fmt.Fprintf(stdout, "%s: %d of %d rows scrubbed; file vacuumed\n", dbPath, res.Changed, res.Rows)
+	after, err := os.Stat(dbPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "sdf redact: %s\n", displayErr(err))
+		return 1
+	}
+	fmt.Fprintf(stdout, "%s: %d of %d rows scrubbed; %d bytes before, %d bytes after; file vacuumed\n", dbPath, res.Changed, res.Rows, beforeSize, after.Size())
 	return 0
 }
 
-const redactHelp = `Drops prompt, response, tool, and error text from rows already in the
-database, by the rules sdf serve applies to new rows (rows kept with
---store-content too), then runs VACUUM so the text does not stay in free
-pages, and marks the file as scrubbed. The file must be an existing sdf
-database. It refuses while sdf serve is running on the file; stop it first.
-Needs free disk of about twice the file's size while it runs.
+const redactHelp = `Applies selective storage to rows already in the database, by the same
+rules sdf serve uses for new rows, then runs VACUUM so dropped text does
+not stay in free pages, and marks the file as scrubbed. A backup is written
+next to the store first. The file must be an existing sdf database. It
+refuses while sdf serve is running on the file; stop it first. Needs free
+disk of about twice the file's size while it runs.
 
   --db PATH              the SQLite file (required)
   --dry-run              only count the rows that would change; opens the

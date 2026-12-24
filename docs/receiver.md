@@ -357,107 +357,79 @@ SQLite's synchronous rules:
 
 ## Content storage
 
-sdf drops content before anything is stored, for every agent, whatever the
-agent's own settings say (`logPrompts`, `includeSensitiveSpanAttributes`,
-`OTEL_LOG_*`, `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT`,
-`telemetry.traces`). Those settings decide what an agent sends; this
-decides what sdf keeps. What is dropped (`record.Redact`):
+Selective storage is the only mode. sdf applies it before anything is
+stored, for every agent, whatever the agent's own settings say
+(`logPrompts`, `includeSensitiveSpanAttributes`, `OTEL_LOG_*`,
+`OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT`, `telemetry.traces`). Those
+settings decide what an agent sends. This decides what sdf keeps
+(`record.Redact`).
 
-- Attributes whose key names content, in record attributes, in nested maps
-  and lists at any depth, and in the resource. Keys are compared
-  case-insensitively: `prompt`, `request_text`, `response_text`,
-  `tool_input`, `tool_output`, `tool_parameters`, `full_command`,
-  `function_args`, `arguments`, `result`, `response`, `completion`,
-  `messages`, `message`, `content`, `text`, `input`, `output`, `stdout`,
-  `stderr`, `command`, `query`, `user_prompt`, `gen_ai.input.messages_ref`,
-  `gen_ai.output.messages_ref`, `gen_ai.system_instructions_ref`, and any
-  key equal to or under (`.`) one of `gen_ai.prompt`, `gen_ai.completion`,
-  `gen_ai.choice`, `gen_ai.input.messages`, `gen_ai.output.messages`,
-  `gen_ai.system_instructions`, `gen_ai.tool.call.arguments`,
-  `gen_ai.tool.call.result`, `gen_ai.tool.definitions`, `llm.input_messages`,
-  `llm.output_messages`, `llm.prompts`, `input.value`, `output.value`,
-  `tool.input`, `tool.output`, and `ai` (Vercel AI SDK keys a stored row may
-  still carry: `ai.prompt`, `ai.response.text`, `ai.toolCall.args`, and the
-  rest). So the indexed `gen_ai.prompt.0.content`
-  goes too. Only text is dropped: a number or bool under one of these keys
-  (a token count named `input`, `ai.usage.promptTokens`) is kept.
-- Error text on logs and spans, at any depth: `error`, `error.message`,
-  `error_message`, `errorMessage`, `error.stack`, `exception.message`,
-  `exception.stacktrace`, `exception.stack`, `stack`, `stacktrace`.
-- An error class, code, or finish reason (`error.type`, `error_type`,
-  `exception.type`, `status_code`, `http.response.status_code`,
-  `http.status_code`, `rpc.grpc.status_code`, `finish_reason`,
-  `finish_reasons`, `gen_ai.response.finish_reasons`) is kept only while it
-  is a short token (`^[A-Za-z0-9_.:/-]{1,64}$`, or a list of them); free
-  text there is dropped.
-- A log body other than an event name (`claude_code.api_request` stays;
-  a prose sentence does not). A log with no event name
-  gets its body as its name, so that name goes with the body.
-- A span status message. On an ERROR span sdf writes its own from the kept
-  fields only: "hook error" on hook spans, "tool error" on tool spans (by
-  the words of the span name in any case, such as `execute_tool bash`,
-  `tool_call`, `Qwen-Code.Hook`, or a tool name attribute),
-  "error" elsewhere, followed by the error class and HTTP or gRPC code when
-  they are kept: `tool error: FileNotFoundError`,
-  `error: HTTP 429 Too Many Requests` (the reason phrase is Go's, not the
-  sent text). On an OK or UNSET span the message is cleared. The status
-  code stays, and the UI and `sdf summary` show `error_type` next to it.
+Kept on every record: names, ids, session id, model, tokens, cost,
+durations, success, outcome, exit code, tool name, `tool_use_id`, and
+decision and permission fields.
 
-What stays: names (span names included), ids, models, token counts, cost,
-durations, success, token-shaped error classes and status codes, and
-everything else the summary reads, so every summary, cost, and tool list
-is the same as before. The size of each dropped text value is recorded as
-`<key>_bytes` (`error_bytes`, `body_bytes`) and the dropped keys are listed
-in `sdf.redacted`. A `git_commit_id` inside Claude Code's `tool_parameters`
-is copied to `sdf.git_commit_id` first, so commit links still work. Span
-events and metric exemplars are never stored. Content under a key sdf does
-not know is stored; see [known gaps](https://github.com/paulpham157/sdf/blob/main/dev-docs/gaps.md).
+Kept text, each value capped and passed through the secret-token check
+(a match is stored as `<REDACTED>`):
 
-`sdf init <agent> --content` is the other switch: it turns that agent's own
-export gates on (Grok's four `otel_log_*` keys, Codex `log_user_prompt`, Qwen
-`logPrompts`, Claude Code's `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS`,
-and `OTEL_LOG_TOOL_CONTENT`, each `1`). It does not turn on `--store-content`,
-it does not edit `serve.json`, and it does not restart the daemon. Restart
-the agent after `--write`. A fresh `sdf init <agent> --write` without
-`--content` still leaves the gates off. Pi has no content gate in `sdf init`.
+- User prompt text, capped at 16 KB.
+- Assistant response text, capped at 16 KB.
+- Tool file path from structured arguments (`file_path`, `path`,
+  `filePath`, `target_file`, `notebook_path`), with `$HOME` written as `~`.
+- Shell command text, once per `tool_use_id` on the result row, capped at
+  2 KB.
+- For a failed tool call only, the last 4 KB of its output or error text.
+- Error class and message on logs and spans, capped at 2 KB.
 
-To keep the text, opt in when starting the receiver:
+Dropped text:
 
-```bash
-sdf serve --store-content                      # every agent
-sdf serve --store-content=claude-code,qwen     # only these agents
-SDF_STORE_CONTENT=1 sdf serve                  # same as --store-content
-SDF_STORE_CONTENT=qwen sdf serve               # a list works here too
-```
+- Output of read, search, glob, and list tools.
+- Edit and write payloads (`old_string`, `new_string`, `content`). Only
+  the path and byte sizes stay.
+- Output of a successful tool call.
+- Command and argument copies on `tool_decision` rows, and the duplicate
+  `tool_input`, `tool_parameters`, and `full_command` keys on result rows.
 
-Agent names are `claude-code` (`claude`), `codex`, `pi`, `qwen-code`
-(`qwen`), and `grok`. An unknown name is an error, including a legacy name
-this release dropped (`copilot`, `opencode`, `agy`, `gemini`, and their
-aliases). The flag wins over
-the variable, and `0`, `false`, or `off` turns it off. `sdf serve` prints a
-line saying whose content it stores, and those rows carry
-`sdf.content=kept`. The text then sits in the local SQLite file.
+Every dropped value leaves `<key>_bytes` and a `sdf.redacted` list, so
+size analysis still works. A `git_commit_id` inside `tool_parameters` is
+copied to `sdf.git_commit_id` first, so commit links still work.
+`sdf.git.commit` hook events keep `vcs.ref.head.revision`. Span events
+and metric exemplars are never stored. Content under a key sdf does not
+know is stored; see [known gaps](https://github.com/paulpham157/sdf/blob/main/dev-docs/gaps.md).
+
+`--store-content`, `SDF_STORE_CONTENT`, and the `store_content` key of
+`serve.json` are removed. Passing the flag or setting the variable fails
+at startup with exit 2 and one line saying selective storage is always on.
+
+`sdf init <agent>` turns that agent's own export gates on by default,
+because the receiver can only keep text the agent sends. For Grok this
+includes `OTEL_LOG_TOOL_DETAILS=1` so file paths arrive. The gates are
+Grok's four `otel_log_*` keys, Codex `log_user_prompt`, Qwen `logPrompts`,
+and Claude Code's `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS`, and
+`OTEL_LOG_TOOL_CONTENT`, each `1`. `--content` is removed. Restart the
+agent after `--write`. Pi has no content gate in `sdf init`.
 
 Rows written by an older sdf are not changed when the database is opened;
 sdf never scrubs on its own. A new database is stamped (`PRAGMA
 user_version = 1`) as written under these rules. A database that already
 had rows and no stamp was written by an older sdf, and `sdf serve` prints
-one warning line at start while that is so. To remove the text from it,
-stop `sdf serve` on that file and run:
+one warning line at start while that is so. To apply the selective rules
+to it, stop `sdf serve` on that file and run:
 
 ```bash
 sdf redact --db sdf-telemetry.sqlite --dry-run   # count the rows that would change
 sdf redact --db sdf-telemetry.sqlite
 ```
 
-`sdf redact` applies the same rules to every stored row, including rows kept
-with `--store-content` (their `sdf.content` mark goes too), including a log
-name that is a copy of its body. It also deletes every local path-write row
-from `--read-sessions` in that same transaction, so the overlapping-write
+`sdf redact` writes a backup next to the store first, then applies the
+same rules to every stored row, including rows kept with the old raw
+mode (their `sdf.content` mark goes too), including a log name that is a
+copy of its body. It also deletes every local path-write row from
+`--read-sessions` in that same transaction, so the overlapping-write
 warning is gone after it finishes. It reads the rows in batches inside one
 transaction (a crash leaves the file as it was), rewrites the rows that
 changed with `secure_delete` on, runs `VACUUM` so the old text does not stay
-in free pages, and stamps the file. `sdf serve` switches the telemetry database to WAL
+in free pages, stamps the file, and prints rows changed and bytes before
+and after. `sdf serve` switches the telemetry database to WAL
 mode; `sdf redact` checkpoints and truncates that WAL after `VACUUM` so the
 old text does not remain in a sidecar file. A file still in rollback-journal
 mode is handled too (the checkpoints are no-ops). It needs free disk of about
@@ -484,7 +456,7 @@ Running it again changes nothing.
 `sdf start` read local transcripts on this machine and store one row per
 tool write: the agent, the session id, the repo, the branch, the path, and
 the time. The row does not hold prompt text, response text, tool stdout, a
-diff, or the command string. The flag does not turn on `--store-content`.
+diff, or the command string.
 
 ```bash
 sdf serve --read-sessions
@@ -1106,10 +1078,8 @@ not write. A file, or a link that does not lead to a directory, in place of
 that directory is refused the same way and named as such. A symlink loop is refused
 with a message saying so. Without `--write`, the JSON agents print only the
 keys sdf would set, not the rest of the file. A file that is not valid JSON is
-left untouched. An existing Codex `[otel]` table is left untouched, except
-`sdf init codex --content`, which sets `log_user_prompt = true` in that table
-and leaves the other keys. A later init without `--content` does not turn it
-back off.
+left untouched. An existing Codex `[otel]` table keeps its other keys.
+`sdf init codex` sets `log_user_prompt = true` in that table.
 
 ```bash
 sdf init claude-code
@@ -1163,16 +1133,14 @@ address, or `::1` for IPv6 loopback. `--git-hooks` takes
 is single-quoted.
 
 `sdf init qwen` (alias `qwen-code`) merges `enabled: true`, `otlpEndpoint`
-(the HTTP receiver), `otlpProtocol: "http"`, and `logPrompts: false` into
+(the HTTP receiver), `otlpProtocol: "http"`, and `logPrompts: true` into
 the `telemetry` object of `$QWEN_HOME/settings.json` or
 `~/.qwen/settings.json`. Qwen Code's own default for `logPrompts` is true.
-A fresh init sets `logPrompts` to false. When the file already says `true`,
-init leaves it on and says so. `sdf init qwen --content` sets it to true,
-including when the `telemetry` object already exists, and a later init
-without `--content` does not set it back to false. It still turns
+`sdf init qwen` sets `logPrompts` to true, including when the `telemetry`
+object already exists. It still turns
 `includeSensitiveSpanAttributes` off when it finds that key on. A workspace or system file can
-still turn them back on (see below); the receiver drops that content before
-storing anything, whatever the settings ([content storage](#content-storage)). Key order, indentation, a UTF-8
+still turn them back on (see below); the receiver applies selective storage
+before storing anything, whatever the settings ([content storage](#content-storage)). Key order, indentation, a UTF-8
 BOM, big integers, and `&`, `<`, `>` in strings are kept; other keys are not
 touched. The dry run prints only the telemetry keys sdf manages, not the
 rest of the file or other telemetry keys, which may hold secrets (MCP
@@ -1224,13 +1192,11 @@ xAI login, exported 18 logs and 62 metrics and no traces once
 set. `--check` warns that the table alone may not be enough when those
 variables are unset. The table is: `otel_enabled = true`, `otel_metrics_exporter = "otlp"`,
 `otel_logs_exporter = "otlp"`, `otel_protocol = "http/protobuf"`, and
-`otel_endpoint` (the HTTP receiver), plus the four content gates pinned
-off: `otel_log_user_prompts`, `otel_log_assistant_responses`,
-`otel_log_tool_details`, and `otel_log_tool_content` all `= false` (an
-`OTEL_LOG_*` environment variable still wins). Pinning
-`otel_log_tool_details` off is stricter than the guide's "Recommended fleet
-gates", which turns that metadata gate on for SIEM joins; sdf does not need
-it for Grok. `--write` appends that table to
+`otel_endpoint` (the HTTP receiver), plus the four content gates turned
+on: `otel_log_user_prompts`, `otel_log_assistant_responses`,
+`otel_log_tool_details`, and `otel_log_tool_content` all `= true` (an
+`OTEL_LOG_*` environment variable still wins). `otel_log_tool_details`
+is on so file paths arrive. `--write` appends that table to
 `$GROK_HOME/config.toml` (default `~/.grok/config.toml`) when the file has
 no `[telemetry]` table, and writes `hooks/sdf-session.json` in that
 directory. Both files are checked before either is written, as for the
@@ -1240,13 +1206,9 @@ not a transaction. If `config.toml` is written and `hooks/sdf-session.json`
 then fails, the `config.toml` this run created is removed, and one this run
 overwrote is restored from the backup set. An existing
 `[telemetry]` table is left unchanged; add the printed keys to it by hand.
-`sdf init grok --content` is the exception for the four content gates: it
-sets them to `true` in that table (comments and unrelated keys stay) and
-prints that the daemon still drops the text unless it was started with
-`--store-content`, and that grok has to be started again. It does not edit
-`serve.json` and does not restart the daemon. A later `sdf init grok --write`
-without `--content` does not set the gates back to false. A fresh init still
-writes them false.
+`sdf init grok` sets the four content gates to `true` in that table
+(comments and unrelated keys stay) and prints that grok has to be started
+again. A fresh init writes them true.
 The file is parsed as TOML, so a `[ telemetry ]` header with spaces, an
 inline `telemetry = {...}`, dotted `telemetry.x = ...` keys, and a quoted
 `"telemetry"` key all count as an existing table (appending a second one
@@ -1258,8 +1220,8 @@ TOML is refused and left unchanged. A project `.grok/config.toml` cannot set
 `OTEL_LOG_TOOL_DETAILS`, and `OTEL_LOG_TOOL_CONTENT` set in the shell that
 runs `sdf init` are reported when Grok would read them as on (`1`, `true`,
 `yes`, or `on`, any case, as Grok's `env_bool` parses them; `0`, `false`,
-`no`, `off`, and unknown values leave the file's `false` in effect), because
-each one overrides the pinned key. Three put content on the stream;
+`no`, `off`, and unknown values leave the file's value in effect), because
+each one overrides the key. Three put content on the stream;
 `OTEL_LOG_TOOL_DETAILS` is a metadata gate (a 4 KB `tool_parameters`
 preview, full file paths, verbatim MCP/skill/plugin names, no bodies).
 Grok's own defaults for all four are off. Grok has no config-file key for headers; a receiver token goes in

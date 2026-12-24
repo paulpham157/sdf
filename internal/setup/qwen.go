@@ -167,9 +167,8 @@ func qwenMerge(existing []byte, exists bool, ep Endpoint, content bool) ([]byte,
 	set("enabled", true, replacing("enabled"))
 	set("otlpEndpoint", ep.base(), replacing("otlpEndpoint"))
 	set("otlpProtocol", "http", replacing("otlpProtocol"))
-	// A fresh file gets logPrompts false. An existing true is left true:
-	// a later init without --content must not turn the gate back off.
-	// --content sets it true even when the telemetry object already exists.
+	// Init sets logPrompts true, including when the telemetry object
+	// already exists.
 	wantPrompts := false
 	if content {
 		wantPrompts = true
@@ -184,7 +183,7 @@ func qwenMerge(existing []byte, exists bool, ep Endpoint, content bool) ([]byte,
 	default:
 		set("logPrompts", wantPrompts, func(old any) string {
 			if content {
-				return fmt.Sprintf("telemetry.logPrompts was %s; sdf init qwen --content sets it to true", qwenShow(old))
+				return fmt.Sprintf("telemetry.logPrompts was %s; sdf init qwen sets it to true", qwenShow(old))
 			}
 			return replacing("logPrompts")(old)
 		})
@@ -369,7 +368,7 @@ func qwen(req Request) (Result, error) {
 	promptNote := "logPrompts (default true) is set to false."
 	promptExport := "false"
 	if req.Content {
-		promptNote = "logPrompts is set to true (--content)."
+		promptNote = "logPrompts is set to true."
 		promptExport = "true"
 	} else if tel != nil {
 		if v, ok := tel.get("logPrompts"); ok && v == true {
@@ -381,7 +380,7 @@ func qwen(req Request) (Result, error) {
 	fmt.Fprintf(&b, "Qwen Code exports traces, logs, and metrics when telemetry.enabled is true and an OTLP endpoint is set.\n")
 	fmt.Fprintf(&b, "otlpProtocol \"http\" sends OTLP/JSON to the HTTP receiver; %s\n", promptNote)
 	fmt.Fprintf(&b, "Checked against qwen-code v0.28.4. Docs: https://github.com/QwenLM/qwen-code/blob/v0.28.4/docs/developers/development/telemetry.md\n")
-	fmt.Fprintf(&b, "Qwen Code always sends tool arguments (shell commands, write_file and edit content) and tool error text on qwen-code.tool_call, whatever logPrompts says; sdf discards them before storing.\n")
+	fmt.Fprintf(&b, "Qwen Code always sends tool arguments (shell commands, write_file and edit content) and tool error text on qwen-code.tool_call, whatever logPrompts says; sdf keeps the path, one shell command, and a failed call's error text, and drops the rest.\n")
 	fmt.Fprintf(&b, "Overrides, highest first: CLI flags, QWEN_TELEMETRY_* and OTEL_EXPORTER_OTLP_ENDPOINT, system settings %s, a trusted workspace .qwen/settings.json, then this file.\n\n", qwenSystemSettingsPath())
 	fmt.Fprintf(&b, "export %s=%s\nexport %s=%s\nexport %s=%s\nexport %s=%s\n\n",
 		qwenEnabledEnv, shQuote("true"), qwenEndpointEnv, shQuote(req.Endpoint.base()),

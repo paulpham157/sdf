@@ -101,15 +101,11 @@ with no status is `UNSET`. A Qwen Code `qwen-code.hook` span for
 `PreToolUse` or `PostToolUse` is shown as `hook returned no output` when
 the span lasted at most 5ms and the status message is "hook runner returned
 no output without error detail". A span with no start or end, or an end
-before the start, stays `status=ERROR`. After redaction that sentence is
-gone, and the same label is used when `error_bytes` is 51, the length of
-the sentence, and the span is still at most 5ms. That match is only the
-byte length plus the duration. A different 51-byte failure that finishes
-in 5ms or less is labeled the same way: the text summary, `--json`, and
-the API show `status_code` `UNSET`, and the stored row stays `ERROR`.
-`--store-content` keeps the sentence, so that other message stays
-`status=ERROR`. Use it when the exact hook error matters. A longer span
-stays `status=ERROR` either way. The stored row of a span this rule
+before the start, stays `status=ERROR`. Selective storage rewrites that
+ERROR status to sdf's own text and keeps the error message, so a freshly
+ingested short hook span stays `status=ERROR`. An older row whose status
+was rewritten and whose `error_bytes` is 51 still takes the same label.
+A longer span stays `status=ERROR` either way. The stored row of a span this rule
 relabels stays `ERROR`, with the ingested status message and `error.type`.
 That line is not in the error banner. Any other hook event stays
 `status=ERROR`. A tool-call span whose status is `ERROR` and that has no

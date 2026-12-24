@@ -31,7 +31,7 @@ var commands = []command{
 	{"audit", "Verify the hash-chained ledger, or print its head"},
 	{"report", "Print a task, its criteria, evidence, and verdict hashes from the ledger"},
 	{"verify", "Warn when the working tree lacks an active decision or a test that fails without the change"},
-	{"redact", "Drop stored prompt, response, tool, and error text from a database"},
+	{"redact", "Apply selective storage to rows already in a database"},
 	{"hook", "Remind once per session on agent stop, or POST a git or session hook body to loopback"},
 	{"version", "Print the version, commit, build date, Go version, and platform"},
 }
@@ -188,12 +188,6 @@ without --write. Agents: claude-code, codex, pi, qwen, grok.
   --write                write the settings to the agent's file; every file it changes
                          is first backed up to a backup set in ~/.sdf/backups, which
                          sdf rollback undoes; see docs/receiver.md
-  --content              turn on this agent's export of prompt, response, and tool text
-                         (claude-code, codex, qwen, grok). Off unless this flag is set.
-                         A later init without --content does not turn those keys back off.
-                         Pi has no content gate. The daemon still drops that text unless
-                         it was started with --store-content. Does not edit serve.json
-                         and does not restart the daemon. Restart the agent after --write
   --rollback             undo that agent's newest --write that is not rolled back: roll
                          back its whole backup set, git hooks the same command installed
                          included. A file changed since then refuses the command and

@@ -1,12 +1,12 @@
 # File permissions
 
-sdf's SQLite files hold session ids, token and cost data, tool names and,
-with `sdf serve --store-content`, prompt, response and tool text. With
+sdf's SQLite files hold session ids, token and cost data, tool names,
+prompt and response text, file paths, one shell command per tool call,
+the tail of a failed command, and error class and message. With
 `sdf serve --read-sessions` they also hold the agent, repo, branch, path,
 and time of a local tool write (see
 [receiver.md](receiver.md#local-session-writes)). That flag does not store
-prompt text, response text, tool stdout, or diffs, and it does not turn on
-`--store-content`. A row whose agent, session id, repo, branch, or path
+prompt text, response text, tool stdout, or diffs. A row whose agent, session id, repo, branch, or path
 matches a token or key shape is not stored. `sdf redact` deletes those
 rows. The files are
 kept readable by their owner only. This covers the telemetry store
@@ -36,8 +36,9 @@ kept readable by their owner only. This covers the telemetry store
   could replace the files in it), except for a sticky directory such as
   `/tmp`.
 
-The `<db>.lock` file `sdf serve` and `sdf redact` take is created 0600. sdf
-makes no backup copies of a database.
+The `<db>.lock` file `sdf serve` and `sdf redact` take is created 0600.
+`sdf redact` writes a backup of the store next to the file before it
+rewrites rows.
 
 ## Receiver limits
 
