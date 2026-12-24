@@ -374,7 +374,8 @@ Kept text, each value capped and passed through the secret-token check
 - User prompt text, capped at 16 KB.
 - Assistant response text, capped at 16 KB.
 - Tool file path from structured arguments (`file_path`, `path`,
-  `filePath`, `target_file`, `notebook_path`), with `$HOME` written as `~`.
+  `filePath`, `target_file`, `notebook_path`), capped at 2 KB, with
+  `$HOME` written as `~`.
 - Shell command text, once per `tool_use_id` on the result row, capped at
   2 KB.
 - For a failed tool call only, the last 4 KB of its output or error text.
@@ -434,7 +435,9 @@ mode; `sdf redact` checkpoints and truncates that WAL after `VACUUM` so the
 old text does not remain in a sidecar file. A file still in rollback-journal
 mode is handled too (the checkpoints are no-ops). It needs free disk of about
 twice the file's size while it runs (the journal and `VACUUM`'s copy).
-Running it again changes nothing.
+Bytes before is the checkpointed store size, including WAL. Running it
+again changes nothing: a second run that finds no row to scrub leaves
+the store and the first `.bak` in place.
 
 - `--dry-run` opens the file read-only and writes nothing: no schema,
   migration, stamp, or lock file.

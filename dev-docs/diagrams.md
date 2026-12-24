@@ -66,7 +66,7 @@ also opens `.tldr` files. Keep the source and `.png` names in lockstep.
 
 ### 01 Architecture
 
-Agents export OTLP to `sdf serve`, which redacts content by default and
+Agents export OTLP to `sdf serve`, which applies selective storage and
 writes local SQLite. The UI and `sdf summary` / `sdf decision` read
 that store. `sdf verify`, the ledger, and the GitHub Action sit beside
 collection. The Action does not open a ledger. `sdf task` is gone.

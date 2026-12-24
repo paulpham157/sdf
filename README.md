@@ -105,7 +105,7 @@ defaults, content storage, and the optional token are in
 
 ## How it works
 
-[![Overall architecture: coding agents export OTLP to sdf serve, which redacts content by default and writes local SQLite; the UI and sdf summary / sdf decision read that store.](docs/diagrams/01-architecture.png)](docs/diagrams/01-architecture.png)
+[![Overall architecture: coding agents export OTLP to sdf serve, which applies selective storage and writes local SQLite; the UI and sdf summary / sdf decision read that store.](docs/diagrams/01-architecture.png)](docs/diagrams/01-architecture.png)
 
 ## Documentation
 
