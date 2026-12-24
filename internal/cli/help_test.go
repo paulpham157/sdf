@@ -80,7 +80,7 @@ func TestHelpForAnUnknownCommand(t *testing.T) {
 
 func TestInitHelpMentionsContent(t *testing.T) {
 	out := run(t, "init", "--help")
-	if out.code != 0 || !strings.Contains(out.stdout, "--content") || !strings.Contains(out.stdout, "--store-content") || !strings.Contains(out.stdout, "Pi has no content gate") {
+	if out.code != 0 || strings.Contains(out.stdout, "--content") || strings.Contains(out.stdout, "--store-content") || !strings.Contains(out.stdout, "Pi has no content gate") {
 		t.Fatalf("%d\n%s", out.code, out.stdout)
 	}
 }

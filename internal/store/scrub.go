@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -15,6 +16,23 @@ import (
 
 // ErrNotSDF is returned by OpenForScrub for a file with no records table.
 var ErrNotSDF = errors.New("not an sdf database (no records table)")
+
+// SnapshotBytes checkpoints WAL into the database file and returns its
+// bytes, for the sibling backup sdf redact writes before it rewrites rows.
+func SnapshotBytes(path string) ([]byte, error) {
+	s, err := OpenForScrub(path, false)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		_ = s.Close()
+		return nil, err
+	}
+	if err := s.Close(); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+}
 
 // OpenForScrub opens an existing sdf database for Scrub. The file must
 // exist and have a records table; it is never created. With readOnly (sdf
@@ -120,8 +138,8 @@ func (s *Store) columns() (string, error) {
 	return strings.Join(cols, ", "), nil
 }
 
-// Scrub applies the default content drop (record.Redact) to every stored
-// row, including rows kept under --store-content (their sdf.content mark is
+// Scrub applies selective storage (record.Redact) to every stored
+// row, including rows kept under the old raw mode (their sdf.content mark is
 // removed), and rewrites the rows that changed (name, attributes, resource,
 // body, status message). Rows are read scrubBatch at a time inside one
 // transaction, so a crash leaves the file as it was. Unless dryRun, it then

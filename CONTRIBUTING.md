@@ -54,7 +54,7 @@ Every command prints its flags with `--help` (or `sdf help <command>`).
 | `sdf audit` | Verify or print the head of the optional hash-chained ledger (`verify`, `head`). An older file may still hold an `sdf.task/v1` record. Nothing in this release appends a new task record. |
 | `sdf report` | Print one task, its criteria, its evidence, and each verdict hash from the ledger (`--task`, `--format md\|json`). It does not append. |
 | `sdf verify` | Warn on the working tree when a decision is missing or inactive, or a changed Go file's tests stay green |
-| `sdf redact` | Drop stored prompt, response, tool, and error text from a database |
+| `sdf redact` | Apply selective storage to rows already in a database |
 | `sdf check` | Run the embedded local cases against the summary |
 | `sdf prices refresh` | Fetch the OpenRouter catalog into the local price cache (the only command that uses the network for prices) |
 | `sdf version` | Print version, commit, build date, Go version, and platform (`sdf --version` and `sdf -v` are the same) |

@@ -62,7 +62,24 @@ func TestRedactDropsMoreContentKeys(t *testing.T) {
 		attrs[k] = "SDF-LEAK-" + k
 	}
 	out := redactOneRec(t, Record{Signal: "traces", Name: Str("ai.streamText"), Attributes: attrs})
-	for _, k := range append(keys, "errorMessage", "error.stack", "exception.stack") {
+	for _, k := range keys {
+		if k == "user_prompt" {
+			if out.Attributes[k] != "SDF-LEAK-"+k {
+				t.Errorf("user_prompt %v", out.Attributes[k])
+			}
+			continue
+		}
+		if _, ok := out.Attributes[k]; ok {
+			t.Errorf("%s kept", k)
+		}
+	}
+	if out.Attributes["errorMessage"] != "x" {
+		t.Fatalf("kept errorMessage %v", out.Attributes)
+	}
+	if out.Attributes["error_bytes"] != int64(2) {
+		t.Fatalf("dropped stacks left error_bytes %v", out.Attributes["error_bytes"])
+	}
+	for _, k := range []string{"error.stack", "exception.stack"} {
 		if _, ok := out.Attributes[k]; ok {
 			t.Errorf("%s kept", k)
 		}
@@ -121,8 +138,8 @@ func TestRedactBuildsTheStatusFromKeptFields(t *testing.T) {
 		{"chat m-1", map[string]any{"error.type": "not a token SDF-LEAK-j"}, "error"},
 	} {
 		out := redactOneRec(t, Record{Signal: "traces", Name: Str(tc.name), StatusCode: "ERROR", StatusMessage: Str(msg), Attributes: tc.attrs})
-		if deref(out.StatusMessage) != tc.want {
-			t.Errorf("%s %v: %q, want %q", tc.name, tc.attrs, deref(out.StatusMessage), tc.want)
+		if deref(out.StatusMessage) != msg {
+			t.Errorf("%s %v: %q, want kept %q", tc.name, tc.attrs, deref(out.StatusMessage), msg)
 		}
 	}
 	for _, code := range []string{"OK", "UNSET", ""} {
@@ -140,10 +157,10 @@ func TestRedactKeepsQwenHookStatus(t *testing.T) {
 	}
 	out := redactOneRec(t, Record{Signal: "traces", ServiceName: Str("qwen-code"), Name: Str("qwen-code.hook"), StatusCode: "ERROR", StatusMessage: Str(msg),
 		Attributes: map[string]any{"error": msg, "error.type": "hook_error", "hook_event": "PreToolUse", "success": false}})
-	if out.StatusCode != "ERROR" || deref(out.StatusMessage) != "hook error: hook_error" {
+	if out.StatusCode != "ERROR" || deref(out.StatusMessage) != msg {
 		t.Fatalf("status %s %q", out.StatusCode, deref(out.StatusMessage))
 	}
-	if out.Attributes["error.type"] != "hook_error" || out.Attributes["hook_event"] != "PreToolUse" || out.Attributes["error"] != nil || out.Attributes["sdf.hook.unconfigured"] != nil || out.Attributes["error_bytes"] != int64(51) {
+	if out.Attributes["error.type"] != "hook_error" || out.Attributes["hook_event"] != "PreToolUse" || out.Attributes["error"] != msg || out.Attributes["sdf.hook.unconfigured"] != nil || out.Attributes["error_bytes"] != nil {
 		t.Fatalf("%v", out.Attributes)
 	}
 }

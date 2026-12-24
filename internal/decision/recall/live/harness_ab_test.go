@@ -95,11 +95,11 @@ func TestHarnessAndSessionCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.KeepContent(func(record.Record) bool { return true })
 	if _, err := st.Insert([]record.Record{{
 		Signal: "logs", SessionID: record.Str("sess"), Name: record.Str("recall.turn"),
-		TimeUnixNano: record.Int64(5_000), Body: record.Str("Use WAL mode for the store."),
-		Attributes: map[string]any{"event.name": "recall.turn"}, Resource: map[string]any{},
+		TimeUnixNano: record.Int64(5_000),
+		Attributes:   map[string]any{"event.name": "recall.turn", "prompt": "Use WAL mode for the store."},
+		Resource:     map[string]any{},
 	}}); err != nil {
 		t.Fatal(err)
 	}

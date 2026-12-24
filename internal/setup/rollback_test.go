@@ -138,7 +138,7 @@ func TestRollbackLeavesATableBesideAnOlderBackup(t *testing.T) {
 	grokHome := filepath.Join(home, "grok")
 	config := filepath.Join(grokHome, "config.toml")
 	hook := filepath.Join(grokHome, "hooks", "sdf-session.json")
-	held := "[telemetry]\notel_enabled = false\n"
+	held := "[telemetry]\notel_enabled = false\notel_log_user_prompts = true\notel_log_assistant_responses = true\notel_log_tool_details = true\notel_log_tool_content = true\n"
 	writeFileMode(t, config, held, 0o600)
 	older := config + ".sdf-bak.20060102T150405Z"
 	if err := os.WriteFile(older, []byte("model = \"older\"\n"), 0o600); err != nil {
@@ -166,7 +166,7 @@ func TestRollbackLeavesATableInitDidNotWrite(t *testing.T) {
 	grokHome := filepath.Join(home, "grok")
 	config := filepath.Join(grokHome, "config.toml")
 	hook := filepath.Join(grokHome, "hooks", "sdf-session.json")
-	held := "[telemetry]\notel_enabled = false\n"
+	held := "[telemetry]\notel_enabled = false\notel_log_user_prompts = true\notel_log_assistant_responses = true\notel_log_tool_details = true\notel_log_tool_content = true\n"
 	writeFileMode(t, config, held, 0o600)
 	req := Request{Agent: "grok", Home: home, GrokHome: grokHome, Write: true, Endpoint: endpoint()}
 	if _, err := Run(req); err != nil {
@@ -571,8 +571,8 @@ func TestRollbackRefusesAMatchingFileWithNoProof(t *testing.T) {
 		codexHome := filepath.Join(home, ".codex")
 		config := filepath.Join(codexHome, "config.toml")
 		hooks := filepath.Join(codexHome, "hooks.json")
-		// An [otel] table init did not write, so init leaves the config alone.
-		configBody := "model = \"keep\"\n\n[otel]\nenvironment = \"mine\"\n"
+		// An [otel] table whose prompt gate is already on, so init leaves the config alone.
+		configBody := "model = \"keep\"\n\n[otel]\nenvironment = \"mine\"\nlog_user_prompt = true\n"
 		hooksBody := codexHooks(url)
 		writeFileMode(t, config, configBody, 0o600)
 		writeFileMode(t, hooks, hooksBody, 0o600)
@@ -598,7 +598,7 @@ func TestRollbackRefusesAMatchingFileWithNoProof(t *testing.T) {
 		grokHome := filepath.Join(home, ".grok")
 		config := filepath.Join(grokHome, "config.toml")
 		hook := filepath.Join(grokHome, "hooks", "sdf-session.json")
-		configBody := "model = \"keep\"\n\n[telemetry]\notel_enabled = false\n"
+		configBody := "model = \"keep\"\n\n[telemetry]\notel_enabled = false\notel_log_user_prompts = true\notel_log_assistant_responses = true\notel_log_tool_details = true\notel_log_tool_content = true\n"
 		hookBody := grokHooks(url)
 		writeFileMode(t, config, configBody, 0o600)
 		writeFileMode(t, hook, hookBody, 0o600)
@@ -642,10 +642,10 @@ func TestRollbackRefusesAMatchingFileWithNoProof(t *testing.T) {
 		grokHome := filepath.Join(home, ".grok")
 		config := filepath.Join(grokHome, "config.toml")
 		hook := filepath.Join(grokHome, "hooks", "sdf-session.json")
-		block := grokBlock(endpoint(), false)
+		block := grokBlock(endpoint(), true)
 		writeFileMode(t, config, block, 0o600)
 		res := legacyWrite(t, homeReq("grok", home, true))
-		if !strings.Contains(res.Text, "already has a [telemetry] table") {
+		if !strings.Contains(res.Text, "already has these values") {
 			t.Fatal(res.Text)
 		}
 		if got := mustReadString(t, config); got != block {
@@ -955,7 +955,7 @@ func assertRollbackRefuses(t *testing.T, req Request, paths ...string) {
 func claudeFresh(t *testing.T) string {
 	t.Helper()
 	ep := endpoint()
-	env := claudeEnv(ep, false)
+	env := claudeEnv(ep, true)
 	body, err := mergeInitBytes(nil, func(root map[string]any) (bool, error) {
 		envChanged, err := mergeStringMap(root, "env", env)
 		if err != nil {

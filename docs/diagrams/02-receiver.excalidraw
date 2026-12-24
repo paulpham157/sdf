@@ -971,11 +971,11 @@
       "locked": false,
       "fontSize": 18,
       "fontFamily": 2,
-      "text": "record.Redact\nDrops prompt, response, tool, and error text.\nDefault for every agent. --store-content keeps\nthat text.",
+      "text": "record.Redact\nKeeps prompt, response, path, command,\nfailed-call tail, and error text. Drops\nread, edit, and successful tool output.",
       "textAlign": "left",
       "verticalAlign": "top",
       "containerId": null,
-      "originalText": "record.Redact\nDrops prompt, response, tool, and error text.\nDefault for every agent. --store-content keeps\nthat text.",
+      "originalText": "record.Redact\nKeeps prompt, response, path, command,\nfailed-call tail, and error text. Drops\nread, edit, and successful tool output.",
       "autoResize": false,
       "lineHeight": 1.25
     },

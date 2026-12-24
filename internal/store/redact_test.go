@@ -61,11 +61,25 @@ func TestInsertDropsQwenToolArgumentsAndErrorText(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := 0
+	var sawCommand, sawError, sawPath bool
 	for _, rec := range loaded {
-		for _, key := range []string{"function_args", "error", "error.message"} {
-			if _, ok := rec.Attributes[key]; ok && (rec.Attributes["event.name"] == "qwen-code.tool_call" || key == "function_args" || strings.HasPrefix(deref(rec.Name), "qwen-code.tool")) {
-				t.Fatalf("%s kept on %s", key, deref(rec.Name))
+		if _, ok := rec.Attributes["function_args"]; ok {
+			t.Fatalf("function_args kept on %s", deref(rec.Name))
+		}
+		blob := deref(rec.Name) + " " + deref(rec.Body)
+		for k, v := range rec.Attributes {
+			if s, ok := v.(string); ok {
+				blob += " " + k + "=" + s
 			}
+		}
+		if strings.Contains(blob, "go test ./internal/summary") {
+			sawCommand = true
+		}
+		if strings.Contains(blob, "SDF-FIXTURE-SECRET-stderr") {
+			sawError = true
+		}
+		if strings.Contains(blob, "reset.go") {
+			sawPath = true
 		}
 		if rec.Attributes["event.name"] != "qwen-code.tool_call" {
 			continue
@@ -78,13 +92,27 @@ func TestInsertDropsQwenToolArgumentsAndErrorText(t *testing.T) {
 			t.Fatalf("function_args_bytes %v", rec.Attributes["function_args_bytes"])
 		}
 		if rec.Attributes["function_name"] == "run_shell_command" {
-			if rec.Attributes["error.type"] != "tool_error" || rec.Attributes["sdf.redacted"] != "body,error,error.message,function_args" {
+			if rec.Attributes["error.type"] != "tool_error" {
 				t.Fatalf("failed call: %v", rec.Attributes)
+			}
+		}
+		if rec.Attributes["function_name"] == "write_file" {
+			if _, ok := rec.Attributes["function_args"]; ok {
+				t.Fatalf("write payload kept: %v", rec.Attributes)
 			}
 		}
 	}
 	if calls != 5 {
 		t.Fatalf("%d tool_call logs", calls)
+	}
+	if !sawCommand {
+		t.Fatal("failed shell command was not stored")
+	}
+	if !sawError {
+		t.Fatal("failed tool error text was not stored")
+	}
+	if !sawPath {
+		t.Fatal("edited path was not stored")
 	}
 	files, _ := filepath.Glob(db + "*")
 	for _, path := range files {
@@ -92,10 +120,8 @@ func TestInsertDropsQwenToolArgumentsAndErrorText(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, banned := range []string{"SDF-FIXTURE-SECRET", "go test ./internal/summary", "func reset()"} {
-			if bytes.Contains(raw, []byte(banned)) {
-				t.Fatalf("%s contains %q", filepath.Base(path), banned)
-			}
+		if bytes.Contains(raw, []byte("func reset()")) {
+			t.Fatalf("%s contains the write_file payload", filepath.Base(path))
 		}
 	}
 }
@@ -108,8 +134,8 @@ func deref(s *string) string {
 }
 
 // Workspace or system Qwen settings can turn includeSensitiveSpanAttributes
-// and logPrompts back on over what sdf init writes. The GenAI content
-// attributes and the hook error text never reach SQLite.
+// and logPrompts back on over what sdf init writes. GenAI content attributes
+// still never reach SQLite. The hook error text and ERROR status stay.
 func TestInsertDropsGenAIContentAndHookErrors(t *testing.T) {
 	dir := t.TempDir()
 	db := filepath.Join(dir, "t.sqlite")
@@ -146,15 +172,17 @@ func TestInsertDropsGenAIContentAndHookErrors(t *testing.T) {
 		t.Fatalf("loaded %d of %d", len(loaded), len(sent))
 	}
 	hooks := 0
+	dropped := []string{"gen_ai.tool.call.arguments", "gen_ai.tool.call.result", "gen_ai.input.messages", "gen_ai.output.messages", "gen_ai.system_instructions"}
 	for _, rec := range loaded {
-		for _, key := range record.RedactedKeys {
+		for _, key := range dropped {
 			if _, ok := rec.Attributes[key]; ok {
 				t.Fatalf("%s kept on %s", key, deref(rec.Name))
 			}
 		}
 		if deref(rec.Name) == "qwen-code.hook" {
 			hooks++
-			if rec.Attributes["error"] != nil || deref(rec.StatusMessage) != "hook error" || rec.StatusCode != "ERROR" {
+			errText, _ := rec.Attributes["error"].(string)
+			if rec.StatusCode != "ERROR" || errText == "" || !strings.Contains(errText, "hook stderr") || deref(rec.StatusMessage) != errText {
 				t.Fatalf("hook span: %v %q %q", rec.Attributes, deref(rec.StatusMessage), rec.StatusCode)
 			}
 		}
@@ -171,10 +199,13 @@ func TestInsertDropsGenAIContentAndHookErrors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, banned := range []string{"SDF-FIXTURE-SECRET", "sk-fixture", "BEGIN KEY", "token=abc"} {
+		for _, banned := range []string{"sk-fixture", "BEGIN KEY", "SDF-FIXTURE-SECRET QWEN.md", "SDF-FIXTURE-SECRET prompt"} {
 			if bytes.Contains(raw, []byte(banned)) {
 				t.Fatalf("%s contains %q", filepath.Base(path), banned)
 			}
+		}
+		if !bytes.Contains(raw, []byte("hook stderr")) {
+			t.Fatalf("%s dropped the hook error text", filepath.Base(path))
 		}
 	}
 }
@@ -221,8 +252,8 @@ func dbContains(t *testing.T, db, needle string) bool {
 }
 
 // Review's harness (/tmp/r212) as samples: prompt, tool, message, and error
-// text from every agent, in attributes, nested maps, the resource, the log
-// body, span status, and metric points. None of it is stored by default.
+// text from every agent. Selective storage keeps prompt, response, command,
+// failed output, and error text, and drops the other leak markers.
 func TestInsertStoresNoContentByDefault(t *testing.T) {
 	db, _, s := insertLeakSamples(t, nil)
 	known, err := s.KnownCommit("0123456789abcdef0123456789abcdef01234567")
@@ -239,8 +270,24 @@ func TestInsertStoresNoContentByDefault(t *testing.T) {
 	if !known {
 		t.Fatal("the commit in tool_parameters is no longer known")
 	}
-	if dbContains(t, db, "SDF-LEAK-") {
-		t.Fatal("content reached the database")
+	if !dbContains(t, db, "SDF-LEAK-71-claude_code_log_prompt") {
+		t.Fatal("prompt text was not stored")
+	}
+	if !dbContains(t, db, "SDF-LEAK-73-claude_code_log_response_text") {
+		t.Fatal("response text was not stored")
+	}
+	for _, dropped := range []string{
+		"SDF-LEAK-05-qwen_code_log_tool_output",
+		"SDF-LEAK-16-qwen_code_log_function_args",
+		"SDF-LEAK-146-body_string",
+		"SDF-LEAK-142-nested_prompt",
+	} {
+		if dbContains(t, db, dropped) {
+			t.Fatalf("dropped marker %s reached the database", dropped)
+		}
+	}
+	if dbContains(t, db, `"sdf.content":"kept"`) || dbContains(t, db, "sdf.content=kept") {
+		t.Fatal("sdf.content=kept was written")
 	}
 	kept := 0
 	for _, rec := range loaded {
@@ -259,22 +306,18 @@ func TestInsertStoresNoContentByDefault(t *testing.T) {
 func TestInsertKeepsContentOnlyWhenAsked(t *testing.T) {
 	db, sent, s := insertLeakSamples(t, func(rec record.Record) bool { return deref(rec.ServiceName) == "claude-code" })
 	_ = s.Close()
-	claude, other := 0, 0
-	for _, rec := range sent {
-		for _, kv := range rec.Attributes {
-			if text, ok := kv.(string); ok && strings.HasPrefix(text, "SDF-LEAK-") {
-				if !dbContains(t, db, text) == (deref(rec.ServiceName) == "claude-code") {
-					t.Fatalf("%s from %s: stored=%v", text, deref(rec.ServiceName), dbContains(t, db, text))
-				}
-				if deref(rec.ServiceName) == "claude-code" {
-					claude++
-				} else {
-					other++
-				}
-			}
+	if !dbContains(t, db, "SDF-LEAK-71-claude_code_log_prompt") || !dbContains(t, db, "SDF-LEAK-01-qwen_code_log_prompt") {
+		t.Fatal("KeepContent created a second mode that dropped or kept by agent")
+	}
+	for _, dropped := range []string{
+		"SDF-LEAK-05-qwen_code_log_tool_output",
+		"SDF-LEAK-75-claude_code_log_tool_output",
+		"SDF-LEAK-16-qwen_code_log_function_args",
+		"SDF-LEAK-146-body_string",
+	} {
+		if dbContains(t, db, dropped) {
+			t.Fatalf("dropped marker %s reached the database", dropped)
 		}
 	}
-	if claude == 0 || other == 0 {
-		t.Fatalf("claude %d other %d markers checked", claude, other)
-	}
+	_ = sent
 }

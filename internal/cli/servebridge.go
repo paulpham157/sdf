@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/paulpham157/sdf/internal/netlimit"
@@ -30,22 +31,13 @@ func ResolveServeToken(opts ServeOpts, getenv func(string) string, stderr io.Wri
 	return resolveServeOTLPToken(opts.OTLPToken, opts.TokenSet, opts.OTLPTokenFile, opts.TokenFileSet, getenv, stderr)
 }
 
-// ApplyStoreContent parses --store-content or SDF_STORE_CONTENT and, when
-// it is on, keeps that text on db. A bad value is already printed.
+// ApplyStoreContent refuses the removed SDF_STORE_CONTENT variable.
 func ApplyStoreContent(db *store.Store, opts ServeOpts, getenv func(string) string, stderr io.Writer) int {
-	flag := opts.StoreContent
-	source := "--store-content"
-	if !opts.ContentSet {
-		flag, source = getenv("SDF_STORE_CONTENT"), "SDF_STORE_CONTENT"
-	}
-	content, err := parseStoreContent(flag)
-	if err != nil {
-		fmt.Fprintf(stderr, "sdf serve: %s: %s\n", source, displayErr(err))
+	_ = db
+	_ = opts
+	if getenv != nil && strings.TrimSpace(getenv("SDF_STORE_CONTENT")) != "" {
+		fmt.Fprintln(stderr, selectiveAlwaysOn)
 		return 2
-	}
-	if content.on() {
-		db.KeepContent(content.keep())
-		fmt.Fprintf(stderr, "sdf serve: storing prompt, response, tool, and error text for %s (%s); rows are marked sdf.content=kept\n", content.describe(), source)
 	}
 	return 0
 }
@@ -100,7 +92,7 @@ func DisplayErr(err error) string { return displayErr(err) }
 func DisplayPath(path string) string { return displayPath(path) }
 
 // WarnUnscrubbed prints the serve-start warning when the database still
-// holds rows from before content was dropped by default.
+// holds rows written before selective storage kept only these fields.
 func WarnUnscrubbed(db *store.Store, path string, stderr io.Writer) {
 	warnUnscrubbed(db, path, stderr)
 }

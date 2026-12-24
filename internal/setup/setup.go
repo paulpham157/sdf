@@ -75,9 +75,8 @@ type Request struct {
 	// It applies only to pi. Project settings stay untouched.
 	Global bool
 	// Content turns the agent's own export of prompt, response, and tool
-	// text on. Off, a fresh init still writes those gates off (Claude omits
-	// them). A later init without Content does not turn a gate back off.
-	// Pi has no content gate. Content does not change what sdf stores.
+	// text on. Init sets it for every agent except Pi. Pi has no content
+	// gate. Content does not change what sdf stores.
 	Content bool
 	// RunInstall replaces `pi install` in tests. Nil runs pi on PATH.
 	RunInstall func(ctx context.Context) (string, error)
@@ -159,11 +158,9 @@ func Run(req Request) (res Result, err error) {
 	return res, err
 }
 
-// contentOptInNote is printed whenever --content is set. The daemon still
-// drops the text unless it was started with --store-content, and the agent
-// process has to be started again. serve.json is not edited and the daemon
-// is not restarted.
-const contentOptInNote = "sdf still drops prompt, response, and tool text unless the daemon was started with --store-content. This command does not edit serve.json and does not restart the daemon. Restart the agent process before these settings apply.\n"
+// contentOptInNote is printed whenever content gates are turned on. The
+// receiver keeps selective text. The agent process has to be started again.
+const contentOptInNote = "sdf keeps prompt and response text, file paths, one shell command per tool call, the tail of a failed command, and error class and message. Restart the agent process before these settings apply.\n"
 
 // decisionSkill is the directory name copied from the embedded skill.
 const decisionSkill = "sdf-decisions"
@@ -304,6 +301,9 @@ func normalize(req *Request) error {
 	if req.Global && req.Agent != "pi" {
 		return errors.New("--global applies to pi")
 	}
+	if req.Agent != "" && req.Agent != "pi" {
+		req.Content = true
+	}
 	if req.Content && req.Agent == "pi" {
 		return errors.New("--content does not apply to pi")
 	}
@@ -413,7 +413,7 @@ var claudeOrder = []string{
 // arguments, and tool output. The monitoring doc's example value is "1"
 // (https://code.claude.com/docs/en/monitoring-usage). Unset, assistant
 // response text follows OTEL_LOG_USER_PROMPTS, so that variable is not set
-// on its own. Without --content the three are omitted, which leaves them off.
+// on its own. Init writes the three on.
 var claudeContentVars = []string{
 	"OTEL_LOG_USER_PROMPTS",
 	"OTEL_LOG_TOOL_DETAILS",
@@ -471,8 +471,8 @@ func codex(req Request) (Result, error) {
 	}
 	// An existing [otel] table is left alone, but the session hook is still
 	// merged: a user who set up [otel] by hand would otherwise get no hook.
-	// --content is the exception: it sets log_user_prompt = true inside
-	// that table and leaves every other key as it is.
+	// Init sets log_user_prompt = true inside that table and leaves every
+	// other key as it is.
 	if hasOtelTable(string(existing)) && req.Content {
 		if err := checkAllWritable(path, hooks); err != nil {
 			return Result{}, err
@@ -683,10 +683,8 @@ func grok(req Request) (Result, error) {
 	b.WriteString(grokInternalHeadersExport + "\n\n")
 	b.WriteString(block)
 	b.WriteString("\n")
-	// An OTEL_LOG_* value in this shell wins over the file. Without
-	// --content that is a warning, because the file pins the gates off.
-	// With --content the file is being turned on, so a matching env value
-	// is not a reason to unset it.
+	// An OTEL_LOG_* value in this shell wins over the file. Init turns
+	// the gates on, so a matching env value is not a reason to unset it.
 	if !req.Content {
 		for _, gate := range grokContentGates {
 			if v := os.Getenv(gate); grokEnvTrue(v) {
@@ -813,7 +811,7 @@ func grokBlock(ep Endpoint, content bool) string {
 # all four are written explicitly. An OTEL_LOG_* env var still wins.`
 	if content {
 		gate = "true"
-		gateNote = `# Content and detail gates, turned on by sdf init grok --content.
+		gateNote = `# Content and detail gates, turned on by sdf init grok.
 # otel_log_assistant_responses follows otel_log_user_prompts when unset, so
 # all four are written explicitly. An OTEL_LOG_* env var still wins.`
 	}

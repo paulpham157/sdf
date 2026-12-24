@@ -229,17 +229,24 @@ func TestRedactCopiesTheCommitOutOfToolParameters(t *testing.T) {
 
 func TestRedactWithKeepsContentForChosenRecords(t *testing.T) {
 	msg := "upstream 503"
+	sha := "0123456789abcdef0123456789abcdef01234567"
 	in := []Record{
-		{Signal: "traces", Name: Str("keep"), StatusMessage: &msg, Attributes: map[string]any{"prompt": "hello", "tool_parameters": `{"git_commit_id":"0123456789abcdef0123456789abcdef01234567"}`}},
+		{Signal: "traces", Name: Str("keep"), StatusMessage: &msg, Attributes: map[string]any{"prompt": "hello", "tool_parameters": `{"git_commit_id":"` + sha + `"}`}},
 		{Signal: "traces", Name: Str("drop"), StatusCode: "ERROR", StatusMessage: &msg, Attributes: map[string]any{"prompt": "hello"}},
 	}
 	out := RedactWith(in, func(r Record) bool { return deref(r.Name) == "keep" })
 	k, d := out[0], out[1]
-	if k.Attributes["prompt"] != "hello" || deref(k.StatusMessage) != msg || k.Attributes[ContentKept] != "kept" || k.Attributes["sdf.git_commit_id"] == nil || k.Attributes["tool_parameters"] == nil {
-		t.Fatalf("kept %v %q", k.Attributes, deref(k.StatusMessage))
+	if k.Attributes["prompt"] != "hello" || k.Attributes[ContentKept] != nil || k.Attributes["sdf.git_commit_id"] != sha || k.Attributes["tool_parameters"] != nil {
+		t.Fatalf("keep record %v %q", k.Attributes, deref(k.StatusMessage))
 	}
-	if d.Attributes["prompt"] != nil || deref(d.StatusMessage) != "error" || d.Attributes[ContentKept] != nil {
-		t.Fatalf("dropped %v", d.Attributes)
+	if k.Attributes["tool_parameters_bytes"] == nil {
+		t.Fatalf("dropped tool_parameters left no byte count: %v", k.Attributes)
+	}
+	if d.Attributes["prompt"] != "hello" || deref(d.StatusMessage) != msg || d.Attributes[ContentKept] != nil {
+		t.Fatalf("ERROR record %v %q", d.Attributes, deref(d.StatusMessage))
+	}
+	if in[0].Attributes["prompt"] != "hello" || in[0].Attributes["tool_parameters"] == nil || in[1].Attributes["prompt"] != "hello" {
+		t.Fatal("caller's map changed")
 	}
 	if _, ok := in[0].Attributes[ContentKept]; ok {
 		t.Fatal("caller's map changed")

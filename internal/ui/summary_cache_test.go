@@ -170,8 +170,8 @@ func TestSummaryCacheInvalidatesOnScrub(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := apiSummary(t, srv)
-	if bytes.Contains([]byte(after), []byte("hello-secret-status")) {
-		t.Fatalf("summary kept the scrubbed status message:\n%s", after)
+	if !bytes.Contains([]byte(after), []byte("hello-secret-status")) {
+		t.Fatalf("summary dropped the kept ERROR status message:\n%s", after)
 	}
 	assertSummaryMatches(t, srv, db, "bundled")
 }
