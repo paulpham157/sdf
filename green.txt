@@ -1,0 +1,20 @@
+=== RUN   TestLabelRejectsOverCapUnknownAndMissingSession
+--- PASS: TestLabelRejectsOverCapUnknownAndMissingSession (0.01s)
+=== RUN   TestLabelDoesNotStorePromptOrToolText
+--- PASS: TestLabelDoesNotStorePromptOrToolText (0.01s)
+=== RUN   TestCompareListsTwoVariantsWithCostAndMergeOutcome
+--- PASS: TestCompareListsTwoVariantsWithCostAndMergeOutcome (0.01s)
+=== RUN   TestCompareGroupsTaskRepeatsWithCountAndInterval
+--- PASS: TestCompareGroupsTaskRepeatsWithCountAndInterval (0.01s)
+=== RUN   TestCompareSumsParentRunCost
+--- PASS: TestCompareSumsParentRunCost (0.01s)
+=== RUN   TestRevertsFlagsALinkedCommitRevertedWithin30Days
+--- PASS: TestRevertsFlagsALinkedCommitRevertedWithin30Days (0.40s)
+PASS
+ok  	github.com/paulpham157/sdf/internal/cli	1.653s
+=== RUN   TestLabelsMigrationIsAdditiveAndIdempotent
+sdf: /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestLabelsMigrationIsAdditiveAndIdempotent2800207054/001/python-receiver.db was mode 0644; changed it to 0600 (owner only)
+--- PASS: TestLabelsMigrationIsAdditiveAndIdempotent (0.02s)
+PASS
+ok  	github.com/paulpham157/sdf/internal/store	1.113s
+exit=0

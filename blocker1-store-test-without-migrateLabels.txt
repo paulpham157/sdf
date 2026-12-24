@@ -1,0 +1,24 @@
+# scratch worktree at 1632fd0 with the migrateLabels call removed from migrate() in internal/store/store.go (not the coordinator worktree)
+diff --git a/internal/store/store.go b/internal/store/store.go
+index 1cc3509..7235429 100644
+--- a/internal/store/store.go
++++ b/internal/store/store.go
+@@ -804,9 +804,6 @@ func (s *Store) migrate() error {
+ 	if err := s.migratePaths(); err != nil {
+ 		return err
+ 	}
+-	if err := s.migrateLabels(); err != nil {
+-		return err
+-	}
+ 	if err := s.addMissingColumnsTyped("decision_edges", []string{"exists"}, "INTEGER"); err != nil {
+ 		return err
+ 	}
+$ CGO_ENABLED=0 go test ./internal/store -run TestLabelsMigrationIsAdditiveAndIdempotent -count=1 -v
+=== RUN   TestLabelsMigrationIsAdditiveAndIdempotent
+sdf: /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestLabelsMigrationIsAdditiveAndIdempotent3767178676/001/python-receiver.db was mode 0644; changed it to 0600 (owner only)
+    labels_migrate_test.go:32: session_labels not created
+--- FAIL: TestLabelsMigrationIsAdditiveAndIdempotent (0.02s)
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/store	1.105s
+FAIL
+exit=1

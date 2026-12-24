@@ -1,0 +1,131 @@
+$ make fmt-check
+exit=0
+$ make vet
+go vet ./...
+exit=0
+$ make staticcheck
+go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags e2e ./...
+exit=0
+$ make build
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o sdf ./cmd/sdf
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o sdf-server ./cmd/sdf-server
+exit=0
+$ CGO_ENABLED=0 go test ./internal/cli ./internal/store -count=1
+sdf: /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestPrePushStrictBlockFailsClosed1061751200/004/corrupt.sqlite was mode 0644; changed it to 0600 (owner only)
+OTLP/HTTP listening on http://127.0.0.1:53086 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeMaxConnsFromEnv2074800015/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:53091 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeLoopbackDefaultAdmitsPastThePerAddressCap3113629252/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:53165 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeLoopbackHonorsExplicitPerIPFlagAndEnvflag1027023631/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:53175 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeLoopbackHonorsExplicitPerIPFlagAndEnvenv2051079970/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:53183 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeLoopbackHonorsExplicitPerIPFlagAndEnvflag_overrides_en4212851458/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:53193 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeWhitespacePerIPEnvStaysExempt1838197374/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:53343 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeExplicitPerIP64KeepsTheCap3289039556/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+warning: this receiver has no authentication; binding beyond localhost exposes telemetry that can include prompts and paths.
+OTLP/HTTP listening on http://[::]:53417 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeWildcardKeepsPerAddressCapForLoopbackPeer3281933071/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:53490 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeMaxConnsFlagOverridesEnv652091460/001/telemetry.sqlite
+"GET" "/health" 200
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:53494 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeOTLPTokenFromFlagAndEnvflag2392917546/001/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/traces" 401
+"POST" "/v1/traces" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:53499 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeOTLPTokenFromFlagAndEnvenv3125158223/001/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/traces" 401
+"POST" "/v1/traces" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:53504 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeOTLPTokenFromFlagAndEnvflag_overrides_env1400007595/001/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/traces" 401
+"POST" "/v1/traces" 200
+"POST" "/v1/traces" 401
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:53509 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeOTLPTokenFromFlagAndEnvfile_flag2278848946/002/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/traces" 401
+"POST" "/v1/traces" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:53514 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeOTLPTokenFromFlagAndEnvenv_file158205717/002/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/traces" 401
+"POST" "/v1/traces" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:53519 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeOTLPTokenFromFlagAndEnvfile_flag_beats_env_token838467415/002/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/traces" 401
+"POST" "/v1/traces" 200
+"POST" "/v1/traces" 401
+
+stopped
+sdf: /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestDecisionListReadsWithoutWriting3348725230/001/old.sqlite was mode 0644; changed it to 0600 (owner only)
+sdf: git.commit: rejected auto-link of commit:456dc77877391994e80e3a448c45c227f63e561b to decision:no-such-decision: unknown reference: decision no-such-decision
+sdf: git.commit: rejected auto-link of commit:10d3f6f3d112cc034cc9b8e01ce3e34134e6d82e to decision:old-idea: decision retracted: decision:old-idea takes no new edges
+"GET" "/health" 200
+"POST" "/v1/logs" 401
+"GET" "/health" 200
+"POST" "/v1/logs" 401
+"GET" "/health" 200
+"POST" "/v1/logs" 415
+"GET" "/health" 200
+"POST" "/v1/logs" 415
+"GET" "/health" 200
+"POST" "/v1/logs" 401
+"GET" "/health" 200
+"POST" "/v1/logs" 415
+OTLP/HTTP listening on http://127.0.0.1:53761 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestReadSessionsFlagDefaultsOff3550871176/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:53764 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestReadSessionsDoesNotEnableStoreContent1442330643/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+OTLP/HTTP listening on http://127.0.0.1:53767 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestReadSessionsEnvOnAndFlagOff317129480/001/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+warning: cannot take the lock file /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeHTTPOnlyWritesTheSharedStore480488067/001/.sdf/data/sdf-telemetry.sqlite.lock (open /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeHTTPOnlyWritesTheSharedStore480488067/001/.sdf/data/sdf-telemetry.sqlite.lock: no such file or directory); sdf redact will not see this serve
+OTLP/HTTP listening on http://127.0.0.1:53778 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeHTTPOnlyWritesTheSharedStore480488067/001/.sdf/data/sdf-telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+--- FAIL: TestServeHTTPOnlyWritesTheSharedStore (0.01s)
+    split_test.go:87: default listener 127.0.0.1:4317 is open
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/cli	176.916s
+ok  	github.com/paulpham157/sdf/internal/store	8.047s
+FAIL
+exit=1
+
+NOTE: TestServeHTTPOnlyWritesTheSharedStore fails on this Mac because a long-running sdf-serve (pid 99839) listens on localhost:4317. It is outside this diff. The review session ran the same command in the sandbox and it passed: go test ./internal/cli ./internal/store ok.

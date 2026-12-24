@@ -1,0 +1,35 @@
+# head 1632fd0d56b8376702c03222b8194c92d17c47a2, merge-base origin/main d1909573b077bfaffa8745692a801ccba88987b4
+$ command -v sdf; sdf version
+/Users/paulpham157/.sdf/bin/sdf
+sdf v0.1.1-0.20261218092453-2b86192e77b1
+commit: 2b86192e77b1c472f27883758ed395edf284c2c9
+built: 2026-12-18T09:24:53Z
+go: go1.27.4
+platform: darwin/arm64
+$ git reset --soft d1909573b077bfaffa8745692a801ccba88987b4
+$ sdf verify --decision e2b-ticket-567 --db /Users/paulpham157/.sdf/data/sdf-telemetry.sqlite
+decision: active
+trust: .grok/skills/verify-sdf/SKILL.md: unscored
+trust: .grok/skills/verify-sdf/features/README.md: unscored
+trust: .grok/skills/verify-sdf/features/labels-compare.md: unscored
+trust: .grok/skills/verify-sdf/scripts/drive-labels-compare.sh: unscored
+trust: AGENTS.md: unscored
+trust: CHANGELOG.md: unscored
+trust: CONTRIBUTING.md: unscored
+trust: GLOSSARY.md: unscored
+trust: README.md: unscored
+trust: docs/compare.md: unscored
+trust: docs/index.md: unscored
+trust: internal/cli/cli.go: unscored
+trust: internal/cli/compare.go: unscored
+trust: internal/cli/help.go: unscored
+trust: internal/cli/help_test.go: unscored
+trust: internal/cli/label.go: unscored
+trust: internal/cli/label_compare_test.go: unscored
+trust: internal/cli/reverts.go: unscored
+trust: internal/store/labels.go: unscored
+trust: internal/store/labels_migrate_test.go: unscored
+trust: internal/store/store.go: red
+trust: mkdocs.yml: unscored
+exit=0
+$ git reset --soft 1632fd0d56b8376702c03222b8194c92d17c47a2
