@@ -402,11 +402,14 @@ func TestStartDoesNotWriteReadSessionsIntoDaemonArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 	pid := strings.TrimSpace(string(pidBody))
-	cmdline, err := os.ReadFile("/proc/" + pid + "/cmdline")
+	cmdline, err := exec.Command("ps", "-p", pid, "-o", "args=").Output()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("ps: %v", err)
 	}
-	args := strings.ReplaceAll(string(cmdline), "\x00", " ")
+	args := strings.TrimSpace(string(cmdline))
+	if !strings.Contains(args, "__daemon") {
+		t.Fatalf("pid %s is not the daemon: %s", pid, args)
+	}
 	if strings.Contains(args, "--read-sessions") {
 		t.Fatalf("sdf start wrote --read-sessions into daemon args: %s", args)
 	}
