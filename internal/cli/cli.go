@@ -151,14 +151,8 @@ func runServe(opts ServeOpts, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "warning: a shared bearer token is not a substitute for a trusted network; binding beyond localhost still exposes telemetry that can include prompts and paths.")
 		}
 	}
-	contentFlag := opts.StoreContent
-	contentSource := "--store-content"
-	if !opts.ContentSet {
-		contentFlag, contentSource = os.Getenv("SDF_STORE_CONTENT"), "SDF_STORE_CONTENT"
-	}
-	content, err := parseStoreContent(contentFlag)
-	if err != nil {
-		fmt.Fprintf(stderr, "sdf serve: %s: %s\n", contentSource, displayErr(err))
+	if v := strings.TrimSpace(os.Getenv("SDF_STORE_CONTENT")); v != "" {
+		fmt.Fprintln(stderr, selectiveAlwaysOn)
 		return 2
 	}
 	// Held shared until serve exits, so sdf redact refuses to rewrite the
@@ -179,10 +173,6 @@ func runServe(opts ServeOpts, stdout, stderr io.Writer) int {
 	}
 	defer db.Close()
 	warnUnscrubbed(db, dbPath, stderr)
-	if content.on() {
-		db.KeepContent(content.keep())
-		fmt.Fprintf(stderr, "sdf serve: storing prompt, response, tool, and error text for %s (%s); rows are marked sdf.content=kept\n", content.describe(), contentSource)
-	}
 	readSessions, readErr, code := resolveReadSessions(opts, os.Getenv)
 	if code != 0 {
 		fmt.Fprintf(stderr, "sdf serve: %s\n", readErr)
@@ -1354,14 +1344,13 @@ func cmdPrices(args []string, stdout, stderr io.Writer) int {
 	return closeBackup(run, "prices refresh", 0, stdout, stderr)
 }
 
-const initUsage = "usage: sdf init [--check] [--host HOST] [--port PORT] [--grpc-port PORT] [--git-hooks | --uninstall-git-hooks] [--db PATH] [--git-template [--set-template-dir] | --uninstall-git-template [--unset-template-dir]] [claude-code|codex|pi|qwen|grok] [--content] [--write | --rollback] [--global] [--install]"
+const initUsage = "usage: sdf init [--check] [--host HOST] [--port PORT] [--grpc-port PORT] [--git-hooks | --uninstall-git-hooks] [--db PATH] [--git-template [--set-template-dir] | --uninstall-git-template [--unset-template-dir]] [claude-code|codex|pi|qwen|grok] [--write | --rollback] [--global] [--install]"
 
 func cmdInit(args []string, stdout, stderr io.Writer) (code int) {
 	host := "127.0.0.1"
 	port := 4318
 	grpcPort := 4317
 	write := false
-	content := false
 	rollback := false
 	install := false
 	global := false
@@ -1385,7 +1374,8 @@ func cmdInit(args []string, stdout, stderr io.Writer) (code int) {
 		case arg == "--write":
 			write = true
 		case arg == "--content":
-			content = true
+			fmt.Fprintln(stderr, "sdf init: --content is removed; content gates are on by default")
+			return 2
 		case arg == "--rollback":
 			rollback = true
 		case arg == "--install":
@@ -1504,18 +1494,6 @@ func cmdInit(args []string, stdout, stderr io.Writer) (code int) {
 		fmt.Fprintln(stderr, "sdf init: --global applies to pi")
 		return 2
 	}
-	if content && agent == "" {
-		fmt.Fprintln(stderr, "sdf init: --content requires an agent")
-		return 2
-	}
-	if content && agent == "pi" {
-		fmt.Fprintln(stderr, "sdf init: --content does not apply to pi")
-		return 2
-	}
-	if rollback && content {
-		fmt.Fprintln(stderr, "sdf init: --rollback and --content cannot be combined")
-		return 2
-	}
 	if rollback && write {
 		fmt.Fprintln(stderr, "sdf init: --rollback and --write cannot be combined")
 		return 2
@@ -1592,7 +1570,7 @@ func cmdInit(args []string, stdout, stderr io.Writer) (code int) {
 			return 1
 		}
 	} else if agent != "" {
-		res, err := setup.Run(setup.Request{Agent: agent, Endpoint: ep, Write: write, Install: install, Global: global, Content: content, Backup: run})
+		res, err := setup.Run(setup.Request{Agent: agent, Endpoint: ep, Write: write, Install: install, Global: global, Content: agent != "pi", Backup: run})
 		if res.Text != "" {
 			fmt.Fprint(stdout, res.Text)
 		}

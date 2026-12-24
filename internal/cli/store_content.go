@@ -10,7 +10,10 @@ import (
 	"github.com/paulpham157/sdf/internal/summary"
 )
 
-// contentAgents maps the names --store-content accepts to summary.ToolOf
+// selectiveAlwaysOn is printed when a removed raw-content switch is used.
+const selectiveAlwaysOn = "selective storage is always on"
+
+// contentAgents maps the names --store-content accepted to summary.ToolOf
 // classes. The short names match sdf init.
 var contentAgents = map[string]string{
 	"claude-code": "claude-code", "claude": "claude-code",
@@ -62,7 +65,6 @@ func parseStoreContent(v string) (storeContentSpec, error) {
 		spec.agents[tool] = true
 	}
 	if all {
-		// all,qwen is every agent; the other names are still checked.
 		return storeContentSpec{all: true}, nil
 	}
 	if len(spec.agents) == 0 {
@@ -71,7 +73,6 @@ func parseStoreContent(v string) (storeContentSpec, error) {
 	return spec, nil
 }
 
-// keep is the store's content predicate, nil when off.
 func (s storeContentSpec) keep() func(record.Record) bool {
 	switch {
 	case s.all:

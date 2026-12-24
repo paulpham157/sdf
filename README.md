@@ -28,9 +28,10 @@ implemented it. The UI shows them as a graph.
 
 SDF runs on your machine and listens on `127.0.0.1`. It does not launch,
 route, or sandbox the agents; it only listens. The receiver needs no API
-key or network connection. **Prompt, response, tool, and error text is
-dropped before storing unless you opt in with `--store-content`.**
-A database written by an older sdf can still hold content until you run
+key or network connection. **Selective storage is always on. The store
+keeps prompt and response text, file paths, one shell command per tool
+call, the tail of a failed command, and error class and message.**
+A database written by an older sdf can still hold raw content until you run
 `sdf redact --db PATH`; see [Content storage](docs/receiver.md#content-storage).
 Authentication is off by default; keep the binds on localhost.
 

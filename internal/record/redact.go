@@ -10,60 +10,30 @@ import (
 	"strings"
 )
 
-// Redact drops prompt, response, message, and tool content, and error
-// text, from records before they are stored. It is the default for every
-// agent, whatever that agent's own settings say: Qwen Code sends
-// function_args whatever logPrompts says, a workspace or system Qwen
-// settings file can turn logPrompts and includeSensitiveSpanAttributes back
-// on over what sdf init writes. sdf's summaries need none of that
-// text. sdf serve --store-content (RedactWith) is the only way to keep it.
-//
-// What goes (see IsContentKey for the key rules):
-//   - attributes whose key names content, at any depth of nested maps and
-//     lists, in record attributes and in the resource, when the value is
-//     text (a string, list, or map; a number or bool under such a key, such
-//     as a token count named input, is kept);
-//   - on logs and spans, error text at any depth: error, error.message,
-//     error_message, errorMessage, error.stack, exception.message,
-//     exception.stacktrace, exception.stack, stack, stacktrace (any case);
-//   - an error class or code (error.type, exception.type, status codes,
-//     finish reasons; see errorInfoKeys) that is not a short token;
-//   - a log body other than an event name, and the record name too when
-//     the decoder copied the body into it (a log with no event name);
-//   - a span status message. On an ERROR span it is replaced by text built
-//     from the kept class and code only ("tool error: tool_error",
-//     "error: HTTP 429 Too Many Requests"); on any other span it is cleared.
-//
-// A git_commit_id inside tool_parameters (Claude Code's git commit tool
-// result) is copied to sdf.git_commit_id first, so commit links survive.
-// The size of each dropped text value is recorded as <key>_bytes
-// (error_bytes for error text, body_bytes for the body), and the dropped
-// keys are listed in sdf.redacted. Running Redact again changes nothing.
-//
-// Records are copied before they are changed; the caller's maps are not
-// modified.
+// Redact applies selective storage. It is the only storage mode: prompt
+// and response text, file paths, one shell command per tool_use_id, the
+// tail of a failed tool call, and error class and message stay, each
+// capped and passed through the secret-token check. Read, search, edit,
+// and successful tool output go, as do command copies on tool_decision
+// rows. A git_commit_id inside tool_parameters is copied to
+// sdf.git_commit_id first. Dropped text leaves <key>_bytes and sdf.redacted.
+// Running Redact again changes nothing. Callers' maps are not modified.
 func Redact(records []Record) []Record {
 	return RedactWith(records, nil)
 }
 
-// ContentKept marks a record stored with its content under the opt-in
-// (sdf serve --store-content).
+// ContentKept is the old mark for a row stored with raw content. Selective
+// storage no longer writes it. Scrub still strips it from older rows.
 const ContentKept = "sdf.content"
 
-// RedactWith is Redact, except that a record for which keep returns true is
-// stored as sent (content, error text, and body), marked sdf.content=kept.
-// The git_commit_id copy is made either way. A nil keep keeps nothing.
+// RedactWith applies selective storage. The keep predicate is ignored:
+// raw content is no longer stored.
 func RedactWith(records []Record, keep func(Record) bool) []Record {
+	_ = keep
 	out := records
 	copied := false
 	for i, rec := range records {
-		var red Record
-		var ok bool
-		if keep != nil && keep(rec) {
-			red, ok = markKept(rec), true
-		} else {
-			red, ok = redactOne(rec)
-		}
+		red, ok := redactOne(rec)
 		if !ok {
 			continue
 		}
@@ -225,7 +195,7 @@ var tokenPattern = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{1,64}$`)
 // IsErrorToken reports whether s is a value sdf keeps for an error class,
 // code, or finish reason: ^[A-Za-z0-9_.:/-]{1,64}$. Readers that show such
 // a value (the span tree's error_type) use it too, so a free-text class in
-// a row kept with --store-content or written by an older sdf is not shown.
+// a row written by an older sdf is not shown.
 func IsErrorToken(s string) bool { return tokenPattern.MatchString(s) }
 
 // isToken reports whether v is a short token or a list of them.
@@ -548,96 +518,6 @@ func parameterCommit(v any) string {
 		return strings.TrimSpace(s)
 	}
 	return ""
-}
-
-func markKept(rec Record) Record {
-	out := make(map[string]any, len(rec.Attributes)+2)
-	for k, v := range rec.Attributes {
-		out[k] = v
-	}
-	if _, has := out["sdf.git_commit_id"]; !has {
-		if commit := parameterCommit(rec.Attributes["tool_parameters"]); commit != "" {
-			out["sdf.git_commit_id"] = commit
-		}
-	}
-	out[ContentKept] = "kept"
-	rec.Attributes = out
-	return rec
-}
-
-func redactOne(rec Record) (Record, bool) {
-	s := &scrub{}
-	errs := rec.Signal == "logs" || rec.Signal == "traces"
-	attrs := s.walk(rec.Attributes, "", errs, true)
-	resource := s.walk(rec.Resource, "resource", false, false)
-	if rec.Body != nil && *rec.Body != "" && !bodyIsName(rec) {
-		body := *rec.Body
-		s.drop("body", "body_bytes", body)
-		rec.Body = nil
-		// A log with no event name has its body copied into name
-		// (otlp.logName); that copy is the same text.
-		if rec.Name != nil && *rec.Name == body {
-			s.dropped = append(s.dropped, "name")
-			rec.Name = nil
-		}
-	}
-	if rec.StatusMessage != nil && *rec.StatusMessage != "" {
-		if rec.StatusCode == "ERROR" {
-			text := errorKind(rec)
-			if detail := errorDetail(attrs); detail != "" {
-				text += ": " + detail
-			}
-			if *rec.StatusMessage != text {
-				s.dropped = append(s.dropped, "status.message")
-				rec.StatusMessage = &text
-			}
-		} else {
-			// An OK or UNSET span's message is not an error; it is
-			// sent text, and nothing reads it.
-			s.dropped = append(s.dropped, "status.message")
-			rec.StatusMessage = nil
-		}
-	}
-	commit := ""
-	if _, has := rec.Attributes["sdf.git_commit_id"]; !has {
-		commit = parameterCommit(rec.Attributes["tool_parameters"])
-	}
-	if len(s.dropped) == 0 && commit == "" {
-		return rec, false
-	}
-	out := make(map[string]any, len(attrs)+len(s.sizes)+2)
-	for k, v := range attrs {
-		out[k] = v
-	}
-	for k, n := range s.sizes {
-		if prev, ok := out[k].(int64); ok {
-			n += prev
-		}
-		out[k] = n
-	}
-	if commit != "" {
-		out["sdf.git_commit_id"] = commit
-	}
-	if len(s.dropped) > 0 {
-		seen := map[string]bool{}
-		if prev, ok := rec.Attributes["sdf.redacted"].(string); ok && prev != "" {
-			for _, k := range strings.Split(prev, ",") {
-				seen[k] = true
-			}
-		}
-		for _, k := range s.dropped {
-			seen[k] = true
-		}
-		list := make([]string, 0, len(seen))
-		for k := range seen {
-			list = append(list, k)
-		}
-		sort.Strings(list)
-		out["sdf.redacted"] = strings.Join(list, ",")
-	}
-	rec.Attributes = out
-	rec.Resource = resource
-	return rec, true
 }
 
 func name(rec Record) string {
