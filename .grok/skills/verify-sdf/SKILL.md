@@ -92,13 +92,13 @@ An owner confirm uses a fourth helper. It builds nothing. It writes the same evi
 
 `<feature>` is one of `confirm-before`, `confirm-after`, `confirm-unconfirmed`, `confirm-closed`, `confirm-doc`. The script uses a temp git module and a temp `--db`. It does not open `~/.sdf`. `confirm-doc` reads `docs/verify.md` in this repo.
 
-Selective storage uses a fifth helper. It starts `sdf serve` on a temp `--db` and a free port, so it never touches a daemon on 4317, 4318 or 4320. `removed-flag` also needs `VERIFY_SDF_SERVER_BIN`, and `redact-raw-store` needs `VERIFY_SDF_BASE_BIN`, an `sdf` built at a commit that still has `--store-content` (see the feature file).
+Selective storage uses a fifth helper. It starts `sdf serve` on a temp `--db` and a free port, so it never touches a daemon on 4317, 4318 or 4320. `removed-flag` also needs `VERIFY_SDF_SERVER_BIN`, and `redact-raw-store`, `redact-wal` and `redact-twice-backup` need `VERIFY_SDF_BASE_BIN`, an `sdf` built at a commit that still has `--store-content` (see the feature file).
 
 ```bash
 .grok/skills/verify-sdf/scripts/drive-selective-storage.sh <feature>
 ```
 
-`<feature>` is one of `fresh-grok-session`, `removed-flag`, `ingest-commit-ids`, `redact-raw-store`. It needs `jq`, `python3`, `curl` and `perl`.
+`<feature>` is one of `fresh-grok-session`, `removed-flag`, `ingest-commit-ids`, `redact-raw-store`, `path-secret`, `path-cap`, `redact-wal`, `redact-twice-backup`. It needs `jq`, `python3`, `curl` and `perl`.
 
 Read `features/README.md` and the feature file before driving. Drive the feature the file names. Do not call a Go test and call that the proof.
 

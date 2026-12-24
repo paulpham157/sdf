@@ -9,6 +9,11 @@ Selective storage is the only storage mode. `sdf serve` keeps prompt and respons
 - `ingest-commit-ids` posts Claude Bash results with `git_commit_id` inside `tool_parameters` (string and map) and an `sdf.git.commit` hook event. The rows hold `sdf.git_commit_id`, no `tool_parameters` key, and `vcs.ref.head.revision`.
 - `redact-raw-store` has the base binary (`VERIFY_SDF_BASE_BIN`, still with `--store-content`) write a raw store, copies it, links one commit with `implements`, then runs `sdf redact` twice on the copy. It checks the `.bak` backup and its backup set, a shrink of at least 80%, equal `sdf summary` tokens and cost, equal `sdf decision audit` linked/unlinked, equal `implements` edges, an unchanged records table after the second run, and `sdf decision link --relation implements` on a SHA known only from telemetry.
 
+- `path-secret` posts one `search_replace` result whose `tool_parameters.file_path` is `/tmp/<fake token>/main.go`. The stored `file_path` is `/tmp/<REDACTED>/main.go` and the token is in no row.
+- `path-cap` posts a 3000-byte path and `/tmp/short/main.go`. The long one is stored at 2048 bytes or fewer, the short one unchanged.
+- `redact-wal` has the base binary write a raw store and kills it with `SIGKILL`, so the rows sit in `telemetry.sqlite-wal`. `sdf redact` prints a `bytes before` equal to the size of `telemetry.sqlite.bak`, and larger than the main file alone.
+- `redact-twice-backup` runs `sdf redact` twice on a raw store. The second run prints `0 of N rows scrubbed`, the `.bak` sha256 and its `READ_FILE_OUTPUT_MARKER` count stay the same, and `sdf rollback --json` lists one set.
+
 ## How to get to it (user POV)
 
 - `sdf serve --db PATH --port PORT`, then an agent exports OTLP/HTTP logs to it.
@@ -19,12 +24,12 @@ Selective storage is the only storage mode. `sdf serve` keeps prompt and respons
 
 Preconditions:
 
-- `$VERIFY_SDF_BIN` is the `sdf` this run built. `removed-flag` also needs `VERIFY_SDF_SERVER_BIN` (`go build -o "$VERIFY_SDF_EVIDENCE/sdf-server" ./cmd/sdf-server`). `redact-raw-store` also needs `VERIFY_SDF_BASE_BIN`, an `sdf` built at a commit that still has `--store-content`: `git worktree add --detach /tmp/sdf-base <base SHA>`, `go build -o "$VERIFY_SDF_EVIDENCE/sdf-base" ./cmd/sdf` there, then `git worktree remove /tmp/sdf-base`.
+- `$VERIFY_SDF_BIN` is the `sdf` this run built. `removed-flag` also needs `VERIFY_SDF_SERVER_BIN` (`go build -o "$VERIFY_SDF_EVIDENCE/sdf-server" ./cmd/sdf-server`). `redact-raw-store`, `redact-wal` and `redact-twice-backup` also need `VERIFY_SDF_BASE_BIN`, an `sdf` built at a commit that still has `--store-content`: `git worktree add --detach /tmp/sdf-base <base SHA>`, `go build -o "$VERIFY_SDF_EVIDENCE/sdf-base" ./cmd/sdf` there, then `git worktree remove /tmp/sdf-base`.
 - `jq`, `python3`, `curl` and `perl` are on `PATH`.
 
 - **One feature.** Run `.grok/skills/verify-sdf/scripts/drive-selective-storage.sh <feature>` with a name from Sub-features. It exits 0 only when every check passes. `result.txt` is `pass` or the first failed check.
 - **Payloads.** `scripts/drive-selective-otlp.py` prints the OTLP/JSON. Every resource is `sdf.fixture=sample`. The fake token is joined from pieces at run time and never written to the evidence.
-- **Files.** `transcript.txt` holds each command, its output and `exit=N`. `store-rows.txt` (and `store-rows-after.txt`) is every stored row decoded. `redact-raw-store` also writes `summary-before.json`, `summary-after.json`, `audit-before.json`, `audit-after.json` and `backup-sets.json`.
+- **Files.** `transcript.txt` holds each command, its output and `exit=N`. `store-rows.txt` (and `store-rows-after.txt`) is every stored row decoded. `redact-twice-backup` writes `backup-sets.json`. `redact-raw-store` also writes `summary-before.json`, `summary-after.json`, `audit-before.json`, `audit-after.json` and `backup-sets.json`.
 
 ## Gotchas
 

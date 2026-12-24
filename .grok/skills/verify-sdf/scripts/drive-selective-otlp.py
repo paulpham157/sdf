@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Print hand-written OTLP/JSON logs for the selective-storage drive.
 
-usage: drive-selective-otlp.py grok-session|commits|bulk HOME
+usage: drive-selective-otlp.py grok-session|commits|bulk|path-secret|path-cap HOME
 
 grok-session  one Grok session: a prompt holding a fake secret-shaped token,
               read_file, search_replace, one passing and one failing shell
@@ -10,6 +10,9 @@ commits       a Claude Bash tool_result with git_commit_id inside
               tool_parameters (string and map), and an sdf.git.commit hook event.
 bulk          80 read_file results with 24 KiB output each, the bulk an old
               --store-content store holds.
+path-secret   one search_replace result whose tool_parameters.file_path is
+              /tmp/<fake token>/main.go.
+path-cap      two search_replace results: a 3000-byte path and a short path.
 
 Every resource is marked sdf.fixture=sample. The token is built from pieces
 so no secret-shaped literal sits in this file.
@@ -125,8 +128,35 @@ def bulk(_home):
     return logs("grok-cli", "ai.xai.grok_code", events)
 
 
+def edit(tool_use_id, path):
+    return ev("grok_code.tool_result", tool_name="search_replace", tool_use_id=tool_use_id, success=True,
+              outcome="success", tool_parameters={"file_path": path, "old_string": EDIT_OLD, "new_string": EDIT_NEW})
+
+
+def secret_path():
+    return "/tmp/" + secret() + "/main.go"
+
+
+def long_path():
+    head = "/tmp/long-"
+    tail = "/main.go"
+    return head + "p" * (3000 - len(head) - len(tail)) + tail
+
+
+SHORT_PATH = "/tmp/short/main.go"
+
+
+def path_secret(_home):
+    return logs("grok-cli", "ai.xai.grok_code", [edit("call-path-secret", secret_path())])
+
+
+def path_cap(_home):
+    return logs("grok-cli", "ai.xai.grok_code", [edit("call-path-long", long_path()), edit("call-path-short", SHORT_PATH)])
+
+
 if __name__ == "__main__":
-    kinds = {"grok-session": grok_session, "commits": commits, "bulk": bulk}
+    kinds = {"grok-session": grok_session, "commits": commits, "bulk": bulk,
+             "path-secret": path_secret, "path-cap": path_cap}
     if len(sys.argv) != 3 or sys.argv[1] not in kinds:
         sys.exit(__doc__)
     json.dump(kinds[sys.argv[1]](sys.argv[2]), sys.stdout)

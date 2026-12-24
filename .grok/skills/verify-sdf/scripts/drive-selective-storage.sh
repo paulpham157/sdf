@@ -1,7 +1,8 @@
 #!/bin/bash
 # Drive one selective-storage feature of the built sdf binaries and store the proof outside the repo.
 # Requires VERIFY_SDF_BIN and VERIFY_SDF_EVIDENCE; removed-flag also VERIFY_SDF_SERVER_BIN;
-# redact-raw-store also VERIFY_SDF_BASE_BIN (an sdf built at a commit that still has --store-content).
+# redact-raw-store, redact-wal and redact-twice-backup also VERIFY_SDF_BASE_BIN (an sdf built at a
+# commit that still has --store-content).
 # Every sdf call runs with env -i, a temp HOME, a temp --db and a free loopback port. It never opens ~/.sdf.
 set -euo pipefail
 
@@ -21,11 +22,11 @@ command -v python3 >/dev/null || { echo "python3 is not on PATH" >&2; exit 2; }
 command -v curl >/dev/null || { echo "curl is not on PATH" >&2; exit 2; }
 
 case "$feature" in
-  fresh-grok-session|ingest-commit-ids) ;;
+  fresh-grok-session|ingest-commit-ids|path-secret|path-cap) ;;
   removed-flag)
     [[ -x "${VERIFY_SDF_SERVER_BIN:-}" ]] || { echo "removed-flag needs VERIFY_SDF_SERVER_BIN" >&2; exit 2; } ;;
-  redact-raw-store)
-    [[ -x "${VERIFY_SDF_BASE_BIN:-}" ]] || { echo "redact-raw-store needs VERIFY_SDF_BASE_BIN" >&2; exit 2; } ;;
+  redact-raw-store|redact-wal|redact-twice-backup)
+    [[ -x "${VERIFY_SDF_BASE_BIN:-}" ]] || { echo "$feature needs VERIFY_SDF_BASE_BIN" >&2; exit 2; } ;;
   *) echo "unknown feature: $feature" >&2; exit 2 ;;
 esac
 
@@ -177,7 +178,40 @@ print(db.execute("SELECT count(*) FROM decision_edges WHERE relation='implements
 PY
 }
 
-secret=$(python3 -c 'import importlib.util,sys; s=importlib.util.spec_from_file_location("g", sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); print(m.secret())' "$here/drive-selective-otlp.py")
+# genval FN: the value a function of drive-selective-otlp.py returns.
+genval() {
+  python3 -c 'import importlib.util,sys; s=importlib.util.spec_from_file_location("g", sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); print(getattr(m, sys.argv[2])())' "$here/drive-selective-otlp.py" "$1"
+}
+secret=$(genval secret)
+
+# crash_serve: SIGKILL the running serve so its WAL is left un-checkpointed.
+crash_serve() {
+  kill -KILL "$serve_pid"
+  set +e; wait "$serve_pid" 2>/dev/null; set -e
+  serve_pid=""
+  printf '$ kill -KILL <serve pid>   (no checkpoint on exit)\n\n' >>"$out/transcript.txt"
+}
+
+# file_paths DB: tool_use_id, byte length and value of every stored file_path.
+file_paths() {
+  python3 - "$1" <<'PY2'
+import json, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+for (attrs,) in db.execute("SELECT attributes_json FROM records ORDER BY id"):
+    a = json.loads(attrs or "{}")
+    if "file_path" in a:
+        v = a["file_path"]
+        shown = v if len(v) <= 120 else v[:60] + "..." + v[-30:]
+        print("%s file_path bytes=%d value=%s" % (a.get("tool_use_id"), len(v.encode()), shown))
+PY2
+}
+
+# marker_count FILE: occurrences of READ_FILE_OUTPUT_MARKER in the file bytes (opens nothing as SQLite).
+marker_count() {
+  python3 -c 'import sys; print(open(sys.argv[1], "rb").read().count(b"READ_FILE_OUTPUT_MARKER"))' "$1"
+}
+
+sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
 has() { grep -qF -- "$2" "$1" || fail "$3"; }
 lacks() { ! grep -qF -- "$2" "$1" || fail "$3"; }
@@ -338,6 +372,81 @@ redact-raw-store)
 
   ok sdf -- "$bin" decision link --db "$copy" --relation implements --from "commit:dddddddddddddddddddddddddddddddddddddddd" --to decision:keep-commits
   note "implements edges from commits after linking the telemetry-only SHA: $(implements_edges "$copy")"
+  ;;
+path-secret)
+  db="$tmp/ps/telemetry.sqlite"; mkdir -p "$tmp/ps"
+  gen path-secret
+  note "# input: tool_parameters.file_path = /tmp/<fake sk- token, $(( ${#secret} )) bytes>/main.go"
+  start_serve sdf "$bin" "$db"
+  post /v1/logs "$tmp/path-secret.json"
+  stop_serve
+  rows "$db" | shown >"$out/store-rows.txt"
+  r="$out/store-rows.txt"
+  note "stored: $(grep '^file_path=' "$r")"
+  lacks "$r" "$secret" "the token was stored in file_path"
+  has "$r" "file_path=/tmp/<REDACTED>/main.go" "file_path does not hold <REDACTED> in the token's place"
+  ;;
+
+path-cap)
+  db="$tmp/pc/telemetry.sqlite"; mkdir -p "$tmp/pc"
+  gen path-cap
+  note "# input: call-path-long file_path of $(genval long_path | tr -d '\n' | wc -c | tr -d ' ') bytes; call-path-short file_path=/tmp/short/main.go"
+  start_serve sdf "$bin" "$db"
+  post /v1/logs "$tmp/path-cap.json"
+  stop_serve
+  rows "$db" | shown >"$out/store-rows.txt"
+  file_paths "$db" >"$tmp/paths.txt"
+  cat "$tmp/paths.txt" >>"$out/transcript.txt"
+  n=$(awk '/^call-path-long /{sub("bytes=","",$3); print $3}' "$tmp/paths.txt")
+  [[ -n "$n" && "$n" -gt 0 && "$n" -le 2048 ]] || fail "long path stored at ${n:-no} bytes, want 1..2048"
+  grep -qx 'call-path-short file_path bytes=18 value=/tmp/short/main.go' "$tmp/paths.txt" || fail "short path not stored unchanged"
+  note "long path stored at $n bytes (<= 2048); short path stored unchanged"
+  ;;
+
+redact-wal)
+  db="$tmp/wal/telemetry.sqlite"; mkdir -p "$tmp/wal"
+  gen grok-session; gen bulk
+  note "# seed: the base binary writes a raw store, then is killed so the rows stay in the WAL"
+  start_serve sdf-base "$VERIFY_SDF_BASE_BIN" "$db" --store-content
+  post /v1/logs "$tmp/grok-session.json"
+  post /v1/logs "$tmp/bulk.json"
+  crash_serve
+  main=$(stat -f %z "$db"); wal=$(stat -f %z "$db-wal" 2>/dev/null || echo 0)
+  note "before redact: telemetry.sqlite $main bytes, telemetry.sqlite-wal $wal bytes"
+  [[ "$wal" -gt 0 ]] || fail "no dirty WAL to redact"
+  ok sdf -- "$bin" redact --db "$db"
+  printed=$(sed -n 's/.* \([0-9][0-9]*\) bytes before.*/\1/p' "$tmp/stdout")
+  bak=$(stat -f %z "$db.bak")
+  note "printed bytes before: $printed"
+  note "telemetry.sqlite.bak size: $bak bytes"
+  [[ -n "$printed" && "$printed" == "$bak" ]] || fail "printed bytes before $printed != .bak size $bak"
+  [[ "$printed" -gt "$main" ]] || fail "printed bytes before $printed does not include the WAL (main file $main)"
+  note "printed bytes before == .bak size, and it is larger than the main file alone ($main)"
+  ;;
+
+redact-twice-backup)
+  db="$tmp/tw/telemetry.sqlite"; mkdir -p "$tmp/tw"
+  gen grok-session; gen bulk
+  start_serve sdf-base "$VERIFY_SDF_BASE_BIN" "$db" --store-content
+  post /v1/logs "$tmp/grok-session.json"
+  post /v1/logs "$tmp/bulk.json"
+  stop_serve
+  note "raw store: READ_FILE_OUTPUT_MARKER occurrences in telemetry.sqlite: $(marker_count "$db")"
+  ok sdf -- "$bin" redact --db "$db"
+  s1=$(sha "$db.bak"); m1=$(marker_count "$db.bak")
+  note "after run 1: telemetry.sqlite.bak sha256=$s1, READ_FILE_OUTPUT_MARKER occurrences=$m1"
+  [[ "$m1" -gt 0 ]] || fail "first .bak holds no raw marker"
+  ok sdf -- "$bin" redact --db "$db"
+  grep -q ': 0 of ' "$tmp/stdout" || fail "second redact scrubbed rows"
+  s2=$(sha "$db.bak"); m2=$(marker_count "$db.bak")
+  note "after run 2: telemetry.sqlite.bak sha256=$s2, READ_FILE_OUTPUT_MARKER occurrences=$m2"
+  [[ "$s1" == "$s2" ]] || fail "second redact changed the first .bak"
+  [[ "$m2" == "$m1" ]] || fail "first .bak lost its raw marker"
+  ok sdf -- "$bin" rollback --json
+  jq '[.sets[] | {id, state, command, files: [.files[]? | {path, action}]}]' "$tmp/stdout" | sed "s#/private$tmp#\$TMP#g; s#$tmp#\$TMP#g" >"$out/backup-sets.json"
+  n=$(jq length "$out/backup-sets.json")
+  note "backup sets: $n (one per redact that changed rows)"
+  [[ "$n" == 1 ]] || fail "want 1 backup set, got $n"
   ;;
 esac
 
