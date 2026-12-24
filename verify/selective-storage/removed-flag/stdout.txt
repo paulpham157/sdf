@@ -1,0 +1,3 @@
+$ sdf serve --store-content --db $TMP/rf/telemetry.sqlite --port 60835
+$ SDF_STORE_CONTENT=all sdf serve --db $TMP/rf/telemetry.sqlite --port 60835
+$ sdf-server --store-content --db $TMP/rf/telemetry.sqlite --port 60835 --grpc-port 60836 --no-ui

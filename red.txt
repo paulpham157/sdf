@@ -1,0 +1,31 @@
+$ CGO_ENABLED=0 go test ./internal/record ./internal/cli -count=1 -run 'TestSelective|TestRemovedStoreContent'
+head 386f62f58bba369f12c1031edbc2edab78d64f06
+--- FAIL: TestSelectiveRedactKeepsGrokSessionSignals (0.00s)
+    selective_test.go:154: selective storage dropped the task prompt
+--- FAIL: TestSelectiveRedactKeepsEachShellCommandOncePerToolUseID (0.00s)
+    selective_test.go:193: passing command stored 0 times, want once per tool_use_id
+--- FAIL: TestSelectiveRedactStoresSecretShapedPromptAsRedacted (0.00s)
+    selective_test.go:221: kept prompt did not store the secret-shaped token as <REDACTED>
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/record	0.620s
+OTLP/HTTP listening on http://127.0.0.1:55336 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestSelectiveStorageFreshGrokSession1418874371/002/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/logs" 200
+
+stopped
+--- FAIL: TestSelectiveStorageFreshGrokSession (0.02s)
+    selective_storage_test.go:63: fresh store dropped the task prompt
+--- FAIL: TestSelectiveStorageKeepsEachShellCommandOnce (0.01s)
+    selective_storage_test.go:98: passing command stored 0 times, want once per tool_use_id
+--- FAIL: TestRemovedStoreContentFlagAndEnvExit2 (3.01s)
+    selective_storage_test.go:109: [serve --store-content --db /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestRemovedStoreContentFlagAndEnvExit22871016739/001/telemetry.sqlite --port 0] started instead of exiting 2; stdout "OTLP/HTTP listening on http://127.0.0.1:55339 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestRemovedStoreContentFlagAndEnvExit22871016739/001/telemetry.sqlite\n" stderr "sdf serve: storing prompt, response, tool, and error text for every agent (--store-content); rows are marked sdf.content=kept\n\nstopped\n" code 0
+--- FAIL: TestSelectiveRedactMigratesRawStore (0.07s)
+    selective_storage_test.go:139: sdf redact did not print bytes before and after: "/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestSelectiveRedactMigratesRawStore1781795420/001/telemetry.sqlite: 84 of 86 rows scrubbed; file vacuumed\n"
+--- FAIL: TestSelectiveRedactSecondRunChangesNothing (0.02s)
+    selective_storage_test.go:180: first sdf redact dropped the kept prompt
+--- FAIL: TestSelectiveStorageRedactsSecretInKeptPrompt (0.01s)
+    selective_storage_test.go:208: kept prompt did not store the secret-shaped token as <REDACTED>
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/cli	3.959s
+FAIL
+exit=1

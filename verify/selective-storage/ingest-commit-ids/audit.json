@@ -1,0 +1,29 @@
+{
+  "totals": {
+    "commits_total": 4,
+    "commits_with_session": 4,
+    "commits_in_decision_sessions": 0,
+    "commits_linked": 0,
+    "decisions_active": 0,
+    "decisions_active_with_implements": 0,
+    "edges_checked": 0
+  },
+  "commits": [
+    {
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "linked": false
+    },
+    {
+      "sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "linked": false
+    },
+    {
+      "sha": "dddddddddddddddddddddddddddddddddddddddd",
+      "linked": false
+    },
+    {
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "linked": false
+    }
+  ]
+}

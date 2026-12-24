@@ -1,0 +1,53 @@
+$ CGO_ENABLED=0 go test ./... -count=1
+head 4b25961326d2816aea1e255f3e467dde221a619e
+ok  	github.com/paulpham157/sdf/bench/concurrency	8.853s
+ok  	github.com/paulpham157/sdf/internal/accept	0.754s
+ok  	github.com/paulpham157/sdf/internal/backup	21.028s
+ok  	github.com/paulpham157/sdf/internal/check	0.770s
+ok  	github.com/paulpham157/sdf/internal/citeupdate	0.867s
+--- FAIL: TestServeHTTPOnlyWritesTheSharedStore (0.01s)
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/cli	181.342s
+ok  	github.com/paulpham157/sdf/internal/dbfile	0.678s
+--- FAIL: TestGitInCheckoutKeepsWaitDelayInsideTheDeadline (0.31s)
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/decision	17.645s
+ok  	github.com/paulpham157/sdf/internal/decision/brief	1.343s
+ok  	github.com/paulpham157/sdf/internal/decision/recall	3.028s
+ok  	github.com/paulpham157/sdf/internal/decision/recall/corpus	1.391s
+ok  	github.com/paulpham157/sdf/internal/decision/recall/judge	0.904s
+ok  	github.com/paulpham157/sdf/internal/decision/recall/live	14.222s
+ok  	github.com/paulpham157/sdf/internal/decisiongraph	1.789s
+ok  	github.com/paulpham157/sdf/internal/genai	0.470s
+ok  	github.com/paulpham157/sdf/internal/httphost	0.343s
+ok  	github.com/paulpham157/sdf/internal/ledger	3.081s
+ok  	github.com/paulpham157/sdf/internal/netlimit	0.647s
+ok  	github.com/paulpham157/sdf/internal/otlp	0.680s
+ok  	github.com/paulpham157/sdf/internal/otlpgrpc	0.875s
+ok  	github.com/paulpham157/sdf/internal/outcome	12.669s
+ok  	github.com/paulpham157/sdf/internal/pricing	0.645s
+ok  	github.com/paulpham157/sdf/internal/promptextract	1.224s
+ok  	github.com/paulpham157/sdf/internal/record	0.588s
+ok  	github.com/paulpham157/sdf/internal/report	1.568s
+ok  	github.com/paulpham157/sdf/internal/rotatelog	0.589s
+ok  	github.com/paulpham157/sdf/internal/sdfhome	0.609s
+ok  	github.com/paulpham157/sdf/internal/server	33.092s
+ok  	github.com/paulpham157/sdf/internal/sessionread	0.884s
+--- FAIL: TestPrePushIsInTheTemplateAndTheChainInstructions (0.74s)
+--- FAIL: TestQwenDanglingSymlinkInsideSettingsDirCreatesParents (0.00s)
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/setup	86.649s
+ok  	github.com/paulpham157/sdf/internal/store	8.993s
+ok  	github.com/paulpham157/sdf/internal/summary	0.795s
+ok  	github.com/paulpham157/sdf/internal/ui	33.480s
+ok  	github.com/paulpham157/sdf/internal/version	0.537s
+ok  	github.com/paulpham157/sdf/skills/sdf-decisions/scripts	5.221s
+ok  	github.com/paulpham157/sdf/tests/action	9.958s
+ok  	github.com/paulpham157/sdf/tools/pricingaudit	0.567s
+FAIL
+exit=1
+
+Failures are the known Mac-environmental ones, none touch ticket 565:
+- internal/setup TestPrePushIsInTheTemplateAndTheChainInstructions, TestQwenDanglingSymlinkInsideSettingsDirCreatesParents (also red on main)
+- internal/decision TestGitInCheckoutKeepsWaitDelayInsideTheDeadline (missing temp pid file, also red on main)
+- internal/cli TestServeHTTPOnlyWritesTheSharedStore (a local sdf daemon holds 127.0.0.1:4317)

@@ -1,0 +1,14 @@
+$ make fmt-check
+exit=
+$ make vet
+go vet ./...
+exit=
+$ make staticcheck
+go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags e2e ./...
+exit=
+$ make build
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o sdf ./cmd/sdf
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o sdf-server ./cmd/sdf-server
+exit=
+
+note: the exit= lines above are blank because zsh PIPESTATUS is lowercase; every make target printed no error and no finding. head 4b25961326d2816aea1e255f3e467dde221a619e

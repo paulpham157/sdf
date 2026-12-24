@@ -1,0 +1,108 @@
+[
+  {
+    "session_id": "sess-commit",
+    "tokens": {},
+    "cost_usd": null,
+    "computed_cost_usd": {
+      "status": "unknown",
+      "reason": "no token counts",
+      "price_source": "https://openrouter.ai/api/v1/models",
+      "price_date": "2026-11-10T10:53:46Z",
+      "price_table": "bundled"
+    }
+  },
+  {
+    "session_id": "grok-selective-drive-1",
+    "tokens": {
+      "input_tokens": 1200,
+      "output_tokens": 80
+    },
+    "cost_usd": null,
+    "computed_cost_usd": {
+      "status": "known",
+      "usd": "0.00288",
+      "model": "grok-4.7",
+      "catalog_id": "x-ai/grok-4.7",
+      "matched_by": "unique_suffix",
+      "price_source": "https://openrouter.ai/api/v1/models",
+      "price_date": "2026-11-10T10:53:46Z",
+      "price_table": "bundled",
+      "method": "Live Grok Build api_request fields: cache_read_tokens is a subset of input_tokens, cache_creation_tokens (when present) is also subtracted from input, and reasoning_tokens is a subset of output_tokens. Reasoning uses internal_reasoning when the catalog row has it, otherwise completion",
+      "note": "base rates applied because the prompt token count is below min_prompt_tokens 200000; token prices only; catalog also lists web_search, which were not added because those units are not in the token totals",
+      "components": [
+        {
+          "name": "input",
+          "tokens": "1200",
+          "usd_per_token": "0.000002",
+          "usd": "0.0024"
+        },
+        {
+          "name": "output",
+          "tokens": "80",
+          "usd_per_token": "0.000006",
+          "usd": "0.00048"
+        }
+      ]
+    }
+  },
+  {
+    "session_id": "grok2-sample-session-1",
+    "tokens": {
+      "output": 88,
+      "input": 33975,
+      "cache_read": 7936,
+      "reasoning": 65
+    },
+    "cost_usd": null,
+    "computed_cost_usd": {
+      "status": "known",
+      "usd": "0.056574",
+      "model": "grok-4.7",
+      "catalog_id": "x-ai/grok-4.7",
+      "matched_by": "unique_suffix",
+      "price_source": "https://openrouter.ai/api/v1/models",
+      "price_date": "2026-11-10T10:53:46Z",
+      "price_table": "bundled",
+      "method": "Live Grok Build 1.0.92 (2026-11-23) token types: cache_read is a subset of input and reasoning is a subset of output. 2.0.13 (Cursor login) confirmed those token types and metric names; cost.usage and cost_usd_micros were absent there, so sdf computes cost. OpenRouter base rates matched grok_code.cost.usage / api_request cost_usd_micros only under that overlap. Reasoning uses internal_reasoning when the catalog row has it, otherwise completion",
+      "note": "base rates applied because the prompt token count is below min_prompt_tokens 200000; reasoning tokens are priced at completion because the catalog has no internal_reasoning price; token prices only; catalog also lists web_search, which were not added because those units are not in the token totals",
+      "components": [
+        {
+          "name": "input",
+          "tokens": "26039",
+          "usd_per_token": "0.000002",
+          "usd": "0.052078"
+        },
+        {
+          "name": "output",
+          "tokens": "23",
+          "usd_per_token": "0.000006",
+          "usd": "0.000138"
+        },
+        {
+          "name": "cache_read",
+          "tokens": "7936",
+          "usd_per_token": "0.0000005",
+          "usd": "0.003968"
+        },
+        {
+          "name": "reasoning",
+          "tokens": "65",
+          "usd_per_token": "0.000006",
+          "usd": "0.00039"
+        }
+      ]
+    }
+  },
+  {
+    "session_id": "grok-selective-drive-1",
+    "tokens": {},
+    "cost_usd": null,
+    "computed_cost_usd": {
+      "status": "unknown",
+      "reason": "no token counts",
+      "price_source": "https://openrouter.ai/api/v1/models",
+      "price_date": "2026-11-10T10:53:46Z",
+      "price_table": "bundled"
+    }
+  }
+]

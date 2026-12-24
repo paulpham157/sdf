@@ -1,0 +1,3277 @@
+$ sdf decision add --db $TMP/copy/telemetry.sqlite --id keep-commits --status decision --statement Keep commit links across selective storage.
+$ sdf decision link --db $TMP/copy/telemetry.sqlite --relation implements --from commit:cccccccccccccccccccccccccccccccccccccccc --to decision:keep-commits
+$ sdf summary --db $TMP/copy/telemetry.sqlite --json --prices bundled
+{
+  "sessions": [
+    {
+      "session_id": "sess-commit",
+      "tool": "claude-code",
+      "service_names": [
+        "claude-code"
+      ],
+      "models": [],
+      "traces": 0,
+      "logs": 3,
+      "metrics": 0,
+      "duration_ms": 2,
+      "duration_source": "observed_window",
+      "tokens": {},
+      "tokens_source": null,
+      "tokens_method": null,
+      "cost_usd": null,
+      "cost_source": null,
+      "cost_note": null,
+      "agent_reported_cost_usd": null,
+      "agent_reported_cost_source": null,
+      "agent_reported_cost_note": null,
+      "computed_cost_usd": {
+        "status": "unknown",
+        "reason": "no token counts",
+        "price_source": "https://openrouter.ai/api/v1/models",
+        "price_date": "2026-11-10T10:53:46Z",
+        "price_table": "bundled"
+      },
+      "spans": [],
+      "spans_hidden": 0,
+      "log_events": [
+        {
+          "name": "claude_code.tool_result",
+          "count": 3,
+          "detail": null
+        }
+      ],
+      "metric_lines": [],
+      "missing": [
+        {
+          "signal": "traces",
+          "reason": "no spans exported. Beta traces need CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 and OTEL_TRACES_EXPORTER=otlp."
+        },
+        {
+          "signal": "metrics",
+          "reason": "no metrics exported. Set OTEL_METRICS_EXPORTER=otlp."
+        }
+      ],
+      "tool_calls": [
+        {
+          "name": "Bash",
+          "call_id": null,
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs claude_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "Bash",
+          "call_id": null,
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs claude_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "Bash",
+          "call_id": null,
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs claude_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        }
+      ],
+      "repository": {
+        "work_dirs": [],
+        "commit_shas": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cccccccccccccccccccccccccccccccccccccccc",
+          "dddddddddddddddddddddddddddddddddddddddd"
+        ],
+        "start_unix_nano": 1797076800000000000,
+        "end_unix_nano": 1797076800002000000
+      },
+      "outcome": {
+        "status": "unlinked",
+        "reason": "no working directory attribute and no --repo",
+        "accepted": null,
+        "accepted_reason": "no working directory attribute and no --repo"
+      }
+    },
+    {
+      "session_id": "grok-selective-drive-1",
+      "tool": "grok",
+      "service_names": [
+        "grok-cli"
+      ],
+      "models": [
+        "grok-4.7"
+      ],
+      "traces": 0,
+      "logs": 90,
+      "metrics": 0,
+      "duration_ms": 79,
+      "duration_source": "observed_window",
+      "tokens": {
+        "input_tokens": 1200,
+        "output_tokens": 80
+      },
+      "tokens_source": "logs grok_code.api_request",
+      "tokens_method": "sum of per-request token attributes from grok_code.api_request (input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_creation_tokens); a log stored twice (same session.id, prompt.id, request_id, client_request_id, event.sequence, event.timestamp, log time, counts, and cost) counts once",
+      "cost_usd": null,
+      "cost_source": null,
+      "cost_note": null,
+      "agent_reported_cost_usd": null,
+      "agent_reported_cost_source": null,
+      "agent_reported_cost_note": null,
+      "computed_cost_usd": {
+        "status": "known",
+        "usd": "0.00288",
+        "model": "grok-4.7",
+        "catalog_id": "x-ai/grok-4.7",
+        "matched_by": "unique_suffix",
+        "price_source": "https://openrouter.ai/api/v1/models",
+        "price_date": "2026-11-10T10:53:46Z",
+        "price_table": "bundled",
+        "method": "Live Grok Build api_request fields: cache_read_tokens is a subset of input_tokens, cache_creation_tokens (when present) is also subtracted from input, and reasoning_tokens is a subset of output_tokens. Reasoning uses internal_reasoning when the catalog row has it, otherwise completion",
+        "note": "base rates applied because the prompt token count is below min_prompt_tokens 200000; token prices only; catalog also lists web_search, which were not added because those units are not in the token totals",
+        "components": [
+          {
+            "name": "input",
+            "tokens": "1200",
+            "usd_per_token": "0.000002",
+            "usd": "0.0024"
+          },
+          {
+            "name": "output",
+            "tokens": "80",
+            "usd_per_token": "0.000006",
+            "usd": "0.00048"
+          }
+        ]
+      },
+      "spans": [],
+      "spans_hidden": 0,
+      "log_events": [
+        {
+          "name": "grok_code.user_prompt",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.tool_decision",
+          "count": 3,
+          "detail": null
+        },
+        {
+          "name": "grok_code.tool_result",
+          "count": 84,
+          "detail": null
+        },
+        {
+          "name": "grok_code.assistant_response",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.api_request",
+          "count": 1,
+          "detail": null
+        }
+      ],
+      "metric_lines": [],
+      "missing": [
+        {
+          "signal": "traces",
+          "reason": "no spans exported. Grok Build's external OTEL stream is logs and metrics only. Its internal spans reach this receiver only with GROK_INTERNAL_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4318/v1/traces, GROK_INTERNAL_OTLP_HEADERS=\"Authorization=Bearer <sdf token or any value>\" so the xAI token is not sent, and Grok telemetry not disabled (spans are dropped when it is off; it was on by default in the 2026-11-23 check). Internal spans may need an xAI login with trace upload; none arrived on a Cursor login with 2.0.13."
+        },
+        {
+          "signal": "metrics",
+          "reason": "no metrics attributed to this session. Set GROK_EXTERNAL_OTEL=1 and OTEL_METRICS_EXPORTER=otlp. session.id is on metrics by default (OTEL_METRICS_INCLUDE_SESSION_ID=1)."
+        }
+      ],
+      "tool_calls": [
+        {
+          "name": "read_file",
+          "call_id": "call-read-1",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "search_replace",
+          "call_id": "call-edit-1",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "run_terminal_command",
+          "call_id": "call-pass-1",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "run_terminal_command",
+          "call_id": "call-fail-1",
+          "success": "false",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-0",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-1",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-2",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-3",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-4",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-5",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-6",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-7",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-8",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-9",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-10",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-11",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-12",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-13",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-14",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-15",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-16",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-17",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-18",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-19",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-20",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-21",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-22",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-23",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-24",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-25",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-26",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-27",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-28",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-29",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-30",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-31",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-32",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-33",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-34",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-35",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-36",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-37",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-38",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-39",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-40",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-41",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-42",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-43",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-44",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-45",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-46",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-47",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-48",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-49",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-50",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-51",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-52",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-53",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-54",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-55",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-56",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-57",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-58",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-59",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-60",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-61",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-62",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-63",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-64",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-65",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-66",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-67",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-68",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-69",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-70",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-71",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-72",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-73",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-74",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-75",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-76",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-77",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-78",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-79",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        }
+      ],
+      "repository": {
+        "work_dirs": [],
+        "commit_shas": [],
+        "start_unix_nano": 1797076800000000000,
+        "end_unix_nano": 1797076800079000000
+      },
+      "outcome": {
+        "status": "unlinked",
+        "reason": "no working directory attribute and no --repo; Grok Build telemetry has no working directory (OTEL_RESOURCE_ATTRIBUTES is ignored). Install the session hook with sdf init grok --write, or pass --repo PATH",
+        "accepted": null,
+        "accepted_reason": "no working directory attribute and no --repo; Grok Build telemetry has no working directory (OTEL_RESOURCE_ATTRIBUTES is ignored). Install the session hook with sdf init grok --write, or pass --repo PATH"
+      }
+    },
+    {
+      "session_id": "grok2-sample-session-1",
+      "tool": "grok",
+      "service_names": [
+        "grok-cli"
+      ],
+      "models": [
+        "grok-4.7"
+      ],
+      "traces": 0,
+      "logs": 10,
+      "metrics": 10,
+      "duration_ms": 4000,
+      "duration_source": "logs grok_code.session_end",
+      "tokens": {
+        "output": 88,
+        "input": 33975,
+        "cache_read": 7936,
+        "reasoning": 65
+      },
+      "tokens_source": "metrics grok_code.token.usage",
+      "tokens_method": "sum of delta points; a cumulative series adds up the latest point of each process run. Live Grok Build 1.0.92 (2026-11-23) type=input|output|reasoning|cache_read; cache_read is a subset of input and reasoning is a subset of output. 2.0.13 (Cursor login) confirmed those token types and metric names",
+      "cost_usd": null,
+      "cost_source": null,
+      "cost_note": null,
+      "agent_reported_cost_usd": null,
+      "agent_reported_cost_source": null,
+      "agent_reported_cost_note": null,
+      "computed_cost_usd": {
+        "status": "known",
+        "usd": "0.056574",
+        "model": "grok-4.7",
+        "catalog_id": "x-ai/grok-4.7",
+        "matched_by": "unique_suffix",
+        "price_source": "https://openrouter.ai/api/v1/models",
+        "price_date": "2026-11-10T10:53:46Z",
+        "price_table": "bundled",
+        "method": "Live Grok Build 1.0.92 (2026-11-23) token types: cache_read is a subset of input and reasoning is a subset of output. 2.0.13 (Cursor login) confirmed those token types and metric names; cost.usage and cost_usd_micros were absent there, so sdf computes cost. OpenRouter base rates matched grok_code.cost.usage / api_request cost_usd_micros only under that overlap. Reasoning uses internal_reasoning when the catalog row has it, otherwise completion",
+        "note": "base rates applied because the prompt token count is below min_prompt_tokens 200000; reasoning tokens are priced at completion because the catalog has no internal_reasoning price; token prices only; catalog also lists web_search, which were not added because those units are not in the token totals",
+        "components": [
+          {
+            "name": "input",
+            "tokens": "26039",
+            "usd_per_token": "0.000002",
+            "usd": "0.052078"
+          },
+          {
+            "name": "output",
+            "tokens": "23",
+            "usd_per_token": "0.000006",
+            "usd": "0.000138"
+          },
+          {
+            "name": "cache_read",
+            "tokens": "7936",
+            "usd_per_token": "0.0000005",
+            "usd": "0.003968"
+          },
+          {
+            "name": "reasoning",
+            "tokens": "65",
+            "usd_per_token": "0.000006",
+            "usd": "0.00039"
+          }
+        ]
+      },
+      "spans": [],
+      "spans_hidden": 0,
+      "log_events": [
+        {
+          "name": "grok_code.session_start",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.model_switched",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.user_prompt",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.api_request",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.assistant_response",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.tool_decision",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.tool_result",
+          "count": 1,
+          "detail": "run_terminal_command success=true"
+        },
+        {
+          "name": "grok_code.turn_completed",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.session_end",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.auth",
+          "count": 1,
+          "detail": null
+        }
+      ],
+      "metric_lines": [
+        {
+          "name": "grok_code.token.usage",
+          "value": 88,
+          "unit": "{token}",
+          "detail": "type=output model=grok-4.7",
+          "source": "metrics"
+        },
+        {
+          "name": "grok_code.token.usage",
+          "value": 33975,
+          "unit": "{token}",
+          "detail": "type=input model=grok-4.7",
+          "source": "metrics"
+        },
+        {
+          "name": "grok_code.token.usage",
+          "value": 7936,
+          "unit": "{token}",
+          "detail": "type=cache_read model=grok-4.7",
+          "source": "metrics"
+        },
+        {
+          "name": "grok_code.token.usage",
+          "value": 65,
+          "unit": "{token}",
+          "detail": "type=reasoning model=grok-4.7",
+          "source": "metrics"
+        },
+        {
+          "name": "grok_code.session.count",
+          "value": 1,
+          "unit": "{session}",
+          "detail": null,
+          "source": "metrics"
+        },
+        {
+          "name": "grok_code.tool.decision",
+          "value": 1,
+          "unit": "{decision}",
+          "detail": "decision=allow",
+          "source": "metrics"
+        },
+        {
+          "name": "grok_code.tool.usage",
+          "value": 1,
+          "unit": "{call}",
+          "detail": "model=grok-4.7",
+          "source": "metrics"
+        },
+        {
+          "name": "grok_code.turn.count",
+          "value": 1,
+          "unit": "{turn}",
+          "detail": "model=grok-4.7",
+          "source": "metrics"
+        },
+        {
+          "name": "grok_code.turn.ttft",
+          "value": 1426,
+          "unit": "ms",
+          "detail": "model=grok-4.7",
+          "source": "metrics"
+        },
+        {
+          "name": "grok_code.turn.ttfm",
+          "value": 2817,
+          "unit": "ms",
+          "detail": "model=grok-4.7",
+          "source": "metrics"
+        }
+      ],
+      "missing": [
+        {
+          "signal": "traces",
+          "reason": "no spans exported. Grok Build's external OTEL stream is logs and metrics only. Its internal spans reach this receiver only with GROK_INTERNAL_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4318/v1/traces, GROK_INTERNAL_OTLP_HEADERS=\"Authorization=Bearer <sdf token or any value>\" so the xAI token is not sent, and Grok telemetry not disabled (spans are dropped when it is off; it was on by default in the 2026-11-23 check). Internal spans may need an xAI login with trace upload; none arrived on a Cursor login with 2.0.13."
+        }
+      ],
+      "tool_calls": [
+        {
+          "name": "run_terminal_command",
+          "call_id": "call-sample-0\nfc_sample-0",
+          "success": "true",
+          "duration_ms": 68,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        }
+      ],
+      "repository": {
+        "work_dirs": [],
+        "commit_shas": [],
+        "start_unix_nano": 1796634951436145509,
+        "end_unix_nano": 1796634957220490280
+      },
+      "outcome": {
+        "status": "unlinked",
+        "reason": "no working directory attribute and no --repo; Grok Build telemetry has no working directory (OTEL_RESOURCE_ATTRIBUTES is ignored). Install the session hook with sdf init grok --write, or pass --repo PATH",
+        "accepted": null,
+        "accepted_reason": "no working directory attribute and no --repo; Grok Build telemetry has no working directory (OTEL_RESOURCE_ATTRIBUTES is ignored). Install the session hook with sdf init grok --write, or pass --repo PATH"
+      }
+    },
+    {
+      "session_id": "grok-selective-drive-1",
+      "tool": "unknown",
+      "service_names": [
+        "sdf"
+      ],
+      "models": [],
+      "traces": 0,
+      "logs": 1,
+      "metrics": 0,
+      "duration_ms": null,
+      "duration_source": null,
+      "tokens": {},
+      "tokens_source": null,
+      "tokens_method": null,
+      "cost_usd": null,
+      "cost_source": null,
+      "cost_note": null,
+      "agent_reported_cost_usd": null,
+      "agent_reported_cost_source": null,
+      "agent_reported_cost_note": null,
+      "computed_cost_usd": {
+        "status": "unknown",
+        "reason": "no token counts",
+        "price_source": "https://openrouter.ai/api/v1/models",
+        "price_date": "2026-11-10T10:53:46Z",
+        "price_table": "bundled"
+      },
+      "spans": [],
+      "spans_hidden": 0,
+      "log_events": [
+        {
+          "name": "sdf.git.commit",
+          "count": 1,
+          "detail": null
+        }
+      ],
+      "metric_lines": [],
+      "missing": [
+        {
+          "signal": "traces",
+          "reason": "no spans exported for this session."
+        },
+        {
+          "signal": "metrics",
+          "reason": "no metrics exported for this session."
+        }
+      ],
+      "tool_calls": [],
+      "repository": {
+        "work_dirs": [],
+        "commit_shas": [],
+        "start_unix_nano": 1797076800000000000,
+        "end_unix_nano": 1797076800000000000,
+        "hook_commits": [
+          {
+            "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "repo": "/tmp/repo",
+            "branch": "main"
+          }
+        ]
+      },
+      "outcome": {
+        "status": "unlinked",
+        "reason": "hook repository is not on this machine",
+        "accepted": null,
+        "accepted_reason": "hook repository is not on this machine"
+      }
+    }
+  ],
+  "unattributed": [
+    {
+      "tool": "grok",
+      "traces": 0,
+      "logs": 0,
+      "metrics": 1,
+      "names": [
+        "grok_code.startup.total=1424 (metrics)"
+      ],
+      "reason": "not a session: no trace or span id shared with exactly one session, and the timestamp is not inside exactly one session of this tool"
+    }
+  ],
+  "merged_session_cost": {
+    "status": "unknown",
+    "reason": "4 sessions have no known outcome",
+    "policy": "merged_pr",
+    "unknown_count": 0,
+    "sessions": 4,
+    "unknown_cost": 2,
+    "unknown_outcome": 4
+  },
+  "cpao": {
+    "status": "none",
+    "reason": "no acceptance evidence supplied",
+    "policy": "github_merge_tree",
+    "unknown_count": 0,
+    "sessions": 4
+  }
+}
+$ sdf decision audit --db $TMP/copy/telemetry.sqlite --json
+{
+  "schema": "sdf.decision.audit/v1",
+  "window": {},
+  "totals": {
+    "commits_total": 4,
+    "commits_with_session": 4,
+    "commits_in_decision_sessions": 0,
+    "commits_linked": 0,
+    "decisions_active": 1,
+    "decisions_active_with_implements": 1,
+    "edges_checked": 1
+  },
+  "commits": [
+    {
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "session_id": "sess-commit",
+      "source": "event",
+      "timestamp": "2026-12-12T12:00:00.000000+00:00",
+      "session_has_decision": false,
+      "linked": false
+    },
+    {
+      "sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "session_id": "sess-commit",
+      "source": "event",
+      "timestamp": "2026-12-12T12:00:00.001000+00:00",
+      "session_has_decision": false,
+      "linked": false
+    },
+    {
+      "sha": "dddddddddddddddddddddddddddddddddddddddd",
+      "session_id": "sess-commit",
+      "source": "event",
+      "timestamp": "2026-12-12T12:00:00.002000+00:00",
+      "session_has_decision": false,
+      "linked": false
+    },
+    {
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "session_id": "grok-selective-drive-1",
+      "source": "event",
+      "timestamp": "2026-12-12T12:00:00.000000+00:00",
+      "session_has_decision": false,
+      "linked": false
+    }
+  ],
+  "finding_count": 3,
+  "findings": {
+    "active_without_implements": [],
+    "unlinked_session_commits": [
+      {
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "session_id": "sess-commit",
+        "timestamp": "2026-12-12T12:00:00.000000+00:00",
+        "source": "event",
+        "event": "claude_code.tool_result"
+      },
+      {
+        "sha": "dddddddddddddddddddddddddddddddddddddddd",
+        "session_id": "sess-commit",
+        "timestamp": "2026-12-12T12:00:00.002000+00:00",
+        "source": "event",
+        "event": "claude_code.tool_result"
+      },
+      {
+        "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "session_id": "grok-selective-drive-1",
+        "timestamp": "2026-12-12T12:00:00.000000+00:00",
+        "source": "event",
+        "event": "sdf.git.commit",
+        "repo": "/tmp/repo",
+        "branch": "main"
+      }
+    ],
+    "stale_edges": [],
+    "unverified_edges": []
+  }
+}
+$ sdf redact --db $TMP/copy/telemetry.sqlite
+$TMP/copy/telemetry.sqlite: 115 of 115 rows scrubbed; 2125824 bytes before, 151552 bytes after; file vacuumed
+$ sdf rollback --json
+{
+  "sets": [
+    {
+      "id": "20261224-133919-01",
+      "time": "2026-12-24T13:39:19Z",
+      "command": "redact --db $TMP/copy/telemetry.sqlite",
+      "state": "complete",
+      "rollback_of": null,
+      "bytes": 0,
+      "files": [
+        {
+          "path": "$TMP/copy/telemetry.sqlite.bak",
+          "action": "created",
+          "backup": "",
+          "before_sha256": "",
+          "after_sha256": "04692bdfbf9666f83321b66a5d4be580484a0d21f63e2afd7afe99657e4b6407"
+        }
+      ]
+    }
+  ]
+}
+$ sdf summary --db $TMP/copy/telemetry.sqlite --json --prices bundled
+{
+  "sessions": [
+    {
+      "session_id": "sess-commit",
+      "tool": "claude-code",
+      "service_names": [
+        "claude-code"
+      ],
+      "models": [],
+      "traces": 0,
+      "logs": 3,
+      "metrics": 0,
+      "duration_ms": 2,
+      "duration_source": "observed_window",
+      "tokens": {},
+      "tokens_source": null,
+      "tokens_method": null,
+      "cost_usd": null,
+      "cost_source": null,
+      "cost_note": null,
+      "agent_reported_cost_usd": null,
+      "agent_reported_cost_source": null,
+      "agent_reported_cost_note": null,
+      "computed_cost_usd": {
+        "status": "unknown",
+        "reason": "no token counts",
+        "price_source": "https://openrouter.ai/api/v1/models",
+        "price_date": "2026-11-10T10:53:46Z",
+        "price_table": "bundled"
+      },
+      "spans": [],
+      "spans_hidden": 0,
+      "log_events": [
+        {
+          "name": "claude_code.tool_result",
+          "count": 3,
+          "detail": null
+        }
+      ],
+      "metric_lines": [],
+      "missing": [
+        {
+          "signal": "traces",
+          "reason": "no spans exported. Beta traces need CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 and OTEL_TRACES_EXPORTER=otlp."
+        },
+        {
+          "signal": "metrics",
+          "reason": "no metrics exported. Set OTEL_METRICS_EXPORTER=otlp."
+        }
+      ],
+      "tool_calls": [
+        {
+          "name": "Bash",
+          "call_id": null,
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs claude_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "Bash",
+          "call_id": null,
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs claude_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "Bash",
+          "call_id": null,
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs claude_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        }
+      ],
+      "repository": {
+        "work_dirs": [],
+        "commit_shas": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cccccccccccccccccccccccccccccccccccccccc",
+          "dddddddddddddddddddddddddddddddddddddddd"
+        ],
+        "start_unix_nano": 1797076800000000000,
+        "end_unix_nano": 1797076800002000000
+      },
+      "outcome": {
+        "status": "unlinked",
+        "reason": "no working directory attribute and no --repo",
+        "accepted": null,
+        "accepted_reason": "no working directory attribute and no --repo"
+      }
+    },
+    {
+      "session_id": "grok-selective-drive-1",
+      "tool": "grok",
+      "service_names": [
+        "grok-cli"
+      ],
+      "models": [
+        "grok-4.7"
+      ],
+      "traces": 0,
+      "logs": 90,
+      "metrics": 0,
+      "duration_ms": 79,
+      "duration_source": "observed_window",
+      "tokens": {
+        "input_tokens": 1200,
+        "output_tokens": 80
+      },
+      "tokens_source": "logs grok_code.api_request",
+      "tokens_method": "sum of per-request token attributes from grok_code.api_request (input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_creation_tokens); a log stored twice (same session.id, prompt.id, request_id, client_request_id, event.sequence, event.timestamp, log time, counts, and cost) counts once",
+      "cost_usd": null,
+      "cost_source": null,
+      "cost_note": null,
+      "agent_reported_cost_usd": null,
+      "agent_reported_cost_source": null,
+      "agent_reported_cost_note": null,
+      "computed_cost_usd": {
+        "status": "known",
+        "usd": "0.00288",
+        "model": "grok-4.7",
+        "catalog_id": "x-ai/grok-4.7",
+        "matched_by": "unique_suffix",
+        "price_source": "https://openrouter.ai/api/v1/models",
+        "price_date": "2026-11-10T10:53:46Z",
+        "price_table": "bundled",
+        "method": "Live Grok Build api_request fields: cache_read_tokens is a subset of input_tokens, cache_creation_tokens (when present) is also subtracted from input, and reasoning_tokens is a subset of output_tokens. Reasoning uses internal_reasoning when the catalog row has it, otherwise completion",
+        "note": "base rates applied because the prompt token count is below min_prompt_tokens 200000; token prices only; catalog also lists web_search, which were not added because those units are not in the token totals",
+        "components": [
+          {
+            "name": "input",
+            "tokens": "1200",
+            "usd_per_token": "0.000002",
+            "usd": "0.0024"
+          },
+          {
+            "name": "output",
+            "tokens": "80",
+            "usd_per_token": "0.000006",
+            "usd": "0.00048"
+          }
+        ]
+      },
+      "spans": [],
+      "spans_hidden": 0,
+      "log_events": [
+        {
+          "name": "grok_code.user_prompt",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.tool_decision",
+          "count": 3,
+          "detail": null
+        },
+        {
+          "name": "grok_code.tool_result",
+          "count": 84,
+          "detail": null
+        },
+        {
+          "name": "grok_code.assistant_response",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.api_request",
+          "count": 1,
+          "detail": null
+        }
+      ],
+      "metric_lines": [],
+      "missing": [
+        {
+          "signal": "traces",
+          "reason": "no spans exported. Grok Build's external OTEL stream is logs and metrics only. Its internal spans reach this receiver only with GROK_INTERNAL_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4318/v1/traces, GROK_INTERNAL_OTLP_HEADERS=\"Authorization=Bearer <sdf token or any value>\" so the xAI token is not sent, and Grok telemetry not disabled (spans are dropped when it is off; it was on by default in the 2026-11-23 check). Internal spans may need an xAI login with trace upload; none arrived on a Cursor login with 2.0.13."
+        },
+        {
+          "signal": "metrics",
+          "reason": "no metrics attributed to this session. Set GROK_EXTERNAL_OTEL=1 and OTEL_METRICS_EXPORTER=otlp. session.id is on metrics by default (OTEL_METRICS_INCLUDE_SESSION_ID=1)."
+        }
+      ],
+      "tool_calls": [
+        {
+          "name": "read_file",
+          "call_id": "call-read-1",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "search_replace",
+          "call_id": "call-edit-1",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "run_terminal_command",
+          "call_id": "call-pass-1",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "run_terminal_command",
+          "call_id": "call-fail-1",
+          "success": "false",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-0",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-1",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-2",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-3",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-4",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-5",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-6",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-7",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-8",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-9",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-10",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-11",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-12",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-13",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-14",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-15",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-16",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-17",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-18",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-19",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-20",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-21",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-22",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-23",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-24",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-25",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-26",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-27",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-28",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-29",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-30",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-31",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-32",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-33",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-34",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-35",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-36",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-37",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-38",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-39",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-40",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-41",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-42",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-43",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-44",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-45",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-46",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-47",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-48",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-49",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-50",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-51",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-52",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-53",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-54",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-55",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-56",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-57",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-58",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-59",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-60",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-61",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-62",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-63",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-64",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-65",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-66",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-67",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-68",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-69",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-70",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-71",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-72",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-73",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-74",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-75",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-76",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-77",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-78",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        },
+        {
+          "name": "read_file",
+          "call_id": "bulk-79",
+          "success": "true",
+          "duration_ms": null,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        }
+      ],
+      "repository": {
+        "work_dirs": [],
+        "commit_shas": [],
+        "start_unix_nano": 1797076800000000000,
+        "end_unix_nano": 1797076800079000000
+      },
+      "outcome": {
+        "status": "unlinked",
+        "reason": "no working directory attribute and no --repo; Grok Build telemetry has no working directory (OTEL_RESOURCE_ATTRIBUTES is ignored). Install the session hook with sdf init grok --write, or pass --repo PATH",
+        "accepted": null,
+        "accepted_reason": "no working directory attribute and no --repo; Grok Build telemetry has no working directory (OTEL_RESOURCE_ATTRIBUTES is ignored). Install the session hook with sdf init grok --write, or pass --repo PATH"
+      }
+    },
+    {
+      "session_id": "grok2-sample-session-1",
+      "tool": "grok",
+      "service_names": [
+        "grok-cli"
+      ],
+      "models": [
+        "grok-4.7"
+      ],
+      "traces": 0,
+      "logs": 10,
+      "metrics": 10,
+      "duration_ms": 4000,
+      "duration_source": "logs grok_code.session_end",
+      "tokens": {
+        "output": 88,
+        "input": 33975,
+        "cache_read": 7936,
+        "reasoning": 65
+      },
+      "tokens_source": "metrics grok_code.token.usage",
+      "tokens_method": "sum of delta points; a cumulative series adds up the latest point of each process run. Live Grok Build 1.0.92 (2026-11-23) type=input|output|reasoning|cache_read; cache_read is a subset of input and reasoning is a subset of output. 2.0.13 (Cursor login) confirmed those token types and metric names",
+      "cost_usd": null,
+      "cost_source": null,
+      "cost_note": null,
+      "agent_reported_cost_usd": null,
+      "agent_reported_cost_source": null,
+      "agent_reported_cost_note": null,
+      "computed_cost_usd": {
+        "status": "known",
+        "usd": "0.056574",
+        "model": "grok-4.7",
+        "catalog_id": "x-ai/grok-4.7",
+        "matched_by": "unique_suffix",
+        "price_source": "https://openrouter.ai/api/v1/models",
+        "price_date": "2026-11-10T10:53:46Z",
+        "price_table": "bundled",
+        "method": "Live Grok Build 1.0.92 (2026-11-23) token types: cache_read is a subset of input and reasoning is a subset of output. 2.0.13 (Cursor login) confirmed those token types and metric names; cost.usage and cost_usd_micros were absent there, so sdf computes cost. OpenRouter base rates matched grok_code.cost.usage / api_request cost_usd_micros only under that overlap. Reasoning uses internal_reasoning when the catalog row has it, otherwise completion",
+        "note": "base rates applied because the prompt token count is below min_prompt_tokens 200000; reasoning tokens are priced at completion because the catalog has no internal_reasoning price; token prices only; catalog also lists web_search, which were not added because those units are not in the token totals",
+        "components": [
+          {
+            "name": "input",
+            "tokens": "26039",
+            "usd_per_token": "0.000002",
+            "usd": "0.052078"
+          },
+          {
+            "name": "output",
+            "tokens": "23",
+            "usd_per_token": "0.000006",
+            "usd": "0.000138"
+          },
+          {
+            "name": "cache_read",
+            "tokens": "7936",
+            "usd_per_token": "0.0000005",
+            "usd": "0.003968"
+          },
+          {
+            "name": "reasoning",
+            "tokens": "65",
+            "usd_per_token": "0.000006",
+            "usd": "0.00039"
+          }
+        ]
+      },
+      "spans": [],
+      "spans_hidden": 0,
+      "log_events": [
+        {
+          "name": "grok_code.session_start",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.model_switched",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.user_prompt",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.api_request",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.assistant_response",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.tool_decision",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.tool_result",
+          "count": 1,
+          "detail": "run_terminal_command success=true"
+        },
+        {
+          "name": "grok_code.turn_completed",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.session_end",
+          "count": 1,
+          "detail": null
+        },
+        {
+          "name": "grok_code.auth",
+          "count": 1,
+          "detail": null
+        }
+      ],
+      "metric_lines": [
+        {
+          "name": "grok_code.token.usage",
+          "value": 88,
+          "unit": "{token}",
+          "detail": "type=output model=grok-4.7",
+          "source": "metrics"
+        },
+        {
+          "name": "grok_code.token.usage",
+          "value": 33975,
+          "unit": "{token}",
+          "detail": "type=input model=grok-4.7",
+          "source": "metrics"
+        },
+        {
+          "name": "grok_code.token.usage",
+          "value": 7936,
+          "unit": "{token}",
+          "detail": "type=cache_read model=grok-4.7",
+          "source": "metrics"
+        },
+        {
+          "name": "grok_code.token.usage",
+          "value": 65,
+          "unit": "{token}",
+          "detail": "type=reasoning model=grok-4.7",
+          "source": "metrics"
+        },
+        {
+          "name": "grok_code.session.count",
+          "value": 1,
+          "unit": "{session}",
+          "detail": null,
+          "source": "metrics"
+        },
+        {
+          "name": "grok_code.tool.decision",
+          "value": 1,
+          "unit": "{decision}",
+          "detail": "decision=allow",
+          "source": "metrics"
+        },
+        {
+          "name": "grok_code.tool.usage",
+          "value": 1,
+          "unit": "{call}",
+          "detail": "model=grok-4.7",
+          "source": "metrics"
+        },
+        {
+          "name": "grok_code.turn.count",
+          "value": 1,
+          "unit": "{turn}",
+          "detail": "model=grok-4.7",
+          "source": "metrics"
+        },
+        {
+          "name": "grok_code.turn.ttft",
+          "value": 1426,
+          "unit": "ms",
+          "detail": "model=grok-4.7",
+          "source": "metrics"
+        },
+        {
+          "name": "grok_code.turn.ttfm",
+          "value": 2817,
+          "unit": "ms",
+          "detail": "model=grok-4.7",
+          "source": "metrics"
+        }
+      ],
+      "missing": [
+        {
+          "signal": "traces",
+          "reason": "no spans exported. Grok Build's external OTEL stream is logs and metrics only. Its internal spans reach this receiver only with GROK_INTERNAL_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4318/v1/traces, GROK_INTERNAL_OTLP_HEADERS=\"Authorization=Bearer <sdf token or any value>\" so the xAI token is not sent, and Grok telemetry not disabled (spans are dropped when it is off; it was on by default in the 2026-11-23 check). Internal spans may need an xAI login with trace upload; none arrived on a Cursor login with 2.0.13."
+        }
+      ],
+      "tool_calls": [
+        {
+          "name": "run_terminal_command",
+          "call_id": "call-sample-0\nfc_sample-0",
+          "success": "true",
+          "duration_ms": 68,
+          "count": null,
+          "source": "logs grok_code.tool_result",
+          "wait_ms": null,
+          "wait_source": null,
+          "execution_ms": null,
+          "execution_source": null
+        }
+      ],
+      "repository": {
+        "work_dirs": [],
+        "commit_shas": [],
+        "start_unix_nano": 1796634951436145509,
+        "end_unix_nano": 1796634957220490280
+      },
+      "outcome": {
+        "status": "unlinked",
+        "reason": "no working directory attribute and no --repo; Grok Build telemetry has no working directory (OTEL_RESOURCE_ATTRIBUTES is ignored). Install the session hook with sdf init grok --write, or pass --repo PATH",
+        "accepted": null,
+        "accepted_reason": "no working directory attribute and no --repo; Grok Build telemetry has no working directory (OTEL_RESOURCE_ATTRIBUTES is ignored). Install the session hook with sdf init grok --write, or pass --repo PATH"
+      }
+    },
+    {
+      "session_id": "grok-selective-drive-1",
+      "tool": "unknown",
+      "service_names": [
+        "sdf"
+      ],
+      "models": [],
+      "traces": 0,
+      "logs": 1,
+      "metrics": 0,
+      "duration_ms": null,
+      "duration_source": null,
+      "tokens": {},
+      "tokens_source": null,
+      "tokens_method": null,
+      "cost_usd": null,
+      "cost_source": null,
+      "cost_note": null,
+      "agent_reported_cost_usd": null,
+      "agent_reported_cost_source": null,
+      "agent_reported_cost_note": null,
+      "computed_cost_usd": {
+        "status": "unknown",
+        "reason": "no token counts",
+        "price_source": "https://openrouter.ai/api/v1/models",
+        "price_date": "2026-11-10T10:53:46Z",
+        "price_table": "bundled"
+      },
+      "spans": [],
+      "spans_hidden": 0,
+      "log_events": [
+        {
+          "name": "sdf.git.commit",
+          "count": 1,
+          "detail": null
+        }
+      ],
+      "metric_lines": [],
+      "missing": [
+        {
+          "signal": "traces",
+          "reason": "no spans exported for this session."
+        },
+        {
+          "signal": "metrics",
+          "reason": "no metrics exported for this session."
+        }
+      ],
+      "tool_calls": [],
+      "repository": {
+        "work_dirs": [],
+        "commit_shas": [],
+        "start_unix_nano": 1797076800000000000,
+        "end_unix_nano": 1797076800000000000,
+        "hook_commits": [
+          {
+            "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "repo": "/tmp/repo",
+            "branch": "main"
+          }
+        ]
+      },
+      "outcome": {
+        "status": "unlinked",
+        "reason": "hook repository is not on this machine",
+        "accepted": null,
+        "accepted_reason": "hook repository is not on this machine"
+      }
+    }
+  ],
+  "unattributed": [
+    {
+      "tool": "grok",
+      "traces": 0,
+      "logs": 0,
+      "metrics": 1,
+      "names": [
+        "grok_code.startup.total=1424 (metrics)"
+      ],
+      "reason": "not a session: no trace or span id shared with exactly one session, and the timestamp is not inside exactly one session of this tool"
+    }
+  ],
+  "merged_session_cost": {
+    "status": "unknown",
+    "reason": "4 sessions have no known outcome",
+    "policy": "merged_pr",
+    "unknown_count": 0,
+    "sessions": 4,
+    "unknown_cost": 2,
+    "unknown_outcome": 4
+  },
+  "cpao": {
+    "status": "none",
+    "reason": "no acceptance evidence supplied",
+    "policy": "github_merge_tree",
+    "unknown_count": 0,
+    "sessions": 4
+  }
+}
+$ sdf decision audit --db $TMP/copy/telemetry.sqlite --json
+{
+  "schema": "sdf.decision.audit/v1",
+  "window": {},
+  "totals": {
+    "commits_total": 4,
+    "commits_with_session": 4,
+    "commits_in_decision_sessions": 0,
+    "commits_linked": 0,
+    "decisions_active": 1,
+    "decisions_active_with_implements": 1,
+    "edges_checked": 1
+  },
+  "commits": [
+    {
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "session_id": "sess-commit",
+      "source": "event",
+      "timestamp": "2026-12-12T12:00:00.000000+00:00",
+      "session_has_decision": false,
+      "linked": false
+    },
+    {
+      "sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "session_id": "sess-commit",
+      "source": "event",
+      "timestamp": "2026-12-12T12:00:00.001000+00:00",
+      "session_has_decision": false,
+      "linked": false
+    },
+    {
+      "sha": "dddddddddddddddddddddddddddddddddddddddd",
+      "session_id": "sess-commit",
+      "source": "event",
+      "timestamp": "2026-12-12T12:00:00.002000+00:00",
+      "session_has_decision": false,
+      "linked": false
+    },
+    {
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "session_id": "grok-selective-drive-1",
+      "source": "event",
+      "timestamp": "2026-12-12T12:00:00.000000+00:00",
+      "session_has_decision": false,
+      "linked": false
+    }
+  ],
+  "finding_count": 3,
+  "findings": {
+    "active_without_implements": [],
+    "unlinked_session_commits": [
+      {
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "session_id": "sess-commit",
+        "timestamp": "2026-12-12T12:00:00.000000+00:00",
+        "source": "event",
+        "event": "claude_code.tool_result"
+      },
+      {
+        "sha": "dddddddddddddddddddddddddddddddddddddddd",
+        "session_id": "sess-commit",
+        "timestamp": "2026-12-12T12:00:00.002000+00:00",
+        "source": "event",
+        "event": "claude_code.tool_result"
+      },
+      {
+        "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "session_id": "grok-selective-drive-1",
+        "timestamp": "2026-12-12T12:00:00.000000+00:00",
+        "source": "event",
+        "event": "sdf.git.commit",
+        "repo": "/tmp/repo",
+        "branch": "main"
+      }
+    ],
+    "stale_edges": [],
+    "unverified_edges": []
+  }
+}
+$ sdf redact --db $TMP/copy/telemetry.sqlite
+$TMP/copy/telemetry.sqlite: 0 of 115 rows scrubbed; 151552 bytes before, 151552 bytes after; file vacuumed
+$ sdf decision link --db $TMP/copy/telemetry.sqlite --relation implements --from commit:dddddddddddddddddddddddddddddddddddddddd --to decision:keep-commits

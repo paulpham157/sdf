@@ -1,0 +1,99 @@
+head 4b25961326d2816aea1e255f3e467dde221a619e
+
+== README.md lines 31,35
+31: key or network connection. **Selective storage is always on. The store
+32: keeps prompt and response text, file paths, one shell command per tool
+33: call, the tail of a failed command, and error class and message.**
+34: A database written by an older sdf can still hold raw content until you run
+35: `sdf redact --db PATH`; see [Content storage](docs/receiver.md#content-storage).
+
+== docs/receiver.md lines 358,421
+358: ## Content storage
+359: 
+360: Selective storage is the only mode. sdf applies it before anything is
+361: stored, for every agent, whatever the agent's own settings say
+362: (`logPrompts`, `includeSensitiveSpanAttributes`, `OTEL_LOG_*`,
+363: `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT`, `telemetry.traces`). Those
+364: settings decide what an agent sends. This decides what sdf keeps
+365: (`record.Redact`).
+366: 
+367: Kept on every record: names, ids, session id, model, tokens, cost,
+368: durations, success, outcome, exit code, tool name, `tool_use_id`, and
+369: decision and permission fields.
+370: 
+371: Kept text, each value capped and passed through the secret-token check
+372: (a match is stored as `<REDACTED>`):
+373: 
+374: - User prompt text, capped at 16 KB.
+375: - Assistant response text, capped at 16 KB.
+376: - Tool file path from structured arguments (`file_path`, `path`,
+377:   `filePath`, `target_file`, `notebook_path`), with `$HOME` written as `~`.
+378: - Shell command text, once per `tool_use_id` on the result row, capped at
+379:   2 KB.
+380: - For a failed tool call only, the last 4 KB of its output or error text.
+381: - Error class and message on logs and spans, capped at 2 KB.
+382: 
+383: Dropped text:
+384: 
+385: - Output of read, search, glob, and list tools.
+386: - Edit and write payloads (`old_string`, `new_string`, `content`). Only
+387:   the path and byte sizes stay.
+388: - Output of a successful tool call.
+389: - Command and argument copies on `tool_decision` rows, and the duplicate
+390:   `tool_input`, `tool_parameters`, and `full_command` keys on result rows.
+391: 
+392: Every dropped value leaves `<key>_bytes` and a `sdf.redacted` list, so
+393: size analysis still works. A `git_commit_id` inside `tool_parameters` is
+394: copied to `sdf.git_commit_id` first, so commit links still work.
+395: `sdf.git.commit` hook events keep `vcs.ref.head.revision`. Span events
+396: and metric exemplars are never stored. Content under a key sdf does not
+397: know is stored; see [known gaps](https://github.com/paulpham157/sdf/blob/main/dev-docs/gaps.md).
+398: 
+399: `--store-content`, `SDF_STORE_CONTENT`, and the `store_content` key of
+400: `serve.json` are removed. Passing the flag or setting the variable fails
+401: at startup with exit 2 and one line saying selective storage is always on.
+402: 
+403: `sdf init <agent>` turns that agent's own export gates on by default,
+404: because the receiver can only keep text the agent sends. For Grok this
+405: includes `OTEL_LOG_TOOL_DETAILS=1` so file paths arrive. The gates are
+406: Grok's four `otel_log_*` keys, Codex `log_user_prompt`, Qwen `logPrompts`,
+407: and Claude Code's `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS`, and
+408: `OTEL_LOG_TOOL_CONTENT`, each `1`. `--content` is removed. Restart the
+409: agent after `--write`. Pi has no content gate in `sdf init`.
+410: 
+411: Rows written by an older sdf are not changed when the database is opened;
+412: sdf never scrubs on its own. A new database is stamped (`PRAGMA
+413: user_version = 1`) as written under these rules. A database that already
+414: had rows and no stamp was written by an older sdf, and `sdf serve` prints
+415: one warning line at start while that is so. To apply the selective rules
+416: to it, stop `sdf serve` on that file and run:
+417: 
+418: ```bash
+419: sdf redact --db sdf-telemetry.sqlite --dry-run   # count the rows that would change
+420: sdf redact --db sdf-telemetry.sqlite
+421: ```
+
+== docs/agents.md lines 224,231
+224: Prompt text, tool arguments, and tool output stay off the export unless
+225: `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS`, or `OTEL_LOG_TOOL_CONTENT`
+226: is `1` (the value in Claude Code's monitoring doc). `sdf init claude-code`
+227: writes the three into `env` in `~/.claude/settings.json`. `--content` is
+228: removed. Selective storage then keeps the prompt, the path, one shell
+229: command, a failed call's tail, and error class and message; see
+230: [content storage](receiver.md#content-storage). Restart `claude` after the
+231: write. A commit SHA inside `tool_parameters` is kept as `sdf.git_commit_id`.
+
+== docs/agents.md lines 277,280
+277: even when `config.toml` already has an `[otel]` table. `sdf init codex`
+278: sets `log_user_prompt = true` in that table and leaves the other keys.
+279: `--content` is removed. A fresh init writes `log_user_prompt` true.
+280: The hook posts only when the session id equals the thread id, so a descendant
+
+== CHANGELOG.md lines 7,13
+7: ## [Unreleased]
+8: 
+9: This release is **BREAKING**.
+10: 
+11: ### Breaking changes
+12: 
+13: - **BREAKING:** Selective storage is the only storage mode ([#565](https://github.com/paulpham157/sdf/issues/565)). `record.Redact` keeps the user prompt and assistant response (each 16 KB), a tool file path with `$HOME` written as `~`, one shell command per `tool_use_id` on the result row (2 KB), the last 4 KB of a failed tool call, and error class and message (2 KB). Each kept value is passed through the secret-token check. Read, search, edit, and successful tool output go, as do command copies on `tool_decision` rows. `--store-content`, `SDF_STORE_CONTENT`, and the `store_content` key of `serve.json` are removed. Passing the flag or setting the variable makes `sdf serve` and `sdf-server` exit 2 with one line saying selective storage is always on. `sdf init` turns the agent content gates on by default. `--content` is removed. `sdf redact --db PATH` writes a backup next to the store, applies the same rules, runs `VACUUM`, and prints rows changed and bytes before and after.

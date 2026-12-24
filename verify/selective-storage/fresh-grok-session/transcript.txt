@@ -1,0 +1,17 @@
+$ sdf serve  --db $TMP/fresh/telemetry.sqlite --port 60830 &
+$ curl -X POST http://127.0.0.1:<port>/v1/logs --data-binary @grok-session.json
+HTTP 200
+
+OTLP/HTTP listening on http://127.0.0.1:60830 db=$TMP/fresh/telemetry.sqlite
+"GET" "/health" 200
+"POST" "/v1/logs" 200
+
+stopped
+serve stopped exit=0
+
+store-rows.txt: every stored row of the fresh store, decoded
+count "echo SELECTIVE_PASS_CMD" = 1
+count "echo SELECTIVE_FAIL_CMD; exit 7" = 1
+checks: prompt+response kept; read_file output, edit payload, passing output absent; edited path kept;
+        each shell command once; failing tail kept; secret-shaped token stored as <REDACTED>
+result: pass
