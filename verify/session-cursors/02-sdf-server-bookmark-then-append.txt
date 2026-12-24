@@ -1,0 +1,40 @@
+$ VERIFY_SDF_BIN=<run>/sdf VERIFY_SDF_SERVER_BIN=<run>/sdf-server VERIFY_SDF_BASE_BIN=<run>/sdf-base .grok/skills/verify-sdf/scripts/drive-session-cursors.sh server-bookmark
+head d08341f6e428ed59aa94a9a383d8976da18ab1ca
+# history planted before any sdf process: $HOME/.claude/projects/-tmp-proj/session-claude-cursor.jsonl (2 Write lines: history-one.go, history-two.go)
+# and $HOME/.grok/agent-host/sessions/grok-cursor-1/session.sqlite (3 reasoning blocks, one empty: 2 storable)
+$ sdf-server --no-ui --port 65269 --grpc-port N --db $TMP/db/telemetry.sqlite &   # first start
+GET /health -> 200
+counts 5 s after first start (two polls): path_writes=0 sdf.session.reasoning=0 session_cursors=2
+--- path_writes rows
+--- sdf.session.reasoning rows (session.id, order)
+--- session_cursors rows (path|size|offset|rowid|order|has_wal)
+$TMP/h/.claude/projects/-tmp-proj/session-claude-cursor.jsonl|446|446|0|0|0
+$TMP/h/.grok/agent-host/sessions/grok-cursor-1/session.sqlite|20480|0|6|0|0
+# appended one Write line (appended-live.go) to the .jsonl and one reasoning block to grok-cursor-1/session.sqlite
+counts after append and the next poll: path_writes=1 sdf.session.reasoning=1 session_cursors=2
+--- path_writes rows
+claude-code|session-claude-cursor|appended-live.go
+--- sdf.session.reasoning rows (session.id, order)
+grok-cursor-1|0
+--- session_cursors rows (path|size|offset|rowid|order|has_wal)
+$TMP/h/.claude/projects/-tmp-proj/session-claude-cursor.jsonl|671|671|0|0|0
+$TMP/h/.grok/agent-host/sessions/grok-cursor-1/session.sqlite|20480|0|7|1|0
+observation: the appended block is the third storable block of grok-cursor-1, stored with order=0
+--- server log
+OTLP/HTTP listening on http://127.0.0.1:65269 db=$TMP/db/telemetry.sqlite
+OTLP/gRPC listening on 127.0.0.1:65270
+"GET" "/health" 200
+
+stopped
+server stopped exit=0
+# observation, not a check: import the history into the same store after the live append
+$ sdf import-sessions --db $TMP/db/telemetry.sqlite
+imported session history into $TMP/db/telemetry.sqlite
+exit=0
+counts after import-sessions on the live store: path_writes=3 sdf.session.reasoning=3 session_cursors=2
+--- sdf.session.reasoning rows (session.id, order, text start)
+grok-cursor-1|0|**Append**  DRIVE_REASONING_THIRD writte
+grok-cursor-1|0|**Plan**  DRIVE_REASONING_FIRST read the
+grok-cursor-1|1|**Check**  DRIVE_REASONING_SECOND the te
+result: pass
+exit=0

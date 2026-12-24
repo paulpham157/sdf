@@ -1,0 +1,5 @@
+$ CGO_ENABLED=0 go test ./internal/store ./internal/cli -run 'TestSessionCursorMigrationIsAdditiveAndIdempotent|TestServeBookmarksExistingSessionsAndStoresNoHistory|TestServeRestartSkipsUnchangedSessionFiles|TestImportSessionsBackfillsHistoryAndIsIdempotent|TestImportSessionsHelp|TestUsageLineCommandsAreAllListed' -count=1
+head d08341f6e428ed59aa94a9a383d8976da18ab1ca
+ok  	github.com/paulpham157/sdf/internal/store	0.439s
+ok  	github.com/paulpham157/sdf/internal/cli	10.737s
+exit=0

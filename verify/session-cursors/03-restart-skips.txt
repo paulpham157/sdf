@@ -1,0 +1,77 @@
+$ VERIFY_SDF_BIN=<run>/sdf VERIFY_SDF_SERVER_BIN=<run>/sdf-server VERIFY_SDF_BASE_BIN=<run>/sdf-base .grok/skills/verify-sdf/scripts/drive-session-cursors.sh restart-skips
+head d08341f6e428ed59aa94a9a383d8976da18ab1ca
+# history planted before any sdf process: $HOME/.claude/projects/-tmp-proj/session-claude-cursor.jsonl (2 Write lines: history-one.go, history-two.go)
+# and $HOME/.grok/agent-host/sessions/grok-cursor-1/session.sqlite (3 reasoning blocks, one empty: 2 storable)
+$ sdf serve --port 65279 --db $TMP/db/telemetry.sqlite &   # first start
+GET /health -> 200
+counts 5 s after first start (two polls): path_writes=0 sdf.session.reasoning=0 session_cursors=2
+--- path_writes rows
+--- sdf.session.reasoning rows (session.id, order)
+--- session_cursors rows (path|size|offset|rowid|order|has_wal)
+$TMP/h/.claude/projects/-tmp-proj/session-claude-cursor.jsonl|446|446|0|0|0
+$TMP/h/.grok/agent-host/sessions/grok-cursor-1/session.sqlite|20480|0|6|0|0
+# appended one Write line (appended-live.go) to the .jsonl and one reasoning block to grok-cursor-1/session.sqlite
+counts after append and the next poll: path_writes=1 sdf.session.reasoning=1 session_cursors=2
+--- path_writes rows
+claude-code|session-claude-cursor|appended-live.go
+--- sdf.session.reasoning rows (session.id, order)
+grok-cursor-1|0
+--- session_cursors rows (path|size|offset|rowid|order|has_wal)
+$TMP/h/.claude/projects/-tmp-proj/session-claude-cursor.jsonl|671|671|0|0|0
+$TMP/h/.grok/agent-host/sessions/grok-cursor-1/session.sqlite|20480|0|7|1|0
+observation: the appended block is the third storable block of grok-cursor-1, stored with order=0
+# planted a second session grok-cursor-2 while serve runs (read from the start: 2 rows)
+counts before stop: path_writes=1 sdf.session.reasoning=3 session_cursors=3
+--- server log
+OTLP/HTTP listening on http://127.0.0.1:65279 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+server stopped exit=0
+--- session_cursors after stop
+$TMP/h/.claude/projects/-tmp-proj/session-claude-cursor.jsonl|671|671|0|0|0
+$TMP/h/.grok/agent-host/sessions/grok-cursor-1/session.sqlite|20480|0|7|1|0
+$TMP/h/.grok/agent-host/sessions/grok-cursor-2/session.sqlite|20480|0|6|2|0
+# while stopped: appended one reasoning block to grok-cursor-2/session.sqlite (changed)
+# while stopped: chmod 000 on the unchanged .jsonl and grok-cursor-1/session.sqlite (size and mtime kept)
+# a reader that re-opens either file logs an error; one that trusts its saved cursor does not
+$ sdf serve --port 65314 --db $TMP/db/telemetry.sqlite &   # restart on the same --db and HOME
+GET /health -> 200
+counts 5 s after restart: path_writes=1 sdf.session.reasoning=4 session_cursors=3
+--- path_writes rows
+claude-code|session-claude-cursor|appended-live.go
+--- sdf.session.reasoning rows (session.id, order)
+grok-cursor-1|0
+grok-cursor-2|0
+grok-cursor-2|1
+grok-cursor-2|2
+--- session_cursors rows (path|size|offset|rowid|order|has_wal)
+$TMP/h/.claude/projects/-tmp-proj/session-claude-cursor.jsonl|671|671|0|0|0
+$TMP/h/.grok/agent-host/sessions/grok-cursor-1/session.sqlite|20480|0|7|1|0
+$TMP/h/.grok/agent-host/sessions/grok-cursor-2/session.sqlite|20480|0|7|3|0
+--- server log
+OTLP/HTTP listening on http://127.0.0.1:65314 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+server stopped exit=0
+restart log has no 'denied', 'skip' or 'session files' line: the unreadable unchanged files were not opened
+--- diff of session_cursors before stop and after restart
+3c3
+< $TMP/h/.grok/agent-host/sessions/grok-cursor-2/session.sqlite|20480|0|6|2|0
+---
+> $TMP/h/.grok/agent-host/sessions/grok-cursor-2/session.sqlite|20480|0|7|3|0
+cursor rows for the unchanged .jsonl and grok-cursor-1 are identical before and after the restart
+# control: touch grok-cursor-1/session.sqlite (still mode 000) so its mtime changes, then start again
+$ sdf serve --port 65323 --db $TMP/db/telemetry.sqlite &   # control start after mtime change
+GET /health -> 200
+--- server log
+OTLP/HTTP listening on http://127.0.0.1:65323 db=$TMP/db/telemetry.sqlite
+sdf serve: session files: skip $TMP/h/.grok/agent-host/sessions/grok-cursor-1/session.sqlite: unable to open database file (14)
+"GET" "/health" 200
+
+stopped
+server stopped exit=0
+control: the changed unreadable file is opened and logged, so the quiet restart above did not open the unchanged ones
+result: pass
+exit=0

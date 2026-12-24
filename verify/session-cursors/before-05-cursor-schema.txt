@@ -1,0 +1,16 @@
+$ VERIFY_SDF_BIN=<run>/sdf-base VERIFY_SDF_SERVER_BIN=<run>/sdf-server-base .grok/skills/verify-sdf/scripts/drive-session-cursors.sh cursor-schema
+head 8c013ca4491ba0e41475b7f9357856784c49b684 (sdf and sdf-server built at base; drive script from the implement head)
+# history planted before any sdf process: $HOME/.claude/projects/-tmp-proj/session-claude-cursor.jsonl (2 Write lines: history-one.go, history-two.go)
+# and $HOME/.grok/agent-host/sessions/grok-cursor-1/session.sqlite (3 reasoning blocks, one empty: 2 storable)
+$ sdf serve --port 65388 --db $TMP/db/telemetry.sqlite &   # first start
+GET /health -> 200
+--- server log
+OTLP/HTTP listening on http://127.0.0.1:65388 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+server stopped exit=0
+$ sqlite3 -readonly $DB '.schema session_cursors'
+$ sqlite3 -readonly $DB 'PRAGMA table_info(session_cursors)'
+FAIL: no session_cursors table after the first start
+exit=1

@@ -1,0 +1,66 @@
+$ VERIFY_SDF_BIN=<run>/sdf VERIFY_SDF_SERVER_BIN=<run>/sdf-server VERIFY_SDF_BASE_BIN=<run>/sdf-base .grok/skills/verify-sdf/scripts/drive-session-cursors.sh cursor-schema
+head d08341f6e428ed59aa94a9a383d8976da18ab1ca
+# history planted before any sdf process: $HOME/.claude/projects/-tmp-proj/session-claude-cursor.jsonl (2 Write lines: history-one.go, history-two.go)
+# and $HOME/.grok/agent-host/sessions/grok-cursor-1/session.sqlite (3 reasoning blocks, one empty: 2 storable)
+# a base sdf writes the store first, so the head migration runs on an existing file
+$ HOME=$TMP/empty sdf-base serve --port 65340 --db $TMP/db/telemetry.sqlite &   (creates the base schema, then SIGINT)
+base tables: decision_edges decision_paths decision_retractions decisions path_writes records records_revision session_labels sqlite_sequence
+$ sdf serve --port 65343 --db $TMP/db/telemetry.sqlite &   # first start
+GET /health -> 200
+--- server log
+OTLP/HTTP listening on http://127.0.0.1:65343 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+server stopped exit=0
+$ sqlite3 -readonly $DB '.schema session_cursors'
+CREATE TABLE session_cursors (
+    path TEXT PRIMARY KEY,
+    size INTEGER NOT NULL,
+    mtime INTEGER NOT NULL,
+    offset INTEGER NOT NULL,
+    rowid INTEGER NOT NULL,
+    "order" INTEGER NOT NULL,
+    wal_size INTEGER NOT NULL,
+    wal_mtime INTEGER NOT NULL,
+    has_wal INTEGER NOT NULL,
+    change_counter INTEGER NOT NULL
+);
+$ sqlite3 -readonly $DB 'PRAGMA table_info(session_cursors)'
+0|path|TEXT|0||1
+1|size|INTEGER|1||0
+2|mtime|INTEGER|1||0
+3|offset|INTEGER|1||0
+4|rowid|INTEGER|1||0
+5|order|INTEGER|1||0
+6|wal_size|INTEGER|1||0
+7|wal_mtime|INTEGER|1||0
+8|has_wal|INTEGER|1||0
+9|change_counter|INTEGER|1||0
+$ sdf serve --port 65346 --db $TMP/db/telemetry.sqlite &   # second start on the same --db
+GET /health -> 200
+--- server log
+OTLP/HTTP listening on http://127.0.0.1:65346 db=$TMP/db/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+server stopped exit=0
+--- diff of .schema session_cursors after the first and second start
+second start: .schema session_cursors and the whole .schema are byte-identical
+--- diff of the whole .schema: base-written file vs after head started on it (additive: only lines added)
+101a102,113
+> CREATE TABLE session_cursors (
+>     path TEXT PRIMARY KEY,
+>     size INTEGER NOT NULL,
+>     mtime INTEGER NOT NULL,
+>     offset INTEGER NOT NULL,
+>     rowid INTEGER NOT NULL,
+>     "order" INTEGER NOT NULL,
+>     wal_size INTEGER NOT NULL,
+>     wal_mtime INTEGER NOT NULL,
+>     has_wal INTEGER NOT NULL,
+>     change_counter INTEGER NOT NULL
+> );
+every base schema line is kept; head only adds lines
+result: pass
+exit=0

@@ -1,0 +1,7 @@
+$ VERIFY_SDF_BIN=<run>/sdf-base VERIFY_SDF_SERVER_BIN=<run>/sdf-server-base .grok/skills/verify-sdf/scripts/drive-session-cursors.sh import-help
+head 8c013ca4491ba0e41475b7f9357856784c49b684 (sdf and sdf-server built at base; drive script from the implement head)
+$ sdf import-sessions --help
+unrecognized command "import-sessions"; run sdf --help for the list
+exit=2
+FAIL: import-sessions --help exited 2
+exit=1

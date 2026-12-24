@@ -1,0 +1,29 @@
+$ CGO_ENABLED=0 go test ./internal/store ./internal/cli -run 'TestSessionCursorMigrationIsAdditiveAndIdempotent|TestServeBookmarksExistingSessionsAndStoresNoHistory|TestServeRestartSkipsUnchangedSessionFiles|TestImportSessionsBackfillsHistoryAndIsIdempotent|TestImportSessionsHelp|TestUsageLineCommandsAreAllListed' -count=1
+head 2cb7bbccf2b3008e935ab9628db8cf71952356f9
+sdf: /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestSessionCursorMigrationIsAdditiveAndIdempotent2834384559/001/python-receiver.db was mode 0644; changed it to 0600 (owner only)
+--- FAIL: TestSessionCursorMigrationIsAdditiveAndIdempotent (0.01s)
+    session_cursor_migrate_test.go:37: session-reader cursor table was not created
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/store	1.053s
+--- FAIL: TestUsageLineCommandsAreAllListed (0.00s)
+    help_test.go:21: usage line has [serve install start stop status restart summary check init prices rollback decision audit report verify redact hook label compare reverts version], help test lists [serve install start stop status restart summary check init prices rollback decision audit report verify redact import-sessions hook label compare reverts version]
+OTLP/HTTP listening on http://127.0.0.1:58371 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeBookmarksExistingSessionsAndStoresNoHistory2633757789/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+--- FAIL: TestServeBookmarksExistingSessionsAndStoresNoHistory (0.02s)
+    session_cursor_test.go:33: startup stored 2 historical path_writes, want 0
+OTLP/HTTP listening on http://127.0.0.1:58374 db=/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestServeRestartSkipsUnchangedSessionFiles1856572178/002/telemetry.sqlite
+"GET" "/health" 200
+
+stopped
+--- FAIL: TestServeRestartSkipsUnchangedSessionFiles (0.02s)
+    session_cursor_test.go:73: startup stored 2 historical path_writes, want 0
+--- FAIL: TestImportSessionsBackfillsHistoryAndIsIdempotent (0.01s)
+    session_cursor_test.go:121: sdf import-sessions --db PATH: 2 stdout "" stderr "unrecognized command \"import-sessions\"; run sdf --help for the list\n"
+--- FAIL: TestImportSessionsHelp (0.00s)
+    session_cursor_test.go:168: sdf import-sessions --help: 2 "" "unrecognized command \"import-sessions\"; run sdf --help for the list\n"
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/cli	1.088s
+FAIL
+exit=1
