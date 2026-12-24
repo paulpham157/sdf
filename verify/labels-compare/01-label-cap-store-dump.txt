@@ -1,0 +1,14 @@
+== records
+id|received_at|signal|service_name|session_id|name|start_unix_nano|end_unix_nano|time_unix_nano|value|metric_unit|metric_temporality|metric_kind|attributes_json|resource_json|body|trace_id|span_id|parent_span_id|status_code|status_message|dedup_key|event_time
+1|2026-12-24T12:45:34.559424+00:00|logs|claude-code|sess-label|claude_code.api_request|||1500000000|||||{"event.name":"api_request","input_tokens":999,"model":"claude-sonnet-5","output_tokens":999,"session.id":"sess-label"}|{"sdf.fixture":"check","service.name":"claude-code","session.id":"sess-label"}|claude_code.api_request||||||h:de6744e50808f77de66b39aeb3cf6ce3d4ba9dc4ac0062434c3a44f8ec2ee24f|1500000000
+== decisions
+== decision_edges
+== path_writes
+== decision_retractions
+== decision_paths
+== session_labels
+session_id|variant|harness|parent_run|phase|trial|task|stop_reason|gate
+sess-label|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|||||||pass
+== records_revision
+id|generation
+1|1

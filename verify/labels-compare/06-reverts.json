@@ -1,0 +1,17 @@
+{
+  "schema": "sdf.reverts/v1",
+  "commits": [
+    {
+      "sha": "8eb72963fe58ac8db636a36c03b3dec30f3a5ec9",
+      "session_id": "sess-kept",
+      "reverted": false,
+      "within_30_days": false
+    },
+    {
+      "sha": "a998f928020f81f84caace6c6ee4213aee364d1a",
+      "session_id": "sess-revert",
+      "reverted": true,
+      "within_30_days": true
+    }
+  ]
+}

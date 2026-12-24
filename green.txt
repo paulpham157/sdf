@@ -1,0 +1,17 @@
+$ CGO_ENABLED=0 go test ./internal/cli -run 'TestLabel|TestCompare|TestReverts' -count=1 -v
+head 085ed94598a09eff924309b08a1dc40841394246
+=== RUN   TestLabelRejectsOverCapUnknownAndMissingSession
+--- PASS: TestLabelRejectsOverCapUnknownAndMissingSession (0.01s)
+=== RUN   TestLabelDoesNotStorePromptOrToolText
+--- PASS: TestLabelDoesNotStorePromptOrToolText (0.01s)
+=== RUN   TestCompareListsTwoVariantsWithCostAndMergeOutcome
+--- PASS: TestCompareListsTwoVariantsWithCostAndMergeOutcome (0.01s)
+=== RUN   TestCompareGroupsTaskRepeatsWithCountAndInterval
+--- PASS: TestCompareGroupsTaskRepeatsWithCountAndInterval (0.01s)
+=== RUN   TestCompareSumsParentRunCost
+--- PASS: TestCompareSumsParentRunCost (0.01s)
+=== RUN   TestRevertsFlagsALinkedCommitRevertedWithin30Days
+--- PASS: TestRevertsFlagsALinkedCommitRevertedWithin30Days (0.43s)
+PASS
+ok  	github.com/paulpham157/sdf/internal/cli	1.120s
+exit=0

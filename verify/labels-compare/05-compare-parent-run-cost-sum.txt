@@ -1,0 +1,103 @@
+# drive: .grok/skills/verify-sdf/scripts/drive-labels-compare.sh compare-parent-run
+# binary: built from 085ed94598a09eff924309b08a1dc40841394246 (CGO_ENABLED=0 go build ./cmd/sdf), throwaway HOME, --db inside it
+# result: pass
+## command.txt
+sdf serve --port 14318 --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQtMQMb8gx/h/telemetry.sqlite
+sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQtMQMb8gx/h/telemetry.sqlite --session sess-test --variant baseline --parent-run run-567 --phase test --task ticket-567 --trial 1 --gate pass
+sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQtMQMb8gx/h/telemetry.sqlite --session sess-impl --variant baseline --parent-run run-567 --phase implement --task ticket-567 --trial 1 --gate pass
+sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQtMQMb8gx/h/telemetry.sqlite --session sess-other --variant baseline --parent-run run-other --phase test --task other --trial 1 --gate pass
+sdf compare --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQtMQMb8gx/h/telemetry.sqlite --prices bundled
+sdf compare --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQtMQMb8gx/h/telemetry.sqlite --prices bundled --json
+## exit-code.txt
+0
+0
+0
+0
+0
+## stdout.txt
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQtMQMb8gx/h/telemetry.sqlite --session sess-test --variant baseline --parent-run run-567 --phase test --task ticket-567 --trial 1 --gate pass
+exit 0
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQtMQMb8gx/h/telemetry.sqlite --session sess-impl --variant baseline --parent-run run-567 --phase implement --task ticket-567 --trial 1 --gate pass
+exit 0
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQtMQMb8gx/h/telemetry.sqlite --session sess-other --variant baseline --parent-run run-other --phase test --task other --trial 1 --gate pass
+exit 0
+$ sdf compare --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQtMQMb8gx/h/telemetry.sqlite --prices bundled
+variants
+baseline sessions=3 cost_usd=0.035964 merge_outcome=unknown
+tasks
+other baseline count=1
+ticket-567 baseline count=2
+parent_runs
+run-567 sessions=2 cost_usd=0.023976
+run-other sessions=1 cost_usd=0.011988
+exit 0
+$ sdf compare --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQtMQMb8gx/h/telemetry.sqlite --prices bundled --json
+{
+  "schema": "sdf.compare/v1",
+  "variants": [
+    {
+      "variant": "baseline",
+      "sessions": 3,
+      "cost_usd": "0.035964",
+      "merge_outcome": "unknown",
+      "wilson95": {
+        "low": 0.4385029682449546,
+        "high": 1
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "task": "other",
+      "variant": "baseline",
+      "count": 1,
+      "wilson95": {
+        "low": 0.20654931437723745,
+        "high": 1
+      }
+    },
+    {
+      "task": "ticket-567",
+      "variant": "baseline",
+      "count": 2,
+      "wilson95": {
+        "low": 0.34238022750665303,
+        "high": 1
+      }
+    }
+  ],
+  "parent_runs": [
+    {
+      "parent_run": "run-567",
+      "sessions": 2,
+      "cost_usd": "0.023976"
+    },
+    {
+      "parent_run": "run-other",
+      "sessions": 1,
+      "cost_usd": "0.011988"
+    }
+  ]
+}
+exit 0
+## stderr.txt
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQtMQMb8gx/h/telemetry.sqlite --session sess-test --variant baseline --parent-run run-567 --phase test --task ticket-567 --trial 1 --gate pass
+exit 0
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQtMQMb8gx/h/telemetry.sqlite --session sess-impl --variant baseline --parent-run run-567 --phase implement --task ticket-567 --trial 1 --gate pass
+exit 0
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQtMQMb8gx/h/telemetry.sqlite --session sess-other --variant baseline --parent-run run-other --phase test --task other --trial 1 --gate pass
+exit 0
+$ sdf compare --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQtMQMb8gx/h/telemetry.sqlite --prices bundled
+exit 0
+$ sdf compare --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQtMQMb8gx/h/telemetry.sqlite --prices bundled --json
+exit 0
+## serve.log
+OTLP/HTTP listening on http://127.0.0.1:14318 db=/private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQtMQMb8gx/h/telemetry.sqlite
+"GET" "/" 404
+"POST" "/v1/logs" 200
+"POST" "/v1/logs" 200
+"POST" "/v1/logs" 200
+
+stopped
+session sess-impl -> 200
+POST /v1/logs session sess-other -> 200

@@ -1,0 +1,73 @@
+# drive: .grok/skills/verify-sdf/scripts/drive-labels-compare.sh compare-task-repeats
+# binary: built from 085ed94598a09eff924309b08a1dc40841394246 (CGO_ENABLED=0 go build ./cmd/sdf), throwaway HOME, --db inside it
+# result: pass
+## command.txt
+sdf serve --port 14318 --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.4mGXpUBsUm/h/telemetry.sqlite
+sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.4mGXpUBsUm/h/telemetry.sqlite --session sess-t1 --variant with-skill --task ticket-567 --trial 1 --gate pass
+sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.4mGXpUBsUm/h/telemetry.sqlite --session sess-t2 --variant with-skill --task ticket-567 --trial 2 --gate fail
+sdf compare --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.4mGXpUBsUm/h/telemetry.sqlite --prices bundled
+sdf compare --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.4mGXpUBsUm/h/telemetry.sqlite --prices bundled --json
+## exit-code.txt
+0
+0
+0
+0
+## stdout.txt
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.4mGXpUBsUm/h/telemetry.sqlite --session sess-t1 --variant with-skill --task ticket-567 --trial 1 --gate pass
+exit 0
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.4mGXpUBsUm/h/telemetry.sqlite --session sess-t2 --variant with-skill --task ticket-567 --trial 2 --gate fail
+exit 0
+$ sdf compare --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.4mGXpUBsUm/h/telemetry.sqlite --prices bundled
+variants
+with-skill sessions=2 cost_usd=0.023976 merge_outcome=unknown
+tasks
+ticket-567 with-skill count=2
+parent_runs
+exit 0
+$ sdf compare --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.4mGXpUBsUm/h/telemetry.sqlite --prices bundled --json
+{
+  "schema": "sdf.compare/v1",
+  "variants": [
+    {
+      "variant": "with-skill",
+      "sessions": 2,
+      "cost_usd": "0.023976",
+      "merge_outcome": "unknown",
+      "wilson95": {
+        "low": 0.09453120573423074,
+        "high": 0.9054687942657693
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "task": "ticket-567",
+      "variant": "with-skill",
+      "count": 2,
+      "wilson95": {
+        "low": 0.09453120573423074,
+        "high": 0.9054687942657693
+      }
+    }
+  ],
+  "parent_runs": []
+}
+exit 0
+## stderr.txt
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.4mGXpUBsUm/h/telemetry.sqlite --session sess-t1 --variant with-skill --task ticket-567 --trial 1 --gate pass
+exit 0
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.4mGXpUBsUm/h/telemetry.sqlite --session sess-t2 --variant with-skill --task ticket-567 --trial 2 --gate fail
+exit 0
+$ sdf compare --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.4mGXpUBsUm/h/telemetry.sqlite --prices bundled
+exit 0
+$ sdf compare --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.4mGXpUBsUm/h/telemetry.sqlite --prices bundled --json
+exit 0
+## serve.log
+OTLP/HTTP listening on http://127.0.0.1:14318 db=/private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.4mGXpUBsUm/h/telemetry.sqlite
+"GET" "/" 404
+"POST" "/v1/logs" 200
+"POST" "/v1/logs" 200
+
+stopped
+> 200
+POST /v1/logs session sess-t2 -> 200

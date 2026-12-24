@@ -1,0 +1,47 @@
+{
+  "schema": "sdf.compare/v1",
+  "variants": [
+    {
+      "variant": "baseline",
+      "sessions": 3,
+      "cost_usd": "0.035964",
+      "merge_outcome": "unknown",
+      "wilson95": {
+        "low": 0.4385029682449546,
+        "high": 1
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "task": "other",
+      "variant": "baseline",
+      "count": 1,
+      "wilson95": {
+        "low": 0.20654931437723745,
+        "high": 1
+      }
+    },
+    {
+      "task": "ticket-567",
+      "variant": "baseline",
+      "count": 2,
+      "wilson95": {
+        "low": 0.34238022750665303,
+        "high": 1
+      }
+    }
+  ],
+  "parent_runs": [
+    {
+      "parent_run": "run-567",
+      "sessions": 2,
+      "cost_usd": "0.023976"
+    },
+    {
+      "parent_run": "run-other",
+      "sessions": 1,
+      "cost_usd": "0.011988"
+    }
+  ]
+}

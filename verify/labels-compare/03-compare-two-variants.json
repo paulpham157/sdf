@@ -1,0 +1,46 @@
+{
+  "schema": "sdf.compare/v1",
+  "variants": [
+    {
+      "variant": "baseline",
+      "sessions": 1,
+      "cost_usd": "0.011988",
+      "merge_outcome": "unknown",
+      "wilson95": {
+        "low": 0,
+        "high": 0.7934506856227626
+      }
+    },
+    {
+      "variant": "with-skill",
+      "sessions": 1,
+      "cost_usd": "0.011988",
+      "merge_outcome": "unknown",
+      "wilson95": {
+        "low": 0.20654931437723745,
+        "high": 1
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "task": "ticket-567",
+      "variant": "baseline",
+      "count": 1,
+      "wilson95": {
+        "low": 0,
+        "high": 0.7934506856227626
+      }
+    },
+    {
+      "task": "ticket-567",
+      "variant": "with-skill",
+      "count": 1,
+      "wilson95": {
+        "low": 0.20654931437723745,
+        "high": 1
+      }
+    }
+  ],
+  "parent_runs": []
+}

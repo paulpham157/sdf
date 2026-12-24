@@ -1,0 +1,35 @@
+# drive: .grok/skills/verify-sdf/scripts/drive-labels-compare.sh label-cap
+# binary: built from 085ed94598a09eff924309b08a1dc40841394246 (CGO_ENABLED=0 go build ./cmd/sdf), throwaway HOME, --db inside it
+# result: pass
+## command.txt
+sdf serve --port 14318 --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.k2KkPLimEs/h/telemetry.sqlite
+sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.k2KkPLimEs/h/telemetry.sqlite --session sess-label --variant vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.k2KkPLimEs/h/telemetry.sqlite --session no-such-session --variant baseline
+sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.k2KkPLimEs/h/telemetry.sqlite --session sess-label --variant aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --gate pass
+## exit-code.txt
+1
+1
+0
+## stdout.txt
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.k2KkPLimEs/h/telemetry.sqlite --session sess-label --variant vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+exit 1
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.k2KkPLimEs/h/telemetry.sqlite --session no-such-session --variant baseline
+exit 1
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.k2KkPLimEs/h/telemetry.sqlite --session sess-label --variant aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --gate pass
+exit 0
+## stderr.txt
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.k2KkPLimEs/h/telemetry.sqlite --session sess-label --variant vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+sdf label: variant is longer than 64 characters
+exit 1
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.k2KkPLimEs/h/telemetry.sqlite --session no-such-session --variant baseline
+sdf label: unknown reference: session no-such-session
+exit 1
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.k2KkPLimEs/h/telemetry.sqlite --session sess-label --variant aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --gate pass
+exit 0
+## serve.log
+OTLP/HTTP listening on http://127.0.0.1:14318 db=/private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.k2KkPLimEs/h/telemetry.sqlite
+"GET" "/" 404
+"POST" "/v1/logs" 200
+
+stopped
+logs session sess-label -> 200

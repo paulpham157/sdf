@@ -1,0 +1,10 @@
+base d1909573b077bfaffa8745692a801ccba88987b4
+$ sdf label --help
+unrecognized command "label"; run sdf --help for the list
+exit 2
+$ sdf compare --help
+unrecognized command "compare"; run sdf --help for the list
+exit 2
+$ sdf reverts --help
+unrecognized command "reverts"; run sdf --help for the list
+exit 2

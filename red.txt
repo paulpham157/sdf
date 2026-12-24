@@ -1,0 +1,18 @@
+$ CGO_ENABLED=0 go test ./internal/cli -run 'TestLabel|TestCompare|TestReverts' -count=1
+head 92ad85dd893243bd175fe8410d204d2881799cb1
+--- FAIL: TestLabelRejectsOverCapUnknownAndMissingSession (0.01s)
+    label_compare_test.go:84: over-cap: 2 stdout "" stderr "unrecognized command \"label\"; run sdf --help for the list\n"
+--- FAIL: TestLabelDoesNotStorePromptOrToolText (0.01s)
+    label_compare_test.go:113: prompt/tool flags: 2 "unrecognized command \"label\"; run sdf --help for the list\n"
+--- FAIL: TestCompareListsTwoVariantsWithCostAndMergeOutcome (0.01s)
+    label_compare_test.go:136: label sess-base: 2 stdout "" stderr "unrecognized command \"label\"; run sdf --help for the list\n"
+--- FAIL: TestCompareGroupsTaskRepeatsWithCountAndInterval (0.01s)
+    label_compare_test.go:177: label sess-t1: 2 stdout "" stderr "unrecognized command \"label\"; run sdf --help for the list\n"
+--- FAIL: TestCompareSumsParentRunCost (0.01s)
+    label_compare_test.go:213: label sess-test: 2 stdout "" stderr "unrecognized command \"label\"; run sdf --help for the list\n"
+--- FAIL: TestRevertsFlagsALinkedCommitRevertedWithin30Days (0.29s)
+    label_compare_test.go:242: label sess-revert: 2 stdout "" stderr "unrecognized command \"label\"; run sdf --help for the list\n"
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/cli	1.524s
+FAIL
+exit=1

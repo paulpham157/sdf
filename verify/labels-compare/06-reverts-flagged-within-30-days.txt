@@ -1,0 +1,60 @@
+# drive: .grok/skills/verify-sdf/scripts/drive-labels-compare.sh reverts-flagged
+# binary: built from 085ed94598a09eff924309b08a1dc40841394246 (CGO_ENABLED=0 go build ./cmd/sdf), throwaway HOME, --db inside it
+# result: pass
+## command.txt
+sdf serve --port 14318 --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/h/telemetry.sqlite
+sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/h/telemetry.sqlite --session sess-revert --variant baseline --task ticket-567 --trial 1
+sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/h/telemetry.sqlite --session sess-kept --variant baseline --task ticket-567 --trial 2
+sdf reverts --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/h/telemetry.sqlite --repo /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/repo
+sdf reverts --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/h/telemetry.sqlite --repo /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/repo --json
+## exit-code.txt
+0
+0
+0
+0
+## stdout.txt
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/h/telemetry.sqlite --session sess-revert --variant baseline --task ticket-567 --trial 1
+exit 0
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/h/telemetry.sqlite --session sess-kept --variant baseline --task ticket-567 --trial 2
+exit 0
+$ sdf reverts --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/h/telemetry.sqlite --repo /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/repo
+8eb72963fe58ac8db636a36c03b3dec30f3a5ec9 session_id=sess-kept reverted=false within_30_days=false
+a998f928020f81f84caace6c6ee4213aee364d1a session_id=sess-revert reverted=true within_30_days=true
+exit 0
+$ sdf reverts --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/h/telemetry.sqlite --repo /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/repo --json
+{
+  "schema": "sdf.reverts/v1",
+  "commits": [
+    {
+      "sha": "8eb72963fe58ac8db636a36c03b3dec30f3a5ec9",
+      "session_id": "sess-kept",
+      "reverted": false,
+      "within_30_days": false
+    },
+    {
+      "sha": "a998f928020f81f84caace6c6ee4213aee364d1a",
+      "session_id": "sess-revert",
+      "reverted": true,
+      "within_30_days": true
+    }
+  ]
+}
+exit 0
+## stderr.txt
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/h/telemetry.sqlite --session sess-revert --variant baseline --task ticket-567 --trial 1
+exit 0
+$ sdf label --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/h/telemetry.sqlite --session sess-kept --variant baseline --task ticket-567 --trial 2
+exit 0
+$ sdf reverts --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/h/telemetry.sqlite --repo /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/repo
+exit 0
+$ sdf reverts --db /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/h/telemetry.sqlite --repo /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/repo --json
+exit 0
+## serve.log
+OTLP/HTTP listening on http://127.0.0.1:14318 db=/private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.Fn0GhsOBWh/h/telemetry.sqlite
+"GET" "/" 404
+"POST" "/v1/logs" 200
+"POST" "/v1/logs" 200
+
+stopped
+rt -> 200
+POST /v1/logs session sess-kept -> 200
