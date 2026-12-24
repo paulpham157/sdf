@@ -88,6 +88,8 @@ func Overlaps(a, b time.Time, window time.Duration) bool {
 type fileCursor struct {
 	offset int64
 	grok   *time.Time
+	size   int64
+	mtime  int64
 }
 
 // Tail is the cursor for a running serve. Poll reads only the bytes added
@@ -406,7 +408,7 @@ func readOne(path, agent, repo string, session sessionOf, ctx *readCtx) ([]Write
 		return nil, err
 	}
 	delete(ctx.dropped, path)
-	ctx.staged[path] = fileCursor{offset: end, grok: grok}
+	ctx.staged[path] = fileCursor{offset: end, grok: grok, size: info.Size(), mtime: info.ModTime().UnixNano()}
 	return writes, nil
 }
 

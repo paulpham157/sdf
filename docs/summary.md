@@ -48,10 +48,19 @@ not warn. The same path on two branches still warns. A different path stays
 quiet. The UI overview shows the same lines. `sdf redact` deletes the rows,
 and the warning is gone after that. `sdf audit` does not print it.
 
+Startup of `sdf serve`, `sdf start`, or `sdf-server` bookmarks each
+existing session file at its current end and stores no historical path
+writes. A restart loads the saved session-reader cursors and skips
+unchanged files. `sdf import-sessions` backfills historical path writes
+and updates those cursors.
+
 The session reader also stores each non-empty Grok reasoning block from
 `session.sqlite`, skips a block whose text is empty or only whitespace,
 and caps the stored text at 16 KB (see
-[receiver.md](receiver.md#grok-reasoning)).
+[receiver.md](receiver.md#grok-reasoning)). Startup bookmarks an existing
+`session.sqlite` at `MAX(rowid)` and stores no historical reasoning.
+`sdf import-sessions` backfills those blocks and updates the saved
+cursors.
 
 One block per real session (`session.id`, `conversation.id`,
 `pi.session.id`, or `gen_ai.conversation.id`), then an `unattributed` block

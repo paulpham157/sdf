@@ -76,6 +76,8 @@ func mainWith(args []string, stdout, stderr io.Writer) int {
 		return cmdReport(args[1:], stdout, stderr)
 	case "redact":
 		return cmdRedact(args[1:], stdout, stderr)
+	case "import-sessions":
+		return cmdImportSessions(args[1:], stdout, stderr)
 	case "ingest-session":
 		return cmdIngestSession(args[1:], stdout, stderr)
 	case "hook":
@@ -99,7 +101,7 @@ func mainWith(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-const usageLine = "usage: sdf <serve|install|start|stop|status|restart|summary|check|init|prices|rollback|decision|audit|report|verify|redact|hook|label|compare|reverts|version> [flags]"
+const usageLine = "usage: sdf <serve|install|start|stop|status|restart|summary|check|init|prices|rollback|decision|audit|report|verify|redact|import-sessions|hook|label|compare|reverts|version> [flags]"
 
 func cmdVersion(args []string, stdout, stderr io.Writer) int {
 	for _, arg := range args {
