@@ -20,7 +20,7 @@ command -v python3 >/dev/null || { echo "python3 is not on PATH" >&2; exit 2; }
 command -v curl >/dev/null || { echo "curl is not on PATH" >&2; exit 2; }
 
 case "$feature" in
-  serve-reads-sqlite|reasoning-cap|bad-sqlite|ingest-session|reasoning-selective|path-writes-default) ;;
+  serve-reads-sqlite|reasoning-cap|reasoning-utf8|reasoning-whitespace|reasoning-retry|bad-sqlite|ingest-session|reasoning-selective|path-writes-default) ;;
   read-sessions-deprecated)
     [[ -x "${VERIFY_SDF_SERVER_BIN:-}" ]] || { echo "read-sessions-deprecated needs VERIFY_SDF_SERVER_BIN" >&2; exit 2; } ;;
   base-before)
@@ -151,6 +151,31 @@ PY
 
 count_reasoning() { reasoning "$1" | grep -c '^row=' || true; }
 
+# utf8_check DB: per reasoning row, the stored byte length, whether the raw attributes_json is valid
+# UTF-8, whether the text holds U+FFFD, and the hex of its last 6 bytes. Exit 1 when a row breaks the cap.
+utf8_check() {
+  python3 - "$1" <<'PY'
+import json, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.text_factory = bytes
+bad = False
+for rid, raw in db.execute("SELECT id, attributes_json FROM records WHERE name='sdf.session.reasoning' ORDER BY id"):
+    try:
+        text = raw.decode("utf-8")
+        valid = True
+    except UnicodeDecodeError:
+        text = raw.decode("utf-8", "replace")
+        valid = False
+    t = json.loads(text).get("reasoning", "")
+    b = t.encode("utf-8", "surrogatepass")
+    fffd = "\ufffd" in t
+    print("row=%s reasoning_utf8_bytes=%d attributes_json_valid_utf8=%s has_U+FFFD=%s tail_hex=%s ends_with=%s" % (
+        rid, len(b), valid, fffd, b[-6:].hex(), json.dumps(t[-6:])))
+    bad = bad or len(b) > 16384 or not valid or fffd
+sys.exit(1 if bad else 0)
+PY
+}
+
 # wait_reasoning DB N: wait up to 10s for N reasoning rows.
 wait_reasoning() {
   for _ in $(seq 1 100); do
@@ -279,6 +304,83 @@ for ext in ("-wal",):
 sys.exit(1 if sys.argv[2].encode() in body else 0)
 PY
   note "checks: stored reasoning is 16384 bytes, starts with <REDACTED>, and the token bytes are in neither telemetry.sqlite nor its WAL"
+  ;;
+
+reasoning-utf8)
+  S=grok-reasoning-drive-utf8
+  src="$tmp/sandbox-copy/$S"
+  fixture utf8 "$src" "$S"
+  fixture utf8 "$(grok_dir "$H" "$S")" "$S"
+  note "# fixture: one reasoning block of 16383 x a + U+20AC + TAIL (16391 bytes; byte 16384 falls inside the euro sign), at \$HOME/.grok/agent-host/sessions/$S and at \$TMP/sandbox-copy/$S"
+  idb="$tmp/idb/telemetry.sqlite"; mkdir -p "$tmp/idb"
+  run sdf -- "$bin" ingest-session --path "$src" --db "$idb"
+  reasoning "$idb" | shown >"$out/reasoning-ingest.txt"
+  set +e; utf8_check "$idb" >"$out/utf8-ingest.txt"; ic=$?; set -e
+  note "ingest-session utf8 check (exit $ic): $(cat "$out/utf8-ingest.txt")"
+  db="$tmp/db/telemetry.sqlite"; mkdir -p "$tmp/db"
+  start_serve sdf "$bin" "$db"
+  wait_reasoning "$db" 1
+  stop_serve serve
+  reasoning "$db" | shown >"$out/reasoning-serve.txt"
+  set +e; utf8_check "$db" >"$out/utf8-serve.txt"; sc=$?; set -e
+  note "serve utf8 check (exit $sc): $(cat "$out/utf8-serve.txt")"
+  [[ "$status" -eq 0 ]] || fail "ingest-session exited $status"
+  [[ "$ic" -eq 0 ]] || fail "ingest-session stored reasoning over 16384 bytes, not valid UTF-8, or with U+FFFD"
+  [[ "$sc" -eq 0 ]] || fail "serve stored reasoning over 16384 bytes, not valid UTF-8, or with U+FFFD"
+  [[ "$(grep -c '^row=' "$out/utf8-serve.txt")" == 1 ]] || fail "serve did not store one reasoning row"
+  [[ "$(grep -c '^row=' "$out/utf8-ingest.txt")" == 1 ]] || fail "ingest-session did not store one reasoning row"
+  note "checks: ingest-session and serve each stored one row of at most 16384 bytes, valid UTF-8, no U+FFFD"
+  ;;
+
+reasoning-whitespace)
+  S=grok-reasoning-drive-space
+  db="$tmp/db/telemetry.sqlite"; mkdir -p "$tmp/db"
+  fixture whitespace "$(grok_dir "$H" "$S")" "$S"
+  note "# fixture: two messages: a reasoning block of only spaces, a tab and a newline, then a real block (DRIVE_REASONING_FIRST)"
+  start_serve sdf "$bin" "$db"
+  wait_reasoning "$db" 1
+  sleep 5
+  stop_serve serve
+  reasoning "$db" | shown >"$out/reasoning.txt"
+  n=$(count_reasoning "$db"); note "reasoning rows for $S after 5s more (two more polls): $n"
+  [[ "$n" == 1 ]] || fail "$n reasoning rows, want 1 (the whitespace-only block is skipped)"
+  has "$out/reasoning.txt" "$FIRST" "the real block was not stored"
+  note "checks: one row, the real block; the whitespace-only block is not stored"
+  ;;
+
+reasoning-retry)
+  S=grok-reasoning-drive-retry
+  db="$tmp/db/telemetry.sqlite"; mkdir -p "$tmp/db"
+  start_serve sdf "$bin" "$db"
+  python3 - "$db" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1], timeout=10)
+db.execute("CREATE TRIGGER drive_refuse_reasoning BEFORE INSERT ON records WHEN NEW.name = 'sdf.session.reasoning' BEGIN SELECT RAISE(ABORT, 'drive refuses reasoning insert'); END")
+db.commit()
+PY
+  note "# trigger drive_refuse_reasoning added to the running serve's store: every sdf.session.reasoning insert aborts"
+  fixture three "$(grok_dir "$H" "$S")" "$S"
+  note "# fixture: session.sqlite for $S (three blocks, one empty) planted after the trigger"
+  sleep 5
+  n=$(count_reasoning "$db"); note "reasoning rows while the trigger refuses the insert (5s, two polls): $n"
+  [[ "$n" == 0 ]] || fail "$n rows stored while the trigger refused inserts"
+  python3 - "$db" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1], timeout=10)
+db.execute("DROP TRIGGER drive_refuse_reasoning")
+db.commit()
+PY
+  note "# trigger dropped; the same serve keeps polling"
+  for _ in $(seq 1 100); do [[ "$(count_reasoning "$db")" -ge 2 ]] && break; sleep 0.1; done
+  n=$(count_reasoning "$db"); note "reasoning rows 10s after the trigger was dropped, same serve process: $n"
+  stop_serve serve
+  reasoning "$db" | shown >"$out/reasoning.txt"
+  refused=$(grep -c 'drive refuses reasoning insert' "$out/serve.txt" || true)
+  note "serve log lines naming the refused insert: $refused"
+  [[ "$refused" -ge 1 ]] || fail "serve did not log the refused insert"
+  [[ "$n" == 2 ]] || fail "$n reasoning rows after the trigger was dropped, want 2 (the cursor moved past the refused rows)"
+  check_three "$out/reasoning.txt" "$S"
+  note "checks: refused inserts stored nothing and were logged; after the trigger was dropped the same process stored both rows"
   ;;
 
 bad-sqlite)
@@ -455,6 +557,9 @@ read-sessions-deprecated)
   stop_serve sdf-server
   n=$(deprecations "$out/sdf-server.txt"); note "deprecation lines: $n"
   [[ "$n" == 1 ]] || fail "sdf-server --read-sessions=0 printed $n deprecation lines, want 1"
+  has "$out/sdf-server.txt" "sdf-server: --read-sessions" "sdf-server deprecation line is not prefixed sdf-server:"
+  reasoning "$db" | shown >"$out/reasoning-sdf-server.txt"
+  [[ "$(count_reasoning "$db")" == 2 ]] || fail "sdf-server stored $(count_reasoning "$db") reasoning rows, want 2"
 
   note "## help text"
   ok sdf -- "$bin" serve --help

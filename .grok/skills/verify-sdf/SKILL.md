@@ -1,6 +1,6 @@
 ---
 name: verify-sdf
-description: "Drive the sdf CLI the way a user does and keep the proof. Use for sdf init grok internal spans, sdf verify on the working tree, an owner confirm that makes that hypothesis active for sdf verify, the backup journal and sdf rollback, selective storage and sdf redact on a raw store, session labels with sdf compare and sdf reverts, Grok session.sqlite reasoning, sdf ingest-session and the deprecated --read-sessions, or any time a change must be shown on the built binary rather than a unit test."
+description: "Drive the sdf CLI the way a user does and keep the proof. Use for sdf init grok internal spans, sdf verify on the working tree, an owner confirm that makes that hypothesis active for sdf verify, the backup journal and sdf rollback, selective storage and sdf redact on a raw store, session labels with sdf compare and sdf reverts, Grok session.sqlite reasoning (the 16 KB cut on a UTF-8 boundary, whitespace-only blocks, retry after a failed insert), sdf ingest-session and the deprecated --read-sessions, or any time a change must be shown on the built binary rather than a unit test."
 ---
 
 # Verify sdf
@@ -128,7 +128,7 @@ Session reading uses a sixth helper. It plants hand-written Grok `session.sqlite
 .grok/skills/verify-sdf/scripts/drive-session-reasoning.sh <feature>
 ```
 
-`<feature>` is one of `serve-reads-sqlite`, `reasoning-cap`, `bad-sqlite`, `ingest-session`, `reasoning-selective`, `path-writes-default`, `read-sessions-deprecated`, `base-before`. It needs `python3` and `curl`.
+`<feature>` is one of `serve-reads-sqlite`, `reasoning-cap`, `reasoning-utf8`, `reasoning-whitespace`, `reasoning-retry`, `bad-sqlite`, `ingest-session`, `reasoning-selective`, `path-writes-default`, `read-sessions-deprecated`, `base-before`. It needs `python3` and `curl`.
 
 Read `features/README.md` and the feature file before driving. Drive the feature the file names. Do not call a Go test and call that the proof.
 

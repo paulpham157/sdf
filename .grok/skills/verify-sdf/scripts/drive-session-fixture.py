@@ -10,6 +10,10 @@ three      session.sqlite with three reasoning blocks (the second one empty)
            plus meta.json with sessionId.
 long       one reasoning block of more than 16 KB that starts with a fake
            secret-shaped token.
+utf8       one reasoning block of 16383 ASCII bytes then a euro sign and
+           TAIL, so the 16384-byte cap falls inside the euro sign.
+whitespace one reasoning block of only spaces, tabs and newlines, then one
+           real block in a later message.
 truncated  the three-block file cut to 64 bytes.
 unknown    a SQLite file with only a table named other.
 locked     the three-block file, then holds an exclusive lock on it until
@@ -62,6 +66,17 @@ def long_values():
     return [message("assistant", [reasoning(secret() + " " + "r" * (CAP + 64))])]
 
 
+def utf8_values():
+    return [message("assistant", [reasoning("a" * (CAP - 1) + "\u20acTAIL")])]
+
+
+def whitespace_values():
+    return [
+        message("assistant", [reasoning("   \n\t  ")]),
+        message("assistant", [reasoning(FIRST)]),
+    ]
+
+
 def write_sqlite(path, values):
     if os.path.exists(path):
         os.remove(path)
@@ -95,6 +110,10 @@ def main():
         write_sqlite(path, three_values())
     elif kind == "long":
         write_sqlite(path, long_values())
+    elif kind == "utf8":
+        write_sqlite(path, utf8_values())
+    elif kind == "whitespace":
+        write_sqlite(path, whitespace_values())
     elif kind == "truncated":
         write_sqlite(path, three_values())
         os.truncate(path, 64)
