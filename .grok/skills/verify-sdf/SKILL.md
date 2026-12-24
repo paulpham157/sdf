@@ -128,7 +128,13 @@ Session reading uses a sixth helper. It plants hand-written Grok `session.sqlite
 .grok/skills/verify-sdf/scripts/drive-session-reasoning.sh <feature>
 ```
 
-`<feature>` is one of `serve-reads-sqlite`, `reasoning-cap`, `reasoning-utf8`, `reasoning-whitespace`, `reasoning-retry`, `bad-sqlite`, `ingest-session`, `reasoning-selective`, `path-writes-default`, `read-sessions-deprecated`, `base-before`. It needs `python3` and `curl`.
+`<feature>` is one of `serve-reads-sqlite`, `reasoning-cap`, `reasoning-utf8`, `reasoning-whitespace`, `reasoning-retry`, `bad-sqlite`, `ingest-session`, `reasoning-selective`, `path-writes-default`, `reasoning-append`, `read-sessions-deprecated`, `base-before`. It needs `python3` and `curl`.
+
+Idle CPU after the initial session scan uses its own helper. It clones a sessions tree into a temp `HOME` and runs one `sdf-server`. Run it once for a base build and once for head.
+
+```bash
+VERIFY_SDF_IDLE_BIN="$VERIFY_SDF_EVIDENCE/sdf-server" .grok/skills/verify-sdf/scripts/drive-idle-cpu.sh head
+```
 
 Read `features/README.md` and the feature file before driving. Drive the feature the file names. Do not call a Go test and call that the proof.
 
@@ -159,4 +165,4 @@ Leave `stdout.txt`, `stderr.txt`, `exit-code.txt`, `command.txt`, and `result.tx
 
 ## Helpers
 
-`.grok/skills/verify-sdf/scripts/drive-init-grok.sh` drives `sdf init grok`. `.grok/skills/verify-sdf/scripts/drive-verify-trust.sh` drives `sdf verify`. `.grok/skills/verify-sdf/scripts/drive-rollback.sh` drives the backup journal and `sdf rollback`. `.grok/skills/verify-sdf/scripts/drive-confirm.sh` drives an owner confirm. `.grok/skills/verify-sdf/scripts/drive-selective-storage.sh` drives selective storage and `sdf redact`, with payloads from `drive-selective-otlp.py`. `.grok/skills/verify-sdf/scripts/drive-labels-compare.sh` drives `sdf label`, `sdf compare` and `sdf reverts`. `.grok/skills/verify-sdf/scripts/drive-session-reasoning.sh` drives session reading and `sdf ingest-session`, with session folders from `drive-session-fixture.py`. Invoke each with `VERIFY_SDF_BIN` and `VERIFY_SDF_EVIDENCE` set, as in Drive.
+`.grok/skills/verify-sdf/scripts/drive-init-grok.sh` drives `sdf init grok`. `.grok/skills/verify-sdf/scripts/drive-verify-trust.sh` drives `sdf verify`. `.grok/skills/verify-sdf/scripts/drive-rollback.sh` drives the backup journal and `sdf rollback`. `.grok/skills/verify-sdf/scripts/drive-confirm.sh` drives an owner confirm. `.grok/skills/verify-sdf/scripts/drive-selective-storage.sh` drives selective storage and `sdf redact`, with payloads from `drive-selective-otlp.py`. `.grok/skills/verify-sdf/scripts/drive-labels-compare.sh` drives `sdf label`, `sdf compare` and `sdf reverts`. `.grok/skills/verify-sdf/scripts/drive-session-reasoning.sh` drives session reading and `sdf ingest-session`, with session folders from `drive-session-fixture.py`. `.grok/skills/verify-sdf/scripts/drive-idle-cpu.sh` samples `sdf-server` idle CPU on a cloned sessions tree. Invoke each with `VERIFY_SDF_BIN` and `VERIFY_SDF_EVIDENCE` set, as in Drive.

@@ -19,6 +19,13 @@ unknown    a SQLite file with only a table named other.
 locked     the three-block file, then holds an exclusive lock on it until
            the process is killed. It writes DIR/locked.ready once the lock
            is held.
+append     adds one reasoning block (DRIVE_REASONING_THIRD) to an existing
+           session.sqlite in rollback-journal mode and closes it.
+wal-hold   the three-block file switched to WAL. The process keeps a
+           connection open so the WAL is not checkpointed, writes
+           DIR/wal.ready, and when DIR/wal.go appears it adds the
+           DRIVE_REASONING_THIRD block to the WAL only and writes DIR/wal.done.
+           It runs until killed.
 
 The shape matches a real Grok session.sqlite: tables ItemTable and
 cursorDiskKV (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB), messages
@@ -34,6 +41,7 @@ import time
 
 FIRST = "**Plan**\n\nDRIVE_REASONING_FIRST read the receiver before editing it."
 SECOND = "**Check**\n\nDRIVE_REASONING_SECOND the test covers the empty block."
+THIRD = "**Append**\n\nDRIVE_REASONING_THIRD written while sdf serve runs."
 ASSISTANT_TEXT = "DRIVE_ASSISTANT_TEXT is a text block, not reasoning"
 USER_TEXT = "DRIVE_USER_TEXT is the user's message"
 CAP = 16 << 10
@@ -130,6 +138,28 @@ def main():
         db.execute("PRAGMA locking_mode=EXCLUSIVE")
         db.execute("BEGIN EXCLUSIVE")
         open(os.path.join(d, "locked.ready"), "w").close()
+        while True:
+            time.sleep(1)
+    elif kind == "append":
+        v = message("assistant", [reasoning(THIRD)])
+        db = sqlite3.connect(path)
+        db.execute("INSERT INTO cursorDiskKV(key, value) VALUES (?, ?)",
+                   ("agentKv:blob:" + hashlib.sha256(v + b"append").hexdigest(), v))
+        db.commit()
+        db.close()
+    elif kind == "wal-hold":
+        write_sqlite(path, three_values())
+        db = sqlite3.connect(path, isolation_level=None)
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA wal_autocheckpoint=0")
+        db.execute("INSERT INTO ItemTable(key, value) VALUES (?, ?)", ("agentKv:wal", b"{}"))
+        open(os.path.join(d, "wal.ready"), "w").close()
+        while not os.path.exists(os.path.join(d, "wal.go")):
+            time.sleep(0.1)
+        v = message("assistant", [reasoning(THIRD)])
+        db.execute("INSERT INTO cursorDiskKV(key, value) VALUES (?, ?)",
+                   ("agentKv:blob:" + hashlib.sha256(v + b"wal").hexdigest(), v))
+        open(os.path.join(d, "wal.done"), "w").close()
         while True:
             time.sleep(1)
     else:
