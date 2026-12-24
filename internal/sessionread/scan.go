@@ -1,6 +1,7 @@
 // Package sessionread reads local agent transcripts for tool paths a
-// session wrote. It stores none of the transcript. Prompt text, tool
-// stdout, diffs, and command strings stay in the file.
+// session wrote, and Grok session.sqlite files for reasoning blocks.
+// It stores none of the transcript. Prompt text, tool stdout, diffs,
+// and command strings stay in the file.
 package sessionread
 
 import (
@@ -91,8 +92,11 @@ type fileCursor struct {
 
 // Tail is the cursor for a running serve. Poll reads only the bytes added
 // since the previous call. A file that did not grow is not opened.
+// PollReasoning reads Grok session.sqlite rows past the last rowid.
 type Tail struct {
-	files map[string]fileCursor
+	files   map[string]fileCursor
+	sqlite  map[string]sqliteCursor
+	skipped map[string]struct{}
 }
 
 // Scan reads Claude Code and Grok Build agent-host transcripts under home.

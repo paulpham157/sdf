@@ -31,10 +31,10 @@ The report then has a `budget` with status `within`, `over`, or `unknown`.
 Without the flag the field is absent. A file that fails to load exits non-zero
 and prints no report. The comparison itself is in [docs/outcomes.md](outcomes.md).
 
-When `sdf serve` or `sdf start` was run with `--read-sessions` (see
-[receiver.md](receiver.md#local-session-writes)), the text report and `--json`
-add one warning per repository and path that two different sessions wrote
-within one hour:
+When `sdf serve` or `sdf start` has read local session files (see
+[receiver.md](receiver.md#local-session-writes); reading is always on),
+the text report and `--json` add one warning per repository and path
+that two different sessions wrote within one hour:
 
 ```text
 warning: /tmp/proj receiver.go written by sessions session-claude-a, session-grok-a

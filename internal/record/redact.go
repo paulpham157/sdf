@@ -10,12 +10,14 @@ import (
 
 // Redact applies selective storage. It is the only storage mode: prompt
 // and response text, file paths, one shell command per tool_use_id, the
-// tail of a failed tool call, and error class and message stay, each
-// capped and passed through the secret-token check. Read, search, edit,
-// and successful tool output go, as do command copies on tool_decision
-// rows. A git_commit_id inside tool_parameters is copied to
-// sdf.git_commit_id first. Dropped text leaves <key>_bytes and sdf.redacted.
-// Running Redact again changes nothing. Callers' maps are not modified.
+// tail of a failed tool call, error class and message, and a reasoning
+// block written by the session reader stay, each capped and passed
+// through the secret-token check. The reasoning key is kept because that
+// reader is its only writer. Read, search, edit, and successful tool
+// output go, as do command copies on tool_decision rows. A git_commit_id
+// inside tool_parameters is copied to sdf.git_commit_id first. Dropped
+// text leaves <key>_bytes and sdf.redacted. Running Redact again changes
+// nothing. Callers' maps are not modified.
 func Redact(records []Record) []Record {
 	return RedactWith(records, nil)
 }

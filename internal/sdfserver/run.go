@@ -96,16 +96,9 @@ func serve(opts cli.ServeOpts, stdout, stderr io.Writer) int {
 	if code := cli.ApplyStoreContent(db, opts, os.Getenv, stderr); code != 0 {
 		return code
 	}
-	readSessions, readErr, code := cli.ReadSessionsFrom(opts, os.Getenv)
-	if code != 0 {
-		fmt.Fprintf(stderr, "sdf serve: %s\n", readErr)
-		return 2
-	}
-	var stopSessions func()
-	if readSessions {
-		stopSessions = cli.StartSessionReader(db, stderr)
-		defer stopSessions()
-	}
+	cli.NoteReadSessionsDeprecated(opts, os.Getenv, stderr)
+	stopSessions := cli.StartSessionReader(db, stderr)
+	defer stopSessions()
 	srv := &server.Server{
 		Host:     host,
 		HTTPPort: port,

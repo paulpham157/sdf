@@ -32,6 +32,7 @@ var commands = []command{
 	{"report", "Print a task, its criteria, evidence, and verdict hashes from the ledger"},
 	{"verify", "Warn when the working tree lacks an active decision or a test that fails without the change"},
 	{"redact", "Apply selective storage to rows already in a database"},
+	{"ingest-session", "Store reasoning blocks from a copied Grok session folder"},
 	{"hook", "Remind once per session on agent stop, or POST a git or session hook body to loopback"},
 	{"label", "Store short analysis tags for one session (variant, harness, task, gate)"},
 	{"compare", "Group labelled sessions by variant, task, and parent run with cost"},

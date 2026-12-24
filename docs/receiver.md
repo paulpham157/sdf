@@ -380,6 +380,8 @@ Kept text, each value capped and passed through the secret-token check
   2 KB.
 - For a failed tool call only, the last 4 KB of its output or error text.
 - Error class and message on logs and spans, capped at 2 KB.
+- Grok reasoning text stored by the session reader, capped at 16 KB.
+  The `reasoning` key is exempt from the content drop.
 
 Dropped text:
 
@@ -424,9 +426,10 @@ sdf redact --db sdf-telemetry.sqlite
 `sdf redact` writes a backup next to the store first, then applies the
 same rules to every stored row, including rows kept with the old raw
 mode (their `sdf.content` mark goes too), including a log name that is a
-copy of its body. It also deletes every local path-write row from
-`--read-sessions` in that same transaction, so the overlapping-write
-warning is gone after it finishes. It reads the rows in batches inside one
+copy of its body. It also deletes every local path-write row in that
+same transaction, so the overlapping-write warning is gone after it
+finishes. Reasoning rows stay: the `reasoning` key is exempt from the
+selective-storage content drop. It reads the rows in batches inside one
 transaction (a crash leaves the file as it was), rewrites the rows that
 changed with `secure_delete` on, runs `VACUUM` so the old text does not stay
 in free pages, stamps the file, and prints rows changed and bytes before
@@ -455,28 +458,27 @@ the store and the first `.bak` in place.
 
 ## Local session writes
 
-`--read-sessions` is off unless you set it. With the flag, `sdf serve` and
-`sdf start` read local transcripts on this machine and store one row per
-tool write: the agent, the session id, the repo, the branch, the path, and
-the time. The row does not hold prompt text, response text, tool stdout, a
-diff, or the command string.
+`sdf serve`, `sdf start`, and `sdf-server` always read local session files
+on this machine. They store one row per tool write: the agent, the session
+id, the repo, the branch, the path, and the time. The row does not hold
+prompt text, response text, tool stdout, a diff, or the command string.
+They also store Grok reasoning blocks from `session.sqlite`, described
+below.
 
-```bash
-sdf serve --read-sessions
-SDF_READ_SESSIONS=1 sdf serve
-sdf start --read-sessions
-```
+`--read-sessions`, `--read-sessions=VALUE`, `SDF_READ_SESSIONS`, and the
+`read_sessions` key in `~/.sdf/config/serve.json` are still accepted. They
+have no effect: reading stays on, including when the value is false. Each
+start that sees one of them prints one deprecation line. `sdf start` does
+not write `--read-sessions` into the daemon arguments. Usage text does not
+list the option.
 
-An explicit flag wins over `SDF_READ_SESSIONS`. Empty, `0`, `false`, `off`,
-and `no` are off. `sdf start` also reads `read_sessions` in
-`~/.sdf/config/serve.json`. Foreground `sdf serve` does not read that file.
-The default stays off. While serve is running, a transcript that appears or
-grows is read on a short poll, so a restart is not required. A later poll
-reads only the new bytes. A file that did not grow is not opened. A file
-that shrank is read from the start. A line counts once it ends with a
-newline, so a line that is still being written waits until the next poll.
-Stopping serve returns without reading the rest of the current file. A
-missing transcript directory stores nothing and is not an error.
+While serve is running, a transcript that appears or grows is read on a
+short poll, so a restart is not required. A later poll reads only the new
+bytes. A file that did not grow is not opened. A file that shrank is read
+from the start. A line counts once it ends with a newline, so a line that
+is still being written waits until the next poll. Stopping serve returns
+without reading the rest of the current file. A missing transcript
+directory stores nothing and is not an error.
 
 Claude Code is `~/.claude/projects/**/*.jsonl`. The project directory is the
 working directory with each `/` replaced by `-`, including the leading `/`.
@@ -490,9 +492,8 @@ Grok Build is `~/.grok/agent-host/projects/**/agent-transcripts/**/*.jsonl`.
 The project slug drops the leading `/` and replaces each `/` with `-`. sdf
 walks that name the same way, so a hyphen in a directory name stays a
 hyphen when that directory exists. That directory is the repo. The session
-id is the session directory name. sdf
-does not read `session.sqlite`, `prompt_history.jsonl`,
-`chat_history.jsonl`, or `~/.grok/agent-host/sessions/`. A Grok line has no
+id is the session directory name. For tool writes, sdf does not read
+`prompt_history.jsonl` or `chat_history.jsonl`. A Grok line has no
 JSON timestamp. The write time is the nearest preceding user `<timestamp>`
 in that file, a wall clock such as `Saturday, Dec 12, 2026, 10:00 PM (UTC+7)`,
 parsed to an absolute time. The user text is not stored. The clock is kept
@@ -522,6 +523,42 @@ timestamps are at most one hour apart. A write with no timestamp is stored
 and does not pair. The warning names the repo, the path, and the session
 ids. `sdf redact` deletes the rows. `sdf audit` does not print the warning.
 Commit and push are unchanged.
+
+## Grok reasoning
+
+Grok Build has no OTel gate that sends reasoning. The
+`agent-transcripts/*.jsonl` files hold only `text` and `tool_use` blocks.
+The reader opens `~/.grok/agent-host/sessions/<session id>/session.sqlite`
+read-only, beside `meta.json`. It reads `cursorDiskKV` in rowid order.
+A key `agentKv:blob:<sha256>` whose value is JSON with a `content` list
+can hold blocks of type `reasoning`. About two thirds of values are not
+JSON, and some are empty: those are skipped. A block whose text is empty
+is skipped.
+
+Each non-empty block becomes one log named `sdf.session.reasoning`, with
+`session.id`, the block's order inside the session, and an attribute
+`reasoning` that holds the text. The text is capped at 16 KB and passed
+through the secret-token check; a match is stored as `<REDACTED>`. The
+row's dedup key comes from the block hash, so a re-read stores nothing
+twice. The `reasoning` key is exempt from the selective-storage content
+drop, because this reader is the only writer of it. Other keys keep the
+selective-storage rules.
+
+The text is what the provider returns to the agent. For Grok it reads
+like a summary with a bold heading, not a guaranteed raw chain of
+thought. Many blocks are empty. The stored block carries extra fields
+(`signature`, `providerOptions`) that sdf does not keep.
+`session.sqlite` is an internal format and can change between Grok
+versions, so the reader skips what it cannot parse and never fails the
+receiver. A locked, truncated, or unknown `session.sqlite` is skipped
+with one log line.
+
+`sdf ingest-session --path DIR` reads a copied session folder, so a
+workflow can feed a sandbox's `session.sqlite` after copying it and
+before cleanup. The command is idempotent.
+
+Claude Code `thinking` blocks are a follow-up. Their shape was not
+confirmed on a real transcript for this change.
 
 ## Optional token authentication
 

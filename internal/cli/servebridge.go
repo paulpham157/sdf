@@ -43,8 +43,15 @@ func ApplyStoreContent(db *store.Store, opts ServeOpts, getenv func(string) stri
 }
 
 // ReadSessionsFrom resolves --read-sessions and SDF_READ_SESSIONS.
+// Session reading is always on. The old flag is accepted and ignored.
 func ReadSessionsFrom(opts ServeOpts, getenv func(string) string) (bool, string, int) {
 	return resolveReadSessions(opts, getenv)
+}
+
+// NoteReadSessionsDeprecated prints one line when a deprecated
+// read-sessions setting was present. Reading stays on either way.
+func NoteReadSessionsDeprecated(opts ServeOpts, getenv func(string) string, log io.Writer) {
+	noteReadSessionsDeprecated(opts, getenv, log)
 }
 
 // StartSessionReader scans the process home until the returned function runs.
