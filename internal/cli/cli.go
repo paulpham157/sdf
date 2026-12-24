@@ -78,6 +78,12 @@ func mainWith(args []string, stdout, stderr io.Writer) int {
 		return cmdRedact(args[1:], stdout, stderr)
 	case "hook":
 		return cmdHook(args[1:], stdout, stderr)
+	case "label":
+		return cmdLabel(args[1:], stdout, stderr)
+	case "compare":
+		return cmdCompare(args[1:], stdout, stderr)
+	case "reverts":
+		return cmdReverts(args[1:], stdout, stderr)
 	case "version", "--version", "-v":
 		return cmdVersion(args[1:], stdout, stderr)
 	case "-h", "--help":
@@ -91,7 +97,7 @@ func mainWith(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-const usageLine = "usage: sdf <serve|install|start|stop|status|restart|summary|check|init|prices|rollback|decision|audit|report|verify|redact|hook|version> [flags]"
+const usageLine = "usage: sdf <serve|install|start|stop|status|restart|summary|check|init|prices|rollback|decision|audit|report|verify|redact|hook|label|compare|reverts|version> [flags]"
 
 func cmdVersion(args []string, stdout, stderr io.Writer) int {
 	for _, arg := range args {

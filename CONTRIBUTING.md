@@ -53,6 +53,9 @@ Every command prints its flags with `--help` (or `sdf help <command>`).
 | `sdf decision` | Record, link, list, graph, brief, check, retract, confirm, audit, scope, check path touches, or pre-push decisions (`add`, `link`, `list`, `graph`, `brief`, `check`, `retract`, `confirm`, `audit`, `scope`, `touches`, `pre-push`) |
 | `sdf audit` | Verify or print the head of the optional hash-chained ledger (`verify`, `head`). An older file may still hold an `sdf.task/v1` record. Nothing in this release appends a new task record. |
 | `sdf report` | Print one task, its criteria, its evidence, and each verdict hash from the ledger (`--task`, `--format md\|json`). It does not append. |
+| `sdf label` | Store short analysis tags for one session (`--session`, `--variant`, `--harness`, `--parent-run`, `--phase`, `--trial`, `--task`, `--stop-reason`, `--gate`) |
+| `sdf compare` | Group labelled sessions by variant, task, and parent run with cost, merge outcome, and a Wilson interval |
+| `sdf reverts` | Report whether commits linked to labelled sessions were reverted (`--repo`) |
 | `sdf verify` | Warn on the working tree when a decision is missing or inactive, or a changed Go file's tests stay green |
 | `sdf redact` | Apply selective storage to rows already in a database |
 | `sdf check` | Run the embedded local cases against the summary |

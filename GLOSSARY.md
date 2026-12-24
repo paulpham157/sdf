@@ -54,3 +54,11 @@ _Avoid_: verified
 **Unverified**:
 An **implements** edge whose **exists** flag is false, because the commit object was not confirmed in that checkout. A row git was not asked about is still unverified, and it is not the NULL of a manual link.
 _Avoid_: verified, inauthentic
+
+**Session label**:
+A small set of short analysis tags stored once per session by `sdf label`: variant, harness fingerprint, parent run id, phase, trial index, task, stop reason, and gate. Each text value is at most 64 characters. The tags say which setup a session ran. They are not ticket progress and they are not coordinator state.
+_Avoid_: workflow state, ticket status, OTEL resource attributes as the label path
+
+**Compare report**:
+The `sdf compare` grouping of labelled sessions by variant, by task and variant, and by parent run, with computed cost, merge outcome, and a 95% Wilson interval of `gate=pass`.
+_Avoid_: evaluation runner, benchmark import

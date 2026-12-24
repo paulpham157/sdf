@@ -115,6 +115,7 @@ defaults, content storage, and the optional token are in
 | [docs/receiver.md](docs/receiver.md) | The receiver, content storage, the UI, `sdf init`, backups and `sdf rollback`, git hooks |
 | [docs/summary.md](docs/summary.md) | How a session is summarized and how cost is computed |
 | [docs/outcomes.md](docs/outcomes.md) | Linking sessions to commits and pull requests, decision records, the local budget |
+| [docs/compare.md](docs/compare.md) | Session labels, `sdf compare`, and `sdf reverts` for harness evaluation |
 | [docs/recall.md](docs/recall.md) | Decision and link recall (`sdf decision recall`) |
 | [docs/check.md](docs/check.md) | `sdf check` and its cases |
 | [docs/verify.md](docs/verify.md) | `sdf verify` |

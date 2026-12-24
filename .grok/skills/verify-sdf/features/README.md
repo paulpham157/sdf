@@ -1,6 +1,6 @@
 # sdf CLI verification map
 
-This directory is the maintained source for verifying `sdf init grok` internal spans, `sdf verify` on the working tree, an owner confirm for that verify, and the backup journal with `sdf rollback`, on the built binary. Read this index, then use the matching feature file.
+This directory is the maintained source for verifying `sdf init grok` internal spans, `sdf verify` on the working tree, an owner confirm for that verify, the backup journal with `sdf rollback`, and session labels with `sdf compare` and `sdf reverts`, on the built binary. Read this index, then use the matching feature file.
 
 ## Baseline preconditions
 
@@ -36,4 +36,5 @@ Each feature file has an H1, one paragraph, then four H2 sections: `Sub-features
 - [Working tree trust](./working-tree-trust.md) runs `sdf verify --decision` in a temp module and checks the decision line, the trust line, the exit code, and that the fixture file is unchanged.
 - [Backup journal and rollback](./backup-rollback.md) writes with `sdf init` in a temp home, then checks the backup set, the refusal when no backup can be made, `sdf rollback` with and without `--force`, and `--prune`.
 - [Selective storage](./selective-storage.md) feeds `sdf serve` one Grok session and reads every stored row, checks that `--store-content` and `SDF_STORE_CONTENT` exit 2, and runs `sdf redact` twice on a copy of a raw store the base binary wrote.
+- [Session labels, compare and reverts](./labels-compare.md) seeds sessions through a temp `sdf serve`, then checks the label cap, that no prompt or tool text is stored, compare by variant, task and parent run, and `sdf reverts` on a temp git repo.
 - [Owner confirm](./owner-confirm.md) runs `sdf decision confirm --id` on a hypothesis in a temp store, then `sdf verify --decision` on that id, on an id that was not confirmed, and on a retracted id and a superseded id.

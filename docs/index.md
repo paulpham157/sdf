@@ -77,6 +77,7 @@ ledger sit beside collection, not in its path.
 | [Receiver](receiver.md) | The receiver, content storage, the UI, `sdf init`, backups and `sdf rollback`, and the git hooks |
 | [Summary](summary.md) | How a session is summarized, and how cost is computed |
 | [Outcomes](outcomes.md) | Linking a session to a commit or pull request, decision records, and the local budget |
+| [Session labels and compare](compare.md) | `sdf label`, `sdf compare`, and `sdf reverts` for harness evaluation |
 | [File permissions](security.md) | Permissions on the SQLite store and ledger files |
 | [Agent skills](skills/README.md) | The `sdf-decisions` skill (record choices with `sdf decision`, `scripts/brief` at session start, `scripts/check` before a push, merge, release, deploy, or architecture change) |
 | [Check the summary](check.md) | `sdf check` and its cases |

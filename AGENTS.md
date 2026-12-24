@@ -46,7 +46,7 @@ Docs: `README.md` is the short overview. `docs/` is what the public site
 publishes (what each agent exports, the receiver, content storage and
 `sdf redact`, the summary and computed cost, outcomes, decision records
 and the local budget, `sdf check`, tasks and `sdf verify`, the ledger and
-`sdf audit`). Known gaps (`dev-docs/gaps.md`), session-boundary research
+`sdf audit`, session labels and `sdf compare`). Known gaps (`dev-docs/gaps.md`), session-boundary research
 (`dev-docs/research/session-boundary.md`), user-prompt extraction
 (`dev-docs/research/user-prompt-extraction.md`, with the experimental
 filter in `internal/promptextract`), design tokens
