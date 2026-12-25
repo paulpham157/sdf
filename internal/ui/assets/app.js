@@ -158,7 +158,7 @@
     return usd === "NaN" || usd === "Inf" || usd === "Infinity" || usd === "+Inf" || usd === "-Inf";
   }
 
-  function chuaCo(className, policy) {
+  function notYet(className, policy) {
     return h("p", { class: className }, [
       h("span", null, ["not yet"]),
       " ",
@@ -217,7 +217,7 @@
     const policy = policyLabel(cost);
     if (cost && cost.status === "none") {
       return {
-        value: chuaCo("hero-value", policy),
+        value: notYet("hero-value", policy),
         note: "no merged sessions",
       };
     }

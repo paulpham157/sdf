@@ -311,7 +311,7 @@ func TestPerAgentAcceptedCostUsesTheOutcomeRule(t *testing.T) {
 	}
 }
 
-func TestNoMergedSessionsIsNoneAndThePageSaysChuaCo(t *testing.T) {
+func TestNoMergedSessionsIsNoneAndThePageSaysNotYet(t *testing.T) {
 	no := false
 	report := summary.Report{Sessions: []summary.SessionSummary{{
 		SessionID: "open", Tool: "pi",
