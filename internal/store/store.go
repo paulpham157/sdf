@@ -803,6 +803,9 @@ func (s *Store) migrate() error {
 	if err := s.migrateLabels(); err != nil {
 		return err
 	}
+	if err := s.migrateSessionCursors(); err != nil {
+		return err
+	}
 	if err := s.addMissingColumnsTyped("decision_edges", []string{"exists"}, "INTEGER"); err != nil {
 		return err
 	}

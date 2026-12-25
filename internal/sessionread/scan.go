@@ -88,6 +88,8 @@ func Overlaps(a, b time.Time, window time.Duration) bool {
 type fileCursor struct {
 	offset int64
 	grok   *time.Time
+	size   int64
+	mtime  int64
 }
 
 // Tail is the cursor for a running serve. Poll reads only the bytes added
@@ -100,6 +102,7 @@ type Tail struct {
 	files         map[string]fileCursor
 	sqlite        map[string]sqliteCursor
 	sqlitePending map[string]sqliteCursor
+	sqliteHold    map[string]struct{}
 	skipped       map[string]struct{}
 }
 
@@ -401,13 +404,81 @@ func readOne(path, agent, repo string, session sessionOf, ctx *readCtx) ([]Write
 	if info.Size() == cur.offset {
 		return nil, nil
 	}
-	writes, end, grok, err := readTranscript(path, agent, repo, session, cur.offset, cur.grok, false, ctx.stop)
+	grok := cur.grok
+	if agent == agentGrok && grok == nil && cur.offset > 0 {
+		recovered, recErr := grokClockBefore(path, cur.offset, ctx.stop)
+		if recErr != nil {
+			return nil, recErr
+		}
+		grok = recovered
+	}
+	writes, end, grok, err := readTranscript(path, agent, repo, session, cur.offset, grok, false, ctx.stop)
 	if err != nil {
 		return nil, err
 	}
 	delete(ctx.dropped, path)
-	ctx.staged[path] = fileCursor{offset: end, grok: grok}
+	ctx.staged[path] = fileCursor{offset: end, grok: grok, size: info.Size(), mtime: info.ModTime().UnixNano()}
 	return writes, nil
+}
+
+// grokClockBefore recovers the Grok user clock from bytes a bookmarked or
+// restored cursor has already passed. Those bytes are not stored again.
+func grokClockBefore(path string, offset int64, stop <-chan struct{}) (*time.Time, error) {
+	if offset <= 0 {
+		return nil, nil
+	}
+	if stopped(stop) {
+		return nil, nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	br := bufio.NewReaderSize(f, 64*1024)
+	var pending []byte
+	var grokTime *time.Time
+	consumed := int64(0)
+	for consumed < offset {
+		if stopped(stop) {
+			return grokTime, nil
+		}
+		chunk, err := br.ReadSlice('\n')
+		if len(chunk) > 0 {
+			pending = append(pending, chunk...)
+		}
+		if len(pending) > maxTranscriptLine {
+			return grokTime, bufio.ErrTooLong
+		}
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		if err == io.EOF {
+			return grokTime, nil
+		}
+		if err != nil {
+			return grokTime, err
+		}
+		line := pending
+		pending = nil
+		next := consumed + int64(len(line))
+		if next > offset {
+			return grokTime, nil
+		}
+		consumed = next
+		text := strings.TrimSpace(string(line))
+		if text == "" {
+			continue
+		}
+		var rec map[string]any
+		if json.Unmarshal([]byte(text), &rec) != nil {
+			continue
+		}
+		if when, ok := grokUserTime(rec); ok {
+			grokTime = when
+		}
+	}
+	return grokTime, nil
 }
 
 // readTranscript reads one jsonl file from start. keepPartial includes a

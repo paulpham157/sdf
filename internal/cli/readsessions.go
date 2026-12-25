@@ -65,6 +65,15 @@ func startSessionReader(db *store.Store, log io.Writer) func() {
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	var tail sessionread.Tail
+	if err := loadSessionCursors(db, &tail); err != nil {
+		fmt.Fprintf(log, "sdf serve: session files: %s\n", displayErr(err))
+	}
+	if err := tail.BookmarkUnseen(home, nil); err != nil {
+		fmt.Fprintf(log, "sdf serve: session files: %s\n", displayErr(err))
+	}
+	if err := saveSessionCursors(db, &tail); err != nil {
+		fmt.Fprintf(log, "sdf serve: session files: %s\n", displayErr(err))
+	}
 	go func() {
 		defer close(done)
 		pollSessions(db, &tail, home, log, stop)
@@ -118,6 +127,53 @@ func pollSessions(db *store.Store, tail *sessionread.Tail, home string, log io.W
 		return
 	}
 	tail.CommitReasoning()
+	if err := saveSessionCursors(db, tail); err != nil {
+		fmt.Fprintf(log, "sdf serve: session files: %s\n", displayErr(err))
+	}
+}
+
+func loadSessionCursors(db *store.Store, tail *sessionread.Tail) error {
+	rows, err := db.LoadSessionCursors()
+	if err != nil {
+		return err
+	}
+	cursors := make([]sessionread.Cursor, 0, len(rows))
+	for _, row := range rows {
+		cursors = append(cursors, sessionread.Cursor{
+			Path:          row.Path,
+			Size:          row.Size,
+			Mtime:         row.Mtime,
+			Offset:        row.Offset,
+			Rowid:         row.Rowid,
+			Order:         row.Order,
+			WALSize:       row.WALSize,
+			WALMtime:      row.WALMtime,
+			HasWAL:        row.HasWAL,
+			ChangeCounter: row.ChangeCounter,
+		})
+	}
+	tail.Restore(cursors)
+	return nil
+}
+
+func saveSessionCursors(db *store.Store, tail *sessionread.Tail) error {
+	snap := tail.Snapshot()
+	rows := make([]store.SessionCursor, 0, len(snap))
+	for _, cur := range snap {
+		rows = append(rows, store.SessionCursor{
+			Path:          cur.Path,
+			Size:          cur.Size,
+			Mtime:         cur.Mtime,
+			Offset:        cur.Offset,
+			Rowid:         cur.Rowid,
+			Order:         cur.Order,
+			WALSize:       cur.WALSize,
+			WALMtime:      cur.WALMtime,
+			HasWAL:        cur.HasWAL,
+			ChangeCounter: cur.ChangeCounter,
+		})
+	}
+	return db.PutSessionCursors(rows)
 }
 
 func storeReasoning(db *store.Store, blocks []sessionread.Reasoning) error {

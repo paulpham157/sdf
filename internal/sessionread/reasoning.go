@@ -123,6 +123,24 @@ func (t *Tail) collectReasoning(root string, stop <-chan struct{}, reportSkip bo
 			return nil
 		}
 		dir := filepath.Dir(path)
+		if t.sqliteHold != nil {
+			if _, held := t.sqliteHold[path]; held {
+				cur, bookErr := bookmarkSessionSQLite(path)
+				if bookErr != nil {
+					if _, seen := t.skipped[path]; !seen && reportSkip {
+						t.skipped[path] = struct{}{}
+						skips = append(skips, Skip{Path: path, Reason: bookErr.Error()})
+					}
+					return nil
+				}
+				delete(t.sqliteHold, path)
+				delete(t.skipped, path)
+				if t.sqlite == nil {
+					t.sqlite = map[string]sqliteCursor{}
+				}
+				t.sqlite[path] = cur
+			}
+		}
 		cur := t.sqlite[path]
 		blocks, next, readErr := readSessionSQLite(dir, path, cur, stop)
 		if readErr != nil {

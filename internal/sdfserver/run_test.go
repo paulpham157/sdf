@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,10 +35,6 @@ const (
 func TestSDFServerReadSessionsZeroStillStoresReasoning(t *testing.T) {
 	home := t.TempDir()
 	dbPath := filepath.Join(t.TempDir(), "telemetry.sqlite")
-	plantSDFServerReasoningSession(t, home, sdfServerReasonSession, [][]byte{
-		grokSDFServerReasoningMessage(sdfServerReasonFirst),
-		grokSDFServerReasoningMessage(sdfServerReasonSecond),
-	})
 
 	bin := sdfServerBinary(t)
 	httpPort := freeSDFServerPort(t)
@@ -80,6 +78,33 @@ func TestSDFServerReadSessionsZeroStillStoresReasoning(t *testing.T) {
 		}
 	}
 	t.Cleanup(stop)
+
+	deadline := time.Now().Add(10 * time.Second)
+	ready := false
+	for time.Now().Before(deadline) {
+		resp, err := http.Get("http://127.0.0.1:" + httpPort + "/health")
+		if err == nil {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				ready = true
+				break
+			}
+		}
+		select {
+		case <-done:
+			t.Fatalf("sdf-server exited before health: stdout %q stderr %q", stdout.String(), stderr.String())
+		default:
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !ready {
+		t.Fatalf("sdf-server not ready: stdout %q stderr %q", stdout.String(), stderr.String())
+	}
+	plantSDFServerReasoningSession(t, home, sdfServerReasonSession, [][]byte{
+		grokSDFServerReasoningMessage(sdfServerReasonFirst),
+		grokSDFServerReasoningMessage(sdfServerReasonSecond),
+	})
 
 	rows := waitForSDFServerReasoning(t, dbPath, 2, done, &stdout, &stderr)
 	stop()
