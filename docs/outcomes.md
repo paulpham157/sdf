@@ -158,7 +158,7 @@ as a supplied set that matched nothing, whose reason is
 `no accepted outcomes`. `sdf summary` and the UI do not read a ledger on
 their own. `sdf report` prints an acceptance object when a verdict stored
 one, and that print does not feed this overview. The overview shows
-`chưa có` beside the policy name, and the note under it is
+`not yet` beside the policy name, and the note under it is
 `not computed in this view`.
 
 Status `known` means every session on an accepted outcome has a known
