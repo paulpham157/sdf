@@ -22,7 +22,7 @@
 // attached on every request. CPAO is attached with them: computed cost
 // divided by unique accepted outcomes (policy github_merge_tree). The live
 // path does not supply acceptance evidence yet, so the status is none, the
-// reason is that evidence was not supplied, and the page shows "chưa có"
+// reason is that evidence was not supplied, and the page shows "not yet"
 // next to the policy name with the note that it is not computed in this
 // view. GET /api/decisions reads the append-only
 // decision records; it is empty when none have been recorded, and it is

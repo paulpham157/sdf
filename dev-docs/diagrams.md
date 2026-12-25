@@ -200,7 +200,7 @@ agent-specific precedence, prices them from the OpenRouter catalog, and
 can attach GitHub outcomes, merged session cost, and a local budget.
 
 - Source: `docs/summary.md`; `docs/outcomes.md` (`--github`, `--budget`); `internal/summary/summary.go`; `internal/pricing/price.go`
-- Files: [15-summary-cost.tldr](../docs/diagrams/15-summary-cost.tldr), [15-summary-cost.png](../docs/diagrams/15-summary-cost.png)
+- Files: [15-summary-cost.excalidraw](../docs/diagrams/15-summary-cost.excalidraw), [15-summary-cost.png](../docs/diagrams/15-summary-cost.png) (converted from tldraw; `.tldr` kept for comparison until removed)
 - Embedded in: [summary.md](../docs/summary.md)
 
 ### 16 Session outcomes
@@ -209,7 +209,7 @@ How a session is linked to a commit, a pull request, a decision, and
 merged session cost.
 
 - Source: `docs/outcomes.md` (Linking a session to a commit); git hook events
-- Files: [16-session-outcomes.tldr](../docs/diagrams/16-session-outcomes.tldr), [16-session-outcomes.png](../docs/diagrams/16-session-outcomes.png)
+- Files: [16-session-outcomes.excalidraw](../docs/diagrams/16-session-outcomes.excalidraw), [16-session-outcomes.png](../docs/diagrams/16-session-outcomes.png) (converted from tldraw; `.tldr` kept for comparison until removed)
 - Embedded in: [outcomes.md](../docs/outcomes.md)
 
 ## Notes

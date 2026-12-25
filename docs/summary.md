@@ -2,7 +2,7 @@
 
 [![sdf summary reads the local store, derives duration and tokens by agent-specific precedence, prices them from the OpenRouter catalog, and can attach GitHub outcomes, merged session cost, and a local budget.](diagrams/15-summary-cost.png)](diagrams/15-summary-cost.png)
 
-Source: [15-summary-cost.tldr](diagrams/15-summary-cost.tldr) (open in [tldraw](https://www.tldraw.com); the official file extension is `.tldr`).
+Source: [15-summary-cost.excalidraw](diagrams/15-summary-cost.excalidraw) (open in [Excalidraw](https://excalidraw.com); PNG from `npm run render` under `docs/diagrams`).
 
 ```bash
 ./sdf summary

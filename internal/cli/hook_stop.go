@@ -21,7 +21,7 @@ stop   read the agent's Stop payload on stdin and, at most once per session, ref
 emit   POST the redacted body on stdin (git-commit or session) over HTTP to 127.0.0.1 or [::1] only`
 
 // stopRemindReason is the one block a Stop hook may return, once per session.
-const stopRemindReason = "phiên này có quyết định nào chưa ghi không?"
+const stopRemindReason = "Did this session make a decision that is not recorded yet?"
 
 // stopHookBusyMS is the longest a Stop hook waits on the store lock. Past
 // that, or on any read error, the hook lets the agent stop.

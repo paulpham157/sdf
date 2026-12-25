@@ -311,7 +311,7 @@ func TestPerAgentAcceptedCostUsesTheOutcomeRule(t *testing.T) {
 	}
 }
 
-func TestNoMergedSessionsIsNoneAndThePageSaysChuaCo(t *testing.T) {
+func TestNoMergedSessionsIsNoneAndThePageSaysNotYet(t *testing.T) {
 	no := false
 	report := summary.Report{Sessions: []summary.SessionSummary{{
 		SessionID: "open", Tool: "pi",
@@ -335,7 +335,7 @@ func TestNoMergedSessionsIsNoneAndThePageSaysChuaCo(t *testing.T) {
 	}
 	script := readAsset(t, "app.js")
 	for _, want := range []string{
-		"chưa có",
+		`"not yet"`,
 		"Merged session cost",
 		"merged_session_cost",
 		"partial_usd",
@@ -350,14 +350,16 @@ func TestNoMergedSessionsIsNoneAndThePageSaysChuaCo(t *testing.T) {
 		"not computed in this view",
 		"partial sum $",
 		", not CPAO",
-		`lang: "vi"`,
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("app.js missing %q", want)
 		}
 	}
-	if !strings.Contains(script, `h("span", { lang: "vi" }, ["chưa có"])`) {
-		t.Fatal("app.js should mark chưa có as Vietnamese")
+	if strings.Contains(script, `lang: "vi"`) {
+		t.Fatal(`app.js should not contain lang: "vi"`)
+	}
+	if strings.Contains(script, "chưa có") {
+		t.Fatal("app.js should not contain Vietnamese placeholder text")
 	}
 	if strings.Contains(script, "Cost per accepted") || strings.Contains(script, "cost_per_accepted") {
 		t.Fatal("app.js still names cost per accepted")
@@ -453,7 +455,7 @@ func TestSnapshotCPAOJSONFields(t *testing.T) {
 	for _, want := range []string{
 		`"data-metric": "cpao"`,
 		`"data-status": status || ""`,
-		`h("span", { lang: "vi" }, ["chưa có"])`,
+		`"not yet"`,
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("app.js missing %q", want)

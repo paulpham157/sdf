@@ -158,9 +158,9 @@
     return usd === "NaN" || usd === "Inf" || usd === "Infinity" || usd === "+Inf" || usd === "-Inf";
   }
 
-  function chuaCo(className, policy) {
+  function notYet(className, policy) {
     return h("p", { class: className }, [
-      h("span", { lang: "vi" }, ["chưa có"]),
+      h("span", null, ["not yet"]),
       " ",
       h("span", { class: "detail" }, [policy]),
     ]);
@@ -182,7 +182,7 @@
       const note = cost.reason === "no acceptance evidence supplied" ? "not computed in this view" : "no accepted outcomes";
       return {
         value: cpaoFigure("cpao-value", status, [
-          h("span", { lang: "vi" }, ["chưa có"]),
+          h("span", null, ["not yet"]),
           " ",
           h("span", { class: "detail" }, [policy]),
         ]),
@@ -217,7 +217,7 @@
     const policy = policyLabel(cost);
     if (cost && cost.status === "none") {
       return {
-        value: chuaCo("hero-value", policy),
+        value: notYet("hero-value", policy),
         note: "no merged sessions",
       };
     }
@@ -254,7 +254,7 @@
     const policy = policyLabel(per);
     if (per.status === "none") {
       return h("div", { class: "amount" }, [
-        h("div", null, [h("span", { lang: "vi" }, ["chưa có"])]),
+        h("div", null, [h("span", null, ["not yet"])]),
         h("div", { class: "reason" }, [policy]),
       ]);
     }

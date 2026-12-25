@@ -106,7 +106,7 @@ and [Checking an action](outcomes.md#checking-an-action).
 
 SessionEnd cannot talk to the model. The Stop hook can. `sdf hook stop --agent AGENT`
 reads that event's JSON on stdin and, at most once per session, may refuse the
-stop with the reason `phiên này có quyết định nào chưa ghi không?`. It does
+stop with the reason `Did this session make a decision that is not recorded yet?`. It does
 that only when the session has an `sdf.git.commit` and either no stored
 decision is linked to the session or no `implements` edge runs from the
 session or from one of those commits. A `claude_code.tool_result` commit

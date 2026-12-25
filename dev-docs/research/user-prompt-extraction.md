@@ -46,7 +46,7 @@ stays: prompt text is stored only with an opt-in such as
 `Errors` identifies the format or the agent. An empty `Prompts` slice
 does not prove the session had no prompts. See the pre-wiring contract.
 
-"User-typed prompt text" (phần text bạn gõ vào prompt) is the plain text a
+"User-typed prompt text" (the text you type into the prompt) is the plain text a
 person types into the prompt box and submits with Enter. The filter drops
 a record with `isMeta`, `isSidechain`, or `isCompactSummary` set to JSON
 `true`, drops `tool_result` blocks, strips the harness tags listed below,
@@ -126,13 +126,13 @@ The filter does not read `sentAtMs`.
 String content:
 
 ```json
-{"type":"user","message":{"role":"user","content":"sửa bug ở hàm login"},"uuid":"u-1","sessionId":"sess-1","timestamp":"2026-11-26T15:04:05Z"}
+{"type":"user","message":{"role":"user","content":"fix the bug in the login function"},"uuid":"u-1","sessionId":"sess-1","timestamp":"2026-11-26T15:04:05Z"}
 ```
 
 Array content:
 
 ```json
-{"type":"user","message":{"content":[{"type":"text","text":"sửa bug ở hàm login"}]}}
+{"type":"user","message":{"content":[{"type":"text","text":"fix the bug in the login function"}]}}
 ```
 
 These two examples are synthetic, same as the tests. They are not a
@@ -357,7 +357,7 @@ shape on a live file.
 | `[Request interrupted by user]` and `[Request interrupted by user for tool use]` | Skipped only when the trimmed block, or the trimmed prompt, is exactly one of those two strings. A larger sentence that contains the words is kept. | **needs verification.** Not observed. |
 | Well-formed pasted `<system-reminder>` | A well-formed pair is removed, including one the person pasted on purpose, including a different ASCII case and an opener with attributes. The text on either side remains. | **needs verification.** A well-formed pasted pair was not in the file. Today's rule cannot tell a pasted pair from a harness pair. The unclosed case is the row above. |
 | Sibling `text` next to `tool_result` | Sibling `text` blocks are kept. | **needs verification.** **Open question before wiring.** Not observed. If tool, web, or repo content lands in a sibling `text` block, that text is not user-typed and must not be kept. |
-| Nested `<system-reminder>` | The outer closer ends the outer opener. `<system-reminder>outer <system-reminder>inner</system-reminder> tail</system-reminder>sửa bug` becomes `sửa bug`. Openers past 32 of the same name stay literal, so a pile of unclosed mentions does not drop the prompt. jq strips a deeper closed nest entirely; Go strips only the openers it tracked. | **needs verification.** Not observed. The harness reminder in this capture sat on `type: "attachment"`, not nested inside the user string. |
+| Nested `<system-reminder>` | The outer closer ends the outer opener. `<system-reminder>outer <system-reminder>inner</system-reminder> tail</system-reminder>fix bug` becomes `fix bug`. Openers past 32 of the same name stay literal, so a pile of unclosed mentions does not drop the prompt. jq strips a deeper closed nest entirely; Go strips only the openers it tracked. | **needs verification.** Not observed. The harness reminder in this capture sat on `type: "attachment"`, not nested inside the user string. |
 | Tag spelling on a user record | `<system-reminder>` matches ASCII case-insensitively. Attributes on the opener begin with a space or a tab (`' '` / `'\t'`), not a newline. A newline anywhere in that opener, including inside quotes, means it is not a tag. A closer may still have ASCII whitespace, including a newline, before `>`. The command, local-command, and bash tags are exact lowercase with no attributes. A self-closing tag is not stripped, including a space or tab before the slash (`<system-reminder />`, `<system-reminder a="1"/>`). | **needs verification** for case, attributes, and the command, local-command, and bash tags on a user record. The attachment row covers the tag on `type: "attachment"`. |
 | `\r`-only line breaks | They would arrive as one line. Lines are split on `\n`, and a trailing `\r` is stripped. | **needs verification.** Not observed. |
 | Stream and line caps | `MaxLineBytes`, `MaxInputBytes`, `MaxPrompts`, `MaxOutputBytes`, `MaxErrors`, and `MaxTagDepth` are **specified**. A stream cap fails closed with an empty `Result`. | **needs verification** against a real session. Whether a prompt or a base64-heavy file reaches a cap is not known from this capture. |
