@@ -9,7 +9,7 @@ pass `--github`.
 
 [![How a session is linked to a commit, a pull request, a decision, and merged session cost.](diagrams/16-session-outcomes.png)](diagrams/16-session-outcomes.png)
 
-Source: [16-session-outcomes.tldr](diagrams/16-session-outcomes.tldr) (open in [tldraw](https://www.tldraw.com); the official file extension is `.tldr`).
+Source: [16-session-outcomes.excalidraw](diagrams/16-session-outcomes.excalidraw) (open in [Excalidraw](https://excalidraw.com); PNG from `npm run render` under `docs/diagrams`).
 
 A link is **exact** when `claude_code.tool_result` carries
 `vcs.ref.head.revision` or a full 40-character `git_commit_id` (including one
