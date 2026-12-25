@@ -10,7 +10,7 @@ import (
 
 // stopRemindReason is the one sentence a Stop hook may feed back, once per
 // session, when the session committed and did not record the decision.
-const stopRemindReason = "phiên này có quyết định nào chưa ghi không?"
+const stopRemindReason = "Did this session make a decision that is not recorded yet?"
 
 const stopSHA = "0123456789abcdef0123456789abcdef01234567"
 
