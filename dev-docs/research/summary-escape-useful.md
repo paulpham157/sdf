@@ -1,30 +1,30 @@
-# Ticket 474: summary-escape có đỏ khi bỏ hành vi
+# Ticket 474: Does summary-escape fail when behavior is removed
 
-Ghi ngày 2026-12-10. Cây đo là `origin/main` tại `fdb2f1a386f809dd736bc3cff6e455d1ea607b8c`. Worktree tạm `/tmp/sdf-474-measure` ở detached HEAD. Mỗi bản sửa nằm trong worktree đó, rồi `git checkout -- .github/actions/sdf-verify/verify.sh` bỏ nó. `git status --short` sau mỗi lần bỏ là rỗng. Worktree đã xóa. Cây này không giữ file writer đã phá.
+Recorded 2026-12-10. Measured tree is `origin/main` at `fdb2f1a386f809dd736bc3cff6e455d1ea607b8c`. Temporary worktree `/tmp/sdf-474-measure` at detached HEAD. Each edit was made in that worktree, then `git checkout -- .github/actions/sdf-verify/verify.sh` discarded it. `git status --short` after each discard was empty. The worktree was removed. This tree does not keep any broken writer file.
 
-Lát cắt là `tests/action/summary_escape.sh`. `TestSummaryEscape` trong `tests/action/action_test.go` chỉ exec script đó. Một lần chạy script là một kết quả. Không chạy `go test`. Không chạy `make test`.
+The slice is `tests/action/summary_escape.sh`. `TestSummaryEscape` in `tests/action/action_test.go` only execs that script. One script run is one result. Did not run `go test`. Did not run `make test`.
 
-Lệnh, trong worktree tạm.
+Command, in the temporary worktree.
 
 ```bash
 bash tests/action/summary_escape.sh
 ```
 
-Cây chưa sửa in `summary_escape: ok`. stderr rỗng. Mã thoát 0.
+The unmodified tree prints `summary_escape: ok`. stderr is empty. Exit code 0.
 
-## Bỏ phần tóm tắt FAIL
+## Dropping the FAIL summary section
 
-Trong `.github/actions/sdf-verify/verify.sh`, khối ghi `## sdf verify:` và bảng verdict vào `GITHUB_STEP_SUMMARY` được bọc bằng `if false`. `bash -n` thoát 0. `verify.sh` vẫn thoát 1. Script qua kiểm tra mã thoát 1. Hàm `fail` in `no FAIL heading` và thoát 1.
+In `.github/actions/sdf-verify/verify.sh`, the block that writes `## sdf verify:` and the verdict table to `GITHUB_STEP_SUMMARY` was wrapped in `if false`. `bash -n` exits 0. `verify.sh` still exits 1. The script passes the exit code 1 check. The `fail` function prints `no FAIL heading` and exits 1.
 
-## Bỏ bọc code span của detail
+## Dropping the code span around detail
 
-Ô detail của reason không còn đi qua `cell`. Detail được `gsub` để đổi `|`, CR và LF thành dấu cách, rồi in trần, không có backtick. Heading FAIL, hash, commit, hai mã reason và chữ detail vẫn còn. `line one` và `line two` vẫn một hàng. `inert` in `pull request text outside a code span in the summary` vì chữ do pull request kiểm soát nằm ngoài span. `bash -n` thoát 0. Script thoát 1.
+The reason detail cell no longer goes through `cell`. Detail is processed with `gsub` to replace `|`, CR, and LF with spaces, then printed raw without backticks. The FAIL heading, hash, commit, two reason codes, and detail text remain. `line one` and `line two` stay on one row. `inert` prints `pull request text outside a code span in the summary` because pull-request-controlled text is outside a span. `bash -n` exits 0. The script exits 1.
 
-## Bỏ bọc code span của lỗi base
+## Dropping the code span around the base error
 
-`finish` in thông báo lỗi bằng `"$2"`, không qua `md_code`. Nhánh FAIL không đụng chỗ này, vì `finish` được gọi không có message. Với base `x<img/src=y>@paulpham157`, `verify.sh` vẫn thoát 3. Summary vẫn có `## sdf verify: ERROR` và tên base đó. `inert` thất bại trên summary ERROR. `bash -n` thoát 0. Script thoát 1. Số 1 là `exit 1` của hàm `fail`. Số 3 vẫn là mã của `verify.sh`, và script đã kiểm tra số 3 trước khi tới `inert`.
+`finish` prints the error message with `"$2"`, without `md_code`. The FAIL branch does not hit this spot, because `finish` is called with no message. With base `x<img/src=y>@paulpham157`, `verify.sh` still exits 3. The summary still has `## sdf verify: ERROR` and that base name. `inert` fails on the ERROR summary. `bash -n` exits 0. The script exits 1. The 1 is `exit 1` from the `fail` function. The 3 is still the exit code of `verify.sh`, and the script already checked 3 before reaching `inert`.
 
-## Kết quả
+## Results
 
 ```
 baseline: 0
@@ -34,4 +34,4 @@ claim-bad-base: 1
 task-layer: unchanged
 ```
 
-File task, luật nhãn `sdf-task:`, và workflow verify không được sửa. Script chấp nhận không bị xóa assertion. Không thêm dạng đề mới.
+Task files, `sdf-task:` label rules, and the verify workflow were not edited. No assertions were removed from the acceptance script. No new task shapes were added.

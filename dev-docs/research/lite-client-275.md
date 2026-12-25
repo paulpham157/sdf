@@ -1,56 +1,56 @@
-# Lite và server dùng chung: các khoảng trống trước khi code
+# Lite and shared server: gaps before coding
 
-Ghi chú nghiên cứu, ngày 2026-12-10. Chỉ đọc. Không sửa mã, không commit, không merge, không push, không bình luận GitHub.
+Research note, 2026-12-10. Read-only. No code edits, no commits, no merges, no pushes, no GitHub comments.
 
-Nguồn code và docs: `origin/main` của `paulpham157/sdf`, commit `e44b91c08d02dced96437f072f8308b865ff3ced`. Worker `lite-275` đọc worktree khách `/home/user/orca/workspaces/sdf-core/lite-275`, nhánh `e2b-worker/lite-275`, cùng SHA, không commit mới. Fetch về worktree điều phối xác nhận `HEAD` và `e2b/e2b-worker/lite-275` cùng SHA, diff rỗng, không có `sk-`, `ghp_`, hay `CLOUDFLARE_API_TOKEN=`. Không merge.
+Code and docs source: `origin/main` of `paulpham157/sdf`, commit `e44b91c08d02dced96437f072f8308b865ff3ced`. Worker `lite-275` read guest worktree `/home/user/orca/workspaces/sdf-core/lite-275`, branch `e2b-worker/lite-275`, same SHA, no new commits. Fetching back to the coordinator worktree confirmed `HEAD` and `e2b/e2b-worker/lite-275` share the same SHA, empty diff, no `sk-`, `ghp_`, or `CLOUDFLARE_API_TOKEN=`. No merge.
 
-Quyết định dưới đây là của chủ repo, đã chốt cho lần nghiên cứu này. Thân [ticket 275](https://github.com/paulpham157/sdf/issues/275) và [ticket 277](https://github.com/paulpham157/sdf/issues/277) trên GitHub, cùng bình luận ngày 2026-12-03, vẫn còn menu (a) (b) (c) và nhãn chờ chọn. Ghi chú nghiên cứu cùng ngày, trước quyết định lite/client, ghi nhận menu đó còn mở. File này không chọn lại menu đó. Menu đó là lịch sử.
+The decisions below are from the repo owner, settled for this research pass. The bodies of [ticket 275](https://github.com/paulpham157/sdf/issues/275) and [ticket 277](https://github.com/paulpham157/sdf/issues/277) on GitHub, along with the 2026-12-03 comments, still show the (a) (b) (c) menu and a waiting-for-choice label. A research note from the same day, before the lite/client decision, noted that menu was still open. This file does not re-pick from that menu. That menu is history.
 
-## Quyết định đã chốt
+## Settled decisions
 
-- Người cài bản lite hoặc client thì không cài thêm một server sdf đầy đủ.
-- Một mình dùng thì cài lite.
-- Nhiều người dùng chung một server. Đó là đường của ticket 277.
-- Không có SPEC. Ghi chú này không implement.
+- Anyone installing the lite or client build does not also install a full sdf server.
+- A solo user installs lite.
+- Multiple users share one server. That is the path for ticket 277.
+- There is no SPEC. This note does not implement anything.
 
-## Bốn sự thật trong code
+## Four facts in the code
 
-### Hook chỉ gửi tin cậy tới loopback
+### Hooks only send trusted traffic to loopback
 
-Git hook không có URL nào ngoài loopback hẹp. `hookLogsURL` trong `internal/setup/githook.go` chỉ nhận host rỗng, `localhost`, `127.0.0.1`, hoặc `::1`. Host khác trả lỗi `git hooks only post to loopback`. `127.0.0.2` không nằm trong tập này.
+Git hooks have no URL outside a narrow loopback set. `hookLogsURL` in `internal/setup/githook.go` only accepts an empty host, `localhost`, `127.0.0.1`, or `::1`. Any other host returns the error `git hooks only post to loopback`. `127.0.0.2` is not in this set.
 
-Session hook vẫn có thể POST tới URL đã ghi, nhưng token chỉ đi khi `loopbackURL` trong `internal/setup/sessionhook.go` đúng: scheme `http`, host `localhost` hoặc `net.IP.IsLoopback` (cả `127.0.0.0/8` và `::1`). `hookTokenShFor` để `sdf_auth` rỗng khi URL không đạt. `docs/receiver.md`, mục “Hooks and the token”, ghi token chỉ tới `localhost`, `127.0.0.0/8`, hoặc `::1`, vì hook dùng HTTP thường. `sdf init AGENT --host` với host khác thì session hook không đọc và không gửi token.
+Session hooks can still POST to a configured URL, but the token is only sent when `loopbackURL` in `internal/setup/sessionhook.go` is true: scheme `http`, host `localhost` or `net.IP.IsLoopback` (both `127.0.0.0/8` and `::1`). `hookTokenShFor` leaves `sdf_auth` empty when the URL does not qualify. `docs/receiver.md`, section “Hooks and the token”, states that the token only goes to `localhost`, `127.0.0.0/8`, or `::1`, because hooks use plain HTTP. With `sdf init AGENT --host` pointing at another host, the session hook neither reads nor sends the token.
 
-`docs/receiver.md` còn nói `sdf serve` từ chối `Host` không loopback. `httphost.Allowed` (`internal/httphost/host.go`) luôn cho `localhost`, `127.0.0.1`, và `::1`, và còn cho tên mà tiến trình được bảo bind, để `--ui-addr` không loopback vẫn chạy. Bộ lọc `Host` không phải auth.
+`docs/receiver.md` also says `sdf serve` rejects non-loopback `Host` headers. `httphost.Allowed` (`internal/httphost/host.go`) always allows `localhost`, `127.0.0.1`, and `::1`, and also allows the host the process was told to bind, so a non-loopback `--ui-addr` still works. The `Host` filter is not auth.
 
-### Bearer là một secret dùng chung
+### Bearer is one shared secret
 
-`authorizedBearer` trong `internal/server/auth.go` so header `Bearer` với đúng một `s.Token`, bằng `bearerMatches` và so sánh thời gian hằng. Không có danh sách người, principal, hay ACL. `requiresAuth` chỉ áp cho POST tới `writePaths`: `/v1/traces`, `/v1/metrics`, `/v1/logs`, `/v1/sessions`. Token rỗng thì receiver mở (`requiresAuth` trả false, `authorizedBearer` trả true). `resolveServeOTLPToken` trong `internal/cli/otlp_token.go` đọc một giá trị từ `--otlp-token`, `--otlp-token-file`, `SDF_OTLP_TOKEN`, hoặc `SDF_OTLP_TOKEN_FILE`. Hook đọc cùng hai biến môi trường đó.
+`authorizedBearer` in `internal/server/auth.go` compares the `Bearer` header against a single `s.Token`, using `bearerMatches` with constant-time comparison. There is no user list, principal, or ACL. `requiresAuth` only applies to POST requests to `writePaths`: `/v1/traces`, `/v1/metrics`, `/v1/logs`, `/v1/sessions`. When the token is empty, the receiver is open (`requiresAuth` returns false, `authorizedBearer` returns true). `resolveServeOTLPToken` in `internal/cli/otlp_token.go` reads one value from `--otlp-token`, `--otlp-token-file`, `SDF_OTLP_TOKEN`, or `SDF_OTLP_TOKEN_FILE`. Hooks read the same two environment variables.
 
-### Redact nằm trong Store.Insert, sau khi agent đã gửi
+### Redaction runs in Store.Insert, after the agent has already sent
 
-`Store.Insert` (`internal/store/store.go`) gọi `record.RedactWith` trước khi ghi. `record.Redact` (`internal/record/redact.go`) chạy trước khi lưu, sau khi nhận. Đường HTTP giải mã rồi mới `insertRecords` (`internal/server/http.go`). Đường gRPC cũng vậy (`internal/server/grpc.go`). Không có redact trên hook hay trên exporter trước POST. Nội dung prompt, tool, và error đã rời máy trong body OTLP.
+`Store.Insert` (`internal/store/store.go`) calls `record.RedactWith` before writing. `record.Redact` (`internal/record/redact.go`) runs before storage, after receipt. The HTTP path decodes first and then calls `insertRecords` (`internal/server/http.go`). The gRPC path does the same (`internal/server/grpc.go`). There is no redaction in hooks or in the exporter before POST. Prompt, tool, and error contents have already left the machine in the OTLP body.
 
-### Postgres chỉ được nói khi có SDF trung tâm
+### Postgres is only mentioned for a central SDF
 
-Mục 5 trong phần phased plan của `docs/design/storage-concurrency.md`: Postgres hoặc server khác chỉ là backend tùy chọn nếu SDF trung tâm nhiều người được chọn dưới issue 275. Không phải mặc định local. Hàng đợi bền, nếu dịch vụ trung tâm đó tồn tại, đứng trước nó theo issue 277, và không được thêm vào đường insert local. Store mở SQLite. `docs/adr` không có quyết định Postgres. Các dòng Postgres trong `docs/outcomes.md` là ví dụ decision, không phải backend.
+Item 5 in the phased plan section of `docs/design/storage-concurrency.md`: Postgres or another server is only an optional backend if a multi-user central SDF is chosen under issue 275. It is not the local default. A durable queue, if that central service exists, sits in front of it per issue 277, and is not added to the local insert path. The store opens SQLite. `docs/adr` has no Postgres decision. The Postgres lines in `docs/outcomes.md` are decision examples, not a backend.
 
-## Bốn khoảng trống, phải có lời giải trước khi code
+## Four gaps that must be resolved before coding
 
-### 1. Auth từng người
+### 1. Per-user auth
 
-Cơ chế hiện tại là một `Server.Token` chung. Nhiều người dùng một server mà không chia cùng một secret thì chưa có chỗ để mỗi người chứng thực riêng, và chưa có chỗ gắn bản ghi với người đó. File: `internal/server/auth.go`, `internal/cli/otlp_token.go`.
+The current mechanism is one shared `Server.Token`. For multiple users to share one server without sharing the same secret, there is no way for each user to authenticate separately, and no way to attach records to that user. Files: `internal/server/auth.go`, `internal/cli/otlp_token.go`.
 
-### 2. Redact chạy ở đâu trên đường tới server dùng chung
+### 2. Where redaction runs on the path to a shared server
 
-Redact chỉ chạy trong `Store.Insert` trên máy nhận, sau khi giải mã OTLP. Redact local hiện tại không chạy trước khi dữ liệu rời máy. Trước khi code phải chốt redact chạy ở đâu trên máy gửi. File: `internal/store/store.go`, `internal/server/http.go`, `internal/record/redact.go`.
+Redaction only runs in `Store.Insert` on the receiving machine, after OTLP decoding. Local redaction does not currently run before data leaves the machine. Before coding, we must settle where redaction runs on the sending machine. Files: `internal/store/store.go`, `internal/server/http.go`, `internal/record/redact.go`.
 
-### 3. Hook tới server không loopback
+### 3. Hooks to a non-loopback server
 
-Git hook không có đường đó: `hookLogsURL` trả lỗi. Session hook có đường POST (`internal/setup/setup.go` ghi `http://host:port` vào exporter), nhưng token bị bỏ và hook báo host không loopback. Trước khi code phải chốt đường hook và exporter tới server chung. File: `internal/setup/githook.go`, `internal/setup/sessionhook.go`.
+Git hooks have no path for this: `hookLogsURL` returns an error. Session hooks have a POST path (`internal/setup/setup.go` writes `http://host:port` into the exporter), but the token is dropped and the hook reports a non-loopback host. Before coding, we must settle the hook and exporter path to a shared server. Files: `internal/setup/githook.go`, `internal/setup/sessionhook.go`.
 
-### 4. Lite cài gì, server cài gì
+### 4. What lite installs vs. what server installs
 
-Chỉ có một binary. `sdf install` (`cmdInstall` trong `internal/cli/install.go`) tạo `~/.sdf/{bin,config,log,data}`, copy binary này, không start daemon, rồi bảo chạy `sdf start`. Không có gói lite hay gói client tách khỏi server. Repo không có sản phẩm tên lite. `storage-paths-lite.ts` trong comment của `internal/setup/qwen.go` là file của Qwen, không phải bản cài SDF.
+There is only one binary. `sdf install` (`cmdInstall` in `internal/cli/install.go`) creates `~/.sdf/{bin,config,log,data}`, copies this binary, does not start the daemon, and tells the user to run `sdf start`. There is no lite package or client package separate from the server. The repo has no product named lite. `storage-paths-lite.ts` in a comment in `internal/setup/qwen.go` is a Qwen file, not an SDF install.
 
-Đối quyết định đã chốt: lite cho một người không được kèm server đầy đủ. Nhiều người dùng một server đi theo ticket 277, hàng đợi bền đứng trước SDF trung tâm, không nhét vào đường insert local. Trước khi code phải chốt ranh giới cài lite và cài server. File: `internal/cli/install.go`, `README.md`, `docs/design/storage-concurrency.md`.
+Against the settled decisions: lite for a solo user must not ship a full server. Multiple users sharing one server follows ticket 277, with a durable queue in front of the central SDF, not stuffed into the local insert path. Before coding, we must settle the install boundary between lite and server. Files: `internal/cli/install.go`, `README.md`, `docs/design/storage-concurrency.md`.
