@@ -56,40 +56,67 @@ func claudeThinkingEventID(session, path string, lineOff int64, index int) strin
 }
 
 // countClaudeThinking is the number of non-empty thinking blocks in
-// complete lines of a Claude Code transcript. Bookmark stores that count
-// as order and does not emit the historical blocks. A line the reader
-// cannot parse is skipped.
-func countClaudeThinking(path string, stop <-chan struct{}) (int, error) {
+// complete lines of a Claude Code transcript, and the byte offset after
+// the last complete line. Bookmark stores that count as order and that
+// offset as the cursor, and does not emit the historical blocks. A last
+// line with no newline stays unread. A line the reader cannot parse is
+// skipped.
+func countClaudeThinking(path string, stop <-chan struct{}) (int, int64, error) {
+	return claudeThinkingBefore(path, -1, stop)
+}
+
+// claudeOrderBefore is the number of non-empty thinking blocks in complete
+// lines that end at or before offset. A cursor saved before thinking was
+// counted can still have order 0; the next live block uses this count.
+func claudeOrderBefore(path string, offset int64, stop <-chan struct{}) (int, error) {
+	order, _, err := claudeThinkingBefore(path, offset, stop)
+	return order, err
+}
+
+// claudeThinkingBefore counts non-empty thinking blocks in complete lines.
+// limit < 0 reads through the last complete line. limit >= 0 stops at
+// limit and does not count a line that crosses it. The returned offset is
+// the first unread byte of that scan.
+func claudeThinkingBefore(path string, limit int64, stop <-chan struct{}) (int, int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	defer f.Close()
 	br := bufio.NewReaderSize(f, 64*1024)
 	var pending []byte
 	order := 0
+	var offset int64
 	for {
 		if stopped(stop) {
-			return order, nil
+			return order, offset, errStop
+		}
+		if limit >= 0 && offset >= limit {
+			return order, offset, nil
 		}
 		chunk, err := br.ReadSlice('\n')
 		if len(chunk) > 0 {
 			pending = append(pending, chunk...)
 		}
 		if len(pending) > maxTranscriptLine {
-			return order, bufio.ErrTooLong
+			return order, offset, bufio.ErrTooLong
 		}
 		if err == bufio.ErrBufferFull {
 			continue
 		}
 		if err == io.EOF {
-			return order, nil
+			return order, offset, nil
 		}
 		if err != nil {
-			return order, err
+			return order, offset, err
 		}
 		line := pending
 		pending = nil
+		next := offset + int64(len(line))
+		if limit >= 0 && next > limit {
+			return order, offset, nil
+		}
+		offset = next
 		text := strings.TrimSpace(string(line))
 		if text == "" {
 			continue

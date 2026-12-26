@@ -107,6 +107,7 @@ type Tail struct {
 	sqlite        map[string]sqliteCursor
 	sqlitePending map[string]sqliteCursor
 	sqliteHold    map[string]struct{}
+	jsonlHold     map[string]struct{}
 	skipped       map[string]struct{}
 	pendingClaude []Reasoning
 }
@@ -397,6 +398,27 @@ func readOne(path, agent, repo string, session sessionOf, ctx *readCtx) ([]Write
 		writes, _, _, _, err := readTranscript(path, agent, repo, session, 0, nil, 0, true, nil, nil)
 		return writes, err
 	}
+	if ctx.tail.jsonlHold != nil {
+		if _, held := ctx.tail.jsonlHold[path]; held {
+			booked, bookErr := bookmarkClaudeJSONL(path, ctx.stop)
+			if bookErr != nil {
+				if os.IsNotExist(bookErr) {
+					delete(ctx.tail.jsonlHold, path)
+					delete(ctx.staged, path)
+					ctx.dropped[path] = struct{}{}
+				}
+				// Still unreadable. Leave it held so a later poll retries
+				// the bookmark and does not read the file from the start.
+				return nil, nil
+			}
+			delete(ctx.tail.jsonlHold, path)
+			if ctx.tail.files == nil {
+				ctx.tail.files = map[string]fileCursor{}
+			}
+			ctx.tail.files[path] = booked
+			ctx.staged[path] = booked
+		}
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -423,6 +445,13 @@ func readOne(path, agent, repo string, session sessionOf, ctx *readCtx) ([]Write
 			return nil, recErr
 		}
 		grok = recovered
+	}
+	if agent == agentClaude && cur.offset > 0 && cur.order == 0 {
+		recovered, recErr := claudeOrderBefore(path, cur.offset, ctx.stop)
+		if recErr != nil {
+			return nil, recErr
+		}
+		cur.order = recovered
 	}
 	order := cur.order
 	var think *[]Reasoning

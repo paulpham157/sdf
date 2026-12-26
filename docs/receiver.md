@@ -486,12 +486,13 @@ that file are not stored. A `session.sqlite` bookmark also records the
 count of non-empty historical reasoning blocks as `order`, so a later
 live block keeps its place in the session. A Claude Code `.jsonl`
 bookmark records the count of non-empty historical `thinking` blocks
-the same way. A `session.sqlite` that
-cannot be read at start, including one held under `BEGIN EXCLUSIVE`, is
-not bookmarked as if it were read. The bookmark is retried, and after
-the file can be read the saved cursor is at the then-current end with
-no historical rows stored. A file that appears after serve has started
-is read from the start. `sdf import-sessions [--db PATH]` backfills
+the same way, and stops after the last complete line so a line that is
+still being written stays unread. A Claude Code transcript or a
+`session.sqlite` that cannot be read at start, including one held under
+`BEGIN EXCLUSIVE`, is not bookmarked as if it were read. The bookmark is
+retried, and after the file can be read the saved cursor is at the
+then-current end with no historical rows stored. A file that appears after
+serve has started is read from the start. `sdf import-sessions [--db PATH]` backfills
 historical Claude Code and Grok sessions on demand. The command is
 idempotent: a second run stores no duplicate `path_writes` or
 `sdf.session.reasoning` rows. It updates the saved cursors so a later
