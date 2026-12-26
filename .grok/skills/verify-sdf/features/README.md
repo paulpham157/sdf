@@ -1,6 +1,6 @@
 # sdf CLI verification map
 
-This directory is the maintained source for verifying `sdf init grok` internal spans, `sdf verify` on the working tree, an owner confirm for that verify, the backup journal with `sdf rollback`, and session labels with `sdf compare` and `sdf reverts`, on the built binary. Read this index, then use the matching feature file.
+This directory is the maintained source for verifying `sdf init grok` internal spans, `sdf verify` on the working tree, an owner confirm for that verify, the backup journal with `sdf rollback`, session labels with `sdf compare` and `sdf reverts`, and the Quickstart and missing-command greeting that lead with `sdf start` and `sdf stop`, on the built binary. Read this index, then use the matching feature file.
 
 ## Baseline preconditions
 
@@ -40,3 +40,4 @@ Each feature file has an H1, one paragraph, then four H2 sections: `Sub-features
 - [Session reasoning](./session-reasoning.md) plants hand-written Grok `session.sqlite` folders and transcripts under a temp home, runs `sdf serve` with no option, and reads the `sdf.session.reasoning` and `path_writes` rows (including the 16 KB cut on a UTF-8 boundary, a whitespace-only block, and a retry after a refused insert); it also runs `sdf ingest-session` twice and checks the one deprecation line for `--read-sessions`, `SDF_READ_SESSIONS` and `read_sessions`.
 - [Session cursors](./session-cursors.md) starts `sdf serve` and `sdf-server` on planted history and checks nothing historical is stored, an append is, a restart opens no unchanged file, `sdf import-sessions` backfills once and is idempotent, and the `session_cursors` migration only adds a table.
 - [Owner confirm](./owner-confirm.md) runs `sdf decision confirm --id` on a hypothesis in a temp store, then `sdf verify --decision` on that id, on an id that was not confirmed, and on a retracted id and a superseded id.
+- [User start and stop](./user-start.md) reads the README and `docs/index.md` Quickstart, runs `sdf` with no command, checks that `sdf serve` stays the foreground command, and checks that the Windows path still names `sdf serve`.
