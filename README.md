@@ -45,9 +45,14 @@ newer.
 ```bash
 go install github.com/paulpham157/sdf/cmd/sdf@main
 sdf install
-sdf start                 # background daemon (macOS/Linux)
-# or: sdf serve           # foreground, same defaults
+sdf start
+sdf status
 ```
+
+On macOS and Linux, `sdf start` runs the receiver in the background.
+`sdf status` shows whether it is running. Stop it with `sdf stop`.
+`sdf serve` is the foreground command, for people developing SDF.
+On Windows, `sdf start`, `sdf status`, and `sdf stop` fail. Use `sdf serve`.
 
 `sdf install` creates `~/.sdf/{bin,config,log,data}`, copies the binary to
 `~/.sdf/bin/sdf`, and migrates known files from `~/.config/sdf`. It prints

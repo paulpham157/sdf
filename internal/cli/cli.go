@@ -38,7 +38,7 @@ func Main(args []string) int {
 func mainWith(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usageLine)
-		fmt.Fprintln(stderr, "Run sdf --help for what each command does. New here? Start with sdf serve, then sdf init <agent> --write.")
+		fmt.Fprintln(stderr, "Run sdf --help for what each command does. New here? On macOS and Linux run sdf install, then sdf start, sdf status, and sdf stop. Then sdf init <agent> --write. On Windows, daemon mode is not supported; use sdf serve.")
 		return 2
 	}
 	switch args[0] {
