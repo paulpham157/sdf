@@ -90,10 +90,16 @@ func Format(report Report) string {
 		lines = append(lines, "  tool_calls:")
 		if len(session.ToolCalls) > 0 {
 			for _, call := range session.ToolCalls {
-				lines = append(lines, "    - "+formatCall(call))
+				lines = append(lines, formatCallLines(call)...)
 			}
 		} else {
 			lines = append(lines, "    - (none reported)")
+		}
+		if len(session.Reasoning) > 0 {
+			lines = append(lines, "  reasoning:")
+			for _, block := range session.Reasoning {
+				lines = append(lines, "    - "+block)
+			}
 		}
 		if len(session.Missing) > 0 {
 			lines = append(lines, "  missing:")
@@ -406,6 +412,20 @@ func formatCall(call ToolCall) string {
 	}
 	parts = append(parts, "source="+call.Source)
 	return strings.Join(parts, " ")
+}
+
+func formatCallLines(call ToolCall) []string {
+	lines := []string{"    - " + formatCall(call)}
+	if call.FilePath != nil && *call.FilePath != "" {
+		lines = append(lines, "      file_path="+*call.FilePath)
+	}
+	if call.FullCommand != nil && *call.FullCommand != "" {
+		lines = append(lines, "      full_command="+*call.FullCommand)
+	}
+	if call.ToolOutput != nil && *call.ToolOutput != "" {
+		lines = append(lines, "      tool_output="+*call.ToolOutput)
+	}
+	return lines
 }
 
 // formatSpan prints node and its subtree without recursion. A node at

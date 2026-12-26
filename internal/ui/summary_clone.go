@@ -47,6 +47,7 @@ func cloneSession(s summary.SessionSummary) summary.SessionSummary {
 	s.MetricLines = cloneSlice(s.MetricLines, cloneMetricLine)
 	s.Missing = slices.Clone(s.Missing)
 	s.ToolCalls = cloneSlice(s.ToolCalls, cloneToolCall)
+	s.Reasoning = slices.Clone(s.Reasoning)
 	s.Repository = cloneRepository(s.Repository)
 	s.Outcome = cloneOutcome(s.Outcome)
 	return s
@@ -101,6 +102,9 @@ func cloneToolCall(c summary.ToolCall) summary.ToolCall {
 	c.WaitSource = cloneVal(c.WaitSource)
 	c.ExecutionMS = cloneVal(c.ExecutionMS)
 	c.ExecutionSource = cloneVal(c.ExecutionSource)
+	c.FilePath = cloneVal(c.FilePath)
+	c.FullCommand = cloneVal(c.FullCommand)
+	c.ToolOutput = cloneVal(c.ToolOutput)
 	return c
 }
 

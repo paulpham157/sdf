@@ -564,7 +564,7 @@ func qwenToolCalls(records []record.Record, points []point) []ToolCall {
 				success = text
 			}
 		}
-		calls = append(calls, ToolCall{
+		calls = append(calls, withStoredText(ToolCall{
 			Name:            firstText(rec.Attributes, genai.AttrToolName, "tool.name"),
 			CallID:          id,
 			Success:         success,
@@ -574,20 +574,20 @@ func qwenToolCalls(records []record.Record, points []point) []ToolCall {
 			WaitSource:      waitSource,
 			ExecutionMS:     execMS,
 			ExecutionSource: execSource,
-		})
+		}, log, &rec))
 	}
 	for _, rec := range logs {
 		id := callID(rec)
 		if id != nil && seen[*id] {
 			continue
 		}
-		calls = append(calls, ToolCall{
+		calls = append(calls, withStoredText(ToolCall{
 			Name:       firstText(rec.Attributes, "function_name", "tool_name"),
 			CallID:     id,
 			Success:    record.SummaryText(rec.Attributes["success"]),
 			DurationMS: record.Number(rec.Attributes["duration_ms"]),
 			Source:     "logs " + qwenToolCallLog,
-		})
+		}, &rec))
 	}
 	if len(calls) > 0 {
 		return calls
