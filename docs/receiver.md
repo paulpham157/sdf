@@ -489,7 +489,9 @@ bookmark records the count of non-empty historical `thinking` blocks
 the same way, and stops after the last complete line so a line that is
 still being written stays unread. A Claude Code transcript or a
 `session.sqlite` that cannot be read at start, including one held under
-`BEGIN EXCLUSIVE`, is not bookmarked as if it were read. The bookmark is
+`BEGIN EXCLUSIVE`, is not bookmarked as if it were read. An unreadable
+Claude Code transcript is held for a later poll, and the other session
+files are bookmarked before the first poll. The bookmark is
 retried, and after the file can be read the saved cursor is at the
 then-current end with no historical rows stored. A file that appears after
 serve has started is read from the start. `sdf import-sessions [--db PATH]` backfills

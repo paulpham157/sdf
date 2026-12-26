@@ -173,6 +173,8 @@ Support for four legacy agents is dropped.
 
 ### Fixes
 
+- Startup holds an unreadable Claude Code transcript for a later poll and bookmarks the readable Grok transcripts and `session.sqlite` files before polling starts ([#577](https://github.com/paulpham157/sdf/issues/577)). The first poll stores only writes and reasoning that arrive after those bookmarks.
+
 - Session-reader bookmarks keep the Grok user clock, retry a locked `session.sqlite`, and record historical reasoning order ([#574](https://github.com/paulpham157/sdf/issues/574)). A Grok write after a bookmark or a restart uses the preceding user `<timestamp>`, not time 0. A `session.sqlite` held under `BEGIN EXCLUSIVE` at start is not bookmarked as if it were read; the bookmark is retried, and after the lock is released the saved cursor is at the current end with no historical rows stored. A live reasoning block after a bookmark is numbered from the count of non-empty historical blocks, so a later import keeps those historical blocks at the same orders.
 
 - `sdf serve`, `sdf start`, and `sdf-server` skip a Grok `session.sqlite` on the 2-second session poll when that file and its `session.sqlite-wal` sibling, if present, have the same size and mtime as the last committed read ([#572](https://github.com/paulpham157/sdf/issues/572)). Before, every poll opened every `session.sqlite` with SQLite. A later write to the main file or to the WAL is still read on the next poll.

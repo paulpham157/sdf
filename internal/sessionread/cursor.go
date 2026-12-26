@@ -2,6 +2,7 @@ package sessionread
 
 import (
 	"database/sql"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -85,11 +86,13 @@ func (t *Tail) Snapshot() []Cursor {
 // is still being written stays unread, and records the count of non-empty
 // historical thinking blocks as order, so a later live block keeps its
 // place in the session. A Claude transcript that cannot be read is left
-// unread and held for a later poll. A session.sqlite file is bookmarked
-// at MAX(rowid) of cursorDiskKV, with order set to the count of non-empty
-// historical reasoning blocks. A session.sqlite that cannot be read is
-// left unread and BookmarkUnseen returns that error so a later call can
-// retry. Existing cursors stay.
+// unread and held for a later poll. Grok transcripts and session.sqlite
+// files are still bookmarked, so the first poll does not store their
+// history. A session.sqlite file is bookmarked at MAX(rowid) of
+// cursorDiskKV, with order set to the count of non-empty historical
+// reasoning blocks. A session.sqlite that cannot be read is left unread
+// and BookmarkUnseen returns that error so a later call can retry.
+// Existing cursors stay.
 func (t *Tail) BookmarkUnseen(home string, stop <-chan struct{}) error {
 	if t.files == nil {
 		t.files = map[string]fileCursor{}
@@ -103,13 +106,29 @@ func (t *Tail) BookmarkUnseen(home string, stop <-chan struct{}) error {
 	if t.jsonlHold == nil {
 		t.jsonlHold = map[string]struct{}{}
 	}
-	if err := t.bookmarkJSONL(filepath.Join(home, ".claude", "projects"), true, stop); err != nil {
+	var firstErr error
+	note := func(err error) error {
+		if err == nil {
+			return nil
+		}
+		if errors.Is(err, errStop) {
+			return err
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+		return nil
+	}
+	if err := note(t.bookmarkJSONL(filepath.Join(home, ".claude", "projects"), true, stop)); err != nil {
 		return err
 	}
-	if err := t.bookmarkJSONL(filepath.Join(home, ".grok", "agent-host", "projects"), false, stop); err != nil {
+	if err := note(t.bookmarkJSONL(filepath.Join(home, ".grok", "agent-host", "projects"), false, stop)); err != nil {
 		return err
 	}
-	return t.bookmarkSQLite(filepath.Join(home, ".grok", "agent-host", "sessions"), stop)
+	if err := note(t.bookmarkSQLite(filepath.Join(home, ".grok", "agent-host", "sessions"), stop)); err != nil {
+		return err
+	}
+	return firstErr
 }
 
 func (t *Tail) bookmarkJSONL(root string, claude bool, stop <-chan struct{}) error {
