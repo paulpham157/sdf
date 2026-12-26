@@ -274,6 +274,12 @@ func ToolOf(rec record.Record) string {
 	if isGrokService(service) || strings.HasPrefix(name, "grok_code.") || strings.HasPrefix(body, "grok_code.") || strings.HasPrefix(event, "grok_code.") {
 		return toolGrok
 	}
+	// The session reader writes Grok reasoning with no service name.
+	// Classify those rows as grok so they join the same session as the
+	// agent's OTLP records.
+	if name == reasoningEvent || event == reasoningEvent {
+		return toolGrok
+	}
 	return "unknown"
 }
 
@@ -585,6 +591,7 @@ func summarizeBucket(tool, sessionID string, records []record.Record, allSpans b
 		MetricLines:             nonNilMetrics(metricLines(points)),
 		Missing:                 nonNilMissing(missing(tool, records, points, failures)),
 		ToolCalls:               nonNilCalls(toolCalls(records, points)),
+		Reasoning:               sessionReasoning(records),
 		Repository:              repositoryFacts(records),
 	}
 	if tool == "qwen-code" {
@@ -1787,20 +1794,21 @@ func toolCalls(records []record.Record, points []point) []ToolCall {
 				log = &found
 			}
 		}
-		calls = append(calls, callFromSpan(rec, log, spans))
+		call := callFromSpan(rec, log, spans)
+		calls = append(calls, withStoredText(call, log, &rec))
 	}
 	for _, rec := range logs {
 		id := callID(rec)
 		if id != nil && seen[*id] {
 			continue
 		}
-		calls = append(calls, ToolCall{
+		calls = append(calls, withStoredText(ToolCall{
 			Name:       logToolName(rec),
 			CallID:     id,
 			Success:    record.SummaryText(rec.Attributes["success"]),
 			DurationMS: record.Number(rec.Attributes["duration_ms"]),
 			Source:     "logs " + deref(rec.Name),
-		})
+		}, &rec))
 	}
 	if len(calls) > 0 {
 		return calls

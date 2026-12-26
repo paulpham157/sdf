@@ -37,7 +37,7 @@ func TestFirstRunTextNamesEveryAgent(t *testing.T) {
 	if end >= 0 {
 		section = readme[start : start+1+end]
 	}
-	for _, want := range []string{"sdf serve", "--write", "Restart the agent", "http://127.0.0.1:4320/", "sdf summary"} {
+	for _, want := range []string{"--write", "Restart the agent", "http://127.0.0.1:4320/", "sdf summary"} {
 		if !strings.Contains(section, want) {
 			t.Fatalf("README Quickstart lacks %q", want)
 		}

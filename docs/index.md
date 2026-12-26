@@ -32,10 +32,17 @@ newer. Install the current `main` branch with:
 
 ```bash
 go install github.com/paulpham157/sdf/cmd/sdf@main
-sdf serve
+sdf install
+sdf start
+sdf status
 ```
 
-`sdf serve` listens for OTLP/HTTP on `127.0.0.1:4318` and writes
+On macOS and Linux, `sdf start` runs the receiver in the background.
+`sdf status` shows whether it is running. Stop it with `sdf stop`.
+`sdf serve` is the foreground command, for people developing SDF.
+On Windows, `sdf start`, `sdf status`, and `sdf stop` fail. Use `sdf serve`.
+
+`sdf start` listens for OTLP/HTTP on `127.0.0.1:4318` and writes
 `~/.sdf/data/sdf-telemetry.sqlite`. `sdf-server` listens for that HTTP
 port, for OTLP/gRPC on `127.0.0.1:4317`, and serves the UI at
 <http://127.0.0.1:4320/>. Leave the receiver running. In another terminal:

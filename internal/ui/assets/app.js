@@ -1484,6 +1484,7 @@
       ]),
       tokenSection(view),
       toolSection(view),
+      reasoningSection(summary),
       spanSection(summary),
       outcomeSection(view),
       missingSection(summary),
@@ -1569,7 +1570,20 @@
       bits.push(call.success == null || call.success === "" ? "success unknown" : "success " + call.success);
       if (call.duration_ms != null) bits.push(call.duration_ms + " ms");
       if (call.source) bits.push(call.source);
+      if (call.file_path) bits.push(call.file_path);
+      if (call.full_command) bits.push(call.full_command);
+      if (call.tool_output) bits.push(call.tool_output);
       kids.push(h("p", { class: "detail" }, [bits.join(" · ")]));
+    });
+    return h("section", { class: "section" }, kids);
+  }
+
+  function reasoningSection(summary) {
+    const blocks = (summary && summary.reasoning) || [];
+    if (!blocks.length) return null;
+    const kids = [h("h2", null, ["Reasoning"])];
+    blocks.forEach(function (block) {
+      kids.push(h("p", { class: "detail" }, [block]));
     });
     return h("section", { class: "section" }, kids);
   }
