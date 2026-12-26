@@ -150,8 +150,9 @@ func collect(home string, tail *Tail, stop <-chan struct{}) ([]Write, error) {
 		ctx.dropped = map[string]struct{}{}
 	}
 	claude, err := scanClaude(home, ctx)
-	if err != nil {
-		return nil, err
+	claudeErr := err
+	if ctx.tail == nil && claudeErr != nil {
+		return nil, claudeErr
 	}
 	if stopped(stop) {
 		ctx.commit()
@@ -161,14 +162,18 @@ func collect(home string, tail *Tail, stop <-chan struct{}) ([]Write, error) {
 		return claude, nil
 	}
 	grok, err := scanGrok(home, ctx)
-	if err != nil {
+	if ctx.tail == nil && err != nil {
 		return nil, err
 	}
 	ctx.commit()
 	if tail != nil && len(ctx.think) > 0 {
 		tail.pendingClaude = append(tail.pendingClaude, ctx.think...)
 	}
-	return append(claude, grok...), nil
+	writes := append(claude, grok...)
+	if claudeErr != nil {
+		return writes, claudeErr
+	}
+	return writes, err
 }
 
 func (c *readCtx) commit() {
@@ -357,6 +362,7 @@ func walkJSONL(root string, where locate, session sessionOf, ctx *readCtx) ([]Wr
 		return nil, nil
 	}
 	var out []Write
+	var firstErr error
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if stopped(ctx.stop) {
 			return errStop
@@ -379,6 +385,18 @@ func walkJSONL(root string, where locate, session sessionOf, ctx *readCtx) ([]Wr
 			if os.IsNotExist(err) {
 				return nil
 			}
+			if errors.Is(err, errStop) {
+				return err
+			}
+			// A live poll keeps reading the other transcripts. The failed
+			// file keeps its cursor, so the next poll retries it. Scan still
+			// fails, because a one-shot read has no later poll.
+			if ctx.tail != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				return nil
+			}
 			return err
 		}
 		out = append(out, writes...)
@@ -389,6 +407,9 @@ func walkJSONL(root string, where locate, session sessionOf, ctx *readCtx) ([]Wr
 	}
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
+	}
+	if firstErr != nil {
+		return out, firstErr
 	}
 	return out, nil
 }
@@ -455,11 +476,15 @@ func readOne(path, agent, repo string, session sessionOf, ctx *readCtx) ([]Write
 	}
 	order := cur.order
 	var think *[]Reasoning
+	thinkAt := len(ctx.think)
 	if agent == agentClaude {
 		think = &ctx.think
 	}
 	writes, end, grok, order, err := readTranscript(path, agent, repo, session, cur.offset, grok, order, false, ctx.stop, think)
 	if err != nil {
+		// Drop thinking read from a file whose cursor did not move. The next
+		// poll reads those bytes again.
+		ctx.think = ctx.think[:thinkAt]
 		return nil, err
 	}
 	delete(ctx.dropped, path)

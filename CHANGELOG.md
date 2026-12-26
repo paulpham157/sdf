@@ -173,6 +173,8 @@ Support for four legacy agents is dropped.
 
 ### Fixes
 
+- A session transcript that cannot be read no longer fails the whole poll ([#577](https://github.com/paulpham157/sdf/issues/577)). The other session files are still read, including Claude Code thinking and path writes, and the unreadable file keeps its cursor so a later poll retries it.
+
 - A Claude Code transcript line longer than 8 MB is skipped, and later complete lines stay readable ([#577](https://github.com/paulpham157/sdf/issues/577)). Startup still bookmarks that file, a later Write and thinking block in it are stored, and a saved cursor with order 0 can recount historical thinking without failing the poll of other session files.
 
 - Startup holds an unreadable Claude Code transcript for a later poll and bookmarks the readable Grok transcripts and `session.sqlite` files before polling starts ([#577](https://github.com/paulpham157/sdf/issues/577)). The first poll stores only writes and reasoning that arrive after those bookmarks.

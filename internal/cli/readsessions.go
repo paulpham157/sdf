@@ -98,8 +98,9 @@ func startSessionReader(db *store.Store, log io.Writer) func() {
 func pollSessions(db *store.Store, tail *sessionread.Tail, home string, log io.Writer, stop <-chan struct{}) {
 	writes, err := tail.Poll(home, stop)
 	if err != nil {
+		// One unreadable transcript does not drop writes already read from
+		// the other session files. The failed file keeps its cursor.
 		fmt.Fprintf(log, "sdf serve: session files: %s\n", displayErr(err))
-		return
 	}
 	for _, w := range writes {
 		row := store.PathWrite{

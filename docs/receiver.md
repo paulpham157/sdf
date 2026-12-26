@@ -506,9 +506,12 @@ short poll, so a restart is not required. A later poll reads only the new
 bytes. A file that did not grow is not opened. A file that shrank is read
 from the start. A line counts once it ends with a newline, so a line that
 is still being written waits until the next poll. A complete line longer
-than 8 MB is skipped, and later complete lines are still read. Stopping
-serve returns without reading the rest of the current file. A missing
-transcript directory stores nothing and is not an error.
+than 8 MB is skipped, and later complete lines are still read. A
+transcript that cannot be read is skipped for that poll, the other
+session files are still read, and the failed file keeps its cursor so a
+later poll retries it. Stopping serve returns without reading the rest of
+the current file. A missing transcript directory stores nothing and is not
+an error.
 
 Claude Code is `~/.claude/projects/**/*.jsonl`. The project directory is the
 working directory with each `/` replaced by `-`, including the leading `/`.
