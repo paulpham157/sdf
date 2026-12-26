@@ -135,11 +135,15 @@ with none of those values keeps the metadata line: name, call id,
 success, duration, and source. Successful tool output, read-tool output,
 and edit or write payloads are not printed, including leftover values in
 an older store. The session page shows the same stored tool fields.
+When a stored value contains a newline, the text report keeps each later
+line indented under that tool call.
 
 `sdf summary` prints each stored `sdf.session.reasoning` block for the
 session, in stored order, as reasoning text. `--json` includes the same
 reasoning text. A session with no reasoning rows prints no reasoning
 section. The session page shows the same stored reasoning text.
+When a reasoning block contains a newline, the text report keeps each
+later line indented under that block.
 
 The UI session page draws that same span tree with a render depth cap of
 32 (#232). At the cap it shows the note `Deeper spans not shown (depth

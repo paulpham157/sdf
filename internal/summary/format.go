@@ -98,7 +98,7 @@ func Format(report Report) string {
 		if len(session.Reasoning) > 0 {
 			lines = append(lines, "  reasoning:")
 			for _, block := range session.Reasoning {
-				lines = append(lines, "    - "+block)
+				lines = appendStoredLines(lines, "    - ", block)
 			}
 		}
 		if len(session.Missing) > 0 {
@@ -416,14 +416,30 @@ func formatCall(call ToolCall) string {
 
 func formatCallLines(call ToolCall) []string {
 	lines := []string{"    - " + formatCall(call)}
-	if call.FilePath != nil && *call.FilePath != "" {
-		lines = append(lines, "      file_path="+*call.FilePath)
+	lines = appendStoredField(lines, "file_path", call.FilePath)
+	lines = appendStoredField(lines, "full_command", call.FullCommand)
+	lines = appendStoredField(lines, "tool_output", call.ToolOutput)
+	return lines
+}
+
+func appendStoredField(lines []string, key string, value *string) []string {
+	if value == nil || *value == "" {
+		return lines
 	}
-	if call.FullCommand != nil && *call.FullCommand != "" {
-		lines = append(lines, "      full_command="+*call.FullCommand)
-	}
-	if call.ToolOutput != nil && *call.ToolOutput != "" {
-		lines = append(lines, "      tool_output="+*call.ToolOutput)
+	return appendStoredLines(lines, "      "+key+"=", *value)
+}
+
+// appendStoredLines writes a stored value under prefix. A newline in the
+// value starts a continuation line indented to the prefix, so the rest of
+// the text stays inside the tool call or reasoning block.
+func appendStoredLines(lines []string, prefix, value string) []string {
+	value = strings.ReplaceAll(value, "\r\n", "\n")
+	value = strings.ReplaceAll(value, "\r", "\n")
+	parts := strings.Split(value, "\n")
+	lines = append(lines, prefix+parts[0])
+	pad := strings.Repeat(" ", len(prefix))
+	for _, part := range parts[1:] {
+		lines = append(lines, pad+part)
 	}
 	return lines
 }
