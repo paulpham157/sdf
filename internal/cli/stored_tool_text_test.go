@@ -186,7 +186,7 @@ func TestSummaryOmitsDroppedContentLeftInAnOlderStore(t *testing.T) {
 
 func TestSummaryDocsNameStoredTextOnSummaryAndSessionPage(t *testing.T) {
 	summaryDoc := readRepoFile(t, "docs/summary.md")
-	changelog := unreleasedChangelog(t, readRepoFile(t, "CHANGELOG.md"))
+	changelog := storedTextUnreleasedChangelog(t, readRepoFile(t, "CHANGELOG.md"))
 	for _, doc := range []struct {
 		name string
 		body string
@@ -511,7 +511,7 @@ func storeFileBlob(t *testing.T, path string) string {
 	return string(body)
 }
 
-func unreleasedChangelog(t *testing.T, body string) string {
+func storedTextUnreleasedChangelog(t *testing.T, body string) string {
 	t.Helper()
 	start := strings.Index(body, "## [Unreleased]")
 	if start < 0 {

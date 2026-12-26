@@ -485,7 +485,7 @@ func writeServeHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "usage: sdf serve [--host HOST] [--port PORT] [--db PATH] [--otlp-token TOKEN | --otlp-token-file PATH]")
 	fmt.Fprintln(stdout, "       sdf serve [--max-conns N] [--max-conns-per-ip N] [--max-conns-per-token N] [--max-body-bytes N] [--max-inflight-bytes N] [--read-header-timeout DUR] [--read-timeout DUR] [--idle-timeout DUR]")
 	fmt.Fprintln(stdout, "Selective storage is always on. The store keeps prompt and response text, file paths, one shell command per tool call, the tail of a failed command, and error class and message.")
-	fmt.Fprintln(stdout, "Local Claude Code and Grok Build session files are always read: tool-write paths, and Grok reasoning blocks.")
+	fmt.Fprintln(stdout, "Local Claude Code and Grok Build session files are always read: tool-write paths, Grok reasoning blocks, and Claude Code thinking blocks.")
 	fmt.Fprintln(stdout, "Optional OTLP token: --otlp-token TOKEN, --otlp-token-file PATH, SDF_OTLP_TOKEN, or SDF_OTLP_TOKEN_FILE. Unset leaves the receiver open.")
 	fmt.Fprintln(stdout, "OTLP/gRPC and the UI are the sdf-server binary.")
 	fmt.Fprintln(stdout, limitsHelp())

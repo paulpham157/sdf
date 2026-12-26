@@ -843,9 +843,13 @@ sdf reads that transcript for tool-write paths. It does not take prompt
 text from it ([research note](https://github.com/paulpham157/sdf/blob/main/dev-docs/research/user-prompt-extraction.md)).
 Reasoning text is not in that transcript. sdf reads it from
 `~/.grok/agent-host/sessions/<session-id>/session.sqlite`, read-only
-(see [receiver.md](receiver.md#grok-reasoning)). The text is what the
+(see [receiver.md](receiver.md#grok-reasoning-and-claude-code-thinking)). The text is what the
 provider returns, often a short summary with a bold heading, and many
-blocks are empty. Claude Code `thinking` blocks are a follow-up.
+blocks are empty. Claude Code stores thinking in local transcripts
+under `~/.claude/projects/**/*.jsonl`. Each assistant `thinking` block
+has keys `type`, `thinking`, and `signature`. sdf stores the non-empty
+`thinking` text as `sdf.session.reasoning` and does not store
+`signature` (see [receiver.md](receiver.md#grok-reasoning-and-claude-code-thinking)).
 
 > Mapping below was first sketched from the public xAI guide
 > [Monitoring Usage (External OpenTelemetry)](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/24-monitoring-usage.md)

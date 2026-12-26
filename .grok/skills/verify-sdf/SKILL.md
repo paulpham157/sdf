@@ -1,6 +1,6 @@
 ---
 name: verify-sdf
-description: "Drive the sdf CLI the way a user does and keep the proof. Use for sdf init grok internal spans, session-reader cursors (start-up bookmark, restart skip) and sdf import-sessions, sdf verify on the working tree, an owner confirm that makes that hypothesis active for sdf verify, the backup journal and sdf rollback, selective storage and sdf redact on a raw store, session labels with sdf compare and sdf reverts, Grok session.sqlite reasoning (the 16 KB cut on a UTF-8 boundary, whitespace-only blocks, retry after a failed insert), sdf ingest-session and the deprecated --read-sessions, the Quickstart and missing-command greeting that lead with sdf start and sdf stop, or any time a change must be shown on the built binary rather than a unit test."
+description: "Drive the sdf CLI the way a user does and keep the proof. Use for sdf init grok internal spans, session-reader cursors (start-up bookmark, restart skip) and sdf import-sessions, sdf verify on the working tree, an owner confirm that makes that hypothesis active for sdf verify, the backup journal and sdf rollback, selective storage and sdf redact on a raw store, session labels with sdf compare and sdf reverts, Grok session.sqlite reasoning (the 16 KB cut on a UTF-8 boundary, whitespace-only blocks, retry after a failed insert), Claude Code thinking blocks stored as sdf.session.reasoning, sdf ingest-session and the deprecated --read-sessions, the Quickstart and missing-command greeting that lead with sdf start and sdf stop, or any time a change must be shown on the built binary rather than a unit test."
 ---
 
 # Verify sdf
@@ -68,6 +68,13 @@ Before a session-reasoning drive, these have to succeed:
 ```bash
 "$VERIFY_SDF_BIN" ingest-session --help | grep -F -- --path
 command -v python3 curl
+```
+
+Before a Claude Code thinking drive, these have to succeed:
+
+```bash
+"$VERIFY_SDF_BIN" import-sessions --help | grep -F -- --db
+command -v python3 curl sqlite3
 ```
 
 Before a user-start drive, this also has to succeed:
@@ -144,6 +151,14 @@ Session cursors and `sdf import-sessions` use their own helper. It plants the sa
 
 `<feature>` is one of `serve-bookmark`, `server-bookmark`, `restart-skips`, `import-sessions`, `cursor-schema`, `import-help`. It needs `python3`, `curl` and `sqlite3`, and prints its transcript on stdout.
 
+Claude Code thinking uses its own helper. It plants hand-written `.jsonl` transcripts under a temp `HOME`, starts `sdf serve` on a temp `--db` and a free port, and reads the store with `sqlite3 -readonly`. `docs` reads the repository files and starts no server.
+
+```bash
+.grok/skills/verify-sdf/scripts/drive-claude-thinking.sh <feature>
+```
+
+`<feature>` is one of `three-blocks`, `cap-utf8`, `signature`, `live-bookmark`, `import-sessions`, `docs`. It needs `python3`, `curl` and `sqlite3`, and prints its transcript on stdout.
+
 The Quickstart, the missing-command greeting, the foreground `sdf serve` docs, and the Windows user path use their own helper. It reads `README.md`, `docs/index.md`, and `docs/receiver.md` from `$VERIFY_SDF_REPO` (default: this checkout) and runs `sdf` with no arguments, `sdf --help`, and `sdf serve --help` under `env -i` with a temp `HOME`. It does not start the daemon.
 
 ```bash
@@ -187,4 +202,4 @@ Leave `stdout.txt`, `stderr.txt`, `exit-code.txt`, `command.txt`, and `result.tx
 
 ## Helpers
 
-`.grok/skills/verify-sdf/scripts/drive-init-grok.sh` drives `sdf init grok`. `.grok/skills/verify-sdf/scripts/drive-verify-trust.sh` drives `sdf verify`. `.grok/skills/verify-sdf/scripts/drive-rollback.sh` drives the backup journal and `sdf rollback`. `.grok/skills/verify-sdf/scripts/drive-confirm.sh` drives an owner confirm. `.grok/skills/verify-sdf/scripts/drive-selective-storage.sh` drives selective storage and `sdf redact`, with payloads from `drive-selective-otlp.py`. `.grok/skills/verify-sdf/scripts/drive-labels-compare.sh` drives `sdf label`, `sdf compare` and `sdf reverts`. `.grok/skills/verify-sdf/scripts/drive-session-reasoning.sh` drives session reading and `sdf ingest-session`, with session folders from `drive-session-fixture.py`. `.grok/skills/verify-sdf/scripts/drive-session-cursors.sh` drives session-reader cursors and `sdf import-sessions`. `.grok/skills/verify-sdf/scripts/drive-user-start.sh` drives the Quickstart, the missing-command greeting, the foreground `sdf serve` docs, and the Windows user path. `.grok/skills/verify-sdf/scripts/drive-idle-cpu.sh` samples `sdf-server` idle CPU on a cloned sessions tree. Invoke each with `VERIFY_SDF_BIN` and `VERIFY_SDF_EVIDENCE` set, as in Drive.
+`.grok/skills/verify-sdf/scripts/drive-init-grok.sh` drives `sdf init grok`. `.grok/skills/verify-sdf/scripts/drive-verify-trust.sh` drives `sdf verify`. `.grok/skills/verify-sdf/scripts/drive-rollback.sh` drives the backup journal and `sdf rollback`. `.grok/skills/verify-sdf/scripts/drive-confirm.sh` drives an owner confirm. `.grok/skills/verify-sdf/scripts/drive-selective-storage.sh` drives selective storage and `sdf redact`, with payloads from `drive-selective-otlp.py`. `.grok/skills/verify-sdf/scripts/drive-labels-compare.sh` drives `sdf label`, `sdf compare` and `sdf reverts`. `.grok/skills/verify-sdf/scripts/drive-session-reasoning.sh` drives session reading and `sdf ingest-session`, with session folders from `drive-session-fixture.py`. `.grok/skills/verify-sdf/scripts/drive-session-cursors.sh` drives session-reader cursors and `sdf import-sessions`. `.grok/skills/verify-sdf/scripts/drive-claude-thinking.sh` drives Claude Code thinking capture, with transcripts from `drive-claude-thinking-fixture.py`. `.grok/skills/verify-sdf/scripts/drive-user-start.sh` drives the Quickstart, the missing-command greeting, the foreground `sdf serve` docs, and the Windows user path. `.grok/skills/verify-sdf/scripts/drive-idle-cpu.sh` samples `sdf-server` idle CPU on a cloned sessions tree. Invoke each with `VERIFY_SDF_BIN` and `VERIFY_SDF_EVIDENCE` set, as in Drive.

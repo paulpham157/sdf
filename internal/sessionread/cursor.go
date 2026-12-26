@@ -2,6 +2,7 @@ package sessionread
 
 import (
 	"database/sql"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -35,7 +36,7 @@ func (t *Tail) Restore(cursors []Cursor) {
 	}
 	for _, c := range cursors {
 		if strings.HasSuffix(c.Path, ".jsonl") {
-			t.files[c.Path] = fileCursor{offset: c.Offset, size: c.Size, mtime: c.Mtime}
+			t.files[c.Path] = fileCursor{offset: c.Offset, order: c.Order, size: c.Size, mtime: c.Mtime}
 			continue
 		}
 		t.sqlite[c.Path] = sqliteCursor{
@@ -56,7 +57,7 @@ func (t *Tail) Restore(cursors []Cursor) {
 func (t *Tail) Snapshot() []Cursor {
 	var out []Cursor
 	for path, cur := range t.files {
-		row := Cursor{Path: path, Offset: cur.offset, Size: cur.size, Mtime: cur.mtime}
+		row := Cursor{Path: path, Offset: cur.offset, Order: cur.order, Size: cur.size, Mtime: cur.mtime}
 		if info, err := os.Stat(path); err == nil {
 			row.Size = info.Size()
 			row.Mtime = info.ModTime().UnixNano()
@@ -80,11 +81,18 @@ func (t *Tail) Snapshot() []Cursor {
 }
 
 // BookmarkUnseen records the current end of every session file that has
-// no cursor yet. A .jsonl file is bookmarked at its size. A session.sqlite
-// file is bookmarked at MAX(rowid) of cursorDiskKV, with order set to the
-// count of non-empty historical reasoning blocks. A session.sqlite that
-// cannot be read is left unread and BookmarkUnseen returns that error so
-// a later call can retry. Existing cursors stay.
+// no cursor yet. A Grok .jsonl file is bookmarked at its size. A Claude
+// Code .jsonl bookmark stops after the last complete line, so a line that
+// is still being written stays unread, and records the count of non-empty
+// historical thinking blocks as order, so a later live block keeps its
+// place in the session. A Claude transcript that cannot be read is left
+// unread and held for a later poll. Grok transcripts and session.sqlite
+// files are still bookmarked, so the first poll does not store their
+// history. A session.sqlite file is bookmarked at MAX(rowid) of
+// cursorDiskKV, with order set to the count of non-empty historical
+// reasoning blocks. A session.sqlite that cannot be read is left unread
+// and BookmarkUnseen returns that error so a later call can retry.
+// Existing cursors stay.
 func (t *Tail) BookmarkUnseen(home string, stop <-chan struct{}) error {
 	if t.files == nil {
 		t.files = map[string]fileCursor{}
@@ -95,13 +103,32 @@ func (t *Tail) BookmarkUnseen(home string, stop <-chan struct{}) error {
 	if t.sqliteHold == nil {
 		t.sqliteHold = map[string]struct{}{}
 	}
-	if err := t.bookmarkJSONL(filepath.Join(home, ".claude", "projects"), true, stop); err != nil {
+	if t.jsonlHold == nil {
+		t.jsonlHold = map[string]struct{}{}
+	}
+	var firstErr error
+	note := func(err error) error {
+		if err == nil {
+			return nil
+		}
+		if errors.Is(err, errStop) {
+			return err
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+		return nil
+	}
+	if err := note(t.bookmarkJSONL(filepath.Join(home, ".claude", "projects"), true, stop)); err != nil {
 		return err
 	}
-	if err := t.bookmarkJSONL(filepath.Join(home, ".grok", "agent-host", "projects"), false, stop); err != nil {
+	if err := note(t.bookmarkJSONL(filepath.Join(home, ".grok", "agent-host", "projects"), false, stop)); err != nil {
 		return err
 	}
-	return t.bookmarkSQLite(filepath.Join(home, ".grok", "agent-host", "sessions"), stop)
+	if err := note(t.bookmarkSQLite(filepath.Join(home, ".grok", "agent-host", "sessions"), stop)); err != nil {
+		return err
+	}
+	return firstErr
 }
 
 func (t *Tail) bookmarkJSONL(root string, claude bool, stop <-chan struct{}) error {
@@ -115,7 +142,8 @@ func (t *Tail) bookmarkJSONL(root string, claude bool, stop <-chan struct{}) err
 	if !info.IsDir() {
 		return nil
 	}
-	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	var firstErr error
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if stopped(stop) {
 			return errStop
 		}
@@ -134,6 +162,25 @@ func (t *Tail) bookmarkJSONL(root string, claude bool, stop <-chan struct{}) err
 		if _, ok := t.files[path]; ok {
 			return nil
 		}
+		if claude {
+			cur, bookErr := bookmarkClaudeJSONL(path, stop)
+			if bookErr != nil {
+				if os.IsNotExist(bookErr) {
+					return nil
+				}
+				if t.jsonlHold == nil {
+					t.jsonlHold = map[string]struct{}{}
+				}
+				t.jsonlHold[path] = struct{}{}
+				if firstErr == nil {
+					firstErr = bookErr
+				}
+				return nil
+			}
+			delete(t.jsonlHold, path)
+			t.files[path] = cur
+			return nil
+		}
 		st, err := os.Stat(path)
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -144,6 +191,25 @@ func (t *Tail) bookmarkJSONL(root string, claude bool, stop <-chan struct{}) err
 		t.files[path] = fileCursor{offset: st.Size(), size: st.Size(), mtime: st.ModTime().UnixNano()}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	return firstErr
+}
+
+// bookmarkClaudeJSONL bookmarks one Claude transcript at the end of its
+// last complete line and records the non-empty thinking count as order.
+// A file that cannot be read is not bookmarked.
+func bookmarkClaudeJSONL(path string, stop <-chan struct{}) (fileCursor, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return fileCursor{}, err
+	}
+	order, offset, err := countClaudeThinking(path, stop)
+	if err != nil {
+		return fileCursor{}, err
+	}
+	return fileCursor{offset: offset, order: order, size: st.Size(), mtime: st.ModTime().UnixNano()}, nil
 }
 
 func (t *Tail) bookmarkSQLite(root string, stop <-chan struct{}) error {

@@ -20,9 +20,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// Reasoning is one non-empty reasoning block from a Grok session.sqlite.
-// Order is the block's place among non-empty reasoning blocks in that
-// session, starting at 0, following cursorDiskKV rowid.
+// Reasoning is one non-empty reasoning or thinking block. Order is the
+// block's place among non-empty blocks in that session, starting at 0.
+// Grok order follows cursorDiskKV rowid. Claude Code order follows the
+// transcript.
 type Reasoning struct {
 	SessionID string
 	Order     int
@@ -50,7 +51,8 @@ type sqliteCursor struct {
 const grokBlobPrefix = "agentKv:blob:"
 
 // PollReasoning reads Grok session.sqlite files under home that have new
-// cursorDiskKV rows since the last call. SQLite is not opened when
+// cursorDiskKV rows since the last call, and returns Claude Code thinking
+// blocks collected by the last Poll. SQLite is not opened when
 // session.sqlite and its -wal sibling, if present, still match the last
 // committed size and mtime and the file-header change counter is unchanged.
 // A bad file is returned as a Skip once. Later polls retry it and do not
@@ -64,13 +66,22 @@ func (t *Tail) PollReasoning(home string, stop <-chan struct{}) ([]Reasoning, []
 	}
 	t.sqlitePending = map[string]sqliteCursor{}
 	root := filepath.Join(home, ".grok", "agent-host", "sessions")
-	return t.collectReasoning(root, stop, true)
+	blocks, skips, err := t.collectReasoning(root, stop, true)
+	if len(t.pendingClaude) > 0 {
+		blocks = append(append([]Reasoning{}, t.pendingClaude...), blocks...)
+	}
+	return blocks, skips, err
 }
 
 // CommitReasoning copies the sqlite cursors staged by the last
-// PollReasoning onto the Tail. Call it only after those blocks were stored.
+// PollReasoning onto the Tail and drops Claude thinking blocks that were
+// stored. Call it only after those blocks were stored.
 func (t *Tail) CommitReasoning() {
-	if t == nil || t.sqlitePending == nil {
+	if t == nil {
+		return
+	}
+	t.pendingClaude = nil
+	if t.sqlitePending == nil {
 		return
 	}
 	if t.sqlite == nil {
