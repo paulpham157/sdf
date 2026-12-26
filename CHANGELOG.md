@@ -173,6 +173,8 @@ Support for four legacy agents is dropped.
 
 ### Fixes
 
+- A Claude Code transcript line longer than 8 MB is skipped, and later complete lines stay readable ([#577](https://github.com/paulpham157/sdf/issues/577)). Startup still bookmarks that file, a later Write and thinking block in it are stored, and a saved cursor with order 0 can recount historical thinking without failing the poll of other session files.
+
 - Startup holds an unreadable Claude Code transcript for a later poll and bookmarks the readable Grok transcripts and `session.sqlite` files before polling starts ([#577](https://github.com/paulpham157/sdf/issues/577)). The first poll stores only writes and reasoning that arrive after those bookmarks.
 
 - Session-reader bookmarks keep the Grok user clock, retry a locked `session.sqlite`, and record historical reasoning order ([#574](https://github.com/paulpham157/sdf/issues/574)). A Grok write after a bookmark or a restart uses the preceding user `<timestamp>`, not time 0. A `session.sqlite` held under `BEGIN EXCLUSIVE` at start is not bookmarked as if it were read; the bookmark is retried, and after the lock is released the saved cursor is at the current end with no historical rows stored. A live reasoning block after a bookmark is numbered from the count of non-empty historical blocks, so a later import keeps those historical blocks at the same orders.

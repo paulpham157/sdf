@@ -487,11 +487,12 @@ count of non-empty historical reasoning blocks as `order`, so a later
 live block keeps its place in the session. A Claude Code `.jsonl`
 bookmark records the count of non-empty historical `thinking` blocks
 the same way, and stops after the last complete line so a line that is
-still being written stays unread. A Claude Code transcript or a
-`session.sqlite` that cannot be read at start, including one held under
-`BEGIN EXCLUSIVE`, is not bookmarked as if it were read. An unreadable
-Claude Code transcript is held for a later poll, and the other session
-files are bookmarked before the first poll. The bookmark is
+still being written stays unread. A complete line longer than 8 MB is
+skipped, and later complete lines are still bookmarked. A Claude Code
+transcript or a `session.sqlite` that cannot be read at start, including
+one held under `BEGIN EXCLUSIVE`, is not bookmarked as if it were read.
+An unreadable Claude Code transcript is held for a later poll, and the
+other session files are bookmarked before the first poll. The bookmark is
 retried, and after the file can be read the saved cursor is at the
 then-current end with no historical rows stored. A file that appears after
 serve has started is read from the start. `sdf import-sessions [--db PATH]` backfills
@@ -504,9 +505,10 @@ While serve is running, a transcript that appears or grows is read on a
 short poll, so a restart is not required. A later poll reads only the new
 bytes. A file that did not grow is not opened. A file that shrank is read
 from the start. A line counts once it ends with a newline, so a line that
-is still being written waits until the next poll. Stopping serve returns
-without reading the rest of the current file. A missing transcript
-directory stores nothing and is not an error.
+is still being written waits until the next poll. A complete line longer
+than 8 MB is skipped, and later complete lines are still read. Stopping
+serve returns without reading the rest of the current file. A missing
+transcript directory stores nothing and is not an error.
 
 Claude Code is `~/.claude/projects/**/*.jsonl`. The project directory is the
 working directory with each `/` replaced by `-`, including the leading `/`.

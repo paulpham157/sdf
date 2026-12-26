@@ -40,8 +40,8 @@ type Warning struct {
 const (
 	agentClaude = "claude-code"
 	agentGrok   = "grok"
-	// maxTranscriptLine matches the previous scanner cap. A longer line
-	// fails that file and the next poll tries it again from the same byte.
+	// maxTranscriptLine matches the previous scanner cap. A longer complete
+	// line is skipped so later complete lines stay readable.
 	maxTranscriptLine = 8 * 1024 * 1024
 )
 
@@ -494,7 +494,29 @@ func grokClockBefore(path string, offset int64, stop <-chan struct{}) (*time.Tim
 			pending = append(pending, chunk...)
 		}
 		if len(pending) > maxTranscriptLine {
-			return grokTime, bufio.ErrTooLong
+			already := int64(len(pending))
+			complete := pending[len(pending)-1] == '\n'
+			pending = nil
+			var skipped int64
+			if !complete {
+				var skipErr error
+				skipped, complete, skipErr = discardUntilNewline(br, stop)
+				if skipErr != nil {
+					if skipErr == errStop {
+						return grokTime, nil
+					}
+					return grokTime, skipErr
+				}
+			}
+			if !complete {
+				return grokTime, nil
+			}
+			next := consumed + already + skipped
+			if next > offset {
+				return grokTime, nil
+			}
+			consumed = next
+			continue
 		}
 		if err == bufio.ErrBufferFull {
 			continue
@@ -560,7 +582,28 @@ func readTranscript(path, agent, repo string, session sessionOf, start int64, gr
 			pending = append(pending, chunk...)
 		}
 		if len(pending) > maxTranscriptLine {
-			return nil, start, grokTime, order, bufio.ErrTooLong
+			already := int64(len(pending))
+			complete := pending[len(pending)-1] == '\n'
+			pending = nil
+			var skipped int64
+			if !complete {
+				var skipErr error
+				skipped, complete, skipErr = discardUntilNewline(br, stop)
+				if skipErr != nil {
+					if skipErr == errStop {
+						return out, offset, grokTime, order, nil
+					}
+					return nil, start, grokTime, order, skipErr
+				}
+			}
+			if !complete {
+				if keepPartial {
+					offset += already + skipped
+				}
+				return out, offset, grokTime, order, nil
+			}
+			offset += already + skipped
+			continue
 		}
 		if err == bufio.ErrBufferFull {
 			continue
@@ -613,6 +656,30 @@ func stopped(stop <-chan struct{}) bool {
 		return true
 	default:
 		return false
+	}
+}
+
+// discardUntilNewline drops the rest of a line that already exceeded
+// maxTranscriptLine. complete is true when a newline ended that line.
+// n is the number of extra bytes discarded, including that newline.
+func discardUntilNewline(br *bufio.Reader, stop <-chan struct{}) (int64, bool, error) {
+	var n int64
+	for {
+		if stopped(stop) {
+			return n, false, errStop
+		}
+		chunk, err := br.ReadSlice('\n')
+		n += int64(len(chunk))
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		if err == io.EOF {
+			return n, false, nil
+		}
+		if err != nil {
+			return n, false, err
+		}
+		return n, true, nil
 	}
 }
 
