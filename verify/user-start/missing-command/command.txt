@@ -1,0 +1,1 @@
+env -i HOME=$H PATH=$PATH /Users/paulpham157/.cache/verify-sdf/runs/20261226T161727-ticket-584/sdf

@@ -1,0 +1,113 @@
+$ env -i HOME=$H PATH=$PATH /Users/paulpham157/.cache/verify-sdf/runs/20261226T161727-ticket-584/sdf-base --help
+usage: sdf <serve|install|start|stop|status|restart|summary|check|init|prices|rollback|decision|audit|report|verify|redact|import-sessions|hook|label|compare|reverts|version> [flags]
+
+Start here: sdf install, then sdf start (or sdf serve in a terminal), then
+sdf init <agent> --write, restart the agent, and run sdf summary.
+gRPC and the UI are the sdf-server binary.
+
+Commands:
+  serve     Run the loopback OTLP/HTTP receiver (foreground). gRPC and the UI are sdf-server.
+  install   Create ~/.sdf, copy this binary to ~/.sdf/bin/sdf, migrate ~/.config/sdf
+  start     Self-daemonize the OTLP receiver (macOS/Linux); logs under ~/.sdf/log/
+  stop      Stop the sdf daemon recorded in ~/.sdf/sdf.pid
+  status    Show whether the daemon is running and where PID, DB, and logs live
+  restart   Stop then start the daemon with the saved or flag config
+  summary   Print one block per stored session (tokens, cost, tools, outcome)
+  check     Run the case set embedded in the binary against the summary
+  init      Print or write an agent's telemetry settings; --check probes the receiver
+  prices    Refresh the cached OpenRouter price table (the only network call for prices)
+  rollback  List the backup sets sdf keeps of the files it changed, roll one back, or prune them
+  decision  Record, link, list, or retract decisions (add, link, list, graph, brief, check, retract, confirm, audit, recall, scope, touches, pre-push)
+  audit     Verify the hash-chained ledger, or print its head
+  report    Print a task, its criteria, evidence, and verdict hashes from the ledger
+  verify    Warn when the working tree lacks an active decision or a test that fails without the change
+  redact    Apply selective storage to rows already in a database
+  import-sessions Backfill historical Claude Code and Grok session files
+  ingest-session Store reasoning blocks from a copied Grok session folder
+  hook      Remind once per session on agent stop, or POST a git or session hook body to loopback
+  label     Store short analysis tags for one session (variant, harness, task, gate)
+  compare   Group labelled sessions by variant, task, and parent run with cost
+  reverts   Report whether commits linked to labelled sessions were reverted
+  version   Print the version, commit, build date, Go version, and platform
+
+Agents for init: claude-code, codex, pi, qwen, grok
+Run sdf help <command> or sdf <command> --help for its flags.
+$ env -i HOME=$H PATH=$PATH /Users/paulpham157/.cache/verify-sdf/runs/20261226T161727-ticket-584/sdf-base serve --help
+usage: sdf serve [--host HOST] [--port PORT] [--db PATH] [--otlp-token TOKEN | --otlp-token-file PATH]
+       sdf serve [--max-conns N] [--max-conns-per-ip N] [--max-conns-per-token N] [--max-body-bytes N] [--max-inflight-bytes N] [--read-header-timeout DUR] [--read-timeout DUR] [--idle-timeout DUR]
+Selective storage is always on. The store keeps prompt and response text, file paths, one shell command per tool call, the tail of a failed command, and error class and message.
+Local Claude Code and Grok Build session files are always read: tool-write paths, and Grok reasoning blocks.
+Optional OTLP token: --otlp-token TOKEN, --otlp-token-file PATH, SDF_OTLP_TOKEN, or SDF_OTLP_TOKEN_FILE. Unset leaves the receiver open.
+OTLP/gRPC and the UI are the sdf-server binary.
+Resource limits apply to the OTLP/HTTP listener. Each flag overrides the matching environment variable. Omitting both uses the default. 0 is rejected; it does not disable the limit.
+
+  --max-conns N              concurrent connections (default 128; SDF_MAX_CONNS)
+  --max-conns-per-ip N       of those, from one remote address (default 64; SDF_MAX_CONNS_PER_IP). Not applied on a loopback --host unless this flag or SDF_MAX_CONNS_PER_IP is set. 0.0.0.0 keeps it.
+  --max-conns-per-token N    authenticated requests in flight, not idle connections (default 64; SDF_MAX_CONNS_PER_TOKEN)
+  --max-body-bytes N         one request body, including after gzip (default 8000000; SDF_MAX_BODY_BYTES)
+  --max-inflight-bytes N     bytes buffered at once (default 67108864; SDF_MAX_INFLIGHT_BYTES)
+  --read-header-timeout DUR  time to send headers (default 5s; SDF_READ_HEADER_TIMEOUT)
+  --read-timeout DUR         time to send an HTTP body (default 30s; SDF_READ_TIMEOUT)
+  --idle-timeout DUR         keep-alive idle time (default 90s; SDF_IDLE_TIMEOUT)
+
+Runs the loopback OTLP/HTTP receiver. It does not listen for gRPC and it
+does not serve the UI. Leave it running while an agent works; stop it with
+Ctrl-C. OTLP/gRPC, the UI, and /api are the sdf-server binary.
+
+  --host HOST            OTLP bind host (default 127.0.0.1; keep it on localhost)
+  --port PORT            OTLP/HTTP port (default 4318)
+  --db PATH              SQLite file (default ~/.sdf/data/sdf-telemetry.sqlite;
+                         an explicit --db wins, then SDF_DB, then serve.json
+                         db. A sdf-telemetry.sqlite in the current directory
+                         is not used unless one of those names it)
+  --otlp-token TOKEN     require Authorization: Bearer TOKEN on OTLP writes
+  --otlp-token-file PATH read that token from a file
+$ grep -n -F -e foreground -e 'sdf serve' README.md docs/index.md docs/receiver.md
+/tmp/e2b-ticket-584-base/README.md:49:# or: sdf serve           # foreground, same defaults
+/tmp/e2b-ticket-584-base/README.md:56:default the store to `~/.sdf/data/sdf-telemetry.sqlite`. `sdf serve` and
+/tmp/e2b-ticket-584-base/README.md:108:[![Overall architecture: coding agents export OTLP to sdf serve, which applies selective storage and writes local SQLite; the UI and sdf summary / sdf decision read that store.](docs/diagrams/01-architecture.png)](docs/diagrams/01-architecture.png)
+/tmp/e2b-ticket-584-base/docs/index.md:35:sdf serve
+/tmp/e2b-ticket-584-base/docs/index.md:38:`sdf serve` listens for OTLP/HTTP on `127.0.0.1:4318` and writes
+/tmp/e2b-ticket-584-base/docs/index.md:51:the same file `sdf serve` writes. `SDF_DB` or `--db` selects another file.
+/tmp/e2b-ticket-584-base/docs/index.md:61:[![Overall architecture: coding agents export OTLP to sdf serve, which applies selective storage and writes local SQLite; the UI and sdf summary / sdf decision read that store. sdf verify, the ledger, and the GitHub Action sit beside collection. sdf task is gone. sdf verify checks the working tree and does not open a ledger. The Action does not open a ledger.](diagrams/01-architecture.png)](diagrams/01-architecture.png)
+/tmp/e2b-ticket-584-base/docs/receiver.md:3:`./sdf serve` (foreground) and `sdf start` (daemon mode on macOS/Linux) listen
+/tmp/e2b-ticket-584-base/docs/receiver.md:6:and they do not serve the UI or `/api`. The foreground `sdf-server` binary
+/tmp/e2b-ticket-584-base/docs/receiver.md:10:and that default reaches `sdf-server`, not `sdf serve`. `sdf init pi` writes
+/tmp/e2b-ticket-584-base/docs/receiver.md:11:http/json on 4318 for `sdf serve`. Authentication is off by default; keep
+/tmp/e2b-ticket-584-base/docs/receiver.md:14:`--grpc-port` and `--ui-addr` on `sdf serve` or `sdf start` exit 2 and name
+/tmp/e2b-ticket-584-base/docs/receiver.md:44:that daemon. On Windows those commands fail with a clear error; use `sdf serve`
+/tmp/e2b-ticket-584-base/docs/receiver.md:45:in the foreground.
+/tmp/e2b-ticket-584-base/docs/receiver.md:60:[![sdf serve: agent exporters, session hooks, and git hooks each POST to HTTP :4318 on their own (OTLP, JSON /v1/sessions, and /v1/logs); agents may also use gRPC :4317 on sdf-server; an optional bearer token applies to both listeners; both paths run record.Redact inside Store.Insert before the row is written to local SQLite; the UI and read-only commands read that store.](diagrams/02-receiver.png)](diagrams/02-receiver.png)
+/tmp/e2b-ticket-584-base/docs/receiver.md:90:names one local ceiling file; without it the page has no budget. `sdf serve`
+/tmp/e2b-ticket-584-base/docs/receiver.md:294:`sdf serve` opens the database in SQLite WAL mode with a 5-second busy
+/tmp/e2b-ticket-584-base/docs/receiver.md:319:file once with `sdf serve` to checkpoint it. In WAL mode
+/tmp/e2b-ticket-584-base/docs/receiver.md:336:on its connection after the file is in WAL mode. `sdf serve`, `sdf decision add`,
+/tmp/e2b-ticket-584-base/docs/receiver.md:417:had rows and no stamp was written by an older sdf, and `sdf serve` prints
+/tmp/e2b-ticket-584-base/docs/receiver.md:419:to it, stop `sdf serve` on that file and run:
+/tmp/e2b-ticket-584-base/docs/receiver.md:436:and after. `sdf serve` switches the telemetry database to WAL
+/tmp/e2b-ticket-584-base/docs/receiver.md:449:- `sdf serve` holds `PATH.lock` (shared) while it runs, and `sdf redact`
+/tmp/e2b-ticket-584-base/docs/receiver.md:461:`sdf serve`, `sdf start`, and `sdf-server` always read local session files
+/tmp/e2b-ticket-584-base/docs/receiver.md:651:the token when it runs, from the same variables `sdf serve` reads:
+/tmp/e2b-ticket-584-base/docs/receiver.md:655:file with a second non-blank line differs from `sdf serve`, which trims the
+/tmp/e2b-ticket-584-base/docs/receiver.md:658:`sdf: SDF_OTLP_TOKEN and SDF_OTLP_TOKEN_FILE are both set (sdf serve refuses that too); not sending a token`
+/tmp/e2b-ticket-584-base/docs/receiver.md:659:to stderr, then exits 0. `sdf serve` still refuses to start in that case.
+/tmp/e2b-ticket-584-base/docs/receiver.md:660:A blank `SDF_OTLP_TOKEN` counts as unset, as it does for `sdf serve`. With a token the command adds `Authorization: Bearer <token>`;
+/tmp/e2b-ticket-584-base/docs/receiver.md:692:or `[::1]` in any case. `sdf serve` refuses a non-loopback `Host`, so such
+/tmp/e2b-ticket-584-base/docs/receiver.md:747:One way to share the token with `sdf serve`:
+/tmp/e2b-ticket-584-base/docs/receiver.md:752:# in the shell profile, so sdf serve, the agents, and git all see it
+/tmp/e2b-ticket-584-base/docs/receiver.md:754:sdf serve
+/tmp/e2b-ticket-584-base/docs/receiver.md:763:Each reader finds that file in different ways. Foreground `sdf serve` opens
+/tmp/e2b-ticket-584-base/docs/receiver.md:784:The profile export above stays for `sdf serve`, git, and the other agents.
+/tmp/e2b-ticket-584-base/docs/receiver.md:789:flag, a shell that has both variables makes `sdf serve` refuse to start.
+/tmp/e2b-ticket-584-base/docs/receiver.md:821:Open that URL on the same machine. `sdf serve` does not print that line.
+/tmp/e2b-ticket-584-base/docs/receiver.md:1174:and `--port` match `sdf serve`. `--grpc-port` is the port `sdf init` writes
+/tmp/e2b-ticket-584-base/docs/receiver.md:1175:into an agent config and the port `sdf-server` listens on. `sdf serve`
+/tmp/e2b-ticket-584-base/docs/receiver.md:1182:`::ffff:0.0.0.0`, `::ffff:0:0`, `::0.0.0.0`): `sdf serve` can bind it, but an
+/tmp/e2b-ticket-584-base/docs/receiver.md:1326:exit. Claude Code and Codex inject the brief from stdout. The hook reads the same store as `sdf serve`:
+/tmp/e2b-ticket-584-base/docs/receiver.md:1424:4317, which `sdf-server` accepts. `sdf serve` does not. `sdf init --check pi` reports whether
+/tmp/e2b-ticket-584-base/docs/receiver.md:1442:Run `sdf serve` first. In the checkout the agent will commit in:
+/tmp/e2b-ticket-584-base/docs/receiver.md:1448:`--host`, `--port` match `sdf serve`. `--db` is the store `sdf serve`
+/tmp/e2b-ticket-584-base/docs/receiver.md:1535:When `sdf serve` receives that event, it appends a `commit implements
+/tmp/e2b-ticket-584-base/docs/receiver.md:1551:machine as `sdf serve`. `sdf.git.repo` is a path the client chose, and
+/tmp/e2b-ticket-584-base/docs/receiver.md:1593:Try it without a model call. From the checkout, with `sdf serve` writing
+/tmp/e2b-ticket-584-base/docs/receiver.md:1801:skip happens when one git listing is larger than 32 MiB. `sdf serve` itself does not need to be running: the check

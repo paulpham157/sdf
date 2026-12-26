@@ -1,0 +1,3 @@
+$ env -i HOME=$H PATH=$PATH /Users/paulpham157/.cache/verify-sdf/runs/20261226T161727-ticket-584/sdf-base
+usage: sdf <serve|install|start|stop|status|restart|summary|check|init|prices|rollback|decision|audit|report|verify|redact|import-sessions|hook|label|compare|reverts|version> [flags]
+Run sdf --help for what each command does. New here? Start with sdf serve, then sdf init <agent> --write.

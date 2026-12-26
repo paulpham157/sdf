@@ -1,0 +1,3 @@
+$ awk Windows paragraphs README.md
+$ awk Windows paragraphs docs/index.md
+$ awk Windows paragraphs docs/receiver.md

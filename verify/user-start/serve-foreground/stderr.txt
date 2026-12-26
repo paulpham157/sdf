@@ -1,0 +1,3 @@
+$ env -i HOME=$H PATH=$PATH /Users/paulpham157/.cache/verify-sdf/runs/20261226T161727-ticket-584/sdf --help
+$ env -i HOME=$H PATH=$PATH /Users/paulpham157/.cache/verify-sdf/runs/20261226T161727-ticket-584/sdf serve --help
+$ grep -n -F -e foreground -e 'sdf serve' README.md docs/index.md docs/receiver.md

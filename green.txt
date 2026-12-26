@@ -1,0 +1,4 @@
+$ CGO_ENABLED=0 go test ./internal/cli -run 'TestQuickstartLeadsWithStartAndStop|TestMissingCommandLeadsWithStart|TestServeStaysTheForegroundCommand|TestWindowsUserPathKeepsServe|TestFirstRunTextNamesEveryAgent' -count=1 -timeout 120s
+head a3291e4e6b68ac016421795c6c75597f718a301b
+ok  	github.com/paulpham157/sdf/internal/cli	0.861s
+exit=0

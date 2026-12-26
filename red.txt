@@ -1,0 +1,19 @@
+$ CGO_ENABLED=0 go test ./internal/cli -run 'TestQuickstartLeadsWithStartAndStop|TestMissingCommandLeadsWithStart|TestServeStaysTheForegroundCommand|TestWindowsUserPathKeepsServe|TestFirstRunTextNamesEveryAgent' -count=1 -timeout 120s
+head ab754284da69b2801549abcb900d0277aa1d1046
+--- FAIL: TestQuickstartLeadsWithStartAndStop (0.00s)
+    user_start_test.go:21: README Quickstart lacks "sdf status"
+    user_start_test.go:21: README Quickstart lacks "sdf stop"
+    user_start_test.go:21: docs/index.md Quickstart lacks "sdf install"
+    user_start_test.go:21: docs/index.md Quickstart lacks "sdf start"
+    user_start_test.go:21: docs/index.md Quickstart lacks "sdf status"
+    user_start_test.go:21: docs/index.md Quickstart lacks "sdf stop"
+    user_start_test.go:25: docs/index.md Quickstart does not tell a new user on macOS and Linux which command to run
+    user_start_test.go:28: docs/index.md Quickstart starts the receiver with "sdf serve", want sdf start
+--- FAIL: TestMissingCommandLeadsWithStart (0.00s)
+    user_start_test.go:40: missing-command line still says Start with sdf serve:
+        usage: sdf <serve|install|start|stop|status|restart|summary|check|init|prices|rollback|decision|audit|report|verify|redact|import-sessions|hook|label|compare|reverts|version> [flags]
+        Run sdf --help for what each command does. New here? Start with sdf serve, then sdf init <agent> --write.
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/cli	1.262s
+FAIL
+exit=1
