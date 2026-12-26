@@ -35,7 +35,7 @@ func (t *Tail) Restore(cursors []Cursor) {
 	}
 	for _, c := range cursors {
 		if strings.HasSuffix(c.Path, ".jsonl") {
-			t.files[c.Path] = fileCursor{offset: c.Offset, size: c.Size, mtime: c.Mtime}
+			t.files[c.Path] = fileCursor{offset: c.Offset, order: c.Order, size: c.Size, mtime: c.Mtime}
 			continue
 		}
 		t.sqlite[c.Path] = sqliteCursor{
@@ -56,7 +56,7 @@ func (t *Tail) Restore(cursors []Cursor) {
 func (t *Tail) Snapshot() []Cursor {
 	var out []Cursor
 	for path, cur := range t.files {
-		row := Cursor{Path: path, Offset: cur.offset, Size: cur.size, Mtime: cur.mtime}
+		row := Cursor{Path: path, Offset: cur.offset, Order: cur.order, Size: cur.size, Mtime: cur.mtime}
 		if info, err := os.Stat(path); err == nil {
 			row.Size = info.Size()
 			row.Mtime = info.ModTime().UnixNano()
@@ -80,11 +80,13 @@ func (t *Tail) Snapshot() []Cursor {
 }
 
 // BookmarkUnseen records the current end of every session file that has
-// no cursor yet. A .jsonl file is bookmarked at its size. A session.sqlite
-// file is bookmarked at MAX(rowid) of cursorDiskKV, with order set to the
-// count of non-empty historical reasoning blocks. A session.sqlite that
-// cannot be read is left unread and BookmarkUnseen returns that error so
-// a later call can retry. Existing cursors stay.
+// no cursor yet. A .jsonl file is bookmarked at its size. A Claude Code
+// .jsonl bookmark also records the count of non-empty historical thinking
+// blocks as order, so a later live block keeps its place in the session.
+// A session.sqlite file is bookmarked at MAX(rowid) of cursorDiskKV, with
+// order set to the count of non-empty historical reasoning blocks. A
+// session.sqlite that cannot be read is left unread and BookmarkUnseen
+// returns that error so a later call can retry. Existing cursors stay.
 func (t *Tail) BookmarkUnseen(home string, stop <-chan struct{}) error {
 	if t.files == nil {
 		t.files = map[string]fileCursor{}
@@ -141,7 +143,15 @@ func (t *Tail) bookmarkJSONL(root string, claude bool, stop <-chan struct{}) err
 			}
 			return err
 		}
-		t.files[path] = fileCursor{offset: st.Size(), size: st.Size(), mtime: st.ModTime().UnixNano()}
+		order := 0
+		if claude {
+			n, countErr := countClaudeThinking(path, stop)
+			if countErr != nil {
+				return countErr
+			}
+			order = n
+		}
+		t.files[path] = fileCursor{offset: st.Size(), order: order, size: st.Size(), mtime: st.ModTime().UnixNano()}
 		return nil
 	})
 }

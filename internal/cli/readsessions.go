@@ -53,9 +53,10 @@ func noteReadSessionsDeprecatedAs(prefix string, opts ServeOpts, getenv func(str
 	}
 }
 
-// startSessionReader scans the process home for local tool writes and
-// Grok reasoning blocks and keeps scanning until the returned stop
-// function runs. A missing transcript root stores nothing.
+// startSessionReader scans the process home for local tool writes,
+// Grok reasoning blocks, and Claude Code thinking blocks and keeps
+// scanning until the returned stop function runs. A missing transcript
+// root stores nothing.
 func startSessionReader(db *store.Store, log io.Writer) func() {
 	home, err := os.UserHomeDir()
 	if err != nil {

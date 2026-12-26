@@ -380,8 +380,9 @@ Kept text, each value capped and passed through the secret-token check
   2 KB.
 - For a failed tool call only, the last 4 KB of its output or error text.
 - Error class and message on logs and spans, capped at 2 KB.
-- Grok reasoning text stored by the session reader, capped at 16 KB.
-  The `reasoning` key is exempt from the content drop.
+- Grok reasoning text and Claude Code thinking text stored by the
+  session reader, capped at 16 KB. The `reasoning` key is exempt from
+  the content drop.
 
 Dropped text:
 
@@ -462,8 +463,8 @@ the store and the first `.bak` in place.
 on this machine. They store one row per tool write: the agent, the session
 id, the repo, the branch, the path, and the time. The row does not hold
 prompt text, response text, tool stdout, a diff, or the command string.
-They also store Grok reasoning blocks from `session.sqlite`, described
-below.
+They also store Grok reasoning blocks from `session.sqlite` and Claude
+Code `thinking` blocks from those `.jsonl` transcripts, described below.
 
 `--read-sessions`, `--read-sessions=VALUE`, `SDF_READ_SESSIONS`, and the
 `read_sessions` key in `~/.sdf/config/serve.json` are still accepted. They
@@ -483,7 +484,9 @@ current end (`offset` equals size for `.jsonl`, `rowid` equals
 `MAX(rowid)` for `session.sqlite`). Historical lines and rows already in
 that file are not stored. A `session.sqlite` bookmark also records the
 count of non-empty historical reasoning blocks as `order`, so a later
-live block keeps its place in the session. A `session.sqlite` that
+live block keeps its place in the session. A Claude Code `.jsonl`
+bookmark records the count of non-empty historical `thinking` blocks
+the same way. A `session.sqlite` that
 cannot be read at start, including one held under `BEGIN EXCLUSIVE`, is
 not bookmarked as if it were read. The bookmark is retried, and after
 the file can be read the saved cursor is at the then-current end with
@@ -548,7 +551,7 @@ and does not pair. The warning names the repo, the path, and the session
 ids. `sdf redact` deletes the rows. `sdf audit` does not print the warning.
 Commit and push are unchanged.
 
-## Grok reasoning
+## Grok reasoning and Claude Code thinking
 
 Grok Build has no OTel gate that sends reasoning. The
 `agent-transcripts/*.jsonl` files hold only `text` and `tool_use` blocks.
@@ -586,8 +589,30 @@ before cleanup. The command is idempotent.
 directory, stores the path writes and reasoning blocks, and updates the
 saved session-reader cursors. A second run stores nothing new.
 
-Claude Code `thinking` blocks are a follow-up. Their shape was not
-confirmed on a real transcript for this change.
+Claude Code has no OTel gate that sends thinking. The reader already
+opens `~/.claude/projects/**/*.jsonl` for tool-write paths. Each
+assistant record can hold content blocks whose keys are `type`,
+`thinking`, and `signature`. `type` is `thinking`. `thinking` is the
+text. `signature` is present and is not stored. A block whose
+`thinking` value is empty or only whitespace is skipped. A line the
+reader cannot parse is skipped, and the receiver keeps running.
+
+Each non-empty `thinking` block becomes one log named
+`sdf.session.reasoning`, with `session.id` (the record `sessionId`, or
+the file name without `.jsonl`), the block's order among non-empty
+thinking blocks in that session, and an attribute `reasoning` that
+holds the text. The text is capped at 16 KB on a UTF-8 boundary and
+passed through the secret-token check; a match is stored as
+`<REDACTED>`. The row's dedup key comes from the session, the file,
+the line offset, and the block index, so a re-read stores nothing
+twice. The `reasoning` key stays exempt from the selective-storage
+content drop. Prompt text, assistant text, tool output, and other
+Claude Code message content are not stored as part of this reader.
+
+Live reading follows the cursor rules above: a file already bookmarked
+stores only thinking blocks written after the bookmark.
+`sdf import-sessions` backfills historical Claude Code thinking blocks
+and stays idempotent.
 
 ## Optional token authentication
 

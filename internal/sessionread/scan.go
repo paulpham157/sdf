@@ -1,7 +1,7 @@
 // Package sessionread reads local agent transcripts for tool paths a
-// session wrote, and Grok session.sqlite files for reasoning blocks.
-// It stores none of the transcript. Prompt text, tool stdout, diffs,
-// and command strings stay in the file.
+// session wrote, Claude Code thinking blocks, and Grok session.sqlite
+// files for reasoning blocks. It stores none of the transcript. Prompt
+// text, tool stdout, diffs, and command strings stay in the file.
 package sessionread
 
 import (
@@ -82,18 +82,22 @@ func Overlaps(a, b time.Time, window time.Duration) bool {
 	return d <= window
 }
 
-// fileCursor is how far Poll has read one transcript, and the Grok user
-// clock in effect at that byte. The clock has to cross polls: a later
-// StrReplace line has no timestamp of its own.
+// fileCursor is how far Poll has read one transcript, the Grok user
+// clock in effect at that byte, and the next Claude thinking-block
+// order. The clock has to cross polls: a later StrReplace line has no
+// timestamp of its own. Order has to cross polls so a live thinking
+// block keeps its place after a bookmark.
 type fileCursor struct {
 	offset int64
 	grok   *time.Time
+	order  int
 	size   int64
 	mtime  int64
 }
 
 // Tail is the cursor for a running serve. Poll reads only the bytes added
 // since the previous call. A file that did not grow is not opened.
+// Poll also collects Claude Code thinking blocks from those new bytes.
 // PollReasoning reads Grok session.sqlite rows past the last rowid and
 // stages the next sqlite cursor until CommitReasoning. SQLite is not
 // opened when session.sqlite and its -wal sibling still match the
@@ -104,6 +108,7 @@ type Tail struct {
 	sqlitePending map[string]sqliteCursor
 	sqliteHold    map[string]struct{}
 	skipped       map[string]struct{}
+	pendingClaude []Reasoning
 }
 
 // Scan reads Claude Code and Grok Build agent-host transcripts under home.
@@ -134,6 +139,7 @@ type readCtx struct {
 	dropped map[string]struct{}
 	stop    <-chan struct{}
 	cache   map[string][]string
+	think   []Reasoning
 }
 
 func collect(home string, tail *Tail, stop <-chan struct{}) ([]Write, error) {
@@ -148,6 +154,9 @@ func collect(home string, tail *Tail, stop <-chan struct{}) ([]Write, error) {
 	}
 	if stopped(stop) {
 		ctx.commit()
+		if tail != nil && len(ctx.think) > 0 {
+			tail.pendingClaude = append(tail.pendingClaude, ctx.think...)
+		}
 		return claude, nil
 	}
 	grok, err := scanGrok(home, ctx)
@@ -155,6 +164,9 @@ func collect(home string, tail *Tail, stop <-chan struct{}) ([]Write, error) {
 		return nil, err
 	}
 	ctx.commit()
+	if tail != nil && len(ctx.think) > 0 {
+		tail.pendingClaude = append(tail.pendingClaude, ctx.think...)
+	}
 	return append(claude, grok...), nil
 }
 
@@ -382,7 +394,7 @@ func walkJSONL(root string, where locate, session sessionOf, ctx *readCtx) ([]Wr
 
 func readOne(path, agent, repo string, session sessionOf, ctx *readCtx) ([]Write, error) {
 	if ctx.tail == nil {
-		writes, _, _, err := readTranscript(path, agent, repo, session, 0, nil, true, nil)
+		writes, _, _, _, err := readTranscript(path, agent, repo, session, 0, nil, 0, true, nil, nil)
 		return writes, err
 	}
 	info, err := os.Stat(path)
@@ -412,12 +424,17 @@ func readOne(path, agent, repo string, session sessionOf, ctx *readCtx) ([]Write
 		}
 		grok = recovered
 	}
-	writes, end, grok, err := readTranscript(path, agent, repo, session, cur.offset, grok, false, ctx.stop)
+	order := cur.order
+	var think *[]Reasoning
+	if agent == agentClaude {
+		think = &ctx.think
+	}
+	writes, end, grok, order, err := readTranscript(path, agent, repo, session, cur.offset, grok, order, false, ctx.stop, think)
 	if err != nil {
 		return nil, err
 	}
 	delete(ctx.dropped, path)
-	ctx.staged[path] = fileCursor{offset: end, grok: grok, size: info.Size(), mtime: info.ModTime().UnixNano()}
+	ctx.staged[path] = fileCursor{offset: end, grok: grok, order: order, size: info.Size(), mtime: info.ModTime().UnixNano()}
 	return writes, nil
 }
 
@@ -486,18 +503,18 @@ func grokClockBefore(path string, offset int64, stop <-chan struct{}) (*time.Tim
 // unread so a torn line is not skipped once the rest of it arrives. The
 // returned offset is the first unread byte. grok is the user clock after
 // the last line that was consumed.
-func readTranscript(path, agent, repo string, session sessionOf, start int64, grokTime *time.Time, keepPartial bool, stop <-chan struct{}) ([]Write, int64, *time.Time, error) {
+func readTranscript(path, agent, repo string, session sessionOf, start int64, grokTime *time.Time, order int, keepPartial bool, stop <-chan struct{}, think *[]Reasoning) ([]Write, int64, *time.Time, int, error) {
 	if stopped(stop) {
-		return nil, start, grokTime, nil
+		return nil, start, grokTime, order, nil
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, start, grokTime, err
+		return nil, start, grokTime, order, err
 	}
 	defer f.Close()
 	if start > 0 {
 		if _, err := f.Seek(start, io.SeekStart); err != nil {
-			return nil, start, grokTime, err
+			return nil, start, grokTime, order, err
 		}
 	}
 	br := bufio.NewReaderSize(f, 64*1024)
@@ -506,7 +523,7 @@ func readTranscript(path, agent, repo string, session sessionOf, start int64, gr
 	var out []Write
 	for {
 		if stopped(stop) {
-			return out, offset, grokTime, nil
+			return out, offset, grokTime, order, nil
 		}
 		chunk, err := br.ReadSlice('\n')
 		if len(chunk) > 0 {
@@ -514,44 +531,48 @@ func readTranscript(path, agent, repo string, session sessionOf, start int64, gr
 			pending = append(pending, chunk...)
 		}
 		if len(pending) > maxTranscriptLine {
-			return nil, start, grokTime, bufio.ErrTooLong
+			return nil, start, grokTime, order, bufio.ErrTooLong
 		}
 		if err == bufio.ErrBufferFull {
 			continue
 		}
 		if err == io.EOF {
 			if keepPartial && len(pending) > 0 {
-				out, grokTime = appendLine(out, pending, path, agent, repo, session, grokTime)
+				out, grokTime, order = appendLine(out, pending, path, agent, repo, session, grokTime, offset, order, think)
 				offset += int64(len(pending))
 			}
-			return out, offset, grokTime, nil
+			return out, offset, grokTime, order, nil
 		}
 		if err != nil {
-			return nil, start, grokTime, err
+			return nil, start, grokTime, order, err
 		}
 		line := pending
 		pending = nil
+		lineOff := offset
 		offset += int64(len(line))
-		out, grokTime = appendLine(out, line, path, agent, repo, session, grokTime)
+		out, grokTime, order = appendLine(out, line, path, agent, repo, session, grokTime, lineOff, order, think)
 	}
 }
 
-func appendLine(out []Write, line []byte, path, agent, repo string, session sessionOf, grokTime *time.Time) ([]Write, *time.Time) {
+func appendLine(out []Write, line []byte, path, agent, repo string, session sessionOf, grokTime *time.Time, lineOff int64, order int, think *[]Reasoning) ([]Write, *time.Time, int) {
 	text := strings.TrimSpace(string(line))
 	if text == "" {
-		return out, grokTime
+		return out, grokTime, order
 	}
 	var rec map[string]any
 	if err := json.Unmarshal([]byte(text), &rec); err != nil {
-		return out, grokTime
+		return out, grokTime, order
 	}
 	out = append(out, writesFrom(path, agent, repo, rec, session, grokTime)...)
+	if think != nil && agent == agentClaude {
+		*think = append(*think, thinkingFrom(path, rec, session, lineOff, &order)...)
+	}
 	if agent == agentGrok {
 		if when, ok := grokUserTime(rec); ok {
 			grokTime = when
 		}
 	}
-	return out, grokTime
+	return out, grokTime, order
 }
 
 func stopped(stop <-chan struct{}) bool {

@@ -19,7 +19,7 @@ func cmdImportSessions(args []string, stdout, stderr io.Writer) int {
 		case arg == "--help" || arg == "-h":
 			fmt.Fprintln(stdout, "usage: sdf import-sessions [--db PATH]")
 			fmt.Fprintln(stdout, "Reads historical Claude Code and Grok session files under the home")
-			fmt.Fprintln(stdout, "directory and stores path writes and Grok reasoning blocks. A second")
+			fmt.Fprintln(stdout, "directory and stores path writes, Grok reasoning blocks, and Claude Code thinking blocks. A second")
 			fmt.Fprintln(stdout, "run stores nothing new. The saved session-reader cursors move to the")
 			fmt.Fprintln(stdout, "end of each imported file, so sdf serve does not re-read that history.")
 			fmt.Fprintln(stdout, "")

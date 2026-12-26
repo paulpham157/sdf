@@ -57,11 +57,21 @@ and updates those cursors.
 The session reader also stores each non-empty Grok reasoning block from
 `session.sqlite`, skips a block whose text is empty or only whitespace,
 and caps the stored text at 16 KB (see
-[receiver.md](receiver.md#grok-reasoning)). Startup bookmarks an existing
-`session.sqlite` at `MAX(rowid)` and stores no historical reasoning.
-`sdf import-sessions` backfills those blocks and updates the saved
-cursors. A bookmarked `session.sqlite` numbers the next live block from
-the count of non-empty historical blocks, matching a later import.
+[receiver.md](receiver.md#grok-reasoning-and-claude-code-thinking)).
+Startup bookmarks an existing `session.sqlite` at `MAX(rowid)` and
+stores no historical reasoning. `sdf import-sessions` backfills those
+blocks and updates the saved cursors. A bookmarked `session.sqlite`
+numbers the next live block from the count of non-empty historical
+blocks, matching a later import.
+
+The same reader stores Claude Code thinking. Confirmed assistant blocks
+use keys `type`, `thinking`, and `signature`. Each non-empty `thinking`
+value becomes one `sdf.session.reasoning` log. `signature` is not
+stored. Startup bookmarks an existing Claude Code `.jsonl` at its
+current end and stores no historical thinking. A later live block is
+numbered from the count of non-empty historical thinking blocks.
+`sdf import-sessions` backfills those historical blocks and stays
+idempotent.
 
 One block per real session (`session.id`, `conversation.id`,
 `pi.session.id`, or `gen_ai.conversation.id`), then an `unattributed` block

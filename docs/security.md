@@ -4,9 +4,10 @@ sdf's SQLite files hold session ids, token and cost data, tool names,
 prompt and response text, file paths, one shell command per tool call,
 the tail of a failed command, and error class and message. Session
 reading is always on, so they also hold the agent, repo, branch, path,
-and time of a local tool write, and Grok reasoning text from
-`session.sqlite` (see [receiver.md](receiver.md#local-session-writes)
-and [receiver.md](receiver.md#grok-reasoning)). Reading does not store
+and time of a local tool write, Grok reasoning text from
+`session.sqlite`, and Claude Code thinking text from local `.jsonl`
+transcripts (see [receiver.md](receiver.md#local-session-writes)
+and [receiver.md](receiver.md#grok-reasoning-and-claude-code-thinking)). Reading does not store
 prompt text, response text, tool stdout, or diffs. A path-write row
 whose agent, session id, repo, branch, or path matches a token or key
 shape is not stored. A secret-shaped token inside reasoning is stored as
