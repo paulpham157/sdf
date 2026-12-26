@@ -499,7 +499,10 @@ serve has started is read from the start. `sdf import-sessions [--db PATH]` back
 historical Claude Code and Grok sessions on demand. The command is
 idempotent: a second run stores no duplicate `path_writes` or
 `sdf.session.reasoning` rows. It updates the saved cursors so a later
-serve does not re-read what was imported.
+serve does not re-read what was imported. A transcript that cannot be
+read is reported, the other session files are still stored, and the
+command exits 1. The unread file gets no cursor, so a later import
+reads it again.
 
 While serve is running, a transcript that appears or grows is read on a
 short poll, so a restart is not required. A later poll reads only the new
@@ -595,7 +598,9 @@ before cleanup. The command is idempotent.
 `sdf import-sessions [--db PATH]` reads every historical Claude Code
 `.jsonl` transcript and every Grok `session.sqlite` under the home
 directory, stores the path writes and reasoning blocks, and updates the
-saved session-reader cursors. A second run stores nothing new.
+saved session-reader cursors. A second run stores nothing new. A
+transcript that cannot be read is reported, the other session files are
+still stored, and the command exits 1.
 
 Claude Code has no OTel gate that sends thinking. The reader already
 opens `~/.claude/projects/**/*.jsonl` for tool-write paths. Each

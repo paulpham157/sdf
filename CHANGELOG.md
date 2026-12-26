@@ -176,6 +176,8 @@ Support for four legacy agents is dropped.
 
 ### Fixes
 
+- `sdf import-sessions` still stores path writes and Claude Code thinking from the transcripts it can read when another transcript cannot be read ([#577](https://github.com/paulpham157/sdf/issues/577)). The unread file is reported, gets no cursor, and the command exits 1. A later import reads that file again.
+
 - A session transcript that cannot be read no longer fails the whole poll ([#577](https://github.com/paulpham157/sdf/issues/577)). The other session files are still read, including Claude Code thinking and path writes, and the unreadable file keeps its cursor so a later poll retries it.
 
 - A Claude Code transcript line longer than 8 MB is skipped, and later complete lines stay readable ([#577](https://github.com/paulpham157/sdf/issues/577)). Startup still bookmarks that file, a later Write and thinking block in it are stored, and a saved cursor with order 0 can recount historical thinking without failing the poll of other session files.
