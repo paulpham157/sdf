@@ -26,6 +26,9 @@ type ToolCall struct {
 	WaitSource      *string  `json:"wait_source"`
 	ExecutionMS     *float64 `json:"execution_ms"`
 	ExecutionSource *string  `json:"execution_source"`
+	FilePath        *string  `json:"file_path,omitempty"`
+	FullCommand     *string  `json:"full_command,omitempty"`
+	ToolOutput      *string  `json:"tool_output,omitempty"`
 }
 
 // SpanNode is one node of the printed span tree.
@@ -101,6 +104,7 @@ type SessionSummary struct {
 	MetricLines  []MetricLine    `json:"metric_lines"`
 	Missing      []Missing       `json:"missing"`
 	ToolCalls    []ToolCall      `json:"tool_calls"`
+	Reasoning    []string        `json:"reasoning,omitempty"`
 	Repository   RepositoryFacts `json:"repository"`
 	Outcome      *SessionOutcome `json:"outcome,omitempty"`
 }
