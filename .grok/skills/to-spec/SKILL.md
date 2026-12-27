@@ -18,6 +18,8 @@ Check with the user that these seams match their expectations.
 
 3. Write the spec using the template below, then publish it to the project issue tracker. Apply the `ready-for-agent` triage label - no need for additional triage.
 
+   When the spec has a `## Done Criteria` section (`/ship` adds one), write every binding requirement as a checkable line there: a required behaviour, a limit, a constraint, and each rejected approach that must stay out, stated as what must hold (`The sandbox holds no SSH key`). The sdf workflow gives its implement, prove and review sessions that checklist and withholds the rest of the spec, so a requirement written only in another section reaches no session that builds or checks it. Before publishing, read each of the other sections once and move or copy every binding sentence into Done Criteria.
+
 <spec-template>
 
 ## Problem Statement
