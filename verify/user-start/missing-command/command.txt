@@ -1,0 +1,1 @@
+env -i HOME=$H PATH=$PATH $VERIFY_SDF_BIN

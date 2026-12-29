@@ -1,0 +1,12 @@
+$ env -i HOME=$H PATH=$PATH $VERIFY_SDF_BASE_BIN start --help
+usage: sdf start [serve flags...] [--write-config]
+Detach and run the OTLP receiver in daemon mode on macOS and Linux.
+Reads ~/.sdf/config/serve.json when present. Flags override the file.
+--write-config writes the effective settings back to serve.json. The file it
+replaces is backed up first; sdf rollback puts it back.
+Logs go to ~/.sdf/log/sdf.log and ~/.sdf/log/sdf-error.log.
+Fails if a live daemon is already recorded in ~/.sdf/sdf.pid.
+Windows: not supported.
+
+Serve flags match sdf serve (host, port, db, token, limits).
+OTLP/gRPC and the UI are the sdf-server binary.

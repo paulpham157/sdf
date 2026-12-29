@@ -1,0 +1,39 @@
+$ awk Quickstart docs/index.md
+## Quickstart
+
+You need a supported coding agent already installed, and Go 1.26 or
+newer. Install the current `main` branch with:
+
+```bash
+go install github.com/paulpham157/sdf/cmd/sdf@main
+sdf install
+sdf start
+sdf status
+```
+
+On macOS and Linux, `sdf start` runs the receiver in the background.
+`sdf status` shows whether it is running. Stop it with `sdf stop`.
+`sdf serve` is the foreground command, for people developing SDF.
+On Windows, `sdf start`, `sdf status`, and `sdf stop` fail. Use `sdf serve`.
+
+`sdf start` listens for OTLP/HTTP on `127.0.0.1:4318` and writes
+`~/.sdf/data/sdf-telemetry.sqlite`. `sdf-server` listens for that HTTP
+port, for OTLP/gRPC on `127.0.0.1:4317`, and serves the UI at
+<http://127.0.0.1:4320/>. Leave the receiver running. In another terminal:
+
+```bash
+sdf init claude-code --write   # or codex, pi, qwen, grok
+sdf init --check
+```
+
+Restart the agent so it reads the new settings, use it as usual, then
+open the UI served by `sdf-server` at <http://127.0.0.1:4320/>, or run
+`sdf summary`. The default store is `~/.sdf/data/sdf-telemetry.sqlite`,
+the same file `sdf serve` writes. `SDF_DB` or `--db` selects another file.
+When `~/.sdf/config/serve.json` sets `db`, that path is the default.
+A `sdf-telemetry.sqlite` in the current directory is not used unless one
+of those names it.
+
+The full install notes, feature list, and command reference live in the
+[repository README](https://github.com/paulpham157/sdf#readme).
+

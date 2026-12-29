@@ -1,0 +1,3 @@
+$ awk Windows paragraphs README.md
+On Windows, `sdf start`, `sdf status`, and `sdf stop` fail. Use `sdf serve`.
+

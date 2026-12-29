@@ -1,0 +1,36 @@
+$ CGO_ENABLED=0 go test ./internal/cli -run 'TestQuickstartLeadsWithStartAndStop|TestMissingCommandLeadsWithStart|TestWindowsUserPathUsesStart|TestDaemonHelpCoversWindows|TestDaemonDocsDoNotRefuseWindows' -count=1 -timeout 120s
+head 19117dc9106e287c1e7cb64a3c7c136484f16474
+--- FAIL: TestQuickstartLeadsWithStartAndStop (0.00s)
+    user_start_test.go:29: README Quickstart still refuses the Windows daemon: On Windows, `sdf start`, `sdf status`, and `sdf stop` fail. Use `sdf serve`.
+    user_start_test.go:29: docs/index.md Quickstart still refuses the Windows daemon: On Windows, `sdf start`, `sdf status`, and `sdf stop` fail. Use `sdf serve`.
+--- FAIL: TestMissingCommandLeadsWithStart (0.00s)
+    user_start_test.go:47: missing-command line still refuses the Windows daemon:
+        usage: sdf <serve|install|start|stop|status|restart|summary|check|init|prices|rollback|decision|audit|report|verify|redact|import-sessions|hook|label|compare|reverts|version> [flags]
+        Run sdf --help for what each command does. New here? On macOS and Linux run sdf install, then sdf start, sdf status, and sdf stop. Then sdf init <agent> --write. On Windows, daemon mode is not supported; use sdf serve.
+--- FAIL: TestWindowsUserPathUsesStart (0.00s)
+    user_start_test.go:74: README.md still refuses the Windows daemon: On Windows, `sdf start`, `sdf status`, and `sdf stop` fail. Use `sdf serve`.
+    user_start_test.go:75: docs/index.md still refuses the Windows daemon: On Windows, `sdf start`, `sdf status`, and `sdf stop` fail. Use `sdf serve`.
+    user_start_test.go:76: docs/receiver.md still refuses the Windows daemon: that daemon. On Windows those commands fail with a clear error; use `sdf serve` in the foreground. `sdf start`, `sdf stop`, and `sdf restart` each hold an exclusive `flock` on `~/.sdf/sdf.pid.lock` (mode `0600`, never removed) from their first read of `sdf.pid` until they return, and `sdf restart` holds it across its stop and its start. Two of them run one after the other, so one never removes a pid file that another has just written: concurrent starts spawn one daemon, and a stop racing a start cannot leave a running daemon without `sdf.pid`. A command waits up to 30 seconds for the lock and then exits 1 with `another sdf start, stop or restart is still running`. The daemon itself does not hold the lock, and the kernel drops it when a command exits, even when it is killed. `sdf status` reads without the lock. `sdf stop` with no `~/.sdf` reports that the daemon is not running and creates nothing. Optional OS logrotate and newsyslog samples are in [examples/sdf.logrotate](examples/sdf.logrotate) and [examples/sdf.newsyslog.conf](examples/sdf.newsyslog.conf).
+--- FAIL: TestDaemonHelpCoversWindows (0.00s)
+    user_start_test.go:85: sdf start --help still refuses Windows:
+        usage: sdf start [serve flags...] [--write-config]
+        Detach and run the OTLP receiver in daemon mode on macOS and Linux.
+        Reads ~/.sdf/config/serve.json when present. Flags override the file.
+        --write-config writes the effective settings back to serve.json. The file it
+        replaces is backed up first; sdf rollback puts it back.
+        Logs go to ~/.sdf/log/sdf.log and ~/.sdf/log/sdf-error.log.
+        Fails if a live daemon is already recorded in ~/.sdf/sdf.pid.
+        Windows: not supported.
+        
+        Serve flags match sdf serve (host, port, db, token, limits).
+        OTLP/gRPC and the UI are the sdf-server binary.
+--- FAIL: TestDaemonDocsDoNotRefuseWindows (0.00s)
+    user_start_test.go:107: GLOSSARY.md still says the Windows daemon is unsupported
+    user_start_test.go:113: GLOSSARY.md still says the daemon is unsupported on Windows
+    user_start_test.go:107: AGENTS.md still says the Windows daemon is unsupported
+    user_start_test.go:116: AGENTS.md still says Windows refuses the daemon commands
+    user_start_test.go:110: CONTRIBUTING.md still limits sdf start to macOS/Linux
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/cli	0.262s
+FAIL
+exit=1
