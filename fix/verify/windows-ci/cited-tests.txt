@@ -1,0 +1,58 @@
+Windows tests read at head 035df2cc901ee079b0c78816f02318a63e6301aa.
+The Windows CI command was: go test ./internal/cli -count=1 -timeout 12m -run "TestWindows"
+That regex selects every TestWindows* name in package internal/cli.
+The job log does not name each test. A matching test fails the package, and a failed package fails the job step.
+
+Port: windowsFreePort in fix/verify/windows-ci/daemon_windows_test.go lines 73-91 binds 127.0.0.1:0 and skips 4317, 4318, and 4320. The sealed daemon tests use that free port. They do not use 4318.
+The user-path drive uses port 4318. On this Mac that drive recorded unrun and exit 2.
+
+No Windows test at this head contains the word console, cmd.exe, or DETACHED_PROCESS.
+fix/verify/windows-ci/daemon_windows.go lines 269-272 set HideWindow and DETACHED_PROCESS. That source is not a run that closed the starting console.
+
+Criterion 1
+Test: TestWindowsDaemonStartStopStatusAndRestart
+File: fix/verify/windows-ci/daemon_windows_test.go (matches internal/cli/daemon_windows_test.go at this head)
+Lines:
+202: httpPort := windowsFreePort(t)
+209-211: startOut, err := windowsRunSDF(bin, env, "start", "--port", httpPort, "--write-config"); a start error fails the test, so start returned 0
+223: windowsWaitHealth(t, httpPort)
+224-226: if !windowsHealthOK(httpPort) { t.Fatal("receiver stopped after sdf start returned") }
+228-230: statusOut, err := windowsRunSDF(bin, env, "status"); a status error fails the test, so status exited 0
+232-234: status must contain status=running
+windowsWaitHealth lines 111 and 124 require GET http://127.0.0.1:<free port>/health status 200 and body {"status":"ok"}
+This test used a free port, not 4318.
+
+Criterion 2
+No Windows test at this head closes the console that ran sdf start and then checks health.
+Line 224-226 checks health after sdf start returned to the still-running test process. That is not a closed starting console.
+The harness for that user action is drive-windows-daemon.sh console-close, which uses cmd.exe /c. On this Mac that drive recorded unrun and exit 2. That unrun is not a pass.
+
+Criterion 3
+Test: TestWindowsDaemonStartStopStatusAndRestart
+File: fix/verify/windows-ci/daemon_windows_test.go
+Lines:
+284-286: stopOut, err := windowsRunSDF(bin, env, "stop"); a stop error fails the test, so stop returned 0
+292-294: status2, stErr := windowsRunSDF(bin, env, "status"); if stErr == nil the test fails, so status after stop was non-zero
+296-297: status after stop must contain status=stopped
+cmdStatus in internal/cli/daemon.go lines 241-242 writes status=stopped and returns 1. The test requires a non-zero status exit and status=stopped. It does not compare that exit with 1.
+303-305: if windowsHealthOK(httpPort2) { t.Fatal("health still succeeded after sdf stop") }
+After restart, health is checked on httpPort2, a second free port from windowsFreePort, not 4318.
+
+Criterion 4
+Test: TestWindowsDaemonStopRefusesForeignPID
+File: fix/verify/windows-ci/daemon_windows_test.go
+Lines:
+344-346: foreign := exec.Command("ping", "-t", "127.0.0.1"); foreign.Start()
+353: writes that live pid into the throwaway sdf.pid
+358-360: stop must fail
+362-364: stop output must contain "not an sdf daemon"
+365-367: if !windowsPIDAlive(pid) { t.Fatalf("foreign pid %d was killed", pid) }
+This test starts no receiver and uses no HTTP port.
+TestWindowsReadDaemonStateForeignPID in internal/cli/daemon_windows_slot_test.go checks readDaemonState and does not run sdf stop.
+
+Criterion 5
+Job definition: fix/verify/windows-ci/pr-windows-daemon.txt lines 1-15, matching .github/workflows/pr.yml lines 40-54.
+runs-on: windows-latest
+run: go test ./internal/cli -count=1 -timeout 12m -run "TestWindows"
+The step has no continue-on-error. A non-zero go test fails the step. The job log shows that step ran and the package result was ok.
+Daemon tests selected by TestWindows and present at this head include TestWindowsDaemonStartStopStatusAndRestart and TestWindowsDaemonStopRefusesForeignPID, both //go:build windows.

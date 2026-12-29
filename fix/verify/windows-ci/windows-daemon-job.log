@@ -1,0 +1,258 @@
+windows daemon	Set up job	﻿2026-12-29T20:48:28.4048513Z Current runner version: '2.338.2'
+windows daemon	Set up job	2026-12-29T20:48:28.4093293Z ##[group]Runner Image Provisioner
+windows daemon	Set up job	2026-12-29T20:48:28.4093818Z Hosted Compute Agent
+windows daemon	Set up job	2026-12-29T20:48:28.4094129Z Version: 20261207.648
+windows daemon	Set up job	2026-12-29T20:48:28.4094510Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+windows daemon	Set up job	2026-12-29T20:48:28.4094931Z Build Date: 2026-12-07T12:11:09Z
+windows daemon	Set up job	2026-12-29T20:48:28.4095319Z Worker ID: {3f4167bb-27a6-4921-9972-b0eed974df4d}
+windows daemon	Set up job	2026-12-29T20:48:28.4095742Z Region: southcentralus
+windows daemon	Set up job	2026-12-29T20:48:28.4096070Z Cloud: Azure
+windows daemon	Set up job	2026-12-29T20:48:28.4096368Z ##[endgroup]
+windows daemon	Set up job	2026-12-29T20:48:28.4097123Z ##[group]Operating System
+windows daemon	Set up job	2026-12-29T20:48:28.4097460Z Microsoft Windows Server 2025
+windows daemon	Set up job	2026-12-29T20:48:28.4097802Z 10.0.26100
+windows daemon	Set up job	2026-12-29T20:48:28.4098087Z Datacenter
+windows daemon	Set up job	2026-12-29T20:48:28.4098371Z ##[endgroup]
+windows daemon	Set up job	2026-12-29T20:48:28.4098658Z ##[group]Runner Image
+windows daemon	Set up job	2026-12-29T20:48:28.4099024Z Image: windows-2025-vs2026
+windows daemon	Set up job	2026-12-29T20:48:28.4099360Z Version: 20261213.340.1
+windows daemon	Set up job	2026-12-29T20:48:28.4099986Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261213.340/images/windows/Windows2025-VS2026-Readme.md
+windows daemon	Set up job	2026-12-29T20:48:28.4101243Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261213.340
+windows daemon	Set up job	2026-12-29T20:48:28.4101793Z ##[endgroup]
+windows daemon	Set up job	2026-12-29T20:48:28.4102405Z ##[group]GITHUB_TOKEN Permissions
+windows daemon	Set up job	2026-12-29T20:48:28.4103595Z Contents: read
+windows daemon	Set up job	2026-12-29T20:48:28.4103909Z Metadata: read
+windows daemon	Set up job	2026-12-29T20:48:28.4104209Z ##[endgroup]
+windows daemon	Set up job	2026-12-29T20:48:28.4107833Z Secret source: Actions
+windows daemon	Set up job	2026-12-29T20:48:28.4108373Z Cache mode: write
+windows daemon	Set up job	2026-12-29T20:48:28.4108811Z Prepare workflow directory
+windows daemon	Set up job	2026-12-29T20:48:28.4346537Z Prepare all required actions
+windows daemon	Set up job	2026-12-29T20:48:28.4394764Z Getting action download info
+windows daemon	Set up job	2026-12-29T20:48:28.7583294Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+windows daemon	Set up job	2026-12-29T20:48:28.8336847Z Download action repository 'actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5' (SHA:d8cbb8045d7f43706b9177cceb36c1f91a6644d5)
+windows daemon	Set up job	2026-12-29T20:48:29.3806140Z Complete job name: windows daemon
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	﻿2026-12-29T20:48:29.5026311Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.5027176Z with:
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.5027412Z   repository: paulpham157/sdf
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.5029683Z   token: ***
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.5029996Z   ssh-strict: true
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.5030261Z   ssh-user: git
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.5030497Z   persist-credentials: true
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.5030750Z   clean: true
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.5030986Z   sparse-checkout-cone-mode: true
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.5031261Z   fetch-depth: 1
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.5031484Z   fetch-tags: false
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.5031712Z   show-progress: true
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.5031943Z   lfs: false
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.5032156Z   submodules: false
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.5032491Z   set-safe-directory: true
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.5032757Z   allow-unsafe-pr-checkout: false
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.5033170Z ##[endgroup]
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.6084942Z Syncing repository: paulpham157/sdf
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.6086208Z ##[group]Getting Git version info
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.6086602Z Working directory is 'D:\a\sdf\sdf'
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.6585980Z [command]"C:\Program Files\Git\bin\git.exe" version
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.9895097Z git version 2.56.1.windows.2
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.9929370Z ##[endgroup]
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.9941219Z Temporarily overriding HOME='D:\a\_temp\dd6b8df2-8e70-4781-9aa1-5e7ec5c5762c' before making global git config changes
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.9942938Z Adding repository directory to the temporary git global config as a safe directory
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:29.9947856Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\sdf\sdf
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:30.0503486Z Deleting the contents of 'D:\a\sdf\sdf'
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:30.0507650Z ##[group]Determining repository object format
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:30.0509263Z ##[endgroup]
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:30.0510219Z ##[group]Initializing the repository
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:30.0516611Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\sdf\sdf
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:30.1176070Z Initialized empty Git repository in D:/a/sdf/sdf/.git/
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:30.1213170Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/paulpham157/sdf
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:30.2946299Z ##[endgroup]
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:30.2947449Z ##[group]Disabling automatic garbage collection
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:30.2953011Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:30.3225021Z ##[endgroup]
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:30.3226196Z ##[group]Setting up auth
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:30.3227005Z Removing SSH command configuration
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:30.3235777Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:30.3522687Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:31.8304299Z Removing HTTP extra header
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:31.8312769Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:31.8600184Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:32.2879143Z Removing includeIf entries pointing to credentials config files
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:32.2888280Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:32.3183680Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:32.7936898Z [command]"C:\Program Files\Git\bin\git.exe" config --file D:\a\_temp\git-credentials-99ab7b53-b820-4027-abb3-70001074ee95.config http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:32.8215758Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:D:/a/sdf/sdf/.git.path D:\a\_temp\git-credentials-99ab7b53-b820-4027-abb3-70001074ee95.config
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:32.8484422Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:D:/a/sdf/sdf/.git/worktrees/*.path D:\a\_temp\git-credentials-99ab7b53-b820-4027-abb3-70001074ee95.config
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:32.8806125Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-99ab7b53-b820-4027-abb3-70001074ee95.config
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:32.9077053Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-99ab7b53-b820-4027-abb3-70001074ee95.config
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:32.9360576Z ##[endgroup]
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:32.9361326Z ##[group]Fetching the repository
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:32.9369696Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +b9cc414612b18a17d57695f277ba01f3f0a63b04:refs/remotes/pull/587/merge
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:34.7582425Z From https://github.com/paulpham157/sdf
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:34.7583413Z  * [new ref]         b9cc414612b18a17d57695f277ba01f3f0a63b04 -> pull/587/merge
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:34.7618296Z ##[endgroup]
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:34.7618853Z ##[group]Determining the checkout info
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:34.7619336Z ##[endgroup]
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:34.7625931Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:34.8043823Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:34.8312648Z ##[group]Checking out the ref
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:34.8320975Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force refs/remotes/pull/587/merge
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0321578Z Note: switching to 'refs/remotes/pull/587/merge'.
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0321894Z 
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0325189Z You are in 'detached HEAD' state. You can look around, make experimental
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0325593Z changes and commit them, and you can discard any commits you make in this
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0325906Z state without impacting any branches by switching back to a branch.
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0326085Z 
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0326242Z If you want to create a new branch to retain commits you create, you may
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0326557Z do so (now or later) by using -c with the switch command. Example:
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0326736Z 
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0326857Z   git switch -c <new-branch-name>
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0327023Z 
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0327116Z Or undo this operation with:
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0327259Z 
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0327325Z   git switch -
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0327442Z 
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0327656Z Turn off this advice by setting config variable advice.detachedHead to false
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0327889Z 
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0328162Z HEAD is now at b9cc414 Merge 035df2cc901ee079b0c78816f02318a63e6301aa into 855203a70ef776426ff3a2217912a228390f1ed7
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0432266Z ##[endgroup]
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.0849098Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+windows daemon	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:48:35.1094221Z b9cc414612b18a17d57695f277ba01f3f0a63b04
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	﻿2026-12-29T20:48:35.1512732Z ##[group]Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:35.1513031Z with:
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:35.1513149Z   go-version: stable
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:35.1513273Z   cache: true
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:35.1513393Z   cache-dependency-path: go.sum
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:35.1513532Z   check-latest: false
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:35.1514936Z   token: ***
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:35.1515044Z ##[endgroup]
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:35.2669208Z ##[group]Installed version
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:35.2669488Z Setup go version spec stable
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:36.0061854Z stable version resolved as 1.27.5
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:36.0161113Z Found in cache @ C:\hostedtoolcache\windows\go\1.27.5\x64
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:36.0165969Z Added go to the path
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:36.0167458Z Successfully set up Go version stable
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:36.0167897Z ##[endgroup]
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.1350437Z [command]C:\hostedtoolcache\windows\go\1.27.5\x64\bin\go.exe env GOCACHE
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.1381682Z [command]C:\hostedtoolcache\windows\go\1.27.5\x64\bin\go.exe env GOMODCACHE
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.1547511Z C:\Users\runneradmin\AppData\Local\go-build
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.1563862Z C:\Users\runneradmin\go\pkg\mod
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4088531Z Cache is not found
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4110283Z go version go1.27.5 windows/amd64
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4110448Z 
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4110636Z ##[group]go env
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4712595Z set AR=ar
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4712856Z set CC=gcc
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4713048Z set CGO_CFLAGS=-O2 -g
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4713241Z set CGO_CPPFLAGS=
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4713411Z set CGO_CXXFLAGS=-O2 -g
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4713628Z set CGO_ENABLED=1
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4713780Z set CGO_FFLAGS=-O2 -g
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4713944Z set CGO_LDFLAGS=-O2 -g
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4714104Z set CXX=g++
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4714240Z set GCCGO=gccgo
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4714390Z set GO111MODULE=
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4714534Z set GOAMD64=v1
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4714677Z set GOARCH=amd64
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4714820Z set GOAUTH=netrc
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4715008Z set GOBIN=C:\Users\runneradmin\go\bin
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4715269Z set GOCACHE=C:\Users\runneradmin\AppData\Local\go-build
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4715514Z set GOCACHEPROG=
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4715667Z set GODEBUG=
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4715855Z set GOENV=C:\Users\runneradmin\AppData\Roaming\go\env
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4716103Z set GOEXE=.exe
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4716251Z set GOEXPERIMENT=
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4716407Z set GOFIPS140=off
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4716551Z set GOFLAGS=
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4717182Z set GOGCCFLAGS=-m64 -pthread -Wl,--no-gc-sections -fmessage-length=0 -ffile-prefix-map=C:\Users\RUNNER~1\AppData\Local\Temp\go-build3828985102=/tmp/go-build -gno-record-gcc-switches
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4718067Z set GOHOSTARCH=amd64
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4718272Z set GOHOSTOS=windows
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4718424Z set GOINSECURE=
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4718593Z set GOMOD=D:\a\sdf\sdf\go.mod
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4718803Z set GOMODCACHE=C:\Users\runneradmin\go\pkg\mod
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4719027Z set GONOPROXY=
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4719210Z set GONOSUMDB=
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4719432Z set GOOS=windows
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4719587Z set GOPACKAGESDRIVER=
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4719766Z set GOPATH=C:\Users\runneradmin\go
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4719974Z set GOPRIVATE=
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4720184Z set GOPROXY=https://proxy.golang.org,direct
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4720450Z set GOROOT=C:\hostedtoolcache\windows\go\1.27.5\x64
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4720693Z set GOSUMDB=sum.golang.org
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4720871Z set GOTELEMETRY=local
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4721121Z set GOTELEMETRYDIR=C:\Users\runneradmin\AppData\Roaming\go\telemetry
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4721408Z set GOTMPDIR=
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4721556Z set GOTOOLCHAIN=local
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4721825Z set GOTOOLDIR=C:\hostedtoolcache\windows\go\1.27.5\x64\pkg\tool\windows_amd64
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4722124Z set GOVCS=
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4722266Z set GOVERSION=go1.27.5
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4722435Z set GOWORK=
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4722584Z set PKG_CONFIG=pkg-config
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4724383Z 
+windows daemon	Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:48:40.4724706Z ##[endgroup]
+windows daemon	Test Windows daemon	﻿2026-12-29T20:48:40.5007443Z ##[group]Run go test ./internal/cli -count=1 -timeout 12m -run "TestWindows"
+windows daemon	Test Windows daemon	2026-12-29T20:48:40.5007875Z ^[[36;1mgo test ./internal/cli -count=1 -timeout 12m -run "TestWindows"^[[0m
+windows daemon	Test Windows daemon	2026-12-29T20:48:40.5688761Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+windows daemon	Test Windows daemon	2026-12-29T20:48:40.5689011Z env:
+windows daemon	Test Windows daemon	2026-12-29T20:48:40.5689132Z   GOTOOLCHAIN: local
+windows daemon	Test Windows daemon	2026-12-29T20:48:40.5689248Z   CGO_ENABLED: 0
+windows daemon	Test Windows daemon	2026-12-29T20:48:40.5689358Z ##[endgroup]
+windows daemon	Test Windows daemon	2026-12-29T20:48:41.2123823Z go: downloading golang.org/x/sys v0.51.0
+windows daemon	Test Windows daemon	2026-12-29T20:48:43.3560834Z go: downloading go.opentelemetry.io/proto/otlp v1.12.0
+windows daemon	Test Windows daemon	2026-12-29T20:48:43.5168224Z go: downloading google.golang.org/grpc v1.86.0
+windows daemon	Test Windows daemon	2026-12-29T20:48:43.7565220Z go: downloading modernc.org/sqlite v1.64.0
+windows daemon	Test Windows daemon	2026-12-29T20:48:45.8603064Z go: downloading github.com/BurntSushi/toml v1.6.0
+windows daemon	Test Windows daemon	2026-12-29T20:48:51.7067748Z go: downloading google.golang.org/protobuf v1.36.12
+windows daemon	Test Windows daemon	2026-12-29T20:48:51.7083174Z go: downloading google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb
+windows daemon	Test Windows daemon	2026-12-29T20:48:51.7485727Z go: downloading github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0
+windows daemon	Test Windows daemon	2026-12-29T20:48:53.2787094Z go: downloading golang.org/x/net v0.65.0
+windows daemon	Test Windows daemon	2026-12-29T20:48:53.4797889Z go: downloading modernc.org/libc v1.80.1
+windows daemon	Test Windows daemon	2026-12-29T20:48:53.8203132Z go: downloading google.golang.org/genproto/googleapis/api v0.0.0-20261208174415-ec42e8b014cb
+windows daemon	Test Windows daemon	2026-12-29T20:48:54.1459396Z go: downloading golang.org/x/text v0.45.0
+windows daemon	Test Windows daemon	2026-12-29T20:48:57.2333584Z go: downloading github.com/dustin/go-humanize v1.1.0
+windows daemon	Test Windows daemon	2026-12-29T20:48:57.2334067Z go: downloading github.com/mattn/go-isatty v0.0.24
+windows daemon	Test Windows daemon	2026-12-29T20:48:57.2334368Z go: downloading github.com/ncruces/go-strftime v1.1.0
+windows daemon	Test Windows daemon	2026-12-29T20:48:57.2334634Z go: downloading modernc.org/mathutil v1.7.1
+windows daemon	Test Windows daemon	2026-12-29T20:48:57.2809459Z go: downloading modernc.org/memory v1.12.1
+windows daemon	Test Windows daemon	2026-12-29T20:48:57.3409036Z go: downloading github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
+windows daemon	Test Windows daemon	2026-12-29T20:49:45.8352528Z ok  	github.com/paulpham157/sdf/internal/cli	13.789s
+windows daemon	Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	﻿2026-12-29T20:49:46.1811977Z Post job cleanup.
+windows daemon	Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:49:46.3299336Z [command]C:\hostedtoolcache\windows\go\1.27.5\x64\bin\go.exe env GOMODCACHE
+windows daemon	Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:49:46.3349776Z [command]C:\hostedtoolcache\windows\go\1.27.5\x64\bin\go.exe env GOCACHE
+windows daemon	Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:49:46.3626674Z C:\Users\runneradmin\go\pkg\mod
+windows daemon	Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:49:46.3645474Z C:\Users\runneradmin\AppData\Local\go-build
+windows daemon	Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:49:46.6750350Z [command]"C:\Program Files\Git\usr\bin\tar.exe" --posix -cf cache.tzst --exclude cache.tzst -P -C D:/a/sdf/sdf --files-from manifest.txt --force-local --use-compress-program "zstd -T0"
+windows daemon	Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:49:53.6984939Z Sent 0 of 163090287 (0.0%), 0.0 MBs/sec
+windows daemon	Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:49:54.3375732Z Sent 163090287 of 163090287 (100.0%), 94.6 MBs/sec
+windows daemon	Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5	2026-12-29T20:49:54.5364554Z Cache saved with the key: setup-go-Windows-x64-go-1.27.5-48d8df7d515b460b95956fa62d18127e68f4dbce4885b6254ebc0334fdafcebc
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	﻿2026-12-29T20:49:54.5626343Z Post job cleanup.
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:54.6941545Z [command]"C:\Program Files\Git\bin\git.exe" version
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:54.7208795Z git version 2.56.1.windows.2
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:54.7260708Z Temporarily overriding HOME='D:\a\_temp\a1359f31-09e3-48f0-8c9e-3eceee4ade3d' before making global git config changes
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:54.7261308Z Adding repository directory to the temporary git global config as a safe directory
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:54.7268837Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\sdf\sdf
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:54.7553749Z Removing SSH command configuration
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:54.7563527Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:54.7862530Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.2325071Z Removing HTTP extra header
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.2334114Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.2635656Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.7045531Z Removing includeIf entries pointing to credentials config files
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.7055516Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.7317067Z includeif.gitdir:D:/a/sdf/sdf/.git.path
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.7317500Z includeif.gitdir:D:/a/sdf/sdf/.git/worktrees/*.path
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.7317798Z includeif.gitdir:/github/workspace/.git.path
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.7318105Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.7356533Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:D:/a/sdf/sdf/.git.path
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.7610937Z D:\a\_temp\git-credentials-99ab7b53-b820-4027-abb3-70001074ee95.config
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.7656192Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:D:/a/sdf/sdf/.git.path D\:\\a\\_temp\\git\-credentials\-99ab7b53\-b820\-4027\-abb3\-70001074ee95\.config
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.7946090Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:D:/a/sdf/sdf/.git/worktrees/*.path
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.8196434Z D:\a\_temp\git-credentials-99ab7b53-b820-4027-abb3-70001074ee95.config
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.8232966Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:D:/a/sdf/sdf/.git/worktrees/*.path D\:\\a\\_temp\\git\-credentials\-99ab7b53\-b820\-4027\-abb3\-70001074ee95\.config
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.8519405Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:/github/workspace/.git.path
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.8770536Z /github/runner_temp/git-credentials-99ab7b53-b820-4027-abb3-70001074ee95.config
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.8809126Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-99ab7b53\-b820\-4027\-abb3\-70001074ee95\.config
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.9101927Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.9351266Z /github/runner_temp/git-credentials-99ab7b53-b820-4027-abb3-70001074ee95.config
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.9386719Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-99ab7b53\-b820\-4027\-abb3\-70001074ee95\.config
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:55.9665243Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+windows daemon	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-29T20:49:56.4300854Z Removing credentials config 'D:\a\_temp\git-credentials-99ab7b53-b820-4027-abb3-70001074ee95.config'
+windows daemon	Complete job	﻿2026-12-29T20:49:56.4470526Z Cleaning up orphan processes
