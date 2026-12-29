@@ -1,0 +1,21 @@
+job URL: https://github.com/paulpham157/sdf/actions/runs/52610713958/job/162799917717
+saved log: verify/windows-ci/windows-daemon-job.log
+This re-prove compared `gh run view 52610713958 --job 162799917717 --log` with that saved log. cmp exited 0. Both files have 258 lines.
+
+runner OS, saved log line 12:
+Microsoft Windows Server 2025
+
+checked-out commit, saved log line 115:
+HEAD is now at b9cc414 Merge 035df2cc901ee079b0c78816f02318a63e6301aa into 855203a70ef776426ff3a2217912a228390f1ed7
+That line is the pull-request merge checkout of head 035df2cc901ee079b0c78816f02318a63e6301aa into base 855203a70ef776426ff3a2217912a228390f1ed7.
+
+test command, saved log line 192:
+go test ./internal/cli -count=1 -timeout 12m -run "TestWindows"
+
+test result, saved log line 216:
+ok  	github.com/paulpham157/sdf/internal/cli	13.789s
+
+The log is not verbose. The test step ends with that package result. It does not print one line per test.
+The saved log and the live job log do not contain the word console.
+The Actions token stays redacted as ***.
+PR 587 headRefOid is 035df2cc901ee079b0c78816f02318a63e6301aa. Job head_sha is the same.

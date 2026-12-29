@@ -1,0 +1,21 @@
+gh pr view 587 --repo paulpham157/sdf
+headRefOid: 035df2cc901ee079b0c78816f02318a63e6301aa
+headRefName: paulpham157/ticket-585
+url: https://github.com/paulpham157/sdf/pull/587
+state: OPEN
+
+gh run view 52610713958 --repo paulpham157/sdf
+conclusion: success
+headSha: 035df2cc901ee079b0c78816f02318a63e6301aa
+event: pull_request
+status: completed
+
+gh api repos/paulpham157/sdf/actions/jobs/162799917717
+id: 162799917717
+run_id: 52610713958
+name: windows daemon
+status: completed
+conclusion: success
+head_sha: 035df2cc901ee079b0c78816f02318a63e6301aa
+html_url: https://github.com/paulpham157/sdf/actions/runs/52610713958/job/162799917717
+step Test Windows daemon: completed, success
