@@ -513,13 +513,12 @@ func writeServeHelp(stdout io.Writer) {
 
 func writeStartHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "usage: sdf start [serve flags...] [--write-config]")
-	fmt.Fprintln(stdout, "Detach and run the OTLP receiver in daemon mode on macOS and Linux.")
+	fmt.Fprintln(stdout, "Detach and run the OTLP receiver in daemon mode on macOS, Linux, and Windows.")
 	fmt.Fprintln(stdout, "Reads ~/.sdf/config/serve.json when present. Flags override the file.")
 	fmt.Fprintln(stdout, "--write-config writes the effective settings back to serve.json. The file it")
 	fmt.Fprintln(stdout, "replaces is backed up first; sdf rollback puts it back.")
 	fmt.Fprintln(stdout, "Logs go to ~/.sdf/log/sdf.log and ~/.sdf/log/sdf-error.log.")
 	fmt.Fprintln(stdout, "Fails if a live daemon is already recorded in ~/.sdf/sdf.pid.")
-	fmt.Fprintln(stdout, "Windows: not supported.")
 	fmt.Fprintln(stdout, "")
 	fmt.Fprintln(stdout, "Serve flags match sdf serve (host, port, db, token, limits).")
 	fmt.Fprintln(stdout, "OTLP/gRPC and the UI are the sdf-server binary.")

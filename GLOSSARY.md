@@ -9,7 +9,7 @@ The per-user directory `~/.sdf` that holds `bin/`, `config/`, `log/`, and `data/
 _Avoid_: XDG config alone, `/var/log` as the default process log location
 
 **Daemon mode**:
-`sdf start` / `stop` / `status` / `restart` self-daemonize on macOS and Linux (setsid; no launchd/systemd requirement). Process logs go to `~/.sdf/log/sdf.log` and `~/.sdf/log/sdf-error.log`. Foreground collection stays `sdf serve`. Unsupported on Windows.
+`sdf start` / `stop` / `status` / `restart` self-daemonize on macOS, Linux, and Windows (setsid on macOS and Linux; a detached process on Windows; no launchd, systemd, or Windows Service requirement). Process logs go to `~/.sdf/log/sdf.log` and `~/.sdf/log/sdf-error.log`. Foreground collection stays `sdf serve`.
 _Avoid_: systemd service (as the required supervisor), `serve --daemon` as the primary API
 
 **Backup journal**:
