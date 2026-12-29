@@ -5,9 +5,8 @@ import (
 	"testing"
 )
 
-// A new user on macOS and Linux starts and stops the receiver with the
-// daemon commands. sdf serve stays the foreground command, including for
-// the Windows user path.
+// A new user starts and stops the receiver with the daemon commands.
+// sdf serve stays the foreground command.
 func TestQuickstartLeadsWithStartAndStop(t *testing.T) {
 	for _, doc := range []struct {
 		name, path string
@@ -27,7 +26,7 @@ func TestQuickstartLeadsWithStartAndStop(t *testing.T) {
 		if got := firstReceiverCommand(section); got != "sdf start" {
 			t.Errorf("%s starts the receiver with %q, want sdf start", doc.name, got)
 		}
-		assertWindowsLinesKeepServe(t, doc.name, section)
+		assertWindowsLinesUseStart(t, doc.name, section)
 	}
 }
 
@@ -43,6 +42,9 @@ func TestMissingCommandLeadsWithStart(t *testing.T) {
 		if !strings.Contains(out.stderr, want) {
 			t.Errorf("missing-command line lacks %q:\n%s", want, out.stderr)
 		}
+	}
+	if windowsDaemonStillRefused(out.stderr) {
+		t.Fatalf("missing-command line still refuses the Windows daemon:\n%s", out.stderr)
 	}
 }
 
@@ -68,14 +70,52 @@ func TestServeStaysTheForegroundCommand(t *testing.T) {
 	}
 }
 
-func TestWindowsUserPathKeepsServe(t *testing.T) {
-	receiver := repoFile(t, "docs/receiver.md")
-	if !strings.Contains(receiver, "On Windows") || !strings.Contains(receiver, "use `sdf serve`") {
-		t.Fatal("docs/receiver.md no longer tells a Windows user to use sdf serve")
+func TestWindowsUserPathUsesStart(t *testing.T) {
+	assertWindowsLinesUseStart(t, "README.md", repoFile(t, "README.md"))
+	assertWindowsLinesUseStart(t, "docs/index.md", repoFile(t, "docs/index.md"))
+	assertWindowsLinesUseStart(t, "docs/receiver.md", repoFile(t, "docs/receiver.md"))
+}
+
+func TestDaemonHelpCoversWindows(t *testing.T) {
+	startHelp := run(t, "start", "--help")
+	if startHelp.code != 0 {
+		t.Fatalf("sdf start --help: %d %s", startHelp.code, startHelp.stderr)
 	}
-	assertWindowsLinesKeepServe(t, "README.md", repoFile(t, "README.md"))
-	assertWindowsLinesKeepServe(t, "docs/index.md", repoFile(t, "docs/index.md"))
-	assertWindowsLinesKeepServe(t, "docs/receiver.md", receiver)
+	if windowsDaemonStillRefused(startHelp.stdout) {
+		t.Fatalf("sdf start --help still refuses Windows:\n%s", startHelp.stdout)
+	}
+	if strings.Contains(startHelp.stdout, "macOS and Linux") && !strings.Contains(startHelp.stdout, "Windows") {
+		t.Fatalf("sdf start --help still limits daemon mode to macOS and Linux:\n%s", startHelp.stdout)
+	}
+
+	top := run(t, "--help")
+	if top.code != 0 {
+		t.Fatalf("sdf --help: %d %s", top.code, top.stderr)
+	}
+	for _, line := range strings.Split(top.stdout, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 0 && fields[0] == "start" && strings.Contains(line, "macOS/Linux") && !strings.Contains(line, "Windows") {
+			t.Fatalf("sdf --help still limits sdf start to macOS/Linux: %s", line)
+		}
+	}
+}
+
+func TestDaemonDocsDoNotRefuseWindows(t *testing.T) {
+	for _, path := range []string{"GLOSSARY.md", "AGENTS.md", "CONTRIBUTING.md"} {
+		text := repoFile(t, path)
+		if windowsDaemonStillRefused(text) {
+			t.Errorf("%s still says the Windows daemon is unsupported", path)
+		}
+		if path == "CONTRIBUTING.md" && strings.Contains(text, "Self-daemonize the receiver (macOS/Linux)") {
+			t.Errorf("%s still limits sdf start to macOS/Linux", path)
+		}
+		if path == "GLOSSARY.md" && strings.Contains(text, "Unsupported on Windows") {
+			t.Errorf("%s still says the daemon is unsupported on Windows", path)
+		}
+		if path == "AGENTS.md" && strings.Contains(text, "Windows refuses them") {
+			t.Errorf("%s still says Windows refuses the daemon commands", path)
+		}
+	}
 }
 
 func markdownSection(t *testing.T, body, heading string) string {
@@ -109,13 +149,15 @@ func firstReceiverCommand(section string) string {
 	return ""
 }
 
-func assertWindowsLinesKeepServe(t *testing.T, where, text string) {
+func assertWindowsLinesUseStart(t *testing.T, where, text string) {
 	t.Helper()
+	found := false
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
 		if !strings.Contains(line, "Windows") {
 			continue
 		}
+		found = true
 		para := line
 		for j := i + 1; j < len(lines) && strings.TrimSpace(lines[j]) != ""; j++ {
 			para += " " + lines[j]
@@ -123,19 +165,31 @@ func assertWindowsLinesKeepServe(t *testing.T, where, text string) {
 		if strings.Contains(para, "Credential Manager") || strings.Contains(strings.ToLower(para), "keychain") {
 			continue
 		}
-		if !strings.Contains(para, "sdf serve") {
-			t.Errorf("%s Windows path does not name sdf serve: %s", where, strings.TrimSpace(para))
+		if windowsDaemonStillRefused(para) {
+			t.Errorf("%s still refuses the Windows daemon: %s", where, strings.TrimSpace(para))
 		}
-		if strings.Contains(para, "sdf start") && !windowsStartIsRefused(para) {
-			t.Errorf("%s tells a Windows user to run sdf start: %s", where, strings.TrimSpace(para))
+		if !strings.Contains(para, "sdf start") {
+			t.Errorf("%s Windows path does not name sdf start: %s", where, strings.TrimSpace(para))
 		}
+	}
+	if !found {
+		t.Errorf("%s has no Windows daemon sentence", where)
 	}
 }
 
-func windowsStartIsRefused(para string) bool {
-	lower := strings.ToLower(para)
-	for _, word := range []string{"fail", "not supported", "refuse", "do not", "don't"} {
-		if strings.Contains(lower, word) {
+func windowsDaemonStillRefused(text string) bool {
+	lower := strings.ToLower(text)
+	for _, phrase := range []string{
+		"windows: not supported",
+		"not supported on windows",
+		"daemon mode is not supported",
+		"unsupported on windows",
+		"windows refuses",
+		"on windows those commands fail",
+		"`sdf start`, `sdf status`, and `sdf stop` fail",
+		"sdf start`, `sdf status`, and `sdf stop` fail",
+	} {
+		if strings.Contains(lower, phrase) {
 			return true
 		}
 	}

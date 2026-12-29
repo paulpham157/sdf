@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -132,11 +131,9 @@ func TestBackupSetPutsBackTheGlobalGitConfig(t *testing.T) {
 }
 
 func TestBackupSetRecordsServeConfig(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("sdf start is not supported on Windows")
-	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	cfg, err := sdfhome.ServeConfigPath(home)
 	if err != nil {
 		t.Fatal(err)
