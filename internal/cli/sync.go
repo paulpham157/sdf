@@ -1,14 +1,13 @@
 package cli
 
 import (
-	"os"
-
 	"fmt"
-	"github.com/paulpham157/sdf/internal/egress"
 	"io"
 	"net/http"
+	"os"
 
 	"github.com/paulpham157/sdf/internal/decision"
+	"github.com/paulpham157/sdf/internal/egress"
 	"github.com/paulpham157/sdf/internal/teamapi"
 )
 
