@@ -214,3 +214,23 @@ func stampActor(ctx context.Context, q dbExec, table, actor, key, where string, 
 		append([]any{nullText(actor), nullText(key)}, args...)...)
 	return err
 }
+
+// DecisionActors maps each decision written through sdf-server to its actor.
+func (s *Store) DecisionActors() (map[string]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(`SELECT id, actor_id FROM decisions WHERE actor_id IS NOT NULL AND actor_id != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, actor string
+		if err := rows.Scan(&id, &actor); err != nil {
+			return nil, err
+		}
+		out[id] = actor
+	}
+	return out, rows.Err()
+}

@@ -154,14 +154,17 @@ const (
 // takes precedence over superseded. SupersededBy is still filled, so a
 // reader sees both facts.
 type Record struct {
-	ID              string      `json:"id"`
-	Statement       string      `json:"statement"`
-	Status          string      `json:"status"`
-	RecordedAt      string      `json:"recorded_at"`
-	Source          string      `json:"source,omitempty"`
-	DecidedBy       string      `json:"decided_by,omitempty"`
-	DecidedBySource string      `json:"decided_by_source,omitempty"`
-	DecidedByLegacy bool        `json:"decided_by_legacy,omitempty"`
+	ID              string `json:"id"`
+	Statement       string `json:"statement"`
+	Status          string `json:"status"`
+	RecordedAt      string `json:"recorded_at"`
+	Source          string `json:"source,omitempty"`
+	DecidedBy       string `json:"decided_by,omitempty"`
+	DecidedBySource string `json:"decided_by_source,omitempty"`
+	DecidedByLegacy bool   `json:"decided_by_legacy,omitempty"`
+	// ActorID is the token holder that wrote the decision through
+	// sdf-server. Only LoadWithActors fills it.
+	ActorID         string      `json:"actor_id,omitempty"`
 	Alternatives    string      `json:"alternatives,omitempty"`
 	Reason          string      `json:"reason,omitempty"`
 	Category        string      `json:"category,omitempty"`
@@ -737,6 +740,23 @@ func Load(s *store.Store) (Graph, error) {
 	return LoadContext(context.Background(), s)
 }
 
+// LoadWithActors is Load with each decision's ActorID. The store must
+// have the auth schema.
+func LoadWithActors(s *store.Store) (Graph, error) {
+	g, err := Load(s)
+	if err != nil {
+		return g, err
+	}
+	actors, err := s.DecisionActors()
+	if err != nil {
+		return Graph{}, err
+	}
+	for i := range g.Decisions {
+		g.Decisions[i].ActorID = actors[g.Decisions[i].ID]
+	}
+	return g, nil
+}
+
 // LoadContext is Load bound to ctx. A cancelled ctx stops the read and
 // returns ctx.Err(). An empty store returns empty lists, not nil.
 func LoadContext(ctx context.Context, s *store.Store) (Graph, error) {
@@ -1261,7 +1281,7 @@ func WriteText(w io.Writer, g Graph) error {
 	}
 	decisions := [][]string{{"ID", "STATUS", "CATEGORY", "EFFECTIVE", "DECIDED BY", "RECORDED AT", "SOURCE", "STATEMENT"}}
 	for _, d := range g.Decisions {
-		row := []string{d.ID, d.Status, DisplayCategory(d.Category), effectiveText(d) + flagsText(d), DecidedByText(d.DecidedBy, d.DecidedBySource), d.RecordedAt, orDash(d.Source), d.Statement}
+		row := []string{d.ID, d.Status, DisplayCategory(d.Category), effectiveText(d) + flagsText(d), AttributionText(d.DecidedBy, d.DecidedBySource, d.ActorID), d.RecordedAt, orDash(d.Source), d.Statement}
 		decisions = append(decisions, row)
 		// Alternatives and reason are free text, up to 500 bytes each, so
 		// they go on their own lines under STATEMENT instead of widening
@@ -1527,6 +1547,16 @@ func DecidedByText(s, source string) string {
 		return s + " (local)"
 	}
 	return s
+}
+
+// AttributionText is DecidedByText followed by the actor that wrote the
+// decision, when one is known.
+func AttributionText(s, source, actor string) string {
+	text := DecidedByText(s, source)
+	if actor == "" {
+		return text
+	}
+	return text + " (actor " + actor + ")"
 }
 
 func withLegacy(rec Record) Record {

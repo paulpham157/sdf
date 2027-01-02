@@ -99,7 +99,7 @@ func (a *API) encode(v any) server.TeamResponse {
 func (a *API) Serve(r server.TeamRequest) server.TeamResponse {
 	switch r.Method + " " + r.Path {
 	case "GET " + PathDecisions:
-		g, err := decision.Load(a.Store)
+		g, err := decision.LoadWithActors(a.Store)
 		if err != nil {
 			return a.internal(err)
 		}
@@ -167,7 +167,7 @@ func (a *API) brief(q url.Values) server.TeamResponse {
 	if err != nil {
 		return fail(400, err.Error())
 	}
-	g, err := decision.Load(a.Store)
+	g, err := decision.LoadWithActors(a.Store)
 	if err != nil {
 		return a.internal(err)
 	}

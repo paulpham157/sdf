@@ -711,7 +711,11 @@ The OTLP/HTTP port also serves this API. POST bodies are
 | `POST /v1/decisions/retractions` | `ledger:moderate` | `id`, `reason`, `retracted_by` |
 
 An empty `decided_by` defaults to the actor when the actor is a valid
-login. A `dedup_key` on a decision or edge makes a repeat a no-op and lets
+login. `decided_by` stays what the client claimed. `GET /v1/decisions` and
+`GET /v1/brief` also return `actor_id`, the token holder that wrote the
+decision, and the text output of `decision list` and `decision brief`
+shows it as `bob (actor alice)`. Decisions stored before auth have no
+`actor_id`. A `dedup_key` on a decision or edge makes a repeat a no-op and lets
 the request keep its `recorded_at`. The server cannot inspect a client's
 checkout, so a commit linked through the API stays unverified.
 

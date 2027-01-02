@@ -16,7 +16,7 @@ This directory is the maintained source for verifying the user-facing Sessions p
 - Start every recipe from the baseline state unless its preconditions say otherwise.
 - Prefer the accessible names `Sessions`, `Previous`, `Next`, `accept`, `override`, and `reject`.
 - Treat every command as literal.
-- Run browser actions through BrowserOS neo `run`, using `drive-sessions.js` with `__BASE__` replaced by the URL.
+- Run browser actions through BrowserOS neo `run`, using the filled `drive-sessions.js` that `drive-recall-ui.sh script` prints. The script signs in first.
 - Run HTTP actions through `drive-recall-ui.sh http` and `drive-recall-ui.sh after`.
 - Do not remove proof artifacts during cleanup.
 
