@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/paulpham157/sdf/internal/auth"
 	"github.com/paulpham157/sdf/internal/decision"
 	"github.com/paulpham157/sdf/internal/decision/recall/corpus"
 	"github.com/paulpham157/sdf/internal/record"
@@ -26,6 +27,7 @@ func main() {
 	dbPath := flag.String("db", "", "sqlite database to create")
 	reviewPath := flag.String("review", "", "review file to write")
 	manifestPath := flag.String("manifest", "", "json description of the seed")
+	tokenPath := flag.String("token", "", "file that receives a throwaway UI token")
 	flag.Parse()
 	if *dbPath == "" || *reviewPath == "" || *manifestPath == "" {
 		fmt.Fprintln(os.Stderr, "usage: drive-seed -db PATH -review PATH -manifest PATH")
@@ -57,6 +59,15 @@ func main() {
 	}
 	if _, err := db.Insert(recs); err != nil {
 		fatal(err)
+	}
+	if *tokenPath != "" {
+		token, _, _, err := auth.Create(db, "r", "verify-ui")
+		if err != nil {
+			fatal(err)
+		}
+		if err := os.WriteFile(*tokenPath, []byte(token), 0o600); err != nil {
+			fatal(err)
+		}
 	}
 	if err := db.Close(); err != nil {
 		fatal(err)

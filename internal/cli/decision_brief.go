@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
@@ -15,9 +17,10 @@ import (
 	"github.com/paulpham157/sdf/internal/decision"
 	"github.com/paulpham157/sdf/internal/decision/brief"
 	"github.com/paulpham157/sdf/internal/store"
+	"github.com/paulpham157/sdf/internal/teamapi"
 )
 
-const decisionBriefUsage = "usage: sdf decision brief [--db PATH] [--max-items N] [--max-bytes N] [--format text|json] [--json]"
+const decisionBriefUsage = "usage: sdf decision brief [--db PATH] [--max-items N] [--max-bytes N] [--format text|json] [--json] [--server URL]"
 
 const (
 	defaultBriefItems = 15
@@ -41,9 +44,14 @@ func cmdDecisionBrief(args []string, stdout, stderr io.Writer) int {
 	maxItems := defaultBriefItems
 	maxBytes := defaultBriefBytes
 	format := "text"
+	var remote serverFlag
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
+		case remote.match(arg):
+			if !remote.take(&i, args, "decision brief", stderr) {
+				return 2
+			}
 		case arg == "--help" || arg == "-h":
 			fmt.Fprintln(stdout, decisionBriefUsage)
 			fmt.Fprintln(stdout, "Prints active constraints, then blocked decisions, then conflicting decisions. Within a group, order is insertion order.")
@@ -117,6 +125,11 @@ func cmdDecisionBrief(args []string, stdout, stderr io.Writer) int {
 	// unavailable line. A 0-byte or non-sdf file that cannot be opened does
 	// too. A file that opens and has no decision rows prints nothing when
 	// the default branch also has no file constraints.
+	client, err := remote.client()
+	if err != nil {
+		fmt.Fprintf(stderr, "sdf decision brief: %s\n", displayErr(err))
+		return 1
+	}
 	asJSON := format == "json"
 	// File sentences are taken first. A sentence that does not fit is
 	// skipped, and a later shorter one can still be kept. Store rows then
@@ -130,27 +143,41 @@ func cmdDecisionBrief(args []string, stdout, stderr io.Writer) int {
 	if remain < 0 {
 		remain = 0
 	}
-	info, err := os.Stat(dbPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return writeBrief(stdout, briefWithConstraints(sentences, brief.Result{}, asJSON, false))
+	var ranked []brief.Item
+	if client != nil {
+		// The server ranks; the caps apply here, after the file sentences.
+		var all brief.Result
+		q := url.Values{"max_items": {"-1"}, "max_bytes": {"-1"}}
+		if err := client.call(http.MethodGet, teamapi.PathBrief, q, nil, &all); err != nil {
+			if remote.set {
+				fmt.Fprintf(stderr, "sdf decision brief: %s\n", displayErr(err))
+				return 1
+			}
+			return writeBrief(stdout, briefWithConstraints(sentences, brief.Result{}, asJSON, true))
 		}
-		return writeBrief(stdout, briefWithConstraints(sentences, brief.Result{}, asJSON, true))
+		ranked = all.Items
+	} else {
+		info, err := os.Stat(dbPath)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return writeBrief(stdout, briefWithConstraints(sentences, brief.Result{}, asJSON, false))
+			}
+			return writeBrief(stdout, briefWithConstraints(sentences, brief.Result{}, asJSON, true))
+		}
+		if !info.Mode().IsRegular() {
+			return writeBrief(stdout, briefWithConstraints(sentences, brief.Result{}, asJSON, true))
+		}
+		db, err := openReadOnlyBusy(dbPath, int(briefBusyTimeout/time.Millisecond))
+		if err != nil {
+			return writeBrief(stdout, briefWithConstraints(sentences, brief.Result{}, asJSON, true))
+		}
+		graph, err := loadBrief(db)
+		_ = db.Close()
+		if err != nil {
+			return writeBrief(stdout, briefWithConstraints(sentences, brief.Result{}, asJSON, true))
+		}
+		ranked = brief.Classify(graph)
 	}
-	if !info.Mode().IsRegular() {
-		return writeBrief(stdout, briefWithConstraints(sentences, brief.Result{}, asJSON, true))
-	}
-	db, err := openReadOnlyBusy(dbPath, int(briefBusyTimeout/time.Millisecond))
-	if err != nil {
-		return writeBrief(stdout, briefWithConstraints(sentences, brief.Result{}, asJSON, true))
-	}
-	graph, err := loadBrief(db)
-	_ = db.Close()
-	if err != nil {
-		return writeBrief(stdout, briefWithConstraints(sentences, brief.Result{}, asJSON, true))
-	}
-
-	ranked := brief.Classify(graph)
 	if len(ranked) == 0 {
 		return writeBrief(stdout, briefWithConstraints(sentences, brief.Result{}, asJSON, false))
 	}

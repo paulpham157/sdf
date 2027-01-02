@@ -134,7 +134,11 @@ func ingest(ctx context.Context, side *Side, signal string, msg proto.Message) e
 	if err != nil {
 		return status.Error(codes.InvalidArgument, "could not parse OTLP payload")
 	}
-	if err := srv.InsertRecords(records); err != nil {
+	actor, _ := ctx.Value(actorKey{}).(string)
+	if srv.Team != nil && actor == "" {
+		return status.Error(codes.Unauthenticated, "unauthenticated")
+	}
+	if err := srv.InsertRecordsAs(records, actor); err != nil {
 		return exportErr(err)
 	}
 	srv.BlockAfterInsert(ctx)

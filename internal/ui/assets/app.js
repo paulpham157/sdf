@@ -1073,9 +1073,12 @@
         decision: proposal.decision || "",
       };
     }
+    var reviewHeaders = { "Content-Type": "application/json", Accept: "application/json" };
+    var csrf = /(?:^|; )sdf_csrf=([0-9a-f]+)/.exec((typeof document !== "undefined" && document.cookie) || "");
+    if (csrf) reviewHeaders["X-CSRF-Token"] = csrf[1];
     fetch("api/recall/review", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: reviewHeaders,
       body: JSON.stringify({ session_id: sessionID, items: [item] }),
     }).then(function (response) {
       if (!response.ok) throw new Error("review save failed (" + response.status + ")");

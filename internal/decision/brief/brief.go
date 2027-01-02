@@ -71,6 +71,7 @@ type Item struct {
 	DecidedBy       string `json:"decided_by"`
 	DecidedBySource string `json:"decided_by_source,omitempty"`
 	DecidedByLegacy bool   `json:"decided_by_legacy,omitempty"`
+	ActorID         string `json:"actor_id,omitempty"`
 	// Paths are the decision's path globs, in recorded order. Empty is omitted.
 	Paths []string `json:"paths,omitempty"`
 }
@@ -143,6 +144,7 @@ func Classify(g decision.Graph) []Item {
 			DecidedBy:       d.DecidedBy,
 			DecidedBySource: d.DecidedBySource,
 			DecidedByLegacy: decision.LegacyDecidedBy(d.DecidedBy),
+			ActorID:         d.ActorID,
 		}
 		if len(d.Paths) > 0 {
 			item.Paths = d.Paths
@@ -351,7 +353,7 @@ func itemBytes(item Item, later, jsonOut bool) int {
 }
 
 func textLine(item Item) string {
-	return item.Kind + "\t" + quoteField(item.ID) + "\t" + quoteField(decision.DecidedByText(item.DecidedBy, item.DecidedBySource)) + "\t" + quotedStatement(item.Statement) + "\n"
+	return item.Kind + "\t" + quoteField(item.ID) + "\t" + quoteField(decision.AttributionText(item.DecidedBy, item.DecidedBySource, item.ActorID)) + "\t" + quotedStatement(item.Statement) + "\n"
 }
 
 // noticeText is the first line of a non-empty text brief. It tells a

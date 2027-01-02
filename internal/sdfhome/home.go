@@ -22,7 +22,10 @@ const (
 	ErrorLogName   = "sdf-error.log"
 	DefaultDBName  = "sdf-telemetry.sqlite"
 	GitTemplateDir = "git-template"
-	BinaryName     = "sdf"
+	// CredentialsName holds the sdf-server client token. It stays in
+	// ~/.config/sdf.
+	CredentialsName = "credentials"
+	BinaryName      = "sdf"
 )
 
 // LegacyConfigDir is the pre-home config directory under the user home
@@ -184,6 +187,9 @@ func MigrateLegacy(home string, stdout io.Writer) error {
 		return err
 	}
 	for _, ent := range entries {
+		if ent.Name() == CredentialsName {
+			continue
+		}
 		src := filepath.Join(legacy, ent.Name())
 		dst := filepath.Join(root, ent.Name())
 		if _, err := os.Stat(dst); err == nil {

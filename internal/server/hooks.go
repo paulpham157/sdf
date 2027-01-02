@@ -47,6 +47,11 @@ func (s *Server) InsertRecords(records []record.Record) error {
 	return s.insertRecords(records)
 }
 
+// InsertRecordsAs is InsertRecords stamping actor on each stored row.
+func (s *Server) InsertRecordsAs(records []record.Record, actor string) error {
+	return s.insertRecordsAs(records, actor)
+}
+
 // BlockAfterInsert runs the test delay after a successful commit.
 func (s *Server) BlockAfterInsert(ctx context.Context) {
 	if s.blockAfterInsert != nil {

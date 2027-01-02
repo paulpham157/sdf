@@ -34,9 +34,17 @@ const (
 
 func TestSDFServerReadSessionsZeroStillStoresReasoning(t *testing.T) {
 	home := t.TempDir()
-	dbPath := filepath.Join(t.TempDir(), "telemetry.sqlite")
+	dbPath := filepath.Join(home, ".sdf", "data", "sdf-telemetry.sqlite")
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
 
 	bin := sdfServerBinary(t)
+	create := exec.Command(filepath.Join(filepath.Dir(bin), "sdf"), "token", "create", "--kind", "u", "--user", "tester")
+	create.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "SDF_DB=")
+	if out, err := create.CombinedOutput(); err != nil {
+		t.Fatalf("sdf token create: %v\n%s", err, out)
+	}
 	httpPort := freeSDFServerPort(t)
 	grpcPort := freeSDFServerPort(t)
 	cmd := exec.Command(bin,
@@ -250,7 +258,7 @@ func sdfServerBinary(t *testing.T) string {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(t.TempDir(), "sdf-server")
-	cmd := exec.Command("go", "build", "-o", bin, "./cmd/sdf-server")
+	cmd := exec.Command("go", "build", "-o", filepath.Dir(bin)+string(os.PathSeparator), "./cmd/sdf-server", "./cmd/sdf")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	out, err := cmd.CombinedOutput()

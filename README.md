@@ -61,7 +61,9 @@ and writes rotating logs under `~/.sdf/log/`. Both `serve` and `start`
 default the store to `~/.sdf/data/sdf-telemetry.sqlite`. `sdf serve` and
 `sdf start` listen for OTLP/HTTP on `127.0.0.1:4318`. `sdf-server` listens
 for that HTTP port, for OTLP/gRPC on `127.0.0.1:4317`, and serves the UI at
-<http://127.0.0.1:4320/>. In another terminal:
+<http://127.0.0.1:4320/> and requires a per-user token
+(see [sdf-server authentication](docs/receiver.md#sdf-server-authentication)).
+In another terminal:
 
 ```bash
 sdf init claude-code --write   # or codex, pi, qwen, grok

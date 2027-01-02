@@ -48,10 +48,12 @@ package ui
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"embed"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"math/big"
 	"net"
 	"net/http"
@@ -116,6 +118,10 @@ type Config struct {
 	ReadHeaderTimeout time.Duration
 	ReadTimeout       time.Duration
 	IdleTimeout       time.Duration
+	// Auth, when set, requires a token or a login session.
+	Auth Authenticator
+	// TLS, when set, serves the UI over HTTPS.
+	TLS *tls.Config
 }
 
 type uiConnKey struct{}
@@ -126,6 +132,7 @@ type Server struct {
 	http    *http.Server
 	warning string
 	h       *handler
+	secure  bool
 
 	phaseMu sync.Mutex
 	// conns maps an admitted connection to whether it is still reading.
@@ -171,6 +178,7 @@ func Start(cfg Config) (*Server, error) {
 		port:   lnPort,
 		hosts:  []string{host, lnHost},
 		mux:    http.NewServeMux(),
+		gate:   newGate(cfg.Auth),
 	}
 	h.routes()
 	hdr, read, idle, maxConns, maxPerIP, err := cfg.listenerLimits()
@@ -210,7 +218,17 @@ func Start(cfg Config) (*Server, error) {
 		MaxHeaderBytes:    1 << 20,
 	}
 	srv.http = httpSrv
-	go func() { _ = httpSrv.Serve(wrapped) }()
+	var serveLn net.Listener = wrapped
+	if cfg.Auth != nil {
+		srv.warning = ""
+	}
+	if cfg.TLS != nil {
+		wrapped.Silent = true
+		srv.secure = true
+		httpSrv.ErrorLog = log.New(io.Discard, "", 0)
+		serveLn = tls.NewListener(wrapped, cfg.TLS.Clone())
+	}
+	go func() { _ = httpSrv.Serve(serveLn) }()
 	return srv, nil
 }
 
@@ -251,6 +269,9 @@ func (cfg Config) listenerLimits() (hdr, read, idle time.Duration, maxConns, max
 func (s *Server) URL() string {
 	if s == nil || s.ln == nil {
 		return ""
+	}
+	if s.secure {
+		return "https://" + s.ln.Addr().String() + "/"
 	}
 	return "http://" + s.ln.Addr().String() + "/"
 }
@@ -355,6 +376,7 @@ type handler struct {
 	port   string
 	hosts  []string
 	mux    *http.ServeMux
+	gate   *gate
 
 	flightMu sync.Mutex
 	flight   *reportFlight // the report being built now, if any
@@ -414,6 +436,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !httphost.Allowed(r.Host, h.port, h.hosts...) {
 		writeText(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	if h.gate != nil && h.serveAuth(w, r) {
 		return
 	}
 	h.mux.ServeHTTP(w, r)

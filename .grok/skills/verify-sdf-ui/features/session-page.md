@@ -11,7 +11,7 @@ Sessions lists one page of stored sessions and offers the next and previous page
 
 ## How to get to it (user POV)
 
-- Open the UI URL and choose `Sessions` in the header, or open `#/sessions` directly.
+- Open the UI URL, sign in with an access token, and choose `Sessions` in the header, or open `#/sessions` directly.
 - Choose `Next` in the group named `Session pages`.
 - Choose `Previous` in that same group.
 
@@ -23,7 +23,7 @@ Preconditions:
 - The seed has 25 sessions. `sess-24` is newest. `sess-04` belongs on the next page.
 - No earlier click has changed `sessionOffset`.
 
-- **Open the first page.** Open `#/sessions`. Run BrowserOS `run` with `drive-sessions.js` after replacing `__BASE__` with the `url.txt` origin. The page reads `Showing 1–20 of 25.` The en dash is U+2013. `Previous` is disabled. `Next` is enabled. `sess-24` is the first session link. `sess-04` is not on the page.
+- **Open the first page.** Open `#/sessions`. Run BrowserOS `run` with the filled script from `drive-recall-ui.sh script`, which signs in and opens that route. The page reads `Showing 1–20 of 25.` The en dash is U+2013. `Previous` is disabled. `Next` is enabled. `sess-24` is the first session link. `sess-04` is not on the page.
 - **Record the request.** Run `drive-recall-ui.sh http`. `GET /api/snapshot` returns `total` 25, `limit` 20, and 20 sessions. The body does not contain `sess-04` or `older turn that must stay off this page`. `GET /api/snapshot?offset=20` contains `sess-04` and does not contain `sess-24`.
 - **Next page.** Choose `Next`. The same script clicks the button named `Next`. The page reads `Showing 21–25 of 25.` and the session link `sess-04` is present.
 - **Proof.** Save a screenshot of page 1 before that click as `01-before-next.png` and a screenshot after it as `02-after-next.png`.

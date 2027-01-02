@@ -33,6 +33,7 @@ package server
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"io"
 	"net"
@@ -53,6 +54,10 @@ type Server struct {
 	// Token, when non-empty, requires a matching Bearer token on write
 	// paths. It is never written to the request log.
 	Token string
+	// Team, when set, authorizes every route but GET /health per user.
+	Team Team
+	// TLS, when set, encrypts the HTTP listener and an attached gRPC one.
+	TLS *tls.Config
 	// Log receives request lines when Quiet is false. When nil, stderr is used.
 	Log io.Writer
 	// Limits configures the connection, timeout, and byte caps. Zero
@@ -147,7 +152,12 @@ func (s *Server) Start() error {
 	s.httpPort = httpPort
 	s.startWriter()
 	s.httpWG.Add(1)
-	go s.serveHTTP(s.httpLim)
+	var ln net.Listener = s.httpLim
+	if s.TLS != nil {
+		s.httpLim.Silent = true
+		ln = tls.NewListener(s.httpLim, s.TLS)
+	}
+	go s.serveHTTP(ln)
 	return nil
 }
 

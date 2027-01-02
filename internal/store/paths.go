@@ -95,6 +95,9 @@ func (s *Store) InsertDecisionWithPaths(d Decision, globs []string, check func(e
 	`, d.ID, d.Statement, d.Status, d.RecordedAt, nullText(d.Source), nullText(d.DecidedBy), nullText(d.DecidedBySource), nullText(d.Alternatives), nullText(d.Reason), nullText(d.Category)); err != nil {
 		return err
 	}
+	if err := stampActor(ctx, conn, "decisions", d.ActorID, d.DedupKey, "id = ?", d.ID); err != nil {
+		return err
+	}
 	if len(globs) > 0 {
 		ok, err := hasPathsTable(ctx, conn)
 		if err != nil {

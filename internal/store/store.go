@@ -1014,8 +1014,9 @@ func (s *Store) prepareInsert() error {
 // It holds no lock and does no I/O. CommitPrepared writes it. link, when
 // set, runs inside that transaction after the rows and before commit.
 type PreparedInsert struct {
-	rows []insertRow
-	link func(*Tx) error
+	rows  []insertRow
+	link  func(*Tx) error
+	actor string
 }
 
 // Rows is how many records this prepare will insert, in order. A row that
@@ -1182,8 +1183,16 @@ func (s *Store) execPrepared(received string, batches []PreparedInsert) (int, er
 		return 0, &insertExecError{err: err}
 	}
 	defer stmt.Close()
+	var actorStmt *sql.Stmt
 	inserted := 0
 	for _, batch := range batches {
+		if batch.actor != "" && actorStmt == nil {
+			if actorStmt, err = tx.Prepare(insertActorSQL); err != nil {
+				_ = tx.Rollback()
+				return 0, &insertExecError{err: err}
+			}
+			defer actorStmt.Close()
+		}
 		for _, row := range batch.rows {
 			if s.insertStmtHook != nil {
 				if err := s.insertStmtHook(); err != nil {
@@ -1191,7 +1200,7 @@ func (s *Store) execPrepared(received string, batches []PreparedInsert) (int, er
 					return 0, &insertExecError{err: err}
 				}
 			}
-			res, err := stmt.Exec(
+			args := []any{
 				received,
 				row.signal,
 				row.service,
@@ -1214,7 +1223,13 @@ func (s *Store) execPrepared(received string, batches []PreparedInsert) (int, er
 				row.statusMessage,
 				row.dedup,
 				row.eventTime,
-			)
+			}
+			use := stmt
+			if batch.actor != "" {
+				use = actorStmt
+				args = append(args, batch.actor)
+			}
+			res, err := use.Exec(args...)
 			if err != nil {
 				_ = tx.Rollback()
 				return 0, &insertExecError{err: err}
@@ -1371,6 +1386,10 @@ type Decision struct {
 	Alternatives    string
 	Reason          string
 	Category        string
+	// ActorID and DedupKey are written by sdf-server only. Loads leave
+	// them empty.
+	ActorID  string
+	DedupKey string
 }
 
 // DecisionEdge is one directed edge. Kind is "decision", "session", or
@@ -1401,6 +1420,10 @@ type DecisionEdge struct {
 	ExistsUnchecked bool
 	// ExistsSource is "manual", "auto", or empty (SQL NULL).
 	ExistsSource string
+	// ActorID and DedupKey are written by sdf-server only. Loads leave
+	// them empty.
+	ActorID  string
+	DedupKey string
 }
 
 // InsertDecision appends one decision. The caller has already checked the
@@ -1539,7 +1562,7 @@ func appendDecisionEdge(ctx context.Context, q dbExec, e DecisionEdge, check fun
 	if err := check(DecisionGraph{DecisionIDs: ids, Edges: existing, Retractions: retracted}); err != nil {
 		return err
 	}
-	_, err = q.ExecContext(ctx, `
+	res, err := q.ExecContext(ctx, `
 		INSERT INTO decision_edges (relation, from_kind, from_ref, to_kind, to_ref, recorded_at, "exists", exists_source)
 		SELECT ?, ?, ?, ?, ?, ?, ?, ?
 		WHERE NOT EXISTS (
@@ -1548,7 +1571,17 @@ func appendDecisionEdge(ctx context.Context, q dbExec, e DecisionEdge, check fun
 		)
 	`, e.Relation, e.FromKind, e.FromRef, e.ToKind, e.ToRef, e.RecordedAt, existsArg(e.Exists, e.ExistsUnchecked), nullText(e.ExistsSource),
 		e.Relation, e.FromKind, e.FromRef, e.ToKind, e.ToRef)
-	return err
+	if err != nil || (e.ActorID == "" && e.DedupKey == "") {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return err
+	}
+	return stampActor(ctx, q, "decision_edges", e.ActorID, e.DedupKey, "id = ?", id)
 }
 
 // loadDecisionIDs reads every stored decision id through q.

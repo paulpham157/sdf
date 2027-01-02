@@ -27,6 +27,8 @@ CGO_ENABLED=0 go build -o "$VERIFY_SDF_UI_BIN" ./cmd/sdf-server
 
 `up` writes a database at `$VERIFY_SDF_UI_EVIDENCE/home/.sdf/data/sdf-telemetry.sqlite` and a review file at `$VERIFY_SDF_UI_EVIDENCE/home/.sdf/recall-review.json`. The server is started with `HOME` set to that throwaway home, `SDF_RECALL_REVIEW` set to that review file, and `--db` pointing at that database. HTTP and gRPC listen on 127.0.0.1 at free ports that are not 4317 or 4318. The UI listens on 127.0.0.1 at a free port that is not 4320.
 
+`sdf-server` requires a token. `up` creates a throwaway `r` token for user `verify-ui` and keeps it, its pepper, and the header file that every HTTP step sends under `$VERIFY_SDF_UI_EVIDENCE/home`. Cleanup deletes them. Do not print the token or copy it into proof files.
+
 Ready means `url.txt` exists, `doctor` exits 0, and `GET /api/snapshot?limit=1` returns JSON with `total`, `limit`, and `sessions`. The seed is 25 sessions, so the next page is real. Insert keeps prompt text (`KeepContent`). The review file has 21 sessions: `sess-24` (newest, on the first page) carries the decision statement and the commit link, and `sess-04` (first session of the next page) carries the label that must stay off the first page. The snapshot JSON does not repeat stored prompt text. Page 1 still has to omit `sess-04` and that session's review label.
 
 The server is detached with `perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV'`. Its pid is `server.pid`.
@@ -59,7 +61,7 @@ Read `features/README.md` and the feature file before driving. Two HTTP captures
 
 `http` saves the default `GET /api/snapshot`, `GET /api/snapshot?offset=20`, `GET /api/recall/review?limit=20&offset=0`, and `GET /api/decisions`. `bounds` records that `.github/workflows/recall-live.yml` is unchanged against `14005e3efa7a5ac7b18ab0fdb772792d69856833` and that the branch does not close issue 284.
 
-The page itself is BrowserOS neo (`browseros-neo`, its `run` tool). Open one tab, drive it, and close it in the same `run`. Pass a long script as `$file:` to `CallDynamicTool`. Substitute `__BASE__` in `.grok/skills/verify-sdf-ui/scripts/drive-sessions.js` with the URL in `url.txt` (no trailing slash) before the call. The script opens `<url>/#/sessions`, checks the first page, clicks Next, returns, and clicks the first `accept` button.
+The page itself is BrowserOS neo (`browseros-neo`, its `run` tool). Open one tab, drive it, and close it in the same `run`. Pass a long script as `$file:` to `CallDynamicTool`. `.grok/skills/verify-sdf-ui/scripts/drive-recall-ui.sh script` fills in the URL and the token and prints the path of the filled script. The script signs in through the `Access token` form, opens `<url>/#/sessions`, checks the first page, clicks Next, returns, and clicks the first `accept` button, and returns the four screenshots.
 
 After that click:
 
@@ -100,8 +102,8 @@ Do not kill by process name. Leave `url.txt`, `manifest.json`, `server-stdout.tx
 
 `.grok/skills/verify-sdf-ui/scripts/drive-recall-ui.sh` is the server and HTTP harness. Invoke it with `VERIFY_SDF_UI_BIN` and `VERIFY_SDF_UI_EVIDENCE` set. `up` also needs `VERIFY_SDF_UI_REPO`.
 
-`.grok/skills/verify-sdf-ui/scripts/drive-seed.go` creates the 25 sessions and the review file. `up` runs it. Do not run it against a database outside the throwaway home.
+`.grok/skills/verify-sdf-ui/scripts/drive-seed.go` creates the 25 sessions, the review file, and the throwaway token. `up` runs it. Do not run it against a database outside the throwaway home.
 
-`.grok/skills/verify-sdf-ui/scripts/drive-sessions.js` is the BrowserOS `run` body. Replace `__BASE__` with the URL from `url.txt`, then pass the file to the `run` tool.
+`.grok/skills/verify-sdf-ui/scripts/drive-sessions.js` is the BrowserOS `run` body. `drive-recall-ui.sh script` replaces `__BASE__` and `__TOKEN__`; pass the file it prints to the `run` tool.
 
 Keep the map current with `/maintain-verification-skill` when the Sessions page or the review section changes.

@@ -8,14 +8,15 @@ listens for that same OTLP/HTTP port, for OTLP/gRPC on `127.0.0.1:4317`, and
 serves the UI at `http://127.0.0.1:4320/`. 4318 is the OTLP/HTTP default.
 4317 is the OTLP/gRPC default. pi-otel exports there unless you change it,
 and that default reaches `sdf-server`, not `sdf serve`. `sdf init pi` writes
-http/json on 4318 for `sdf serve`. Authentication is off by default; keep
-the bind address on localhost. On `sdf` override with `--host`, `--port`
-(HTTP), and `--db`.
+http/json on 4318 for `sdf serve`. Authentication is off by default on
+`sdf`; keep the bind address on localhost. On `sdf` override with `--host`,
+`--port` (HTTP), and `--db`.
 `--grpc-port` and `--ui-addr` on `sdf serve` or `sdf start` exit 2 and name
 `sdf-server`. `sdf-server` accepts `--host`, `--port`, `--grpc-port`,
-`--ui-addr`, `--db`, and the token flags. `--otlp-token`,
-`--otlp-token-file`, `SDF_OTLP_TOKEN`, or `SDF_OTLP_TOKEN_FILE` is optional
-bearer authentication, described below.
+`--ui-addr`, `--db`, `--tls-cert`, and `--tls-key`. It always requires a
+per-user token; see [sdf-server authentication](#sdf-server-authentication).
+On `sdf`, `--otlp-token`, `--otlp-token-file`, `SDF_OTLP_TOKEN`, or
+`SDF_OTLP_TOKEN_FILE` is optional bearer authentication, described below.
 
 ### SDF home and daemon mode
 
@@ -627,7 +628,154 @@ stores only thinking blocks written after the bookmark.
 `sdf import-sessions` backfills historical Claude Code thinking blocks
 and stays idempotent.
 
+## sdf-server authentication
+
+`sdf-server` always requires a per-user token. It refuses to start unless
+the pepper `~/.sdf/config/auth-pepper` exists and its store holds at least
+one active token. Create the first token on the server host, as the same
+OS user that runs `sdf-server`:
+
+```bash
+sdf token create --kind a --user alice
+sdf-server
+```
+
+### Upgrading an existing sdf-server
+
+1. Stop `sdf-server` and install the new `sdf` and `sdf-server` binaries.
+2. Run `sdf token create --kind a --user NAME`, adding `--db PATH` when the
+   server uses a non-default store. Existing telemetry and decisions stay
+   in the store without an `actor_id`.
+3. Create tokens for each user and exporter, then start `sdf-server`. Drop
+   `--otlp-token`, `--otlp-token-file`, `SDF_OTLP_TOKEN`, and
+   `SDF_OTLP_TOKEN_FILE` from its launch setup. `sdf-server` ignores them
+   and prints a warning.
+4. Give each agent exporter a kind `u` or `a` token, for example
+   `OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <token>"`. For hooks
+   and the CLI, configure the client as described below.
+5. If the server binds beyond loopback, add `--tls-cert` and `--tls-key`.
+6. Sign in to the UI with a token that has `query:read`.
+
+To keep a single-user receiver without per-user tokens, use `sdf serve` or
+`sdf start`. Their behavior is unchanged.
+
+### Tokens and scopes
+
+| Kind | Scopes |
+| --- | --- |
+| `u` | `ingest:write` |
+| `q` | `query:read` |
+| `r` | `query:read`, `ledger:moderate` |
+| `a` | `admin:*` (every scope) |
+
+`sdf token create --kind KIND --user NAME [--db PATH]` prints the token
+once on stdout. `sdf token list` shows ids, kinds, users, and dates.
+`sdf token revoke --id ID` takes effect on the next request, including for
+UI sessions opened with that token. `--db` defaults to `SDF_DB`, else
+`~/.sdf/data/sdf-telemetry.sqlite`. `--user` is 1 to 128 bytes without
+spaces or control characters.
+
+A token looks like `sdf_<kind>_<id>_<secret><checksum>`: a 16-character
+id, a random secret, and a CRC32 checksum. The store keeps only an
+HMAC-SHA256 of the secret, keyed by the pepper (mode 0600). Back up the
+pepper with the store. If it is lost, the next `sdf token create` makes a
+new pepper and revokes every earlier token.
+
+Clients send `Authorization: Bearer <token>` (gRPC metadata key
+`authorization`). A missing, malformed, unknown, or revoked token is HTTP
+401 or gRPC `Unauthenticated`. A valid token without the needed scope is
+HTTP 403 or gRPC `PermissionDenied`. Only `GET /health` is open on the
+OTLP/HTTP port. Requests carrying an `Origin` header or gRPC `origin`
+metadata are refused. Telemetry rows, decisions, and edges written through
+the server record the token's user as `actor_id`.
+
+### TLS
+
+`--tls-cert PATH --tls-key PATH` serves OTLP/HTTP, OTLP/gRPC, and the UI
+over TLS 1.2 or later with a PEM certificate and key. `sdf-server` refuses
+a non-loopback `--host` or `--ui-addr` without them.
+
+### Decision and summary API
+
+The OTLP/HTTP port also serves this API. POST bodies are
+`application/json`.
+
+| Route | Scope | Notes |
+| --- | --- | --- |
+| `POST /v1/traces`, `/v1/metrics`, `/v1/logs`, `/v1/sessions` | `ingest:write` | gRPC export needs the same scope |
+| `GET /v1/summary` | `query:read` | `session`, `all_spans`; JSON, or text with `Accept: text/plain` |
+| `GET /v1/brief` | `query:read` | `max_items` (15), `max_bytes` (2048); `-1` is unlimited |
+| `GET /v1/decisions` | `query:read` | the decision graph |
+| `POST /v1/decisions` | `ledger:moderate` | `id`, `statement`, `status`, and the optional decision fields |
+| `POST /v1/decisions/edges` | `ledger:moderate` | `relation`, `from`, `to` |
+| `POST /v1/decisions/retractions` | `ledger:moderate` | `id`, `reason`, `retracted_by` |
+
+An empty `decided_by` defaults to the actor when the actor is a valid
+login. `decided_by` stays what the client claimed. `GET /v1/decisions` and
+`GET /v1/brief` also return `actor_id`, the token holder that wrote the
+decision, and the text output of `decision list` and `decision brief`
+shows it as `bob (actor alice)`. Decisions stored before auth have no
+`actor_id`. A `dedup_key` on a decision or edge makes a repeat a no-op and lets
+the request keep its `recorded_at`. The server cannot inspect a client's
+checkout, so a commit linked through the API stays unverified.
+
+### Remote client
+
+```bash
+sdf init --server https://sdf.example.com:4318
+mkdir -p ~/.config/sdf
+(umask 077; cat > ~/.config/sdf/credentials)   # paste the token, then Ctrl-D
+sdf summary
+```
+
+`sdf summary`, `sdf decision add|link|list|brief`, and `sdf sync push` use
+the server named by `--server URL` (before or after the command), else
+`SDF_SERVER_URL`, else `server_url` in `~/.sdf/config/client.json`. With
+none of them, or with an explicit `--db` and no `--server`, `summary` and
+`decision` use the local store. The URL must be `https` unless the host is
+loopback. `sdf init --server URL` takes no other arguments.
+
+The credential is the first of:
+
+1. the file named by `SDF_TOKEN_FILE`
+2. the OS keychain entry for service `sdf` (`security find-generic-password -s sdf`
+   on macOS; `secret-tool lookup service sdf` on Linux with a D-Bus session)
+3. `~/.config/sdf/credentials`
+
+A credential file holds one token and must have mode 0600 or stricter.
+
+`sdf hook emit` sends to the configured server with the same credential,
+which needs `ingest:write`. One credential covers hooks, reads, and
+decision writes only with kind `a`. Otherwise give each use its own
+`SDF_TOKEN_FILE`. Agent exporters are configured separately with
+`OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS`.
+
+A remote `sdf summary` uses the `--prices`, `--repo`, `--github`, and
+`--budget` given to `sdf-server` and rejects those flags on the client.
+
+### Sync
+
+`sdf sync push [--server URL] [--db PATH]` copies decisions, edges, and
+retractions from the local store to the server. It needs
+`ledger:moderate`. Each decision and edge has a stable `dedup_key`, so
+running it again stores nothing new. It prints
+`pushed N, already present N, failed N` and exits 1 when any item failed.
+The local store is only read, and telemetry is not copied.
+
+### UI sign-in
+
+The UI asks for a token with `query:read`. `POST /login` accepts
+`{"token": "..."}`, a form field `token`, or a bearer header, and sets an
+`HttpOnly`, `SameSite=Strict` `sdf_session` cookie and an `sdf_csrf`
+cookie. Sessions live in memory for 12 hours and end when `sdf-server`
+restarts. Writes and `POST /logout` from a session must send the CSRF value
+in `X-CSRF-Token`. Writes need `ledger:moderate`. Scripts can send a bearer
+token to `/api` directly.
+
 ## Optional token authentication
+
+This section applies to `sdf serve` and `sdf start`. `sdf-server` ignores
+these settings and uses per-user tokens.
 
 `--otlp-token TOKEN`, `--otlp-token-file PATH`, `SDF_OTLP_TOKEN`, or
 `SDF_OTLP_TOKEN_FILE` turns on a shared bearer token. The two flags are
@@ -643,18 +791,13 @@ world-readable token file prints a warning.
 When a token is set, these requests must send `Authorization: Bearer <token>`:
 
 - `POST /v1/traces`, `POST /v1/metrics`, `POST /v1/logs`, and `POST /v1/sessions`
-- gRPC `TraceService`, `MetricsService`, and `LogsService` `Export` RPCs, as
-  metadata key `authorization`
 
-A missing or wrong token is HTTP 401 or gRPC `Unauthenticated`. The comparison
-is constant-time. The token is not written to the request log. Without a
-token, any local process can open gRPC streams and hold a full body
-reservation on each one until `--read-timeout`. On a loopback bind the
-per-address cap is not applied unless it was set. The total connection cap
-bounds how many connections the listener will hold. It does not separate
-one local process from another. The gRPC share of the in-flight budget
-can still fill, and other gRPC exports wait on it. Set a token. With a
-token, an unauthenticated stream is rejected before it reserves bytes.
+A missing or wrong token is HTTP 401. The comparison
+is constant-time. The token is not written to the request log. On a
+loopback bind the per-address cap is not applied unless it was set. The
+total connection cap bounds how many connections the listener will hold.
+It does not separate one local process from another. On `sdf-server`, an
+unauthenticated gRPC stream is rejected before it reserves bytes.
 `GET /health`
 does not require the token, so `sdf init --check` still works. A valid token
 does not bypass the media-type, `Origin`, or loopback `Host` checks above.
@@ -1037,18 +1180,16 @@ embedded in the `sdf-server` binary (HTML, CSS, and script). The page does
 not load fonts, scripts, or anything else from the network. `sdf` does not
 embed that page.
 
-`sdf-server --host 0.0.0.0` exposes the OTLP receivers on every interface.
-Those payloads can include prompts and filesystem paths when the agent is
-opted in. A bearer token is a shared secret, not a substitute for a trusted
-network. On that bind the HTTP receiver still rejects an `Origin` and a
-non-OTLP media type. It does not filter `Host`, because a remote exporter's
-`Host` is the address it was given. The UI still binds to `127.0.0.1` in
-that case. `--ui-addr 0.0.0.0:4320` listens on every interface and prints a
-warning. Requests are still limited to `Host` `0.0.0.0`, `localhost`,
-`127.0.0.1`, or `[::1]`, so a browser that opens the machine's LAN address
-is refused until `--ui-addr` names that address. The Host check is not
-authentication: anyone who can open the socket can send an allowed name.
-Do not bind the UI on a network you do not trust.
+`sdf-server --host 0.0.0.0 --tls-cert CERT --tls-key KEY` exposes the OTLP
+receivers on every interface. Those payloads can include prompts and
+filesystem paths when the agent is opted in. On that bind the HTTP receiver
+still rejects an `Origin` and a non-OTLP media type. It does not filter
+`Host`, because a remote exporter's `Host` is the address it was given. The
+UI still binds to `127.0.0.1` in that case. `--ui-addr` beyond loopback
+also requires TLS. Requests are limited to the bound host, `localhost`,
+`127.0.0.1`, or `[::1]`, so with `0.0.0.0` a browser that opens the
+machine's LAN address is refused until `--ui-addr` names that address.
+Every UI data request also needs a token or a signed-in session.
 
 An empty database shows an empty state that points at `sdf init`.
 

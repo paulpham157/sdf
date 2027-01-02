@@ -13,6 +13,7 @@ import (
 	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 	_ "google.golang.org/grpc/encoding/gzip"
 	"google.golang.org/grpc/keepalive"
 
@@ -78,7 +79,7 @@ func Attach(srv *server.Server, host string, port int) (*Side, error) {
 		lim:     wrapped,
 		commits: newCommitGate(),
 	}
-	g.grpcSrv = grpc.NewServer(
+	opts := []grpc.ServerOption{
 		grpc.MaxRecvMsgSize(lim.MaxBodyBytes),
 		grpc.MaxSendMsgSize(lim.MaxBodyBytes),
 		grpc.MaxConcurrentStreams(maxConcurrentStreams),
@@ -99,7 +100,11 @@ func Attach(srv *server.Server, host string, port int) (*Side, error) {
 		grpc.StreamInterceptor(g.streamAuthInterceptor),
 		grpc.InTapHandle(g.admitRPC),
 		grpc.StatsHandler(g),
-	)
+	}
+	if srv.TLS != nil {
+		opts = append(opts, grpc.Creds(credentials.NewTLS(srv.TLS.Clone())))
+	}
+	g.grpcSrv = grpc.NewServer(opts...)
 	coltracepb.RegisterTraceServiceServer(g.grpcSrv, traceService{side: g})
 	colmetricspb.RegisterMetricsServiceServer(g.grpcSrv, metricsService{side: g})
 	collogspb.RegisterLogsServiceServer(g.grpcSrv, logsService{side: g})

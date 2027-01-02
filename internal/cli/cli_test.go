@@ -438,7 +438,7 @@ func startServerArgs(t *testing.T, extra ...string) (string, <-chan int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dbPath := filepath.Join(t.TempDir(), "telemetry.sqlite")
+	_, dbPath := serverAuth(t)
 	args := []string{"--db", dbPath, "--port", httpPort, "--grpc-port", "0"}
 	args = append(args, extra...)
 	done := make(chan int, 1)
@@ -977,7 +977,7 @@ func TestSummaryBadBudgetFileExitsWithoutAReport(t *testing.T) {
 }
 
 func TestServeBudgetReachesTheSummaryAPI(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "priced.sqlite")
+	token, dbPath := serverAuth(t)
 	loadPricedSession(t, dbPath)
 	budgetPath := writeBudget(t, `{"ceiling_usd":"1","window":"store"}`)
 	uiAddr := freeLoopback(t)
@@ -1000,7 +1000,10 @@ func TestServeBudgetReachesTheSummaryAPI(t *testing.T) {
 	base := "http://" + uiAddr + "/"
 	defer stopServe(t, done)
 	waitForListener(t, base)
-	body := httpGet(t, base+"api/summary")
+	code, body := serverUIGet(t, base, token, "api/summary")
+	if code != 200 {
+		t.Fatalf("GET /api/summary %d %s", code, body)
+	}
 	var report map[string]any
 	if err := json.Unmarshal([]byte(body), &report); err != nil {
 		t.Fatal(err)
