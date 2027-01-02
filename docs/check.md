@@ -23,3 +23,11 @@ not look the files up next to the compiled source: `make build` and the
 Goreleaser snapshot pass `-trimpath`, so the recorded path is the module path
 and is not a directory on disk. `--cases` points at a different directory of
 the same JSON files.
+
+## Project server URL
+
+`sdf check` also looks for a project `.pi/settings.json` in the working
+directory or above it, up to the repository root. When that file tries to
+set a server URL, such as `server_url` or `SDF_SERVER_URL`, it prints a
+warning to stderr. `sdf hook emit` ignores that setting; see
+[Remote server for hooks](receiver.md#remote-server-for-hooks).

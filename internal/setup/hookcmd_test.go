@@ -14,7 +14,7 @@ func TestSessionHookCommandPostsTheEdge(t *testing.T) {
 	var got string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		got = string(body)
+		got = postedSessionJSON(t, body)
 		w.WriteHeader(200)
 	}))
 	defer srv.Close()
@@ -33,7 +33,7 @@ func TestGrokHookPostsSessionIDFromTheEnvironment(t *testing.T) {
 	var got string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		got = string(body)
+		got = postedSessionJSON(t, body)
 		w.WriteHeader(200)
 	}))
 	defer srv.Close()

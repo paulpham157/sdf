@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,7 +21,7 @@ import (
 
 	"github.com/paulpham157/sdf/internal/auth"
 	"github.com/paulpham157/sdf/internal/backup"
-	"github.com/paulpham157/sdf/internal/httphost"
+	"github.com/paulpham157/sdf/internal/egress"
 	"github.com/paulpham157/sdf/internal/sdfhome"
 )
 
@@ -31,10 +30,6 @@ const (
 	remoteMaxBytes = 256 << 20
 	keychainName   = "sdf"
 )
-
-type clientConfig struct {
-	ServerURL string `json:"server_url"`
-}
 
 func absHome() (string, error) {
 	home, err := sdfhome.UserHome()
@@ -68,7 +63,8 @@ func clientConfigPath() (string, error) {
 	return filepath.Join(dir, "client.json"), nil
 }
 
-// parseServerURL accepts https anywhere and http only on loopback.
+// parseServerURL accepts https anywhere and http only on 127.0.0.1,
+// [::1], and localhost.
 func parseServerURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Hostname() == "" {
@@ -80,8 +76,9 @@ func parseServerURL(raw string) (*url.URL, error) {
 	switch u.Scheme {
 	case "https":
 	case "http":
-		if !httphost.Loopback(u.Hostname()) {
-			return nil, fmt.Errorf("server URL for %s must use https; plain http is allowed only on loopback", u.Hostname())
+		egress.MapLocalhost(u)
+		if !literalLoopbackHost(u.Hostname()) {
+			return nil, fmt.Errorf("server URL for %s must use https; plain http is allowed only on 127.0.0.1, [::1], and localhost", u.Hostname())
 		}
 	default:
 		return nil, errors.New("server URL must use https")
@@ -91,27 +88,9 @@ func parseServerURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// configuredServer is SDF_SERVER_URL, else client.json. Empty is local.
-func configuredServer() (string, error) {
-	if v := strings.TrimSpace(os.Getenv("SDF_SERVER_URL")); v != "" {
-		return v, nil
-	}
-	path, err := clientConfigPath()
-	if err != nil {
-		return "", nil
-	}
-	body, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	var cfg clientConfig
-	if err := json.Unmarshal(body, &cfg); err != nil {
-		return "", fmt.Errorf("parse %s: %w", path, err)
-	}
-	return strings.TrimSpace(cfg.ServerURL), nil
+func sameServer(raw string, u *url.URL) bool {
+	other, err := parseServerURL(raw)
+	return err == nil && other.String() == u.String()
 }
 
 func cmdInitServer(args []string, stdout, stderr io.Writer) int {
@@ -131,7 +110,12 @@ func cmdInitServer(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf init: %s\n", displayErr(err))
 		return 1
 	}
-	body, _ := json.MarshalIndent(clientConfig{ServerURL: u.String()}, "", "  ")
+	cfg, err := egress.ReadConfig(path)
+	if stored := strings.TrimSpace(cfg.ServerURL); err != nil || (stored != "" && !sameServer(stored, u)) {
+		cfg = egress.Config{}
+	}
+	cfg.ServerURL = u.String()
+	body, _ := json.MarshalIndent(cfg, "", "  ")
 	run, err := beginBackup(append([]string{"init"}, args...))
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf init: %s\n", displayErr(err))
@@ -184,19 +168,20 @@ func (f *serverFlag) take(i *int, args []string, cmd string, stderr io.Writer) b
 // client returns nil for the local store. An explicit --db without
 // --server keeps the local store even when a server is configured.
 func (f *serverFlag) client() (*remoteClient, error) {
-	raw := f.url
-	if !f.set {
+	if f.set {
 		if f.dbSet {
-			return nil, nil
+			return nil, errors.New("--server and --db cannot be combined")
 		}
-		var err error
-		if raw, err = configuredServer(); err != nil || raw == "" {
-			return nil, err
-		}
-	} else if f.dbSet {
-		return nil, errors.New("--server and --db cannot be combined")
+		return newRemoteClient(f.url)
 	}
-	return newRemoteClient(raw)
+	if f.dbSet {
+		return nil, nil
+	}
+	cfg, err := egress.Load(os.Getenv)
+	if err != nil || cfg.ServerURL == "" {
+		return nil, err
+	}
+	return newRemoteClient(cfg.ServerURL)
 }
 
 func isRemoteCommand(args []string) bool {
@@ -310,6 +295,23 @@ func keychainCredential() string {
 // clientCredential is SDF_TOKEN_FILE, else the OS keychain, else
 // ~/.config/sdf/credentials.
 func clientCredential() (string, error) {
+	tok, err := storedCredential()
+	if tok != "" || err != nil {
+		return tok, err
+	}
+	home, err := absHome()
+	if err != nil {
+		return "", err
+	}
+	return "", fmt.Errorf("no sdf-server credential: set SDF_TOKEN_FILE, add an %q entry to the OS keychain, or write the token to %s with mode 0600", keychainName, homeCredentialPath(home))
+}
+
+func homeCredentialPath(home string) string {
+	return filepath.Join(sdfhome.LegacyConfigDir(home), sdfhome.CredentialsName)
+}
+
+// storedCredential returns "" and no error when no source holds one.
+func storedCredential() (string, error) {
 	if p := strings.TrimSpace(os.Getenv("SDF_TOKEN_FILE")); p != "" {
 		return readCredential(p)
 	}
@@ -318,14 +320,13 @@ func clientCredential() (string, error) {
 	}
 	home, err := absHome()
 	if err != nil {
-		return "", err
+		return "", nil
 	}
-	path := filepath.Join(sdfhome.LegacyConfigDir(home), sdfhome.CredentialsName)
-	tok, err := readCredential(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("no sdf-server credential: set SDF_TOKEN_FILE, add an %q entry to the OS keychain, or write the token to %s with mode 0600", keychainName, path)
+	path := homeCredentialPath(home)
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return "", nil
 	}
-	return tok, err
+	return readCredential(path)
 }
 
 type remoteClient struct {
@@ -339,6 +340,13 @@ func newRemoteClient(raw string) (*remoteClient, error) {
 	if err != nil {
 		return nil, err
 	}
+	cfg, err := egress.Load(os.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	if !sameServer(cfg.ServerURL, u) {
+		cfg = egress.Config{}
+	}
 	tok, err := clientCredential()
 	if err != nil {
 		return nil, err
@@ -346,11 +354,12 @@ func newRemoteClient(raw string) (*remoteClient, error) {
 	tr := &http.Transport{
 		Proxy:               http.ProxyFromEnvironment,
 		DialContext:         (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-		TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12},
 		TLSHandshakeTimeout: 10 * time.Second,
 	}
 	if u.Scheme == "http" {
 		tr.Proxy = nil
+	} else if tr.TLSClientConfig, err = egress.TLSConfig(cfg); err != nil {
+		return nil, err
 	}
 	return &remoteClient{base: u.String(), token: tok, http: &http.Client{
 		Timeout:       remoteTimeout,
@@ -420,26 +429,4 @@ func terminalSafe(b []byte) []byte {
 		}
 		return r
 	}, string(b)))
-}
-
-// hookServerTarget routes a hook to the configured sdf-server. ok is false
-// when no server is configured.
-func hookServerTarget(kind string) (target *url.URL, ok bool, err error) {
-	raw, err := configuredServer()
-	if err != nil {
-		return nil, true, err
-	}
-	if raw == "" {
-		return nil, false, nil
-	}
-	u, err := parseServerURL(raw)
-	if err != nil {
-		return nil, true, err
-	}
-	if kind == "session" {
-		u.Path += "/v1/sessions"
-	} else {
-		u.Path += "/v1/logs"
-	}
-	return u, true, nil
 }

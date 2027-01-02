@@ -732,14 +732,15 @@ const grokBriefNote = "The decision brief hook changes to the session directory 
 const hookTokenNote = "If sdf serve requires a token, the session hook sends it when SDF_OTLP_TOKEN or SDF_OTLP_TOKEN_FILE is set where the agent starts; the token is not written to the hook.\n"
 
 // hookTokenNoteFor is hookTokenNote for an endpoint the session hook can
-// post to. sdf hook emit posts only to the literal hosts 127.0.0.1 and [::1]
-// (sessionsURL rewrites localhost and any 127/8 address to 127.0.0.1), so for
-// any other host the hook sends nothing, event or token, and the note says so.
+// post to. Without a configured server, sdf hook emit posts only to the
+// literal hosts 127.0.0.1 and [::1] (sessionsURL rewrites localhost and any
+// 127/8 address to 127.0.0.1), so for any other host the hook sends nothing
+// through --url, event or token, and the note says so.
 func hookTokenNoteFor(ep Endpoint) string {
 	if literalLoopbackHost(sessionsHost(ep.Host)) {
 		return hookTokenNote
 	}
-	return "The session hook sends nothing to " + ep.Host + ": sdf hook emit posts only to the literal hosts 127.0.0.1 and [::1] over plain HTTP, so this hook sends no session event and no token. Use --host 127.0.0.1, or leave --host off.\n"
+	return "The session hook sends nothing to " + ep.Host + " through --host: without a configured server, sdf hook emit posts only to the literal hosts 127.0.0.1 and [::1] over plain HTTP, so this hook sends no session event and no token. Use --host 127.0.0.1, or leave --host off. To send to a remote server, set SDF_SERVER_URL or server_url in ~/.sdf/config/client.json.\n"
 }
 
 // grokContentGates are the environment variables that put prompt text,

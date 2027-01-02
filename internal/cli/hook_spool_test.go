@@ -140,22 +140,27 @@ func equalStrings(a, b []string) bool {
 	return true
 }
 
+// spoolSession is a valid session hook body whose session id is id.
+func spoolSession(id string) string {
+	return `{"tool":"pi","session_id":"` + id + `","edge":"open"}`
+}
+
 // TestHookSpoolDrainsEachFileToItsOwnEndpoint mixes a spooled session
 // event and a spooled git payload. A git emit to another port drains
 // nothing. A git emit drains only the git file to /v1/logs. The session
-// file waits for a session emit and then reaches /v1/sessions.
+// file waits for a session emit and then reaches /v1/logs as an OTLP log.
 func TestHookSpoolDrainsEachFileToItsOwnEndpoint(t *testing.T) {
 	home := t.TempDir()
 	pinHookEmitHome(t, home)
 	rcv := startSpoolTestReceiver(t, 0)
 	rcv.down.Store(true)
-	emitSpoolTest(t, "session", rcv.url("session"), spoolNote("s1"))
+	emitSpoolTest(t, "session", rcv.url("session"), spoolSession("sess-one"))
 	emitSpoolTest(t, "git-commit", rcv.url("git-commit"), spoolNote("g1"))
 	if n := len(spoolFiles(t, home)); n != 2 {
 		t.Fatalf("spool holds %d files, want 2", n)
 	}
 	rcv.down.Store(false)
-	s1Before := rcv.sent(`"note":"s1"`)
+	s1Before := rcv.sent(`"sess-one"`)
 
 	other := startSpoolTestReceiver(t, 0)
 	emitSpoolTest(t, "git-commit", other.url("git-commit"), spoolNote("other"))
@@ -173,17 +178,23 @@ func TestHookSpoolDrainsEachFileToItsOwnEndpoint(t *testing.T) {
 	if got := rcv.accepted("/v1/sessions"); len(got) != 0 {
 		t.Fatalf("a git emit sent %q to /v1/sessions", got)
 	}
-	if rcv.sent(`"note":"s1"`) != s1Before {
+	if rcv.sent(`"sess-one"`) != s1Before {
 		t.Fatal("the session file was posted by a git emit")
 	}
 	files := spoolFiles(t, home)
-	if len(files) != 1 || string(readSpool(t, files[0])) != spoolNote("s1") {
+	if len(files) != 1 || !strings.Contains(string(readSpool(t, files[0])), `"sess-one"`) {
 		t.Fatalf("spool after the git emit: %v; want only the session file", files)
 	}
 
-	emitSpoolTest(t, "session", rcv.url("session"), spoolNote("s2"))
-	if got := rcv.accepted("/v1/sessions"); !equalStrings(got, []string{spoolNote("s1"), spoolNote("s2")}) {
-		t.Fatalf("/v1/sessions got %q; want s1 then s2", got)
+	emitSpoolTest(t, "session", rcv.url("session"), spoolSession("sess-two"))
+	got := rcv.accepted("/v1/logs")
+	if len(got) != 4 {
+		t.Fatalf("/v1/logs got %q; want g1, g2, then the two session logs", got)
+	}
+	assertSessionLog(t, got[2], "sdf.session.open", "pi", "sess-one")
+	assertSessionLog(t, got[3], "sdf.session.open", "pi", "sess-two")
+	if got := rcv.accepted("/v1/sessions"); len(got) != 0 {
+		t.Fatalf("/v1/sessions got %q; session emits go to /v1/logs", got)
 	}
 	if files := spoolFiles(t, home); len(files) != 0 {
 		t.Fatalf("spool still holds %v", files)

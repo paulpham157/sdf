@@ -72,7 +72,7 @@ func TestHookEmitStripsSecretBeforeSend(t *testing.T) {
 	t.Setenv("SDF_OTLP_TOKEN", "")
 	t.Setenv("SDF_OTLP_TOKEN_FILE", "")
 	withEmitStdin(t, hookEmitFixtureBody("strip"))
-	code := cmdHookEmit([]string{"session", "--url", "http://127.0.0.1:" + rcv.port + "/v1/sessions"}, io.Discard, io.Discard)
+	code := cmdHookEmit([]string{"git-commit", "--url", "http://127.0.0.1:" + rcv.port + "/v1/logs"}, io.Discard, io.Discard)
 	if code != 0 {
 		t.Fatalf("exited %d", code)
 	}
@@ -131,7 +131,7 @@ func TestHookEmitIgnoresRetiredTestVariables(t *testing.T) {
 	t.Setenv("SDF_HOOK_EMIT_DIAL", "127.0.0.1:"+decoy.port)
 	t.Setenv("SDF_HOOK_SPOOL_MAX_BYTES", "1")
 	withEmitStdin(t, hookEmitFixtureBody("retired"))
-	if code := cmdHookEmit([]string{"session", "--url", "http://127.0.0.1:" + rcv.port + "/v1/sessions"}, io.Discard, io.Discard); code != 0 {
+	if code := cmdHookEmit([]string{"git-commit", "--url", "http://127.0.0.1:" + rcv.port + "/v1/logs"}, io.Discard, io.Discard); code != 0 {
 		t.Fatalf("exited %d", code)
 	}
 	if hits, _, _ := decoy.got(); hits != 0 {
@@ -179,7 +179,7 @@ func TestHookEmitDownReceiverSpoolsRedactedBytes(t *testing.T) {
 	addr = closedLoopbackAddr(t)
 	const plain = `{"sample":true}`
 	withEmitStdin(t, plain)
-	if code := cmdHookEmit([]string{"session", "--url", "http://" + addr + "/v1/sessions"}, io.Discard, io.Discard); code != 0 {
+	if code := cmdHookEmit([]string{"git-commit", "--url", "http://" + addr + "/v1/logs"}, io.Discard, io.Discard); code != 0 {
 		t.Fatalf("plain down receiver exited %d", code)
 	}
 	files = spoolFiles(t, home)
@@ -339,7 +339,7 @@ func TestHookEmitClientErrorDoesNotSpool(t *testing.T) {
 	pinHookEmitHome(t, home)
 	rcv := startHookEmitStatusReceiver(t, http.StatusBadRequest)
 	withEmitStdin(t, hookEmitFixtureBody("reject"))
-	code := cmdHookEmit([]string{"session", "--url", "http://127.0.0.1:" + rcv.port + "/v1/sessions"}, io.Discard, io.Discard)
+	code := cmdHookEmit([]string{"git-commit", "--url", "http://127.0.0.1:" + rcv.port + "/v1/logs"}, io.Discard, io.Discard)
 	if code != 0 {
 		t.Fatalf("400 exited %d", code)
 	}
@@ -440,7 +440,7 @@ func TestHookEmitRefusesHTTPS(t *testing.T) {
 		if err := setEmitStdin(t, hookEmitFixtureBody("https")); err != nil {
 			t.Fatal(err)
 		}
-		if code := cmdHookEmit([]string{"session", "--url", raw}, io.Discard, io.Discard); code != 0 {
+		if code := cmdHookEmit([]string{"git-commit", "--url", raw}, io.Discard, io.Discard); code != 0 {
 			t.Fatalf("%s exited %d", raw, code)
 		}
 	}

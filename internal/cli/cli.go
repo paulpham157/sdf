@@ -20,6 +20,7 @@ import (
 	"github.com/paulpham157/sdf/internal/check"
 	"github.com/paulpham157/sdf/internal/decision"
 	"github.com/paulpham157/sdf/internal/decisiongraph"
+	"github.com/paulpham157/sdf/internal/egress"
 	"github.com/paulpham157/sdf/internal/httphost"
 	"github.com/paulpham157/sdf/internal/outcome"
 	"github.com/paulpham157/sdf/internal/pricing"
@@ -1383,6 +1384,11 @@ func cmdCheck(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf check: %s\n", displayErr(err))
 		return 1
+	}
+	if wd, err := os.Getwd(); err == nil {
+		if file, keys := egress.ProjectServerKeys(wd); len(keys) > 0 {
+			fmt.Fprintf(stderr, "sdf check: warning: %s sets %s; sdf ignores a server URL in a project file\n", strconv.Quote(file), strconv.Quote(strings.Join(keys, ", ")))
+		}
 	}
 	report := check.Run(cases)
 	fmt.Fprint(stdout, check.Format(report))

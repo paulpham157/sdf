@@ -293,7 +293,7 @@ func hookSpoolTrim(root string, limit int64, now time.Time) error {
 // removed and the drain goes on. A keep status puts the file back and
 // stops the drain. A claim that cannot be made, or a file that cannot be
 // removed after its post, stops the drain, so nothing is posted twice.
-func hookSpoolDrain(ctx context.Context, root, queue string, target *url.URL, token string) {
+func hookSpoolDrain(ctx context.Context, root, queue string, send *hookSender) {
 	if !hookSpoolRealDir(root) || !hookSpoolRealDir(queue) {
 		return
 	}
@@ -316,6 +316,9 @@ func hookSpoolDrain(ctx context.Context, root, queue string, target *url.URL, to
 			return
 		}
 		body, ok := hookSpoolReadClaim(claim)
+		if ok && send.prepare != nil {
+			body, ok = send.prepare(body)
+		}
 		if !ok {
 			if os.Remove(claim) != nil {
 				return
@@ -323,7 +326,7 @@ func hookSpoolDrain(ctx context.Context, root, queue string, target *url.URL, to
 			continue
 		}
 		posted++
-		if postHookEmit(ctx, target, body, token) == hookEmitKeep {
+		if send.post(ctx, body) == hookEmitKeep {
 			_ = os.Rename(claim, ent.path())
 			return
 		}

@@ -276,7 +276,7 @@ func TestGrokHookCommandPostsAndSkipsAChildSession(t *testing.T) {
 	var posts []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		posts = append(posts, string(body))
+		posts = append(posts, postedSessionJSON(t, body))
 		w.WriteHeader(200)
 	}))
 	defer srv.Close()
@@ -334,7 +334,7 @@ func TestGrokHookCommandSendsTheWorkingDirectory(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		var got map[string]string
-		if err := json.Unmarshal(body, &got); err != nil {
+		if err := json.Unmarshal([]byte(postedSessionJSON(t, body)), &got); err != nil {
 			t.Errorf("payload is not JSON: %v %s", err, body)
 		}
 		posts = append(posts, got)

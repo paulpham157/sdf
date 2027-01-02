@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 
 	"github.com/paulpham157/sdf/internal/decision"
+	"github.com/paulpham157/sdf/internal/egress"
 	"github.com/paulpham157/sdf/internal/teamapi"
 )
 
@@ -34,9 +36,11 @@ func cmdSync(args []string, stdout, stderr io.Writer) int {
 	}
 	raw := flags["server"]
 	if raw == "" {
-		if raw, err = configuredServer(); err != nil {
+		cfg, err := egress.Load(os.Getenv)
+		if err != nil {
 			return failf(err)
 		}
+		raw = cfg.ServerURL
 		if raw == "" {
 			fmt.Fprintln(stderr, syncUsage)
 			return 2
