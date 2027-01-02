@@ -2,4 +2,4 @@
 
 package egress
 
-func readManaged(path string) (Config, error) { return readConfig(path) }
+func readManaged(path string) (Config, error) { return ReadConfig(path) }

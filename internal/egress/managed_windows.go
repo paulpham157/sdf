@@ -25,7 +25,7 @@ func readManaged(path string) (Config, error) {
 			return Config{}, err
 		}
 	}
-	return readConfig(path)
+	return ReadConfig(path)
 }
 
 func checkManagedOwner(path string) error {

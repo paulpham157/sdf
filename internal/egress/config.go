@@ -18,8 +18,8 @@ import (
 // Config is where hook payloads go and how that server is trusted.
 type Config struct {
 	ServerURL string `json:"server_url"`
-	CAFile    string `json:"ca_file"`
-	SPKIPin   string `json:"spki_pin"`
+	CAFile    string `json:"ca_file,omitempty"`
+	SPKIPin   string `json:"spki_pin,omitempty"`
 }
 
 const configLimit = 64 << 10
@@ -40,7 +40,7 @@ func ManagedPath() string {
 func Load(getenv func(string) string) (Config, error) {
 	var cfg Config
 	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
-		user, err := readConfig(filepath.Join(home, ".sdf", "config", "client.json"))
+		user, err := ReadConfig(filepath.Join(home, ".sdf", "config", "client.json"))
 		if err != nil {
 			return Config{}, err
 		}
@@ -73,7 +73,8 @@ func (c *Config) merge(next Config) {
 	}
 }
 
-func readConfig(path string) (Config, error) {
+// ReadConfig reads one config file. A missing or empty file is empty.
+func ReadConfig(path string) (Config, error) {
 	var cfg Config
 	data, err := readLimited(path, configLimit)
 	if errors.Is(err, fs.ErrNotExist) {

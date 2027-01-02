@@ -730,10 +730,22 @@ sdf summary
 
 `sdf summary`, `sdf decision add|link|list|brief`, and `sdf sync push` use
 the server named by `--server URL` (before or after the command), else
-`SDF_SERVER_URL`, else `server_url` in `~/.sdf/config/client.json`. With
-none of them, or with an explicit `--db` and no `--server`, `summary` and
-`decision` use the local store. The URL must be `https` unless the host is
-loopback. `sdf init --server URL` takes no other arguments.
+`server_url` in the managed file, else `SDF_SERVER_URL`, else `server_url`
+in `~/.sdf/config/client.json`. With none of them, or with an explicit
+`--db` and no `--server`, `summary` and `decision` use the local store.
+
+The URL must be `https` unless the host is `127.0.0.1`, `[::1]`, or
+`localhost`. Plain `http://localhost` is rewritten to `http://127.0.0.1`.
+`ca_file` (`SDF_CA_FILE`) and `spki_pin` (`SDF_SPKI_PIN`) apply as in
+[Remote server for hooks](#remote-server-for-hooks). `--server` keeps that
+trust only when it names the configured server. Unlike hooks, the remote
+client honors proxy variables for `https` and does not refuse addresses at
+dial time.
+
+`sdf init --server URL` takes no other arguments. It keeps `ca_file` and
+`spki_pin` in `client.json` when the file names the same server or none,
+and drops them for another server. A file that cannot be parsed is
+replaced.
 
 The credential is the first of:
 
@@ -745,7 +757,7 @@ The credential is the first of:
 A credential file holds one token and must have mode 0600 or stricter.
 
 `sdf hook emit` sends to the configured server with the same credential,
-which needs `ingest:write`. One credential covers hooks, reads, and
+which needs `ingest:write`. Session events go to `/v1/logs`. One credential covers hooks, reads, and
 decision writes only with kind `a`. Otherwise give each use its own
 `SDF_TOKEN_FILE`. Agent exporters are configured separately with
 `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS`.
@@ -1052,14 +1064,21 @@ stderr, and exits 0.
 - A server off this machine needs `https` and TLS 1.2 or newer. The
   certificate is always verified. A custom CA replaces the system roots,
   and a pin must match as well. CI fails when non-test Go code uses
-  `InsecureSkipVerify`. Plain `http` is accepted only for `127.0.0.1` and
-  `[::1]`.
+  `InsecureSkipVerify`. Plain `http` is accepted only for `127.0.0.1`,
+  `[::1]`, and `localhost`, which is mapped to `127.0.0.1` without a DNS
+  lookup.
 - Redirects are not followed and proxy variables are ignored. A host that
   resolves to a loopback, link-local (including `169.254.169.254`),
   unspecified, or multicast address is refused when the connection is
   dialed.
-- The same token variables and redactor apply. A redactor error sends and
-  spools nothing.
+- The stored credential of the [remote client](#remote-client)
+  (`SDF_TOKEN_FILE`, the OS keychain, or `~/.config/sdf/credentials`) is
+  sent as the bearer token. An invalid one, such as a missing
+  `SDF_TOKEN_FILE` target, a readable-by-others file, or an empty file,
+  sends nothing, prints one line to stderr, and exits 0. Only when no
+  credential is stored do `SDF_OTLP_TOKEN` and `SDF_OTLP_TOKEN_FILE`
+  apply. Without a configured server the stored credential is never sent.
+- The same redactor applies. A redactor error sends and spools nothing.
 - Before a payload is sent or spooled for a remote server, the home
   directory in every string, `sdf.git.repo` and `cwd` included, is
   rewritten to `~`. A payload that is not JSON is not sent. Loopback sends

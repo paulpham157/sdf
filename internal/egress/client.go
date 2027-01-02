@@ -35,16 +35,17 @@ type Client struct {
 
 // New validates cfg and builds its client. A server off this machine
 // needs https. Plain http is accepted only for the literal hosts
-// 127.0.0.1 and [::1].
+// 127.0.0.1 and [::1], after MapLocalhost.
 func New(cfg Config, timeout time.Duration) (*Client, error) {
 	target, err := url.Parse(cfg.ServerURL)
 	if err != nil {
 		return nil, errors.New("egress: server URL does not parse")
 	}
-	host := target.Hostname()
-	if host == "" || target.User != nil || target.Opaque != "" {
+	if target.Hostname() == "" || target.User != nil || target.Opaque != "" {
 		return nil, errors.New("egress: server URL needs a host and no userinfo")
 	}
+	MapLocalhost(target)
+	host := target.Hostname()
 	remote := host != "127.0.0.1" && host != "::1"
 	switch {
 	case target.Scheme == "https":
@@ -81,7 +82,7 @@ func New(cfg Config, timeout time.Duration) (*Client, error) {
 		TLSHandshakeTimeout: timeout,
 	}
 	if target.Scheme == "https" {
-		if transport.TLSClientConfig, err = tlsConfig(cfg); err != nil {
+		if transport.TLSClientConfig, err = TLSConfig(cfg); err != nil {
 			return nil, err
 		}
 	}
@@ -92,6 +93,19 @@ func New(cfg Config, timeout time.Duration) (*Client, error) {
 			return http.ErrUseLastResponse
 		},
 	}}, nil
+}
+
+// MapLocalhost rewrites a plain http localhost host to 127.0.0.1 without
+// resolving it.
+func MapLocalhost(u *url.URL) {
+	if u.Scheme != "http" || !strings.EqualFold(u.Hostname(), "localhost") {
+		return
+	}
+	if port := u.Port(); port != "" {
+		u.Host = net.JoinHostPort("127.0.0.1", port)
+	} else {
+		u.Host = "127.0.0.1"
+	}
 }
 
 // Close releases idle connections.
@@ -127,7 +141,8 @@ func refused(addr netip.Addr) bool {
 	return false
 }
 
-func tlsConfig(cfg Config) (*tls.Config, error) {
+// TLSConfig is TLS 1.2 or newer with the CA and pin of cfg.
+func TLSConfig(cfg Config) (*tls.Config, error) {
 	out := &tls.Config{MinVersion: tls.VersionTLS12}
 	if cfg.CAFile != "" {
 		path := cfg.CAFile

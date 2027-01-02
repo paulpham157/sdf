@@ -34,7 +34,8 @@ const hookEmitUsage = "usage: sdf hook emit (git-commit|session) --url URL"
 // failure, any other --url host or scheme, a down receiver, a refused connection,
 // or a stalled peer exits 0 so git commit and git push still succeed.
 // hookEmitSend has the spool and status rules. A usage error exits 2. The
-// token is read from the environment, never from an argument.
+// token is read from the stored credential or the environment, never
+// from an argument.
 func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, hookEmitUsage)
@@ -87,6 +88,7 @@ func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 	}
 	var target *url.URL
 	var client *egress.Client
+	token := ""
 	if cfg.ServerURL != "" {
 		if client, err = egress.New(cfg, hookEmitTimeout); err != nil {
 			fmt.Fprintf(stderr, "sdf hook emit: %s; not sending\n", oneLine(err.Error()))
@@ -94,6 +96,10 @@ func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 		}
 		defer client.Close()
 		target = client.Target
+		if token, err = storedCredential(); err != nil {
+			fmt.Fprintf(stderr, "sdf hook emit: %s; not sending\n", oneLine(err.Error()))
+			return 0
+		}
 	} else {
 		var ok bool
 		if target, ok = hookEmitURL(rawURL); !ok {
@@ -114,7 +120,7 @@ func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 			return 0
 		}
 	}
-	send := hookSender{target: target, queueURL: target}
+	send := hookSender{target: target, queueURL: target, token: token}
 	if kind == "session" {
 		if redacted, err = hookSessionLog(redacted, time.Now()); err != nil {
 			return 0
@@ -124,7 +130,9 @@ func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 		send.target = hookSessionURL(target)
 		send.prepare = hookSpooledSession
 	}
-	send.token = hookEmitToken(os.Getenv, stderr)
+	if send.token == "" {
+		send.token = hookEmitToken(os.Getenv, stderr)
+	}
 	if client != nil {
 		send.client = client.HTTP
 		send.remote = client.Remote
@@ -229,8 +237,9 @@ func writeHookEmitHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, hookEmitUsage)
 	fmt.Fprintln(stdout, "git-commit  POST the OTLP body on stdin to --url (the git hook's /v1/logs)")
 	fmt.Fprintln(stdout, "session     POST the session JSON on stdin as an OTLP sdf.session log to /v1/logs (a /v1/sessions --url is mapped there)")
-	fmt.Fprintln(stdout, "A server configured in /etc/sdf/client.json, SDF_SERVER_URL, or ~/.sdf/config/client.json (highest first) replaces --url. Off this machine it must use https with TLS 1.2 or newer; SDF_CA_FILE and SDF_SPKI_PIN (or ca_file and spki_pin) set trust, and home paths are sent as ~.")
-	fmt.Fprintln(stdout, "The payload is redacted. With no configured server it is sent over plain HTTP only to the literal hosts 127.0.0.1 and [::1]. Any other URL, including localhost and any https URL, sends nothing and exits 0. Only a 2xx counts as sent. A down receiver, a refused connection, a request cut off before it was fully written, or a 408, 429, or 5xx keeps the already-redacted bytes in ~/.sdf/spool (one queue per kind and URL) and exits 0; any other status is dropped. A later emit with the same kind and URL sends up to 16 of those files oldest first, then the new payload, all within one 1 second budget. A relative HOME keeps nothing. A redactor failure sends nothing and exits 0. A usage error exits 2. The receiver token is read from SDF_OTLP_TOKEN, else the file named by SDF_OTLP_TOKEN_FILE. It is not an argument.")
+	fmt.Fprintln(stdout, "A server configured in /etc/sdf/client.json, SDF_SERVER_URL, or ~/.sdf/config/client.json (highest first) replaces --url. A configured http://localhost goes to 127.0.0.1. Off this machine it must use https with TLS 1.2 or newer; SDF_CA_FILE and SDF_SPKI_PIN (or ca_file and spki_pin) set trust, and home paths are sent as ~.")
+	fmt.Fprintln(stdout, "A configured server gets the stored credential (SDF_TOKEN_FILE, the OS keychain, or ~/.config/sdf/credentials) ahead of SDF_OTLP_TOKEN. An invalid stored credential sends nothing and exits 0. With no configured server the stored credential is never sent.")
+	fmt.Fprintln(stdout, "The payload is redacted. With no configured server it is sent over plain HTTP only to the literal hosts 127.0.0.1 and [::1]. Any other URL, including localhost and any https URL, sends nothing and exits 0. Only a 2xx counts as sent. A down receiver, a refused connection, a request cut off before it was fully written, or a 408, 429, or 5xx keeps the already-redacted bytes in ~/.sdf/spool (one queue per kind and URL) and exits 0; any other status is dropped. A later emit with the same kind and URL sends up to 16 of those files oldest first, then the new payload, all within one 1 second budget. A relative HOME keeps nothing. A redactor failure sends nothing and exits 0. A usage error exits 2. Otherwise the receiver token is read from SDF_OTLP_TOKEN, else the file named by SDF_OTLP_TOKEN_FILE. It is not an argument.")
 }
 
 // hookEmitURL accepts plain HTTP to the literal hosts 127.0.0.1 and
