@@ -1,0 +1,30 @@
+head 8498386c90762e9b792100192f43af6760692220
+$ sdf init claude-code --host collector.example --write
+Claude Code telemetry is off until CLAUDE_CODE_ENABLE_TELEMETRY=1.
+Set these in the shell that launches claude, or in /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQRdqTEBGG/home/.claude/settings.json under env.
+A repository .claude/settings.json cannot turn these exporters on.
+Docs: https://code.claude.com/docs/en/monitoring-usage
+
+export CLAUDE_CODE_ENABLE_TELEMETRY=1
+export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1
+export OTEL_TRACES_EXPORTER=otlp
+export OTEL_METRICS_EXPORTER=otlp
+export OTEL_LOGS_EXPORTER=otlp
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT='http://collector.example:4318/v1/traces'
+export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT='http://collector.example:4318/v1/metrics'
+export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT='http://collector.example:4318/v1/logs'
+export OTEL_METRIC_EXPORT_INTERVAL=10000
+export OTEL_LOGS_EXPORT_INTERVAL=5000
+export OTEL_TRACES_EXPORT_INTERVAL=5000
+export OTEL_LOG_USER_PROMPTS=1
+export OTEL_LOG_TOOL_DETAILS=1
+export OTEL_LOG_TOOL_CONTENT=1
+
+wrote /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQRdqTEBGG/home/.claude/settings.json
+The session hook sends nothing to collector.example through --host: without a configured server, sdf hook emit posts only to the literal hosts 127.0.0.1 and [::1] over plain HTTP, so this hook sends no session event and no token. Use --host 127.0.0.1, or leave --host off. To send to a remote server, set SDF_SERVER_URL or server_url in ~/.sdf/config/client.json.
+The decision brief hook reads the same store as sdf serve and the other sdf decision commands. The default is ~/.sdf/data/sdf-telemetry.sqlite. SDF_DB or --db selects another file. When ~/.sdf/config/serve.json sets db, that path is the default. Point the daemon at that same store, or the hook injects nothing.
+wrote /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/tmp.uQRdqTEBGG/home/.claude/skills/sdf-decisions
+sdf keeps prompt and response text, file paths, one shell command per tool call, the tail of a failed command, and error class and message. Restart the agent process before these settings apply.
+backup set 20270102-070720-01; undo with: sdf rollback 20270102-070720-01
+exit=0

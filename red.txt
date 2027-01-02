@@ -1,0 +1,133 @@
+$ go test -count=1 -v -run '^(TestLoadTrust|TestRewriteHome|TestHookTokenNoteNamesRemoteConfig|TestHookEgress$)' ./internal/egress ./internal/setup ./internal/cli
+head d9f2cf7bd098f96741b2b1af30b4a5c22ada3f3b
+=== RUN   TestLoadTrustDroppedForOtherServer
+    config_test.go:81: Load = {ServerURL:https://b.example.com CAFile:/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestLoadTrustDroppedForOtherServer455942705/001/user-ca.pem SPKIPin:BPiZbadjt6lpsQKO4wB1aerzpjVIbdqyEdUSyFud+Ps=}, want {ServerURL:https://b.example.com CAFile: SPKIPin:}
+--- FAIL: TestLoadTrustDroppedForOtherServer (0.00s)
+=== RUN   TestLoadTrustDroppedWhenLowerServerEmpty
+    config_test.go:86: Load = {ServerURL:https://b.example.com CAFile:/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestLoadTrustDroppedWhenLowerServerEmpty3530279735/001/user-ca.pem SPKIPin:}, want {ServerURL:https://b.example.com CAFile: SPKIPin:}
+--- FAIL: TestLoadTrustDroppedWhenLowerServerEmpty (0.00s)
+=== RUN   TestLoadTrustOwnForOtherServer
+    config_test.go:92: Load = {ServerURL:https://b.example.com CAFile:/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestLoadTrustOwnForOtherServer4106435355/001/env-ca.pem SPKIPin:BPiZbadjt6lpsQKO4wB1aerzpjVIbdqyEdUSyFud+Ps=}, want {ServerURL:https://b.example.com CAFile:/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestLoadTrustOwnForOtherServer4106435355/001/env-ca.pem SPKIPin:}
+--- FAIL: TestLoadTrustOwnForOtherServer (0.00s)
+=== RUN   TestLoadTrustKeptForSameServer
+--- PASS: TestLoadTrustKeptForSameServer (0.00s)
+=== RUN   TestLoadTrustOverrideOnlyCA
+--- PASS: TestLoadTrustOverrideOnlyCA (0.00s)
+=== RUN   TestRewriteHomeBeforeTrailingDots
+    home_test.go:47: RewriteHome("in /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestRewriteHomeBeforeTrailingDots1265251946/001/paul.") = "in /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestRewriteHomeBeforeTrailingDots1265251946/001/paul.", want "in ~."
+    home_test.go:48: RewriteHome("see /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestRewriteHomeBeforeTrailingDots1265251946/001/paul. Next") = "see /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestRewriteHomeBeforeTrailingDots1265251946/001/paul. Next", want "see ~. Next"
+    home_test.go:49: RewriteHome("/private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestRewriteHomeBeforeTrailingDots1265251946/001/paul...") = "/private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestRewriteHomeBeforeTrailingDots1265251946/001/paul...", want "~..."
+--- FAIL: TestRewriteHomeBeforeTrailingDots (0.00s)
+=== RUN   TestRewriteHomeKeepsOtherNames
+--- PASS: TestRewriteHomeKeepsOtherNames (0.00s)
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/egress	0.307s
+=== RUN   TestHookTokenNoteNamesRemoteConfig
+    hooknote_remote_test.go:12: note "The session hook sends nothing to collector.example: sdf hook emit posts only to the literal hosts 127.0.0.1 and [::1] over plain HTTP, so this hook sends no session event and no token. Use --host 127.0.0.1, or leave --host off.\n" does not mention "SDF_SERVER_URL"
+    hooknote_remote_test.go:12: note "The session hook sends nothing to collector.example: sdf hook emit posts only to the literal hosts 127.0.0.1 and [::1] over plain HTTP, so this hook sends no session event and no token. Use --host 127.0.0.1, or leave --host off.\n" does not mention "~/.sdf/config/client.json"
+--- FAIL: TestHookTokenNoteNamesRemoteConfig (0.00s)
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/setup	1.304s
+=== RUN   TestHookEgress
+=== RUN   TestHookEgress/Delivers
+=== RUN   TestHookEgress/Priority
+    hook_egress_test.go:479: the machine-wide file needs a private mount namespace
+=== RUN   TestHookEgress/ManagedTrust
+    hook_egress_test.go:491: the machine-wide file needs a private mount namespace
+=== RUN   TestHookEgress/Refuses
+=== RUN   TestHookEgress/Refuses/control
+=== RUN   TestHookEgress/Refuses/plain_http
+=== RUN   TestHookEgress/Refuses/flag_only
+=== RUN   TestHookEgress/Refuses/TLS_1.0
+=== RUN   TestHookEgress/Refuses/TLS_1.1
+=== RUN   TestHookEgress/Refuses/tls_1.2
+=== RUN   TestHookEgress/Refuses/untrusted
+=== RUN   TestHookEgress/TrustAndPin
+=== RUN   TestHookEgress/TrustAndPin/file_ca
+=== RUN   TestHookEgress/TrustAndPin/file_pin
+=== RUN   TestHookEgress/TrustAndPin/file_wrong_pin
+=== RUN   TestHookEgress/TrustAndPin/env_ca
+=== RUN   TestHookEgress/TrustAndPin/env_pin
+=== RUN   TestHookEgress/TrustAndPin/env_wrong_pin
+=== RUN   TestHookEgress/Redirect
+=== RUN   TestHookEgress/Redirect/301
+=== RUN   TestHookEgress/Redirect/302
+=== RUN   TestHookEgress/Redirect/303
+=== RUN   TestHookEgress/Redirect/307
+=== RUN   TestHookEgress/Redirect/308
+=== RUN   TestHookEgress/SSRF
+=== RUN   TestHookEgress/SSRF/loop.sdf-egress.test
+=== RUN   TestHookEgress/SSRF/loop2.sdf-egress.test
+    hook_egress_test.go:705: cannot listen on 127.0.0.2 here: listen tcp 127.0.0.2:0: bind: can't assign requested address
+=== RUN   TestHookEgress/SSRF/link.sdf-egress.test
+    hook_egress_test.go:705: cannot listen on 169.254.10.20 here: listen tcp 169.254.10.20:0: bind: can't assign requested address
+=== RUN   TestHookEgress/SSRF/metadata.sdf-egress.test
+    hook_egress_test.go:705: cannot listen on 169.254.169.254 here: listen tcp 169.254.169.254:0: bind: can't assign requested address
+=== RUN   TestHookEgress/RepoFile
+=== RUN   TestHookEgress/RedactorError
+=== RUN   TestHookEgress/Spools
+=== RUN   TestHookEgress/Spools/503
+=== RUN   TestHookEgress/Spools/stalled
+=== RUN   TestHookEgress/ClientError
+=== RUN   TestHookEgress/ClientError/400
+=== RUN   TestHookEgress/ClientError/401
+=== RUN   TestHookEgress/ClientError/403
+=== RUN   TestHookEgress/ClientError/415
+=== RUN   TestHookEgress/HomePaths
+=== RUN   TestHookEgress/HomePaths/git-commit_sent
+=== RUN   TestHookEgress/HomePaths/git-commit_spooled
+=== RUN   TestHookEgress/HomePaths/git-commit_loopback
+=== RUN   TestHookEgress/HomePaths/session_sent
+=== RUN   TestHookEgress/HomePaths/session_spooled
+=== RUN   TestHookEgress/HomePaths/session_loopback
+--- PASS: TestHookEgress (1.98s)
+    --- PASS: TestHookEgress/Delivers (0.04s)
+    --- SKIP: TestHookEgress/Priority (0.03s)
+    --- SKIP: TestHookEgress/ManagedTrust (0.00s)
+    --- PASS: TestHookEgress/Refuses (0.40s)
+        --- PASS: TestHookEgress/Refuses/control (0.08s)
+        --- PASS: TestHookEgress/Refuses/plain_http (0.00s)
+        --- PASS: TestHookEgress/Refuses/flag_only (0.00s)
+        --- PASS: TestHookEgress/Refuses/TLS_1.0 (0.15s)
+        --- PASS: TestHookEgress/Refuses/TLS_1.1 (0.02s)
+        --- PASS: TestHookEgress/Refuses/tls_1.2 (0.02s)
+        --- PASS: TestHookEgress/Refuses/untrusted (0.13s)
+    --- PASS: TestHookEgress/TrustAndPin (0.17s)
+        --- PASS: TestHookEgress/TrustAndPin/file_ca (0.10s)
+        --- PASS: TestHookEgress/TrustAndPin/file_pin (0.01s)
+        --- PASS: TestHookEgress/TrustAndPin/file_wrong_pin (0.02s)
+        --- PASS: TestHookEgress/TrustAndPin/env_ca (0.01s)
+        --- PASS: TestHookEgress/TrustAndPin/env_pin (0.01s)
+        --- PASS: TestHookEgress/TrustAndPin/env_wrong_pin (0.02s)
+    --- PASS: TestHookEgress/Redirect (0.06s)
+        --- PASS: TestHookEgress/Redirect/301 (0.02s)
+        --- PASS: TestHookEgress/Redirect/302 (0.01s)
+        --- PASS: TestHookEgress/Redirect/303 (0.01s)
+        --- PASS: TestHookEgress/Redirect/307 (0.01s)
+        --- PASS: TestHookEgress/Redirect/308 (0.01s)
+    --- PASS: TestHookEgress/SSRF (0.07s)
+        --- PASS: TestHookEgress/SSRF/loop.sdf-egress.test (0.06s)
+        --- SKIP: TestHookEgress/SSRF/loop2.sdf-egress.test (0.00s)
+        --- SKIP: TestHookEgress/SSRF/link.sdf-egress.test (0.00s)
+        --- SKIP: TestHookEgress/SSRF/metadata.sdf-egress.test (0.00s)
+    --- PASS: TestHookEgress/RepoFile (0.05s)
+    --- PASS: TestHookEgress/RedactorError (0.01s)
+    --- PASS: TestHookEgress/Spools (1.04s)
+        --- PASS: TestHookEgress/Spools/503 (0.03s)
+        --- PASS: TestHookEgress/Spools/stalled (1.01s)
+    --- PASS: TestHookEgress/ClientError (0.04s)
+        --- PASS: TestHookEgress/ClientError/400 (0.01s)
+        --- PASS: TestHookEgress/ClientError/401 (0.01s)
+        --- PASS: TestHookEgress/ClientError/403 (0.01s)
+        --- PASS: TestHookEgress/ClientError/415 (0.01s)
+    --- PASS: TestHookEgress/HomePaths (0.06s)
+        --- PASS: TestHookEgress/HomePaths/git-commit_sent (0.01s)
+        --- PASS: TestHookEgress/HomePaths/git-commit_spooled (0.02s)
+        --- PASS: TestHookEgress/HomePaths/git-commit_loopback (0.00s)
+        --- PASS: TestHookEgress/HomePaths/session_sent (0.01s)
+        --- PASS: TestHookEgress/HomePaths/session_spooled (0.01s)
+        --- PASS: TestHookEgress/HomePaths/session_loopback (0.00s)
+PASS
+ok  	github.com/paulpham157/sdf/internal/cli	2.234s
+FAIL
+exit=1

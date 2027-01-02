@@ -1,0 +1,11 @@
+$ gh pr checks 590
+deploy docs	skipping	0	https://github.com/paulpham157/sdf/actions/runs/53264571471/job/164951432404	
+build docs	pass	13s	https://github.com/paulpham157/sdf/actions/runs/53264571471/job/164950990335	
+diagrams render	pass	42s	https://github.com/paulpham157/sdf/actions/runs/53264571471/job/164950990640	
+docs contrast	pass	1m21s	https://github.com/paulpham157/sdf/actions/runs/53264571471/job/164950990531	
+gitleaks (full history)	pass	11s	https://github.com/paulpham157/sdf/actions/runs/53264571452/job/164950990444	
+go (oldstable)	pass	4m26s	https://github.com/paulpham157/sdf/actions/runs/53264571452/job/164950990329	
+go (stable)	pass	3m12s	https://github.com/paulpham157/sdf/actions/runs/53264571452/job/164950990275	
+lint (gofmt, staticcheck)	pass	38s	https://github.com/paulpham157/sdf/actions/runs/53264571452/job/164950990053	
+release toolchain (go.mod)	pass	12s	https://github.com/paulpham157/sdf/actions/runs/53264571452/job/164950990358	
+exit=0

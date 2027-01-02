@@ -1,0 +1,20 @@
+head 8498386c90762e9b792100192f43af6760692220
+exit=0
+$ GOOS=windows go vet ./internal/egress
+exit=0
+$ go test -run 'TestHookToken|TestHookEmit' ./internal/setup ./internal/cli
+ok  	github.com/paulpham157/sdf/internal/setup	2.125s
+ok  	github.com/paulpham157/sdf/internal/cli	1.411s
+exit=0
+head f63c00f6b9be5988afc13f13bda7bc3ffa65c6e3
+$ go test -count=1 -run TestWindowsUserPathKeepsServe ./internal/cli
+--- FAIL: TestWindowsUserPathKeepsServe (0.00s)
+    user_start_test.go:78: docs/receiver.md Windows path does not name sdf serve: For Windows machines, `C:\ProgramData\sdf` and its `client.json` must be owned by SYSTEM, Administrators, or TrustedInstaller and must not be links. Any other owner is an error, because ordinary users can create folders in `C:\ProgramData`.
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/cli	0.374s
+FAIL
+exit=1
+head b72b3e5f2261c0e1c691a35c7754414da674d187
+$ go test -count=1 -run TestWindowsUserPathKeepsServe ./internal/cli
+ok  	github.com/paulpham157/sdf/internal/cli	0.295s
+exit=0
