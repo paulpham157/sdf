@@ -1,0 +1,141 @@
+$ go test -count=1 -v -run '^(TestIntegrate|TestHookEmitSendsStoredCredential)' ./internal/cli ./tests/teamauth
+head 76afbd88b7c82a4183c47039c4fec6c9566ece89
+=== RUN   TestIntegrateHookSendsStoredCredential
+=== RUN   TestIntegrateHookSendsStoredCredential/SDF_TOKEN_FILE/git-commit
+=== RUN   TestIntegrateHookSendsStoredCredential/SDF_TOKEN_FILE/git-commit/over_SDF_OTLP_TOKEN
+=== RUN   TestIntegrateHookSendsStoredCredential/SDF_TOKEN_FILE/session
+=== RUN   TestIntegrateHookSendsStoredCredential/SDF_TOKEN_FILE/session/over_SDF_OTLP_TOKEN
+=== RUN   TestIntegrateHookSendsStoredCredential/home_credentials/git-commit
+=== RUN   TestIntegrateHookSendsStoredCredential/home_credentials/git-commit/over_SDF_OTLP_TOKEN
+=== RUN   TestIntegrateHookSendsStoredCredential/home_credentials/session
+=== RUN   TestIntegrateHookSendsStoredCredential/home_credentials/session/over_SDF_OTLP_TOKEN
+=== RUN   TestIntegrateHookSendsStoredCredential/keychain/git-commit
+    hook_integration_test.go:197: only the Linux keychain lookup can be faked
+=== RUN   TestIntegrateHookSendsStoredCredential/keychain/git-commit/over_SDF_OTLP_TOKEN
+    hook_integration_test.go:197: only the Linux keychain lookup can be faked
+=== RUN   TestIntegrateHookSendsStoredCredential/keychain/session
+    hook_integration_test.go:197: only the Linux keychain lookup can be faked
+=== RUN   TestIntegrateHookSendsStoredCredential/keychain/session/over_SDF_OTLP_TOKEN
+    hook_integration_test.go:197: only the Linux keychain lookup can be faked
+--- PASS: TestIntegrateHookSendsStoredCredential (0.36s)
+    --- PASS: TestIntegrateHookSendsStoredCredential/SDF_TOKEN_FILE/git-commit (0.00s)
+    --- PASS: TestIntegrateHookSendsStoredCredential/SDF_TOKEN_FILE/git-commit/over_SDF_OTLP_TOKEN (0.00s)
+    --- PASS: TestIntegrateHookSendsStoredCredential/SDF_TOKEN_FILE/session (0.00s)
+    --- PASS: TestIntegrateHookSendsStoredCredential/SDF_TOKEN_FILE/session/over_SDF_OTLP_TOKEN (0.00s)
+    --- PASS: TestIntegrateHookSendsStoredCredential/home_credentials/git-commit (0.06s)
+    --- PASS: TestIntegrateHookSendsStoredCredential/home_credentials/git-commit/over_SDF_OTLP_TOKEN (0.06s)
+    --- PASS: TestIntegrateHookSendsStoredCredential/home_credentials/session (0.11s)
+    --- PASS: TestIntegrateHookSendsStoredCredential/home_credentials/session/over_SDF_OTLP_TOKEN (0.09s)
+    --- SKIP: TestIntegrateHookSendsStoredCredential/keychain/git-commit (0.00s)
+    --- SKIP: TestIntegrateHookSendsStoredCredential/keychain/git-commit/over_SDF_OTLP_TOKEN (0.00s)
+    --- SKIP: TestIntegrateHookSendsStoredCredential/keychain/session (0.00s)
+    --- SKIP: TestIntegrateHookSendsStoredCredential/keychain/session/over_SDF_OTLP_TOKEN (0.00s)
+=== RUN   TestIntegrateHookRefusesInvalidCredential
+=== RUN   TestIntegrateHookRefusesInvalidCredential/missing_SDF_TOKEN_FILE/git-commit
+=== RUN   TestIntegrateHookRefusesInvalidCredential/missing_SDF_TOKEN_FILE/session
+=== RUN   TestIntegrateHookRefusesInvalidCredential/SDF_TOKEN_FILE_mode_0644/git-commit
+=== RUN   TestIntegrateHookRefusesInvalidCredential/SDF_TOKEN_FILE_mode_0644/session
+=== RUN   TestIntegrateHookRefusesInvalidCredential/empty_SDF_TOKEN_FILE/git-commit
+=== RUN   TestIntegrateHookRefusesInvalidCredential/empty_SDF_TOKEN_FILE/session
+=== RUN   TestIntegrateHookRefusesInvalidCredential/home_credentials_mode_0644/git-commit
+=== RUN   TestIntegrateHookRefusesInvalidCredential/home_credentials_mode_0644/session
+=== RUN   TestIntegrateHookRefusesInvalidCredential/empty_home_credentials/git-commit
+=== RUN   TestIntegrateHookRefusesInvalidCredential/empty_home_credentials/session
+--- PASS: TestIntegrateHookRefusesInvalidCredential (0.43s)
+    --- PASS: TestIntegrateHookRefusesInvalidCredential/missing_SDF_TOKEN_FILE/git-commit (0.00s)
+    --- PASS: TestIntegrateHookRefusesInvalidCredential/missing_SDF_TOKEN_FILE/session (0.00s)
+    --- PASS: TestIntegrateHookRefusesInvalidCredential/SDF_TOKEN_FILE_mode_0644/git-commit (0.00s)
+    --- PASS: TestIntegrateHookRefusesInvalidCredential/SDF_TOKEN_FILE_mode_0644/session (0.00s)
+    --- PASS: TestIntegrateHookRefusesInvalidCredential/empty_SDF_TOKEN_FILE/git-commit (0.00s)
+    --- PASS: TestIntegrateHookRefusesInvalidCredential/empty_SDF_TOKEN_FILE/session (0.00s)
+    --- PASS: TestIntegrateHookRefusesInvalidCredential/home_credentials_mode_0644/git-commit (0.06s)
+    --- PASS: TestIntegrateHookRefusesInvalidCredential/home_credentials_mode_0644/session (0.06s)
+    --- PASS: TestIntegrateHookRefusesInvalidCredential/empty_home_credentials/git-commit (0.07s)
+    --- PASS: TestIntegrateHookRefusesInvalidCredential/empty_home_credentials/session (0.20s)
+=== RUN   TestIntegrateHookWithoutStoredCredential
+=== RUN   TestIntegrateHookWithoutStoredCredential/git-commit/none
+=== RUN   TestIntegrateHookWithoutStoredCredential/git-commit/SDF_OTLP_TOKEN
+=== RUN   TestIntegrateHookWithoutStoredCredential/git-commit/SDF_OTLP_TOKEN_FILE
+=== RUN   TestIntegrateHookWithoutStoredCredential/session/none
+=== RUN   TestIntegrateHookWithoutStoredCredential/session/SDF_OTLP_TOKEN
+=== RUN   TestIntegrateHookWithoutStoredCredential/session/SDF_OTLP_TOKEN_FILE
+--- PASS: TestIntegrateHookWithoutStoredCredential (0.39s)
+    --- PASS: TestIntegrateHookWithoutStoredCredential/git-commit/none (0.08s)
+    --- PASS: TestIntegrateHookWithoutStoredCredential/git-commit/SDF_OTLP_TOKEN (0.06s)
+    --- PASS: TestIntegrateHookWithoutStoredCredential/git-commit/SDF_OTLP_TOKEN_FILE (0.05s)
+    --- PASS: TestIntegrateHookWithoutStoredCredential/session/none (0.07s)
+    --- PASS: TestIntegrateHookWithoutStoredCredential/session/SDF_OTLP_TOKEN (0.06s)
+    --- PASS: TestIntegrateHookWithoutStoredCredential/session/SDF_OTLP_TOKEN_FILE (0.07s)
+=== RUN   TestIntegrateHookKeepsCredentialWithoutServer
+=== RUN   TestIntegrateHookKeepsCredentialWithoutServer/git-commit/
+=== RUN   TestIntegrateHookKeepsCredentialWithoutServer/git-commit/otlp-fallback-token
+=== RUN   TestIntegrateHookKeepsCredentialWithoutServer/session/
+=== RUN   TestIntegrateHookKeepsCredentialWithoutServer/session/otlp-fallback-token
+--- PASS: TestIntegrateHookKeepsCredentialWithoutServer (0.04s)
+    --- PASS: TestIntegrateHookKeepsCredentialWithoutServer/git-commit/ (0.00s)
+    --- PASS: TestIntegrateHookKeepsCredentialWithoutServer/git-commit/otlp-fallback-token (0.00s)
+    --- PASS: TestIntegrateHookKeepsCredentialWithoutServer/session/ (0.00s)
+    --- PASS: TestIntegrateHookKeepsCredentialWithoutServer/session/otlp-fallback-token (0.00s)
+=== RUN   TestIntegrateInitLocalhost
+=== RUN   TestIntegrateInitLocalhost/http_localhost_is_stored_as_127.0.0.1
+=== RUN   TestIntegrateInitLocalhost/http_127.0.0.2_is_refused
+=== RUN   TestIntegrateInitLocalhost/https_localhost_is_kept
+--- PASS: TestIntegrateInitLocalhost (0.10s)
+    --- PASS: TestIntegrateInitLocalhost/http_localhost_is_stored_as_127.0.0.1 (0.05s)
+    --- PASS: TestIntegrateInitLocalhost/http_127.0.0.2_is_refused (0.00s)
+    --- PASS: TestIntegrateInitLocalhost/https_localhost_is_kept (0.05s)
+=== RUN   TestIntegrateHookLocalhost
+=== RUN   TestIntegrateHookLocalhost/SDF_SERVER_URL
+=== RUN   TestIntegrateHookLocalhost/client.json
+--- PASS: TestIntegrateHookLocalhost (0.08s)
+    --- PASS: TestIntegrateHookLocalhost/SDF_SERVER_URL (0.04s)
+    --- PASS: TestIntegrateHookLocalhost/client.json (0.04s)
+=== RUN   TestIntegrateInitKeepsTrust
+=== RUN   TestIntegrateInitKeepsTrust/same_server
+=== RUN   TestIntegrateInitKeepsTrust/stored_trailing_slash
+=== RUN   TestIntegrateInitKeepsTrust/argument_trailing_slash
+=== RUN   TestIntegrateInitKeepsTrust/no_stored_server
+=== RUN   TestIntegrateInitKeepsTrust/other_server
+=== RUN   TestIntegrateInitKeepsTrust/unparsable_file
+--- PASS: TestIntegrateInitKeepsTrust (0.37s)
+    --- PASS: TestIntegrateInitKeepsTrust/same_server (0.06s)
+    --- PASS: TestIntegrateInitKeepsTrust/stored_trailing_slash (0.06s)
+    --- PASS: TestIntegrateInitKeepsTrust/argument_trailing_slash (0.07s)
+    --- PASS: TestIntegrateInitKeepsTrust/no_stored_server (0.06s)
+    --- PASS: TestIntegrateInitKeepsTrust/other_server (0.07s)
+    --- PASS: TestIntegrateInitKeepsTrust/unparsable_file (0.05s)
+=== RUN   TestIntegrateRemoteTrust
+=== RUN   TestIntegrateRemoteTrust/summary
+=== RUN   TestIntegrateRemoteTrust/decision_list
+=== RUN   TestIntegrateRemoteTrust/decision_brief
+=== RUN   TestIntegrateRemoteTrust/decision_add
+=== RUN   TestIntegrateRemoteTrust/decision_link
+=== RUN   TestIntegrateRemoteTrust/sync_push
+--- PASS: TestIntegrateRemoteTrust (1.19s)
+    --- PASS: TestIntegrateRemoteTrust/summary (0.23s)
+    --- PASS: TestIntegrateRemoteTrust/decision_list (0.07s)
+    --- PASS: TestIntegrateRemoteTrust/decision_brief (0.70s)
+    --- PASS: TestIntegrateRemoteTrust/decision_add (0.04s)
+    --- PASS: TestIntegrateRemoteTrust/decision_link (0.04s)
+    --- PASS: TestIntegrateRemoteTrust/sync_push (0.08s)
+=== RUN   TestIntegrateRemoteConfigOrder
+=== RUN   TestIntegrateRemoteConfigOrder/summary
+=== RUN   TestIntegrateRemoteConfigOrder/decision_list
+=== RUN   TestIntegrateRemoteConfigOrder/decision_brief
+=== RUN   TestIntegrateRemoteConfigOrder/decision_add
+=== RUN   TestIntegrateRemoteConfigOrder/decision_link
+=== RUN   TestIntegrateRemoteConfigOrder/sync_push
+--- PASS: TestIntegrateRemoteConfigOrder (0.42s)
+    --- PASS: TestIntegrateRemoteConfigOrder/summary (0.03s)
+    --- PASS: TestIntegrateRemoteConfigOrder/decision_list (0.02s)
+    --- PASS: TestIntegrateRemoteConfigOrder/decision_brief (0.27s)
+    --- PASS: TestIntegrateRemoteConfigOrder/decision_add (0.02s)
+    --- PASS: TestIntegrateRemoteConfigOrder/decision_link (0.02s)
+    --- PASS: TestIntegrateRemoteConfigOrder/sync_push (0.04s)
+PASS
+ok  	github.com/paulpham157/sdf/internal/cli	4.012s
+=== RUN   TestHookEmitSendsStoredCredential
+--- PASS: TestHookEmitSendsStoredCredential (1.46s)
+PASS
+ok  	github.com/paulpham157/sdf/tests/teamauth	4.407s
+exit=0

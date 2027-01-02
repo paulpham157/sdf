@@ -1,0 +1,31 @@
+head 76afbd88b7c82a4183c47039c4fec6c9566ece89
+$ sdf init --server http://localhost:61975
+wrote server_url http://127.0.0.1:61975 to $TMP/home/.sdf/config/client.json
+backup set 20270102-102720-01; undo with: sdf rollback 20270102-102720-01
+exit=0
+$ sdf hook emit session --url http://127.0.0.1:9/v1/sessions
+server got POST /v1/logs stored-credential=True sdf.session=True
+
+exit=0
+# credential mode 0644
+$ sdf hook emit session --url http://127.0.0.1:9/v1/sessions
+sdf hook emit: credential file $TMP/home/.config/sdf/credentials has mode 0644; it must be 0600 or stricter (chmod 600 $TMP/home/.config/sdf/credentials); not sending
+exit=0
+$ sdf init --server https://sdf.example.com/
+wrote server_url https://sdf.example.com to $TMP/home/.sdf/config/client.json
+backup set 20270102-102720-02; undo with: sdf rollback 20270102-102720-02
+exit=0
+{
+  "server_url": "https://sdf.example.com",
+  "ca_file": "/etc/ca.pem"
+}
+$ sdf init --server https://other.example.com
+wrote server_url https://other.example.com to $TMP/home/.sdf/config/client.json
+backup set 20270102-102720-03; undo with: sdf rollback 20270102-102720-03
+exit=0
+{
+  "server_url": "https://other.example.com"
+}
+$ sdf init --server http://127.0.0.2:4318
+sdf init: server URL for 127.0.0.2 must use https; plain http is allowed only on 127.0.0.1, [::1], and localhost
+exit=2

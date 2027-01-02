@@ -1,0 +1,248 @@
+$ go test -count=1 -v -run '^(TestIntegrate|TestHookEmitSendsStoredCredential)' ./internal/cli ./tests/teamauth
+head e5cfd5873999e10a1d9989eba84d5a3925f25c1a
+=== RUN   TestIntegrateHookSendsStoredCredential
+=== RUN   TestIntegrateHookSendsStoredCredential/SDF_TOKEN_FILE/git-commit
+    hook_integration_test.go:221: hook payload Authorization is not the stored credential (header present: false, OTLP token: false)
+=== RUN   TestIntegrateHookSendsStoredCredential/SDF_TOKEN_FILE/git-commit/over_SDF_OTLP_TOKEN
+    hook_integration_test.go:221: hook payload Authorization is not the stored credential (header present: true, OTLP token: true)
+=== RUN   TestIntegrateHookSendsStoredCredential/SDF_TOKEN_FILE/session
+    hook_integration_test.go:221: hook payload Authorization is not the stored credential (header present: false, OTLP token: false)
+=== RUN   TestIntegrateHookSendsStoredCredential/SDF_TOKEN_FILE/session/over_SDF_OTLP_TOKEN
+    hook_integration_test.go:221: hook payload Authorization is not the stored credential (header present: true, OTLP token: true)
+=== RUN   TestIntegrateHookSendsStoredCredential/home_credentials/git-commit
+    hook_integration_test.go:221: hook payload Authorization is not the stored credential (header present: false, OTLP token: false)
+=== RUN   TestIntegrateHookSendsStoredCredential/home_credentials/git-commit/over_SDF_OTLP_TOKEN
+    hook_integration_test.go:221: hook payload Authorization is not the stored credential (header present: true, OTLP token: true)
+=== RUN   TestIntegrateHookSendsStoredCredential/home_credentials/session
+    hook_integration_test.go:221: hook payload Authorization is not the stored credential (header present: false, OTLP token: false)
+=== RUN   TestIntegrateHookSendsStoredCredential/home_credentials/session/over_SDF_OTLP_TOKEN
+    hook_integration_test.go:221: hook payload Authorization is not the stored credential (header present: true, OTLP token: true)
+=== RUN   TestIntegrateHookSendsStoredCredential/keychain/git-commit
+    hook_integration_test.go:197: only the Linux keychain lookup can be faked
+=== RUN   TestIntegrateHookSendsStoredCredential/keychain/git-commit/over_SDF_OTLP_TOKEN
+    hook_integration_test.go:197: only the Linux keychain lookup can be faked
+=== RUN   TestIntegrateHookSendsStoredCredential/keychain/session
+    hook_integration_test.go:197: only the Linux keychain lookup can be faked
+=== RUN   TestIntegrateHookSendsStoredCredential/keychain/session/over_SDF_OTLP_TOKEN
+    hook_integration_test.go:197: only the Linux keychain lookup can be faked
+--- FAIL: TestIntegrateHookSendsStoredCredential (0.25s)
+    --- FAIL: TestIntegrateHookSendsStoredCredential/SDF_TOKEN_FILE/git-commit (0.00s)
+    --- FAIL: TestIntegrateHookSendsStoredCredential/SDF_TOKEN_FILE/git-commit/over_SDF_OTLP_TOKEN (0.01s)
+    --- FAIL: TestIntegrateHookSendsStoredCredential/SDF_TOKEN_FILE/session (0.01s)
+    --- FAIL: TestIntegrateHookSendsStoredCredential/SDF_TOKEN_FILE/session/over_SDF_OTLP_TOKEN (0.01s)
+    --- FAIL: TestIntegrateHookSendsStoredCredential/home_credentials/git-commit (0.07s)
+    --- FAIL: TestIntegrateHookSendsStoredCredential/home_credentials/git-commit/over_SDF_OTLP_TOKEN (0.05s)
+    --- FAIL: TestIntegrateHookSendsStoredCredential/home_credentials/session (0.04s)
+    --- FAIL: TestIntegrateHookSendsStoredCredential/home_credentials/session/over_SDF_OTLP_TOKEN (0.03s)
+    --- SKIP: TestIntegrateHookSendsStoredCredential/keychain/git-commit (0.00s)
+    --- SKIP: TestIntegrateHookSendsStoredCredential/keychain/git-commit/over_SDF_OTLP_TOKEN (0.00s)
+    --- SKIP: TestIntegrateHookSendsStoredCredential/keychain/session (0.00s)
+    --- SKIP: TestIntegrateHookSendsStoredCredential/keychain/session/over_SDF_OTLP_TOKEN (0.00s)
+=== RUN   TestIntegrateHookRefusesInvalidCredential
+=== RUN   TestIntegrateHookRefusesInvalidCredential/missing_SDF_TOKEN_FILE/git-commit
+    hook_integration_test.go:269: invalid stored credential: server got 1 payloads, want 0
+    hook_integration_test.go:272: invalid stored credential: stderr "", want one line
+=== RUN   TestIntegrateHookRefusesInvalidCredential/missing_SDF_TOKEN_FILE/session
+    hook_integration_test.go:269: invalid stored credential: server got 1 payloads, want 0
+    hook_integration_test.go:272: invalid stored credential: stderr "", want one line
+=== RUN   TestIntegrateHookRefusesInvalidCredential/SDF_TOKEN_FILE_mode_0644/git-commit
+    hook_integration_test.go:269: invalid stored credential: server got 1 payloads, want 0
+    hook_integration_test.go:272: invalid stored credential: stderr "", want one line
+=== RUN   TestIntegrateHookRefusesInvalidCredential/SDF_TOKEN_FILE_mode_0644/session
+    hook_integration_test.go:269: invalid stored credential: server got 1 payloads, want 0
+    hook_integration_test.go:272: invalid stored credential: stderr "", want one line
+=== RUN   TestIntegrateHookRefusesInvalidCredential/empty_SDF_TOKEN_FILE/git-commit
+    hook_integration_test.go:269: invalid stored credential: server got 1 payloads, want 0
+    hook_integration_test.go:272: invalid stored credential: stderr "", want one line
+=== RUN   TestIntegrateHookRefusesInvalidCredential/empty_SDF_TOKEN_FILE/session
+    hook_integration_test.go:269: invalid stored credential: server got 1 payloads, want 0
+    hook_integration_test.go:272: invalid stored credential: stderr "", want one line
+=== RUN   TestIntegrateHookRefusesInvalidCredential/home_credentials_mode_0644/git-commit
+    hook_integration_test.go:269: invalid stored credential: server got 1 payloads, want 0
+    hook_integration_test.go:272: invalid stored credential: stderr "", want one line
+=== RUN   TestIntegrateHookRefusesInvalidCredential/home_credentials_mode_0644/session
+    hook_integration_test.go:269: invalid stored credential: server got 1 payloads, want 0
+    hook_integration_test.go:272: invalid stored credential: stderr "", want one line
+=== RUN   TestIntegrateHookRefusesInvalidCredential/empty_home_credentials/git-commit
+    hook_integration_test.go:269: invalid stored credential: server got 1 payloads, want 0
+    hook_integration_test.go:272: invalid stored credential: stderr "", want one line
+=== RUN   TestIntegrateHookRefusesInvalidCredential/empty_home_credentials/session
+    hook_integration_test.go:269: invalid stored credential: server got 1 payloads, want 0
+    hook_integration_test.go:272: invalid stored credential: stderr "", want one line
+--- FAIL: TestIntegrateHookRefusesInvalidCredential (0.13s)
+    --- FAIL: TestIntegrateHookRefusesInvalidCredential/missing_SDF_TOKEN_FILE/git-commit (0.00s)
+    --- FAIL: TestIntegrateHookRefusesInvalidCredential/missing_SDF_TOKEN_FILE/session (0.00s)
+    --- FAIL: TestIntegrateHookRefusesInvalidCredential/SDF_TOKEN_FILE_mode_0644/git-commit (0.00s)
+    --- FAIL: TestIntegrateHookRefusesInvalidCredential/SDF_TOKEN_FILE_mode_0644/session (0.00s)
+    --- FAIL: TestIntegrateHookRefusesInvalidCredential/empty_SDF_TOKEN_FILE/git-commit (0.00s)
+    --- FAIL: TestIntegrateHookRefusesInvalidCredential/empty_SDF_TOKEN_FILE/session (0.00s)
+    --- FAIL: TestIntegrateHookRefusesInvalidCredential/home_credentials_mode_0644/git-commit (0.02s)
+    --- FAIL: TestIntegrateHookRefusesInvalidCredential/home_credentials_mode_0644/session (0.02s)
+    --- FAIL: TestIntegrateHookRefusesInvalidCredential/empty_home_credentials/git-commit (0.03s)
+    --- FAIL: TestIntegrateHookRefusesInvalidCredential/empty_home_credentials/session (0.02s)
+=== RUN   TestIntegrateHookWithoutStoredCredential
+=== RUN   TestIntegrateHookWithoutStoredCredential/git-commit/none
+=== RUN   TestIntegrateHookWithoutStoredCredential/git-commit/SDF_OTLP_TOKEN
+=== RUN   TestIntegrateHookWithoutStoredCredential/git-commit/SDF_OTLP_TOKEN_FILE
+=== RUN   TestIntegrateHookWithoutStoredCredential/session/none
+=== RUN   TestIntegrateHookWithoutStoredCredential/session/SDF_OTLP_TOKEN
+=== RUN   TestIntegrateHookWithoutStoredCredential/session/SDF_OTLP_TOKEN_FILE
+--- PASS: TestIntegrateHookWithoutStoredCredential (0.33s)
+    --- PASS: TestIntegrateHookWithoutStoredCredential/git-commit/none (0.02s)
+    --- PASS: TestIntegrateHookWithoutStoredCredential/git-commit/SDF_OTLP_TOKEN (0.02s)
+    --- PASS: TestIntegrateHookWithoutStoredCredential/git-commit/SDF_OTLP_TOKEN_FILE (0.03s)
+    --- PASS: TestIntegrateHookWithoutStoredCredential/session/none (0.04s)
+    --- PASS: TestIntegrateHookWithoutStoredCredential/session/SDF_OTLP_TOKEN (0.10s)
+    --- PASS: TestIntegrateHookWithoutStoredCredential/session/SDF_OTLP_TOKEN_FILE (0.12s)
+=== RUN   TestIntegrateHookKeepsCredentialWithoutServer
+=== RUN   TestIntegrateHookKeepsCredentialWithoutServer/git-commit/
+=== RUN   TestIntegrateHookKeepsCredentialWithoutServer/git-commit/otlp-fallback-token
+=== RUN   TestIntegrateHookKeepsCredentialWithoutServer/session/
+=== RUN   TestIntegrateHookKeepsCredentialWithoutServer/session/otlp-fallback-token
+--- PASS: TestIntegrateHookKeepsCredentialWithoutServer (0.14s)
+    --- PASS: TestIntegrateHookKeepsCredentialWithoutServer/git-commit/ (0.01s)
+    --- PASS: TestIntegrateHookKeepsCredentialWithoutServer/git-commit/otlp-fallback-token (0.01s)
+    --- PASS: TestIntegrateHookKeepsCredentialWithoutServer/session/ (0.01s)
+    --- PASS: TestIntegrateHookKeepsCredentialWithoutServer/session/otlp-fallback-token (0.04s)
+=== RUN   TestIntegrateInitLocalhost
+=== RUN   TestIntegrateInitLocalhost/http_localhost_is_stored_as_127.0.0.1
+    hook_integration_test.go:345: server_url = "http://localhost:4318", want http://127.0.0.1:4318
+=== RUN   TestIntegrateInitLocalhost/http_127.0.0.2_is_refused
+    hook_integration_test.go:352: sdf init --server http://127.0.0.2:4318 = 0 "wrote server_url http://127.0.0.2:4318 to /private/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestIntegrateInitLocalhosthttp_127.0.0.2_is_refused3332811238/001/.sdf/config/client.json\nbackup set 20270102-102432-01; undo with: sdf rollback 20270102-102432-01\n", want exit 2 naming https
+=== RUN   TestIntegrateInitLocalhost/https_localhost_is_kept
+--- FAIL: TestIntegrateInitLocalhost (0.17s)
+    --- FAIL: TestIntegrateInitLocalhost/http_localhost_is_stored_as_127.0.0.1 (0.07s)
+    --- FAIL: TestIntegrateInitLocalhost/http_127.0.0.2_is_refused (0.04s)
+    --- PASS: TestIntegrateInitLocalhost/https_localhost_is_kept (0.05s)
+=== RUN   TestIntegrateHookLocalhost
+=== RUN   TestIntegrateHookLocalhost/SDF_SERVER_URL
+    hook_integration_test.go:376: server got 0 hook payloads, want 1: sdf hook emit: egress: server URL must use https; not sending
+=== RUN   TestIntegrateHookLocalhost/client.json
+    hook_integration_test.go:376: server got 0 hook payloads, want 1: sdf hook emit: egress: server URL must use https; not sending
+--- FAIL: TestIntegrateHookLocalhost (0.06s)
+    --- FAIL: TestIntegrateHookLocalhost/SDF_SERVER_URL (0.04s)
+    --- FAIL: TestIntegrateHookLocalhost/client.json (0.02s)
+=== RUN   TestIntegrateInitKeepsTrust
+=== RUN   TestIntegrateInitKeepsTrust/same_server
+    hook_integration_test.go:414: ca_file = "", want "/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestIntegrateInitKeepsTrust4095041264/001/ca.pem"
+    hook_integration_test.go:417: spki_pin = "", want "05pgXFX8yLdi0uCuGruBM1bz/Abz36vEKpmKBWjpyxc="
+=== RUN   TestIntegrateInitKeepsTrust/stored_trailing_slash
+    hook_integration_test.go:414: ca_file = "", want "/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestIntegrateInitKeepsTrust4095041264/001/ca.pem"
+    hook_integration_test.go:417: spki_pin = "", want "05pgXFX8yLdi0uCuGruBM1bz/Abz36vEKpmKBWjpyxc="
+=== RUN   TestIntegrateInitKeepsTrust/argument_trailing_slash
+    hook_integration_test.go:414: ca_file = "", want "/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestIntegrateInitKeepsTrust4095041264/001/ca.pem"
+    hook_integration_test.go:417: spki_pin = "", want "05pgXFX8yLdi0uCuGruBM1bz/Abz36vEKpmKBWjpyxc="
+=== RUN   TestIntegrateInitKeepsTrust/no_stored_server
+    hook_integration_test.go:414: ca_file = "", want "/var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestIntegrateInitKeepsTrust4095041264/001/ca.pem"
+    hook_integration_test.go:417: spki_pin = "", want "05pgXFX8yLdi0uCuGruBM1bz/Abz36vEKpmKBWjpyxc="
+=== RUN   TestIntegrateInitKeepsTrust/other_server
+=== RUN   TestIntegrateInitKeepsTrust/unparsable_file
+--- FAIL: TestIntegrateInitKeepsTrust (0.35s)
+    --- FAIL: TestIntegrateInitKeepsTrust/same_server (0.05s)
+    --- FAIL: TestIntegrateInitKeepsTrust/stored_trailing_slash (0.07s)
+    --- FAIL: TestIntegrateInitKeepsTrust/argument_trailing_slash (0.08s)
+    --- FAIL: TestIntegrateInitKeepsTrust/no_stored_server (0.05s)
+    --- PASS: TestIntegrateInitKeepsTrust/other_server (0.06s)
+    --- PASS: TestIntegrateInitKeepsTrust/unparsable_file (0.05s)
+=== RUN   TestIntegrateRemoteTrust
+=== RUN   TestIntegrateRemoteTrust/summary
+    hook_integration_test.go:513: file ca: server reached = false, want true: sdf summary: Get "https://127.0.0.1:59797/v1/summary": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: file pin: server reached = false, want true: sdf summary: Get "https://127.0.0.1:59797/v1/summary": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: file --server same: server reached = false, want true: sdf summary: Get "https://127.0.0.1:59797/v1/summary": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: env ca: server reached = false, want true: sdf summary: Get "https://127.0.0.1:59797/v1/summary": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: env pin: server reached = false, want true: sdf summary: Get "https://127.0.0.1:59797/v1/summary": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: env --server same: server reached = false, want true: sdf summary: Get "https://127.0.0.1:59797/v1/summary": tls: failed to verify certificate: x509: certificate signed by unknown authority
+=== RUN   TestIntegrateRemoteTrust/decision_list
+    hook_integration_test.go:513: file ca: server reached = false, want true: sdf decision list: Get "https://127.0.0.1:59797/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: file pin: server reached = false, want true: sdf decision list: Get "https://127.0.0.1:59797/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: file --server same: server reached = false, want true: sdf decision list: Get "https://127.0.0.1:59797/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: env ca: server reached = false, want true: sdf decision list: Get "https://127.0.0.1:59797/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: env pin: server reached = false, want true: sdf decision list: Get "https://127.0.0.1:59797/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: env --server same: server reached = false, want true: sdf decision list: Get "https://127.0.0.1:59797/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+=== RUN   TestIntegrateRemoteTrust/decision_brief
+    hook_integration_test.go:513: file ca: server reached = false, want true: sdf decision brief unavailable: run sdf decision list
+    hook_integration_test.go:513: file pin: server reached = false, want true: sdf decision brief unavailable: run sdf decision list
+    hook_integration_test.go:513: file --server same: server reached = false, want true: sdf decision brief: Get "https://127.0.0.1:59797/v1/brief?max_bytes=-1&max_items=-1": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: env ca: server reached = false, want true: sdf decision brief unavailable: run sdf decision list
+    hook_integration_test.go:513: env pin: server reached = false, want true: sdf decision brief unavailable: run sdf decision list
+    hook_integration_test.go:513: env --server same: server reached = false, want true: sdf decision brief: Get "https://127.0.0.1:59797/v1/brief?max_bytes=-1&max_items=-1": tls: failed to verify certificate: x509: certificate signed by unknown authority
+=== RUN   TestIntegrateRemoteTrust/decision_add
+    hook_integration_test.go:513: file ca: server reached = false, want true: sdf decision add: Post "https://127.0.0.1:59797/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: file pin: server reached = false, want true: sdf decision add: Post "https://127.0.0.1:59797/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: file --server same: server reached = false, want true: sdf decision add: Post "https://127.0.0.1:59797/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: env ca: server reached = false, want true: sdf decision add: Post "https://127.0.0.1:59797/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: env pin: server reached = false, want true: sdf decision add: Post "https://127.0.0.1:59797/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: env --server same: server reached = false, want true: sdf decision add: Post "https://127.0.0.1:59797/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+=== RUN   TestIntegrateRemoteTrust/decision_link
+    hook_integration_test.go:513: file ca: server reached = false, want true: sdf decision link: Post "https://127.0.0.1:59797/v1/decisions/edges": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: file pin: server reached = false, want true: sdf decision link: Post "https://127.0.0.1:59797/v1/decisions/edges": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: file --server same: server reached = false, want true: sdf decision link: Post "https://127.0.0.1:59797/v1/decisions/edges": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: env ca: server reached = false, want true: sdf decision link: Post "https://127.0.0.1:59797/v1/decisions/edges": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: env pin: server reached = false, want true: sdf decision link: Post "https://127.0.0.1:59797/v1/decisions/edges": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: env --server same: server reached = false, want true: sdf decision link: Post "https://127.0.0.1:59797/v1/decisions/edges": tls: failed to verify certificate: x509: certificate signed by unknown authority
+=== RUN   TestIntegrateRemoteTrust/sync_push
+    hook_integration_test.go:513: file ca: server reached = false, want true: pushed 0, already present 0, failed 1
+        sdf sync push: decision integ-local: Post "https://127.0.0.1:59797/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: file pin: server reached = false, want true: pushed 0, already present 0, failed 1
+        sdf sync push: decision integ-local: Post "https://127.0.0.1:59797/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: file --server same: server reached = false, want true: pushed 0, already present 0, failed 1
+        sdf sync push: decision integ-local: Post "https://127.0.0.1:59797/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: env ca: server reached = false, want true: pushed 0, already present 0, failed 1
+        sdf sync push: decision integ-local: Post "https://127.0.0.1:59797/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: env pin: server reached = false, want true: pushed 0, already present 0, failed 1
+        sdf sync push: decision integ-local: Post "https://127.0.0.1:59797/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:513: env --server same: server reached = false, want true: pushed 0, already present 0, failed 1
+        sdf sync push: decision integ-local: Post "https://127.0.0.1:59797/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+--- FAIL: TestIntegrateRemoteTrust (1.00s)
+    --- FAIL: TestIntegrateRemoteTrust/summary (0.11s)
+    --- FAIL: TestIntegrateRemoteTrust/decision_list (0.09s)
+    --- FAIL: TestIntegrateRemoteTrust/decision_brief (0.58s)
+    --- FAIL: TestIntegrateRemoteTrust/decision_add (0.05s)
+    --- FAIL: TestIntegrateRemoteTrust/decision_link (0.05s)
+    --- FAIL: TestIntegrateRemoteTrust/sync_push (0.10s)
+=== RUN   TestIntegrateRemoteConfigOrder
+=== RUN   TestIntegrateRemoteConfigOrder/summary
+    hook_integration_test.go:537: client.json https://127.0.0.1:59873: server reached = false, want true: sdf summary: Get "https://127.0.0.1:59873/v1/summary": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:539: same server from the environment https://127.0.0.1:59873: server reached = false, want true: sdf summary: Get "https://127.0.0.1:59873/v1/summary": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:544: environment over client.json https://127.0.0.1:59874: server reached = false, want true: sdf summary: Get "https://127.0.0.1:59874/v1/summary": tls: failed to verify certificate: x509: certificate signed by unknown authority
+=== RUN   TestIntegrateRemoteConfigOrder/decision_list
+    hook_integration_test.go:537: client.json https://127.0.0.1:59873: server reached = false, want true: sdf decision list: Get "https://127.0.0.1:59873/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:539: same server from the environment https://127.0.0.1:59873: server reached = false, want true: sdf decision list: Get "https://127.0.0.1:59873/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:544: environment over client.json https://127.0.0.1:59874: server reached = false, want true: sdf decision list: Get "https://127.0.0.1:59874/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+=== RUN   TestIntegrateRemoteConfigOrder/decision_brief
+    hook_integration_test.go:537: client.json https://127.0.0.1:59873: server reached = false, want true: sdf decision brief unavailable: run sdf decision list
+    hook_integration_test.go:539: same server from the environment https://127.0.0.1:59873: server reached = false, want true: sdf decision brief unavailable: run sdf decision list
+    hook_integration_test.go:544: environment over client.json https://127.0.0.1:59874: server reached = false, want true: sdf decision brief unavailable: run sdf decision list
+=== RUN   TestIntegrateRemoteConfigOrder/decision_add
+    hook_integration_test.go:537: client.json https://127.0.0.1:59873: server reached = false, want true: sdf decision add: Post "https://127.0.0.1:59873/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:539: same server from the environment https://127.0.0.1:59873: server reached = false, want true: sdf decision add: Post "https://127.0.0.1:59873/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:544: environment over client.json https://127.0.0.1:59874: server reached = false, want true: sdf decision add: Post "https://127.0.0.1:59874/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+=== RUN   TestIntegrateRemoteConfigOrder/decision_link
+    hook_integration_test.go:537: client.json https://127.0.0.1:59873: server reached = false, want true: sdf decision link: Post "https://127.0.0.1:59873/v1/decisions/edges": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:539: same server from the environment https://127.0.0.1:59873: server reached = false, want true: sdf decision link: Post "https://127.0.0.1:59873/v1/decisions/edges": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:544: environment over client.json https://127.0.0.1:59874: server reached = false, want true: sdf decision link: Post "https://127.0.0.1:59874/v1/decisions/edges": tls: failed to verify certificate: x509: certificate signed by unknown authority
+=== RUN   TestIntegrateRemoteConfigOrder/sync_push
+    hook_integration_test.go:537: client.json https://127.0.0.1:59873: server reached = false, want true: pushed 0, already present 0, failed 1
+        sdf sync push: decision integ-local: Post "https://127.0.0.1:59873/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:539: same server from the environment https://127.0.0.1:59873: server reached = false, want true: pushed 0, already present 0, failed 1
+        sdf sync push: decision integ-local: Post "https://127.0.0.1:59873/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+    hook_integration_test.go:544: environment over client.json https://127.0.0.1:59874: server reached = false, want true: pushed 0, already present 0, failed 1
+        sdf sync push: decision integ-local: Post "https://127.0.0.1:59874/v1/decisions": tls: failed to verify certificate: x509: certificate signed by unknown authority
+--- FAIL: TestIntegrateRemoteConfigOrder (0.44s)
+    --- FAIL: TestIntegrateRemoteConfigOrder/summary (0.02s)
+    --- FAIL: TestIntegrateRemoteConfigOrder/decision_list (0.02s)
+    --- FAIL: TestIntegrateRemoteConfigOrder/decision_brief (0.30s)
+    --- FAIL: TestIntegrateRemoteConfigOrder/decision_add (0.03s)
+    --- FAIL: TestIntegrateRemoteConfigOrder/decision_link (0.02s)
+    --- FAIL: TestIntegrateRemoteConfigOrder/sync_push (0.03s)
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/cli	3.307s
+=== RUN   TestHookEmitSendsStoredCredential
+    client_test.go:228: hook emit did not send the stored credential as a Bearer token
+    client_test.go:231: sdf-server answered hook emit with 401
+    client_test.go:234: hook emit record did not reach sdf-server
+--- FAIL: TestHookEmitSendsStoredCredential (1.24s)
+FAIL
+FAIL	github.com/paulpham157/sdf/tests/teamauth	4.728s
+FAIL
+exit=1
