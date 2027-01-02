@@ -15,6 +15,7 @@ import (
 	"github.com/paulpham157/sdf/internal/httphost"
 	"github.com/paulpham157/sdf/internal/netlimit"
 	"github.com/paulpham157/sdf/internal/otlp"
+	"github.com/paulpham157/sdf/internal/record"
 	"github.com/paulpham157/sdf/internal/store"
 )
 
@@ -197,7 +198,7 @@ func (s *Server) handleRequest(conn net.Conn, reader *bufio.Reader, writer *bufi
 		s.logRequest(method, path, 200)
 		return closeAfter, nil
 	case "POST":
-		if path != "/v1/sessions" {
+		if path != "/v1/sessions" || s.Forward != nil {
 			if _, ok := signals[path]; !ok {
 				s.reply(conn, writer, 404, "text/plain", []byte("not found"), closeAfter)
 				s.logRequest(method, path, 404)
@@ -237,7 +238,11 @@ func (s *Server) handleRequest(conn net.Conn, reader *bufio.Reader, writer *bufi
 			s.logRequest(method, path, 413)
 			return true, nil
 		}
-		records, err := otlp.DecodeLimited(signal, body, contentType, s.lim.MaxBodyBytes)
+		msg, err := otlp.ParseLimited(signal, body, contentType, s.lim.MaxBodyBytes)
+		var records []record.Record
+		if err == nil && s.Forward == nil {
+			records, err = otlp.DecodeRequest(signal, msg)
+		}
 		if err != nil {
 			s.reply(conn, writer, 400, "text/plain", []byte("could not parse OTLP payload"), closeAfter)
 			s.logRequest(method, path, 400)
@@ -251,7 +256,13 @@ func (s *Server) handleRequest(conn net.Conn, reader *bufio.Reader, writer *bufi
 			s.logRequest(method, path, 503)
 			return true, nil
 		}
-		if err := s.insertRecordsAs(records, actor); err != nil {
+		if s.Forward != nil {
+			if status := s.Forward(signal, msg); status != 200 {
+				s.reply(conn, writer, status, "text/plain", []byte("batch not accepted"), true)
+				s.logRequest(method, path, status)
+				return true, nil
+			}
+		} else if err := s.insertRecordsAs(records, actor); err != nil {
 			return s.writeInsertResult(conn, writer, method, path, err)
 		}
 		if s.blockAfterInsert != nil {
@@ -445,7 +456,7 @@ func (s *Server) logRequest(method, path string, status int) {
 	if s.Quiet {
 		return
 	}
-	if s.Team != nil {
+	if s.Team != nil || s.Forward != nil {
 		method = tokenInPath.ReplaceAllString(method, "[redacted]")
 		path = tokenInPath.ReplaceAllString(path, "[redacted]")
 	}

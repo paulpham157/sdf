@@ -102,11 +102,27 @@ var writeAllowlist = []allowed{
 func TestWritesGoThroughBackup(t *testing.T) {
 	var sites []writeSite
 	for _, s := range moduleWrites(t) {
-		if !secretWriteSite(s.site) {
+		if !secretWriteSite(s.site) && !forwardSpoolSite(s.site) {
 			sites = append(sites, s)
 		}
 	}
 	reportWrites(t, sites, writeAllowlist)
+}
+
+// forwardSpoolSite reports a site outside hook_spool.go that keeps the
+// forwarder's spool or daemon state. Like the hook spool and the PID
+// file, those are not files sdf rollback restores.
+func forwardSpoolSite(site string) bool {
+	file, fn, _ := strings.Cut(site, ":")
+	if file == hookSpoolAllowlistSite {
+		return false
+	}
+	file, fn = strings.ToLower(file), strings.ToLower(fn)
+	if strings.Contains(file, "spool") || strings.Contains(fn, "spool") {
+		return true
+	}
+	return (strings.Contains(file, "forward") || strings.Contains(fn, "forward")) &&
+		(strings.Contains(fn, "state") || strings.Contains(fn, "status") || strings.Contains(fn, "lock"))
 }
 
 // secretWriteSite reports a site that writes the sdf-server token pepper.

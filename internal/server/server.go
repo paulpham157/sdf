@@ -40,6 +40,8 @@ import (
 	"os"
 	"sync"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/paulpham157/sdf/internal/httphost"
 	"github.com/paulpham157/sdf/internal/netlimit"
 	"github.com/paulpham157/sdf/internal/store"
@@ -50,7 +52,11 @@ type Server struct {
 	Host     string
 	HTTPPort int
 	Store    *store.Store
-	Quiet    bool
+	// Forward, when set, takes each parsed export in place of Store. The
+	// receiver then accepts only the three OTLP paths and GET /health.
+	// Forward returns 200 once the export is safe, or a 5xx status.
+	Forward func(signal string, msg proto.Message) int
+	Quiet   bool
 	// Token, when non-empty, requires a matching Bearer token on write
 	// paths. It is never written to the request log.
 	Token string
@@ -105,7 +111,7 @@ type Server struct {
 // open a gRPC port. Call otlpgrpc.Attach after Start when that listener
 // is wanted.
 func (s *Server) Start() error {
-	if s.Store == nil {
+	if s.Store == nil && s.Forward == nil {
 		return fmt.Errorf("store is required")
 	}
 	lim, err := netlimit.Resolve(s.Limits)

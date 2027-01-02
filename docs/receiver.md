@@ -461,6 +461,8 @@ the store and the first `.bak` in place.
 
 ## Local session writes
 
+The [forwarder](#forwarder) (`--forward`) does not read session files.
+
 `sdf serve`, `sdf start`, and `sdf-server` always read local session files
 on this machine. They store one row per tool write: the agent, the session
 id, the repo, the branch, the path, and the time. The row does not hold
@@ -647,13 +649,14 @@ sdf-server
 2. Run `sdf token create --kind a --user NAME`, adding `--db PATH` when the
    server uses a non-default store. Existing telemetry and decisions stay
    in the store without an `actor_id`.
-3. Create tokens for each user and exporter, then start `sdf-server`. Drop
+3. Create tokens for each user, then start `sdf-server`. Drop
    `--otlp-token`, `--otlp-token-file`, `SDF_OTLP_TOKEN`, and
    `SDF_OTLP_TOKEN_FILE` from its launch setup. `sdf-server` ignores them
    and prints a warning.
-4. Give each agent exporter a kind `u` or `a` token, for example
-   `OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <token>"`. For hooks
-   and the CLI, configure the client as described below.
+4. Configure the client as described below with a kind `u` or `a` token,
+   then run `sdf start --forward` and keep agents pointed at that
+   [forwarder](#forwarder). If `sdf-server` runs on the same machine, give
+   it another `--port`.
 5. If the server binds beyond loopback, add `--tls-cert` and `--tls-key`.
 6. Sign in to the UI with a token that has `query:read`.
 
@@ -760,11 +763,72 @@ A credential file holds one token and must have mode 0600 or stricter.
 `sdf hook emit` sends to the configured server with the same credential,
 which needs `ingest:write`. Session events go to `/v1/logs`. One credential covers hooks, reads, and
 decision writes only with kind `a`. Otherwise give each use its own
-`SDF_TOKEN_FILE`. Agent exporters are configured separately with
-`OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS`.
+`SDF_TOKEN_FILE`. Agent exporters reach `sdf-server` through the
+[forwarder](#forwarder), which uses the same credential.
 
 A remote `sdf summary` uses the `--prices`, `--repo`, `--github`, and
 `--budget` given to `sdf-server` and rejects those flags on the client.
+
+### Forwarder
+
+Agents reach `sdf-server` through the forwarder. Configure the
+[remote client](#remote-client), then start it:
+
+```bash
+sdf start --forward --write-config   # or sdf serve --forward in the foreground
+sdf init claude-code
+```
+
+The forwarder listens on the usual loopback address, `127.0.0.1:4318` by
+default, so agents keep the setup `sdf init` prints and need no token.
+`sdf stop`, `sdf status`, and `sdf restart` manage it. `sdf status` also
+prints `mode=forward`, the server URL, and the number of queued batches.
+`--write-config` saves `"forward": true` in `serve.json`; pass
+`--forward=false` to start the local receiver again. Without `--forward`,
+`sdf serve` and `sdf start` store locally even when a server is configured.
+
+`--forward` refuses to start when no server is configured, the credential
+is missing or invalid, `--host` is not `127.0.0.1` or `::1`, or the server
+is the forwarder's own address. In forward mode nothing is written to the
+local store, local session files are not read, and `--otlp-token` and
+`SDF_OTLP_TOKEN` are ignored. Any local process can send to the forwarder,
+and `sdf-server` records those batches under the credential's owner.
+
+The forwarder accepts `POST /v1/traces`, `/v1/metrics`, and `/v1/logs` as
+OTLP JSON or protobuf, plain or gzip, with the receiver's `Host` and
+`Origin` checks and [resource limits](#resource-limits). Other paths,
+including `/v1/sessions`, are not forwarded.
+
+Every batch is redacted before it is written or sent:
+
+- The [content storage](#content-storage) rules apply, so the server
+  receives only what local storage would keep.
+- The value scanner of `sdf hook emit` replaces secrets in every remaining
+  string, including per-user `sdf_<kind>_<id>_<secret>` tokens.
+- For a server off this machine, home paths become `~`.
+- Fields the store does not keep are dropped: bytes values, unknown
+  protobuf fields, scope, span event, and span link attributes, and
+  exemplars. A session id found only on the scope is kept as `session.id`.
+- Each resource gets `sdf.redactor.version`, `sdf.redactor.ruleset_sha256`,
+  `sdf.redactor.policy`, and `sdf.redactor.counts` (rule ids and counts).
+  Values an agent sent for those keys are replaced.
+- A redaction that fails or takes longer than 30 seconds answers 500 and
+  queues nothing.
+
+The redacted batch is written to `~/.sdf/spool` (directories `0700`, files
+`0600`) before the forwarder answers 200. A failed write answers 503. The
+spool shares its 256 MiB cap, 7-day expiry, and drop-oldest rule with hook
+payloads. Queued batches survive a restart and go only to the server they
+were queued for. Logs and metrics without a timestamp get a stable
+`sdf.event_id`, so a replay is stored once.
+
+One sender delivers batches oldest first, with the stored credential as
+the only bearer token and no header from the agent. The transport rules of
+[Remote server for hooks](#remote-server-for-hooks) apply. Network errors,
+timeouts (30 seconds), 408, 429, and 5xx are retried with backoff up to 60
+seconds, honoring `Retry-After` within that cap. On 401 or 403 the batch
+stays queued and delivery pauses until the credential changes or the
+forwarder restarts. Any other 3xx or 4xx drops the batch with one log line.
 
 ### Sync
 
@@ -863,7 +927,7 @@ unchanged, with no envelope. When a rule matches, the command also runs the reco
 and posts one JSON object. It keeps the original keys, replaces the
 matched secret with `[redacted]`, and adds `sdf.redactor` (`version`,
 `ruleset_sha256`, `policy`, `counts`). The scanner removes provider keys,
-`sdf_` tokens, JWTs, PEM blocks, a token after `Authorization:` or
+`sdf_` tokens (per-user `sdf_<kind>_<id>_<secret>` tokens among them), JWTs, PEM blocks, a token after `Authorization:` or
 `Bearer`, and URL userinfo or secret query parameters. A key or token
 must start on a word boundary, be long enough, and contain a digit, so a
 branch such as `feature/task-queue-bugfix` or the words "bearer

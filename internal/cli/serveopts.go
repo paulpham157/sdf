@@ -33,6 +33,7 @@ type ServeOpts struct {
 	OTLPToken     string `json:"otlp_token,omitempty"`
 	OTLPTokenFile string `json:"otlp_token_file,omitempty"`
 	ReadSessions  bool   `json:"read_sessions,omitempty"`
+	Forward       bool   `json:"forward,omitempty"`
 
 	MaxConns          string `json:"max_conns,omitempty"`
 	MaxConnsPerIP     string `json:"max_conns_per_ip,omitempty"`
@@ -106,6 +107,7 @@ func loadServeConfig(path string, base ServeOpts) (ServeOpts, error) {
 	out.Repo = file.Repo
 	out.GitHub = file.GitHub
 	out.Budget = file.Budget
+	out.Forward = file.Forward
 	if file.OTLPToken != "" {
 		out.OTLPToken = file.OTLPToken
 		out.TokenSet = true
@@ -352,6 +354,10 @@ func parseServeArgsMode(args []string, cmd string, stdout, stderr io.Writer, loa
 				writeServeHelp(stdout)
 			}
 			return ServeOpts{}, -1 // caller treats as help exit 0
+		case httpOnly && arg == "--forward":
+			opts.Forward = true
+		case httpOnly && (arg == "--forward=true" || arg == "--forward=false"):
+			opts.Forward = arg == "--forward=true"
 		case arg == "--write-config":
 			opts.WriteConfig = true
 		case arg == "--host":
@@ -505,6 +511,7 @@ func writeServeHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "Selective storage is always on. The store keeps prompt and response text, file paths, one shell command per tool call, the tail of a failed command, and error class and message.")
 	fmt.Fprintln(stdout, "Local Claude Code and Grok Build session files are always read: tool-write paths, Grok reasoning blocks, and Claude Code thinking blocks.")
 	fmt.Fprintln(stdout, "Optional OTLP token: --otlp-token TOKEN, --otlp-token-file PATH, SDF_OTLP_TOKEN, or SDF_OTLP_TOKEN_FILE. Unset leaves the receiver open.")
+	fmt.Fprintln(stdout, forwardHelp)
 	fmt.Fprintln(stdout, "OTLP/gRPC and the UI are the sdf-server binary.")
 	fmt.Fprintln(stdout, limitsHelp())
 	fmt.Fprintln(stdout, "")
@@ -521,6 +528,7 @@ func writeStartHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "Fails if a live daemon is already recorded in ~/.sdf/sdf.pid.")
 	fmt.Fprintln(stdout, "")
 	fmt.Fprintln(stdout, "Serve flags match sdf serve (host, port, db, token, limits).")
+	fmt.Fprintln(stdout, forwardHelp)
 	fmt.Fprintln(stdout, "OTLP/gRPC and the UI are the sdf-server binary.")
 }
 
@@ -570,6 +578,9 @@ func (o ServeOpts) argv() []string {
 	args = append(args, "--host", o.Host)
 	args = append(args, "--port", strconv.Itoa(o.Port))
 	args = append(args, "--db", o.DBPath)
+	if o.Forward {
+		args = append(args, "--forward")
+	}
 	if o.Prices != "" {
 		args = append(args, "--prices", o.Prices)
 	}

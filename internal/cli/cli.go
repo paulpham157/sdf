@@ -146,6 +146,9 @@ func cmdServe(args []string, stdout, stderr io.Writer) int {
 }
 
 func runServe(opts ServeOpts, stdout, stderr io.Writer) int {
+	if opts.Forward {
+		return runForward(opts, stdout, stderr)
+	}
 	host := opts.Host
 	port := opts.Port
 	dbPath := opts.DBPath
@@ -1702,6 +1705,8 @@ func cmdInit(args []string, stdout, stderr io.Writer) (code int) {
 		if err != nil {
 			fmt.Fprintf(stderr, "sdf init: %v\n", err)
 			code = 1
+		} else {
+			noteForwarder(stdout, ep.Host, ep.HTTPPort)
 		}
 		// --check printed whether the agent pointed at this receiver before
 		// the write. With --write, print that again from the files just
