@@ -1,0 +1,13 @@
+head e3bf29293b68b28ae76accf89c91134cc7d487f2
+exit=0
+--- FAIL: TestGitInCheckoutKeepsWaitDelayInsideTheDeadline (0.30s)
+    exists_unix_test.go:107: open /var/folders/l7/hdmmsvrd0r1c_j_q4t0j19s40000gn/T/TestGitInCheckoutKeepsWaitDelayInsideTheDeadline3478017833/001/pid: no such file or directory
+FAIL
+FAIL	github.com/paulpham157/sdf/internal/decision	15.400s
+ok  	github.com/paulpham157/sdf/internal/decision/brief	0.968s
+ok  	github.com/paulpham157/sdf/tests/teamauth	5.578s
+FAIL
+exit=1
+$ go test -count=1 ./internal/decision/ (rerun)
+ok  	github.com/paulpham157/sdf/internal/decision	13.940s
+exit=0

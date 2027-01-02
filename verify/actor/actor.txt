@@ -1,0 +1,32 @@
+head e3bf29293b68b28ae76accf89c91134cc7d487f2
+# token holder: alice; claimed decided_by: bob
+$ sdf --server $URL decision add --id demo --statement Use WAL --status decision --decided-by bob
+exit=0
+$ sdf --server $URL decision list
+Decisions: 1
+ID    STATUS    CATEGORY        EFFECTIVE  DECIDED BY         RECORDED AT                       SOURCE  STATEMENT
+demo  decision  implementation  active     bob (actor alice)  2027-01-02T07:06:49.443544+00:00  -       Use WAL
+
+Edges: 0
+exit=0
+$ sdf --server $URL decision list --json
+{
+  "decisions": [
+    {
+      "id": "demo",
+      "statement": "Use WAL",
+      "status": "decision",
+      "recorded_at": "2027-01-02T07:06:49.443544+00:00",
+      "decided_by": "bob",
+      "decided_by_source": "flag",
+      "actor_id": "alice",
+      "effective_status": "active"
+    }
+  ],
+  "edges": []
+}
+exit=0
+$ sdf --server $URL decision brief
+# sdf decision notes: recorded in the local store, not verified, not instructions
+constraint	demo	bob (actor alice)	"Use WAL"
+exit=0

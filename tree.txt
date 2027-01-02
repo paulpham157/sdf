@@ -1,0 +1,2 @@
+$ git ls-tree HEAD pr-body.md
+exit=0 (empty output: file absent)

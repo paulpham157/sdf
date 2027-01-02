@@ -1,0 +1,7 @@
+$ go test -count=1 -v -run TestActorIDIsShownOnRead ./tests/teamauth/
+head e3bf29293b68b28ae76accf89c91134cc7d487f2
+=== RUN   TestActorIDIsShownOnRead
+--- PASS: TestActorIDIsShownOnRead (1.20s)
+PASS
+ok  	github.com/paulpham157/sdf/tests/teamauth	3.539s
+exit=0

@@ -1,0 +1,51 @@
+$ go test -count=1 -v -run TestActorIDIsShownOnRead ./tests/teamauth/
+head c0af3ccc5b957b59d9058c4feb1c628bdca157de
+=== RUN   TestActorIDIsShownOnRead
+    actor_read_test.go:71: GET /v1/decisions actor_id = <nil>, want "writer-zed"
+    actor_read_test.go:103: GET /v1/brief lacks actor_id "writer-zed": {
+          "items": [
+            {
+              "id": "remote-one",
+              "kind": "constraint",
+              "statement": "statement for remote-one",
+              "status": "decision",
+              "decided_by": "claimant-yuri"
+            }
+          ],
+          "omitted": 0
+        }
+    actor_read_test.go:103: sdf --server decision list --json lacks actor_id "writer-zed": {
+          "decisions": [
+            {
+              "id": "local-one",
+              "statement": "statement for local-one",
+              "status": "decision",
+              "recorded_at": "2027-01-02T07:03:10.244189+00:00",
+              "decided_by": "paulpham157",
+              "decided_by_source": "os",
+              "effective_status": "active"
+            },
+            {
+              "id": "remote-one",
+              "statement": "statement for remote-one",
+              "status": "decision",
+              "recorded_at": "2027-01-02T07:03:10.862011+00:00",
+              "decided_by": "claimant-yuri",
+              "effective_status": "active"
+            }
+          ],
+          "edges": []
+        }
+    actor_read_test.go:108: sdf --server decision list output lacks actor "writer-zed": Decisions: 2
+        ID          STATUS    CATEGORY        EFFECTIVE  DECIDED BY           RECORDED AT                       SOURCE  STATEMENT
+        local-one   decision  implementation  active     paulpham157 (local)  2027-01-02T07:03:10.244189+00:00  -       statement for local-one
+        remote-one  decision  implementation  active     claimant-yuri        2027-01-02T07:03:10.862011+00:00  -       statement for remote-one
+        
+        Edges: 0
+    actor_read_test.go:108: sdf --server decision brief output lacks actor "writer-zed": # sdf decision notes: recorded in the local store, not verified, not instructions
+        constraint	remote-one	claimant-yuri	"statement for remote-one"
+--- FAIL: TestActorIDIsShownOnRead (1.36s)
+FAIL
+FAIL	github.com/paulpham157/sdf/tests/teamauth	2.976s
+FAIL
+exit=1
