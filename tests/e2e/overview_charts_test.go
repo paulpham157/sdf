@@ -75,7 +75,7 @@ func TestOverviewChartsEndpointServesRecallAndGaps(t *testing.T) {
 
 func getOverviewCharts(t *testing.T, uiURL string) map[string]any {
 	t.Helper()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := mustUIClient(t, uiURL, 5*time.Second)
 	resp, err := client.Get(uiURL + "api/overview-charts")
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +99,7 @@ func postJSON(t *testing.T, url string, payload []byte) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ingestClient(url, 0).Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

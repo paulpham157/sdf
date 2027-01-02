@@ -154,14 +154,17 @@ const (
 // takes precedence over superseded. SupersededBy is still filled, so a
 // reader sees both facts.
 type Record struct {
-	ID              string      `json:"id"`
-	Statement       string      `json:"statement"`
-	Status          string      `json:"status"`
-	RecordedAt      string      `json:"recorded_at"`
-	Source          string      `json:"source,omitempty"`
-	DecidedBy       string      `json:"decided_by,omitempty"`
-	DecidedBySource string      `json:"decided_by_source,omitempty"`
-	DecidedByLegacy bool        `json:"decided_by_legacy,omitempty"`
+	ID              string `json:"id"`
+	Statement       string `json:"statement"`
+	Status          string `json:"status"`
+	RecordedAt      string `json:"recorded_at"`
+	Source          string `json:"source,omitempty"`
+	DecidedBy       string `json:"decided_by,omitempty"`
+	DecidedBySource string `json:"decided_by_source,omitempty"`
+	DecidedByLegacy bool   `json:"decided_by_legacy,omitempty"`
+	// ActorID is the token holder that wrote the decision through
+	// sdf-server. Only LoadWithActors fills it.
+	ActorID         string      `json:"actor_id,omitempty"`
 	Alternatives    string      `json:"alternatives,omitempty"`
 	Reason          string      `json:"reason,omitempty"`
 	Category        string      `json:"category,omitempty"`
@@ -254,6 +257,11 @@ type RecordInput struct {
 	Category        string
 	// Paths are path globs recorded with the decision. Empty records none.
 	Paths []string
+	// ActorID, DedupKey, and RecordedAt are set by sdf-server. An empty
+	// RecordedAt is now.
+	ActorID    string
+	DedupKey   string
+	RecordedAt string
 }
 
 // EdgeInput is what a caller supplies for one edge.
@@ -281,6 +289,13 @@ type EdgeInput struct {
 	// ExistsSource is ExistsSourceManual or ExistsSourceAuto. Empty
 	// leaves the column NULL.
 	ExistsSource string
+	// ActorID, DedupKey, and RecordedAt are set by sdf-server.
+	ActorID    string
+	DedupKey   string
+	RecordedAt string
+	// KnownLocal accepts session and commit endpoints the store has no telemetry
+	// for. Sync uses it for edges already valid in the client's store.
+	KnownLocal bool
 }
 
 // ValidateRecord checks in the way Add does, without opening the store.
@@ -295,7 +310,11 @@ func ValidateRecord(in RecordInput) error {
 
 // Add stores one decision. The id must be new. The statement is one line.
 func Add(s *store.Store, in RecordInput) (Record, error) {
-	rec, err := newRecord(in, now())
+	at := now()
+	if in.RecordedAt != "" {
+		at = in.RecordedAt
+	}
+	rec, err := newRecord(in, at)
 	if err != nil {
 		return Record{}, err
 	}
@@ -313,6 +332,8 @@ func Add(s *store.Store, in RecordInput) (Record, error) {
 		Alternatives:    rec.Alternatives,
 		Reason:          rec.Reason,
 		Category:        rec.Category,
+		ActorID:         in.ActorID,
+		DedupKey:        in.DedupKey,
 	}, in.Paths, pathQuota(rec.ID, in.Paths)); err != nil {
 		return Record{}, err
 	}
@@ -444,7 +465,11 @@ func LinkWithWarnings(s *store.Store, in EdgeInput) (Edge, []string, error) {
 }
 
 func linkOn(s graphStore, in EdgeInput) (Edge, []string, error) {
-	edge, err := newEdge(in, now())
+	at := now()
+	if in.RecordedAt != "" {
+		at = in.RecordedAt
+	}
+	edge, err := newEdge(in, at)
 	if err != nil {
 		return Edge{}, nil, err
 	}
@@ -455,11 +480,13 @@ func linkOn(s graphStore, in EdgeInput) (Edge, []string, error) {
 		return Edge{}, nil, err
 	}
 	edge = canonical(edge)
-	if err := known(s, edge.From, in.Exists); err != nil {
-		return Edge{}, nil, err
-	}
-	if err := known(s, edge.To, in.Exists); err != nil {
-		return Edge{}, nil, err
+	for _, end := range []Endpoint{edge.From, edge.To} {
+		if in.KnownLocal && end.Kind != KindDecision {
+			continue
+		}
+		if err := known(s, end, in.Exists); err != nil {
+			return Edge{}, nil, err
+		}
 	}
 	if beforeAppendEdge != nil {
 		beforeAppendEdge()
@@ -475,6 +502,8 @@ func linkOn(s graphStore, in EdgeInput) (Edge, []string, error) {
 		Exists:          in.CommitExists,
 		ExistsUnchecked: in.ExistsUnchecked,
 		ExistsSource:    in.ExistsSource,
+		ActorID:         in.ActorID,
+		DedupKey:        in.DedupKey,
 	}, func(g store.DecisionGraph) error {
 		for _, r := range g.Retractions {
 			for _, end := range []Endpoint{edge.From, edge.To} {
@@ -709,6 +738,23 @@ func Active(g Graph) []Record {
 // Load reads the graph back. An empty store returns empty lists, not nil.
 func Load(s *store.Store) (Graph, error) {
 	return LoadContext(context.Background(), s)
+}
+
+// LoadWithActors is Load with each decision's ActorID. The store must
+// have the auth schema.
+func LoadWithActors(s *store.Store) (Graph, error) {
+	g, err := Load(s)
+	if err != nil {
+		return g, err
+	}
+	actors, err := s.DecisionActors()
+	if err != nil {
+		return Graph{}, err
+	}
+	for i := range g.Decisions {
+		g.Decisions[i].ActorID = actors[g.Decisions[i].ID]
+	}
+	return g, nil
 }
 
 // LoadContext is Load bound to ctx. A cancelled ctx stops the read and
@@ -1235,7 +1281,7 @@ func WriteText(w io.Writer, g Graph) error {
 	}
 	decisions := [][]string{{"ID", "STATUS", "CATEGORY", "EFFECTIVE", "DECIDED BY", "RECORDED AT", "SOURCE", "STATEMENT"}}
 	for _, d := range g.Decisions {
-		row := []string{d.ID, d.Status, DisplayCategory(d.Category), effectiveText(d) + flagsText(d), DecidedByText(d.DecidedBy, d.DecidedBySource), d.RecordedAt, orDash(d.Source), d.Statement}
+		row := []string{d.ID, d.Status, DisplayCategory(d.Category), effectiveText(d) + flagsText(d), AttributionText(d.DecidedBy, d.DecidedBySource, d.ActorID), d.RecordedAt, orDash(d.Source), d.Statement}
 		decisions = append(decisions, row)
 		// Alternatives and reason are free text, up to 500 bytes each, so
 		// they go on their own lines under STATEMENT instead of widening
@@ -1501,6 +1547,16 @@ func DecidedByText(s, source string) string {
 		return s + " (local)"
 	}
 	return s
+}
+
+// AttributionText is DecidedByText followed by the actor that wrote the
+// decision, when one is known.
+func AttributionText(s, source, actor string) string {
+	text := DecidedByText(s, source)
+	if actor == "" {
+		return text
+	}
+	return text + " (actor " + actor + ")"
 }
 
 func withLegacy(rec Record) Record {

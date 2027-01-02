@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
@@ -22,10 +23,12 @@ import (
 	"github.com/paulpham157/sdf/internal/httphost"
 	"github.com/paulpham157/sdf/internal/outcome"
 	"github.com/paulpham157/sdf/internal/pricing"
+	"github.com/paulpham157/sdf/internal/record"
 	"github.com/paulpham157/sdf/internal/server"
 	"github.com/paulpham157/sdf/internal/setup"
 	"github.com/paulpham157/sdf/internal/store"
 	"github.com/paulpham157/sdf/internal/summary"
+	"github.com/paulpham157/sdf/internal/teamapi"
 	"github.com/paulpham157/sdf/internal/version"
 )
 
@@ -41,7 +44,14 @@ func mainWith(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "Run sdf --help for what each command does. New here? On macOS and Linux run sdf install, then sdf start, sdf status, and sdf stop. Then sdf init <agent> --write. On Windows, daemon mode is not supported; use sdf serve.")
 		return 2
 	}
+	if hasServerFlag(args[:1]) {
+		return cmdGlobalServer(args, stdout, stderr)
+	}
 	switch args[0] {
+	case "token":
+		return cmdToken(args[1:], stdout, stderr)
+	case "sync":
+		return cmdSync(args[1:], stdout, stderr)
 	case "serve":
 		return cmdServe(args[1:], stdout, stderr)
 	case "install":
@@ -101,7 +111,7 @@ func mainWith(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-const usageLine = "usage: sdf <serve|install|start|stop|status|restart|summary|check|init|prices|rollback|decision|audit|report|verify|redact|import-sessions|hook|label|compare|reverts|version> [flags]"
+const usageLine = "usage: sdf <serve|install|start|stop|status|restart|summary|check|init|prices|rollback|decision|audit|report|verify|redact|import-sessions|hook|label|compare|reverts|token|sync|version> [flags]"
 
 func cmdVersion(args []string, stdout, stderr io.Writer) int {
 	for _, arg := range args {
@@ -231,9 +241,14 @@ func cmdSummary(args []string, stdout, stderr io.Writer) int {
 	repoPath := ""
 	github := false
 	budgetPath := ""
+	var remote serverFlag
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
+		case remote.match(arg):
+			if !remote.take(&i, args, "summary", stderr) {
+				return 2
+			}
 		case arg == "--help" || arg == "-h":
 			fmt.Fprintln(stdout, "usage: sdf summary [--db PATH] [--session ID] [--json] [--all-spans] [--prices bundled|PATH] [--repo PATH] [--github] [--budget PATH]")
 			fmt.Fprintln(stdout, "")
@@ -296,6 +311,38 @@ func cmdSummary(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
+	client, err := remote.client()
+	if err != nil {
+		fmt.Fprintf(stderr, "sdf summary: %s\n", displayErr(err))
+		return 1
+	}
+	if client != nil {
+		if pricesSpec != "" || repoPath != "" || github || budgetPath != "" {
+			fmt.Fprintln(stderr, "sdf summary: --prices, --repo, --github, and --budget are set on sdf-server when using a server")
+			return 2
+		}
+		q := url.Values{}
+		if session != nil {
+			q.Set("session", *session)
+		}
+		if allSpans {
+			q.Set("all_spans", "1")
+		}
+		accept := "text/plain"
+		if asJSON {
+			accept = "application/json"
+		}
+		body, err := client.do(http.MethodGet, teamapi.PathSummary, q, accept, nil)
+		if err != nil {
+			fmt.Fprintf(stderr, "sdf summary: %s\n", displayErr(err))
+			return 1
+		}
+		if !asJSON {
+			body = terminalSafe(body)
+		}
+		_, _ = stdout.Write(body)
+		return 0
+	}
 	budget, err := summary.LoadBudget(budgetPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf summary: %s\n", displayErr(err))
@@ -324,6 +371,20 @@ func cmdSummary(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf summary: %s\n", displayErr(err))
 		return 1
 	}
+	report := buildSummary(records, pathWarns, allSpans, prices, repoPath, github, session, stderr)
+	summary.ApplyBudget(&report, budget)
+	if asJSON {
+		if err := summary.WriteJSON(stdout, report); err != nil {
+			fmt.Fprintf(stderr, "sdf summary: %s\n", displayErr(err))
+			return 1
+		}
+		return 0
+	}
+	fmt.Fprint(stdout, summary.Format(report))
+	return 0
+}
+
+func buildSummary(records []record.Record, pathWarns []store.PathWriteWarning, allSpans bool, prices *pricing.Catalog, repoPath string, github bool, session *string, stderr io.Writer) summary.Report {
 	report := summary.SummarizeWith(records, allSpans, prices)
 	report.PathWarnings = pathWarningsOf(pathWarns)
 	gitOpt := outcome.Options{Repo: repoPath}
@@ -351,16 +412,7 @@ func cmdSummary(args []string, stdout, stderr io.Writer) int {
 		cpao := accept.ForSessions(filtered, gitOpt.Acceptance)
 		report = summary.Report{Sessions: filtered, Unattributed: []summary.Unattributed{}, MergedSessionCost: &rolled, CPAO: &cpao, PathWarnings: report.PathWarnings}
 	}
-	summary.ApplyBudget(&report, budget)
-	if asJSON {
-		if err := summary.WriteJSON(stdout, report); err != nil {
-			fmt.Fprintf(stderr, "sdf summary: %s\n", displayErr(err))
-			return 1
-		}
-		return 0
-	}
-	fmt.Fprint(stdout, summary.Format(report))
-	return 0
+	return report
 }
 
 // decisionCommands is every sdf decision subcommand, in the order help lists them.
@@ -451,9 +503,14 @@ func cmdDecisionAdd(args []string, stdout, stderr io.Writer) int {
 	reason := ""
 	var paths []string
 	idSet, statementSet, statusSet := false, false, false
+	var remote serverFlag
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
+		case remote.match(arg):
+			if !remote.take(&i, args, "decision add", stderr) {
+				return 2
+			}
 		case arg == "--help" || arg == "-h":
 			fmt.Fprintln(stdout, decisionAddUsage)
 			return 0
@@ -581,6 +638,24 @@ func cmdDecisionAdd(args []string, stdout, stderr io.Writer) int {
 	} else {
 		in.DecidedBy, in.DecidedBySource = decision.ResolveDecidedBy("", false, identityRunner)
 	}
+	client, err := remote.client()
+	if err != nil {
+		fmt.Fprintf(stderr, "sdf decision add: %s\n", displayErr(err))
+		return 1
+	}
+	if client != nil {
+		var out teamapi.WriteResponse
+		req := teamapi.DecisionRequest{
+			ID: in.ID, Statement: in.Statement, Status: in.Status, Source: in.Source,
+			DecidedBy: in.DecidedBy, DecidedBySource: in.DecidedBySource,
+			Alternatives: in.Alternatives, Reason: in.Reason, Category: in.Category, Paths: in.Paths,
+		}
+		if err := client.call(http.MethodPost, teamapi.PathDecisions, nil, req, &out); err != nil {
+			fmt.Fprintf(stderr, "sdf decision add: %s\n", displayErr(err))
+			return 1
+		}
+		return 0
+	}
 	db, err := store.Open(dbPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf decision add: %s\n", displayErr(err))
@@ -603,9 +678,14 @@ func cmdDecisionLink(args []string, stdout, stderr io.Writer) int {
 	to := ""
 	repo := ""
 	relationSet, fromSet, toSet, repoSet := false, false, false, false
+	var remote serverFlag
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
+		case remote.match(arg):
+			if !remote.take(&i, args, "decision link", stderr) {
+				return 2
+			}
 		case arg == "--help" || arg == "-h":
 			fmt.Fprintln(stdout, decisionLinkUsage)
 			return 0
@@ -678,10 +758,27 @@ func cmdDecisionLink(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdf decision link: --to %s\n", displayErr(err))
 		return 2
 	}
+	client, err := remote.client()
+	if err != nil {
+		fmt.Fprintf(stderr, "sdf decision link: %s\n", displayErr(err))
+		return 1
+	}
 	exists, cwdHint, err := linkCommitExists(fromEnd, toEnd, repo, repoSet)
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf decision link: %s\n", displayErr(err))
 		return 1
+	}
+	if client != nil {
+		var out teamapi.WriteResponse
+		req := teamapi.EdgeRequest{Relation: relation, From: fromEnd, To: toEnd}
+		if err := client.call(http.MethodPost, teamapi.PathEdges, nil, req, &out); err != nil {
+			fmt.Fprintf(stderr, "sdf decision link: %s\n", displayErr(err))
+			return 1
+		}
+		for _, w := range out.Warnings {
+			fmt.Fprintf(stderr, "sdf decision link: warning: %s\n", displayPath(w))
+		}
+		return 0
 	}
 	db, err := store.Open(dbPath)
 	if err != nil {
@@ -786,7 +883,7 @@ func linkCommitExists(from, to decision.Endpoint, repo string, repoSet bool) ([]
 	return exists, hint, nil
 }
 
-const decisionListUsage = "usage: sdf decision list [--db PATH] [--json] [--session ID] [--category architecture|policy|product|implementation|operations|none]"
+const decisionListUsage = "usage: sdf decision list [--db PATH] [--json] [--session ID] [--category architecture|policy|product|implementation|operations|none] [--server URL]"
 
 // cmdDecisionList prints every decision and edge. It reads through
 // decision.Load, the same path GET /api/decisions uses, and --json is that
@@ -802,9 +899,14 @@ func cmdDecisionList(args []string, stdout, stderr io.Writer) int {
 	sessionSet := false
 	category := ""
 	categorySet := false
+	var remote serverFlag
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
+		case remote.match(arg):
+			if !remote.take(&i, args, "decision list", stderr) {
+				return 2
+			}
 		case arg == "--help" || arg == "-h":
 			fmt.Fprintln(stdout, decisionListUsage)
 			return 0
@@ -854,13 +956,24 @@ func cmdDecisionList(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "sdf decision list: --category must be architecture, policy, product, implementation, operations, or none")
 		return 2
 	}
-	db, err := openReadOnly(dbPath)
+	client, err := remote.client()
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf decision list: %s\n", displayErr(err))
 		return 1
 	}
-	graph, err := decision.Load(db)
-	_ = db.Close()
+	var graph decision.Graph
+	if client != nil {
+		err = client.call(http.MethodGet, teamapi.PathDecisions, nil, nil, &graph)
+	} else {
+		var db *store.Store
+		db, err = openReadOnly(dbPath)
+		if err != nil {
+			fmt.Fprintf(stderr, "sdf decision list: %s\n", displayErr(err))
+			return 1
+		}
+		graph, err = decision.Load(db)
+		_ = db.Close()
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf decision list: %s\n", displayErr(err))
 		return 1
@@ -1350,6 +1463,9 @@ func cmdPrices(args []string, stdout, stderr io.Writer) int {
 const initUsage = "usage: sdf init [--check] [--host HOST] [--port PORT] [--grpc-port PORT] [--git-hooks | --uninstall-git-hooks] [--db PATH] [--git-template [--set-template-dir] | --uninstall-git-template [--unset-template-dir]] [claude-code|codex|pi|qwen|grok] [--write | --rollback] [--global] [--install]"
 
 func cmdInit(args []string, stdout, stderr io.Writer) (code int) {
+	if hasServerFlag(args) && !wantsHelp(args) {
+		return cmdInitServer(args, stdout, stderr)
+	}
 	host := "127.0.0.1"
 	port := 4318
 	grpcPort := 4317

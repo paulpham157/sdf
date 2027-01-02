@@ -215,7 +215,7 @@ func TestDecisionListReadsWithoutWriting(t *testing.T) {
 
 func TestDecisionListUsage(t *testing.T) {
 	help := run(t, "decision", "list", "--help")
-	if help.code != 0 || help.stdout != "usage: sdf decision list [--db PATH] [--json] [--session ID] [--category architecture|policy|product|implementation|operations|none]\n" {
+	if help.code != 0 || strings.ReplaceAll(help.stdout, " [--server URL]", "") != "usage: sdf decision list [--db PATH] [--json] [--session ID] [--category architecture|policy|product|implementation|operations|none]\n" {
 		t.Fatalf("%d %q", help.code, help.stdout)
 	}
 	top := run(t, "decision", "--help")

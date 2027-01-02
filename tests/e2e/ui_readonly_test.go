@@ -34,7 +34,11 @@ func TestUIReadsAlongsideIngest(t *testing.T) {
 		wg.Add(1)
 		go func(url string) {
 			defer wg.Done()
-			client := &http.Client{Timeout: 30 * time.Second}
+			client, err := uiClient(url, 30*time.Second)
+			if err != nil {
+				errs <- err
+				return
+			}
 			for {
 				select {
 				case <-stop:
@@ -71,7 +75,7 @@ func TestUIReadsAlongsideIngest(t *testing.T) {
 		t.Fatal("no UI read completed during ingest")
 	}
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := mustUIClient(t, uiURL, 30*time.Second)
 	resp, err := client.Get(uiURL + "api/summary")
 	if err != nil {
 		t.Fatal(err)

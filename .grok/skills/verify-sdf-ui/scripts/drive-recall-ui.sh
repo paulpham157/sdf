@@ -11,7 +11,7 @@ evidence="${VERIFY_SDF_UI_EVIDENCE:-}"
 repo="${VERIFY_SDF_UI_REPO:-}"
 
 if [[ -z "$step" || -z "$bin" || -z "$evidence" ]]; then
-  echo "usage: VERIFY_SDF_UI_BIN=... VERIFY_SDF_UI_EVIDENCE=... $0 <up|doctor|http|after|bounds|down>" >&2
+  echo "usage: VERIFY_SDF_UI_BIN=... VERIFY_SDF_UI_EVIDENCE=... $0 <up|doctor|http|script|after|bounds|down>" >&2
   exit 2
 fi
 
@@ -23,6 +23,9 @@ pidfile="$evidence/server.pid"
 urlfile="$evidence/url.txt"
 stdout="$evidence/server-stdout.txt"
 stderr="$evidence/server-stderr.txt"
+tokenfile="$home/ui-token"
+headerfile="$home/ui-header"
+scriptfile="$home/drive-sessions.js"
 
 forbidden() {
   case "$1" in
@@ -74,6 +77,11 @@ read_url() {
   cat "$urlfile"
 }
 
+# The token stays in a header file under the throwaway home, off argv.
+get() {
+  curl -fsS -H "@$headerfile" "$@"
+}
+
 cmd_up() {
   require_bin
   if [[ -z "$repo" ]]; then
@@ -90,7 +98,10 @@ cmd_up() {
     fi
   fi
   rm -f "$stdout" "$stderr" "$urlfile" "$pidfile"
-  (cd "$repo" && CGO_ENABLED=0 go run ./.grok/skills/verify-sdf-ui/scripts/drive-seed.go -db "$db" -review "$review" -manifest "$manifest")
+  # HOME moves only after the build, so the pepper lands in the throwaway home.
+  (cd "$repo" && CGO_ENABLED=0 go build -o "$home/drive-seed" ./.grok/skills/verify-sdf-ui/scripts/drive-seed.go)
+  HOME="$home" "$home/drive-seed" -db "$db" -review "$review" -manifest "$manifest" -token "$tokenfile"
+  (umask 077 && printf 'Authorization: Bearer %s\n' "$(cat "$tokenfile")" >"$headerfile")
   local http grpc ui
   http=$(pick_port)
   grpc=$(pick_port)
@@ -146,7 +157,7 @@ cmd_doctor() {
       exit 1
     fi
   done
-  curl -fsS "$url/api/snapshot?limit=1" -o "$evidence/doctor-snapshot.json"
+  get "$url/api/snapshot?limit=1" -o "$evidence/doctor-snapshot.json"
   python3 - "$evidence/doctor-snapshot.json" "$bin" <<'PY'
 import json, sys
 body = json.load(open(sys.argv[1]))
@@ -169,10 +180,10 @@ cmd_http() {
     echo "GET $url/api/decisions"
   } >"$sp/command.txt"
   cp "$sp/command.txt" "$rr/command.txt"
-  curl -fsS "$url/api/snapshot" -o "$sp/response.json"
-  curl -fsS "$url/api/snapshot?offset=20" -o "$sp/response-page2.json"
-  curl -fsS "$url/api/recall/review?limit=20&offset=0" -o "$rr/response.json"
-  curl -fsS "$url/api/decisions" -o "$rr/decisions-before.json"
+  get "$url/api/snapshot" -o "$sp/response.json"
+  get "$url/api/snapshot?offset=20" -o "$sp/response-page2.json"
+  get "$url/api/recall/review?limit=20&offset=0" -o "$rr/response.json"
+  get "$url/api/decisions" -o "$rr/decisions-before.json"
   cp "$review" "$rr/review-before.json"
   python3 - "$manifest" "$sp/response.json" "$sp/response-page2.json" "$rr/response.json" "$db" "$sp/result.txt" "$rr/page-result.txt" <<'PY'
 import json, sqlite3, sys
@@ -213,12 +224,24 @@ if any(" fail " in line for line in lines):
 PY
 }
 
+cmd_script() {
+  if [[ -z "$repo" ]]; then
+    echo "VERIFY_SDF_UI_REPO is required for script" >&2
+    exit 2
+  fi
+  local url
+  url=$(read_url)
+  (umask 077 && sed -e "s|__BASE__|$url|" -e "s|__TOKEN__|$(cat "$tokenfile")|" \
+    "$repo/.grok/skills/verify-sdf-ui/scripts/drive-sessions.js" >"$scriptfile")
+  echo "$scriptfile"
+}
+
 cmd_after() {
   local url
   url=$(read_url)
   local rr="$evidence/recall-review"
   mkdir -p "$rr"
-  curl -fsS "$url/api/decisions" -o "$rr/decisions-after.json"
+  get "$url/api/decisions" -o "$rr/decisions-after.json"
   cp "$review" "$rr/review-after.json"
   python3 - "$manifest" "$rr/review-before.json" "$rr/review-after.json" "$rr/decisions-before.json" "$rr/decisions-after.json" "$rr/result.txt" <<'PY'
 import json, sys
@@ -320,6 +343,7 @@ case "$step" in
   up) cmd_up ;;
   doctor) cmd_doctor ;;
   http) cmd_http ;;
+  script) cmd_script ;;
   after) cmd_after ;;
   bounds) cmd_bounds ;;
   down) cmd_down ;;

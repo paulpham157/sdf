@@ -18,6 +18,7 @@ import (
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 
 	"github.com/paulpham157/sdf/internal/cli"
 	"github.com/paulpham157/sdf/internal/sdfserver"
@@ -124,9 +125,7 @@ func TestServeHTTPOnlyWritesTheSharedStore(t *testing.T) {
 }
 
 func TestServerKeepsHTTPGRPCAndUI(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("SDF_DB", "")
+	token, dbPath := serverAuth(t)
 	httpPort := sparePort(t)
 	grpcPort := sparePort(t)
 	uiPort := sparePort(t)
@@ -139,7 +138,7 @@ func TestServerKeepsHTTPGRPCAndUI(t *testing.T) {
 			"--port", httpPort,
 			"--grpc-port", grpcPort,
 			"--ui-addr", uiAddr,
-			"--db", filepath.Join(home, "server.sqlite"),
+			"--db", dbPath,
 		}, &stdout, &stderr)
 	}()
 	registerServeStop(done)
@@ -149,16 +148,12 @@ func TestServerKeepsHTTPGRPCAndUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForListener(t, "http://"+uiAddr+"/")
-	api, err := http.Get("http://" + uiAddr + "/api/summary")
-	if err != nil {
-		t.Fatal(err)
+	apiCode, apiText := serverUIGet(t, "http://"+uiAddr+"/", token, "api/summary")
+	apiBody := []byte(apiText)
+	if apiCode != 200 || !strings.Contains(apiText, "sessions") {
+		t.Fatalf("/api/summary %d %s", apiCode, apiBody)
 	}
-	apiBody, _ := io.ReadAll(api.Body)
-	api.Body.Close()
-	if api.StatusCode != 200 || !strings.Contains(string(apiBody), "sessions") {
-		t.Fatalf("/api/summary %d %s", api.StatusCode, apiBody)
-	}
-	post := postOTLP(t, base+"/v1/logs", "", []byte(`{"resourceLogs":[]}`))
+	post := postOTLP(t, base+"/v1/logs", "Bearer "+token, []byte(`{"resourceLogs":[]}`))
 	if post.statusCode != 200 {
 		t.Fatalf("HTTP logs: %d %s", post.statusCode, post.body)
 	}
@@ -169,6 +164,7 @@ func TestServerKeepsHTTPGRPCAndUI(t *testing.T) {
 	defer conn.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
 	_, err = coltracepb.NewTraceServiceClient(conn).Export(ctx, &coltracepb.ExportTraceServiceRequest{})
 	if err != nil {
 		t.Fatal(err)
@@ -177,18 +173,14 @@ func TestServerKeepsHTTPGRPCAndUI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := http.Get("http://" + uiAddr + "/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pageBody, _ := io.ReadAll(page.Body)
-	page.Body.Close()
-	if page.StatusCode != 200 || !bytes.Contains(pageBody, []byte("<!DOCTYPE html")) {
+	pageCode, pageText := serverUIGet(t, "http://"+uiAddr+"/", token, "")
+	pageBody := []byte(pageText)
+	if pageCode != 200 || !bytes.Contains(pageBody, []byte("<!DOCTYPE html")) {
 		n := len(pageBody)
 		if n > 200 {
 			n = 200
 		}
-		t.Fatalf("UI %d %s", page.StatusCode, pageBody[:n])
+		t.Fatalf("UI %d %s", pageCode, pageBody[:n])
 	}
 	var summary map[string]any
 	if err := json.Unmarshal(apiBody, &summary); err != nil {

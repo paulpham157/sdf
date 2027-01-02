@@ -21,6 +21,10 @@ import (
 // a failed link or a failed commit keeps neither, and a replay does not
 // call git again.
 func (s *Server) insertRecords(records []record.Record) error {
+	return s.insertRecordsAs(records, "")
+}
+
+func (s *Server) insertRecordsAs(records []record.Record, actor string) error {
 	stored := decision.WithoutGitDecisionAttributes(records)
 	prepared, err := s.Store.PrepareInsert(stored)
 	if err != nil {
@@ -33,5 +37,5 @@ func (s *Server) insertRecords(records []record.Record) error {
 	// Git runs in submitLinked, before BEGIN IMMEDIATE. The transaction
 	// applies the plan with SQL only, and a statement-error replay uses
 	// that same plan.
-	return s.submitLinked(prepared, records, log)
+	return s.submitLinked(prepared.WithActor(actor), records, log)
 }

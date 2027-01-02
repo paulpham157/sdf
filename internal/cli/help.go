@@ -38,6 +38,8 @@ var commands = []command{
 	{"label", "Store short analysis tags for one session (variant, harness, task, gate)"},
 	{"compare", "Group labelled sessions by variant, task, and parent run with cost"},
 	{"reverts", "Report whether commits linked to labelled sessions were reverted"},
+	{"token", "Create, list, or revoke per-user sdf-server tokens on the server host"},
+	{"sync", "Push local decisions and edges to sdf-server"},
 	{"version", "Print the version, commit, build date, Go version, and platform"},
 }
 
@@ -58,7 +60,8 @@ func writeTopHelp(w io.Writer) {
 	b.WriteString(usageLine + "\n\n")
 	b.WriteString("Start here: sdf install, then sdf start (or sdf serve in a terminal), then\n")
 	b.WriteString("sdf init <agent> --write, restart the agent, and run sdf summary.\n")
-	b.WriteString("gRPC and the UI are the sdf-server binary.\n\n")
+	b.WriteString("gRPC and the UI are the sdf-server binary.\n")
+	b.WriteString("sdf --server URL <summary|decision add|link|list|brief> runs against sdf-server.\n\n")
 	b.WriteString("Commands:\n")
 	for _, c := range commands {
 		fmt.Fprintf(&b, "  %-9s %s\n", c.name, c.summary)
@@ -107,7 +110,7 @@ Ctrl-C. OTLP/gRPC, the UI, and /api are the sdf-server binary.
 const serverHelp = `Runs the OTLP receiver and, unless --no-ui, the read-only UI. Leave it running
 while an agent works; stop it with Ctrl-C.
 
-  --host HOST            OTLP bind host (default 127.0.0.1; keep it on localhost)
+  --host HOST            OTLP bind host (default 127.0.0.1; beyond loopback needs TLS)
   --port PORT            OTLP/HTTP port (default 4318)
   --grpc-port PORT       OTLP/gRPC port (default 4317)
   --db PATH              SQLite file (default ~/.sdf/data/sdf-telemetry.sqlite;
@@ -116,9 +119,11 @@ while an agent works; stop it with Ctrl-C.
                          is not used unless one of those names it)
   --ui-addr HOST:PORT    UI address (default 127.0.0.1:4320)
   --no-ui                OTLP ports only
-  --otlp-token TOKEN     require Authorization: Bearer TOKEN on OTLP writes
-  --otlp-token-file PATH read that token from a file
-  --prices, --repo, --github, --budget   as for sdf summary, applied to the UI`
+  --tls-cert PATH        PEM certificate for HTTP, gRPC, and the UI (TLS 1.2+)
+  --tls-key PATH         PEM private key for that certificate
+  --prices, --repo, --github, --budget   as for sdf summary, applied to the UI and /v1/summary
+
+--otlp-token and --otlp-token-file are ignored here; use sdf token create.`
 
 func limitsHelp() string {
 	return fmt.Sprintf(`Resource limits apply to the OTLP/HTTP listener. Each flag overrides the matching environment variable. Omitting both uses the default. 0 is rejected; it does not disable the limit.
@@ -180,7 +185,8 @@ const summaryHelp = `Prints one block per stored session, then the unattributed 
   --prices bundled|PATH  price table for computed cost (default: cache, then bundled)
   --repo PATH            git checkout used to link sessions to commits
   --github               ask GitHub whether linked pull requests merged
-  --budget PATH          local budget file`
+  --budget PATH          local budget file
+  --server URL           read from sdf-server instead of the local store`
 
 const checkHelp = `Runs the case set embedded in the binary against the summary and prints one
 line per case. not_checked is reported and is not a failure. No network.
@@ -192,6 +198,9 @@ without --write. Agents: claude-code, codex, pi, qwen, grok.
 Init turns the content gates on for claude-code, codex, qwen, and grok.
 Pi has no content gate.
 
+  --server URL           alone: save URL as server_url in ~/.sdf/config/client.json,
+                         so summary, decision add|link|list|brief, and hook emit
+                         use that sdf-server
   --write                write the settings to the agent's file; every file it changes
                          is first backed up to a backup set in ~/.sdf/backups, which
                          sdf rollback undoes; see docs/receiver.md
@@ -256,7 +265,8 @@ never touches your files.
 Exit codes: 0 done, 1 refused or failed, 2 usage error.`
 
 const decisionHelp = `Records decisions and the links between decisions, sessions, commits, and
-pull requests in the same SQLite file as sdf serve.
+pull requests in the same SQLite file as sdf serve. add, link, list, and
+brief take --server URL to use sdf-server instead.
 
   add      sdf decision add --id ID --statement TEXT --status hypothesis|decision [--decided-by LOGIN] [--category architecture|policy|product|implementation|operations] [--path GLOB]
   link     sdf decision link --relation REL --from KIND:REF --to KIND:REF [--repo PATH]

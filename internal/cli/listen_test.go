@@ -2,7 +2,6 @@ package cli_test
 
 import (
 	"net"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -31,8 +30,9 @@ func TestServeNamesTheBusyPortAndItsFlag(t *testing.T) {
 		{"grpc", []string{"--port", "0", "--grpc-port", busy, "--no-ui"}, []string{"OTLP/gRPC port " + busy, "already in use", "--grpc-port PORT"}},
 		{"ui", []string{"--port", "0", "--grpc-port", "0", "--ui-addr", "127.0.0.1:" + busy}, []string{"UI port " + busy, "already in use", "--ui-addr", "--no-ui"}},
 	}
+	_, db := serverAuth(t)
 	for _, c := range cases {
-		args := append([]string{"--db", filepath.Join(t.TempDir(), "t.sqlite")}, c.args...)
+		args := append([]string{"--db", db}, c.args...)
 		code, stderr := runServer(t, args...)
 		out := result{code: code, stderr: stderr}
 		if out.code != 1 {

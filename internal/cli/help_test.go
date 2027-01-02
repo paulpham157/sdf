@@ -16,7 +16,20 @@ func TestUsageLineCommandsAreAllListed(t *testing.T) {
 	if open < 0 || end < open {
 		t.Fatalf("usage line %q", first)
 	}
-	names := strings.Split(first[open+1:end], "|")
+	var names []string
+	added := map[string]bool{}
+	for _, name := range strings.Split(first[open+1:end], "|") {
+		if name == "token" || name == "sync" {
+			added[name] = true
+			continue
+		}
+		names = append(names, name)
+	}
+	for _, name := range []string{"token", "sync"} {
+		if !added[name] {
+			t.Errorf("usage line %q lacks %s", first, name)
+		}
+	}
 	if strings.Join(names, " ") != strings.Join(topCommands, " ") {
 		t.Fatalf("usage line has %v, help test lists %v", names, topCommands)
 	}

@@ -4,14 +4,19 @@ package sdfserver
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/paulpham157/sdf/internal/auth"
 	"github.com/paulpham157/sdf/internal/cli"
 	"github.com/paulpham157/sdf/internal/httphost"
 	"github.com/paulpham157/sdf/internal/otlpgrpc"
@@ -19,6 +24,7 @@ import (
 	"github.com/paulpham157/sdf/internal/server"
 	"github.com/paulpham157/sdf/internal/store"
 	"github.com/paulpham157/sdf/internal/summary"
+	"github.com/paulpham157/sdf/internal/teamapi"
 	"github.com/paulpham157/sdf/internal/ui"
 )
 
@@ -48,9 +54,8 @@ func serve(opts cli.ServeOpts, stdout, stderr io.Writer) int {
 	uiOn := opts.UIOn
 	uiAddr := opts.UIAddr
 
-	token, code := cli.ResolveServeToken(opts, os.Getenv, stderr)
-	if code != 0 {
-		return code
+	if opts.TokenSet || opts.TokenFileSet || strings.TrimSpace(os.Getenv("SDF_OTLP_TOKEN")) != "" || strings.TrimSpace(os.Getenv("SDF_OTLP_TOKEN_FILE")) != "" {
+		fmt.Fprintln(stderr, "warning: sdf-server ignores the shared OTLP token; use `sdf token create` for per-user tokens")
 	}
 	lim, err := cli.ResolveLimits(opts, os.Getenv)
 	if err != nil {
@@ -60,12 +65,10 @@ func serve(opts cli.ServeOpts, stdout, stderr io.Writer) int {
 	if httphost.ServeLoopback(host) && cli.LoopbackExempt(opts, os.Getenv) {
 		lim.ExemptPerIP = true
 	}
-	if !httphost.ServeLoopback(host) {
-		if token == "" {
-			fmt.Fprintln(stderr, "warning: this receiver has no authentication; binding beyond localhost exposes telemetry that can include prompts and paths. The UI does not follow --host.")
-		} else {
-			fmt.Fprintln(stderr, "warning: a shared bearer token is not a substitute for a trusted network; binding beyond localhost still exposes telemetry that can include prompts and paths. The UI does not follow --host.")
-		}
+	tlsCfg, err := serverTLS(opts)
+	if err != nil {
+		fmt.Fprintf(stderr, "sdf-server: %s\n", cli.DisplayErr(err))
+		return 1
 	}
 	if _, err := summary.LoadBudget(opts.Budget); err != nil {
 		fmt.Fprintf(stderr, "sdf serve: %s\n", cli.DisplayErr(err))
@@ -92,6 +95,18 @@ func serve(opts cli.ServeOpts, stdout, stderr io.Writer) int {
 		return 1
 	}
 	defer db.Close()
+	// A second connection keeps token checks off the writer's mutex.
+	authDB, err := store.Open(dbPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "sdf-server: %s\n", cli.DisplayErr(err))
+		return 1
+	}
+	defer authDB.Close()
+	verifier, err := auth.Open(authDB)
+	if err != nil {
+		fmt.Fprintf(stderr, "sdf-server: %s\n", cli.DisplayErr(err))
+		return 1
+	}
 	cli.WarnUnscrubbed(db, dbPath, stderr)
 	if code := cli.ApplyStoreContent(db, opts, os.Getenv, stderr); code != 0 {
 		return code
@@ -103,9 +118,17 @@ func serve(opts cli.ServeOpts, stdout, stderr io.Writer) int {
 		Host:     host,
 		HTTPPort: port,
 		Store:    db,
-		Token:    token,
-		Limits:   lim,
-		Log:      stderr,
+		Team: &teamapi.API{
+			Auth:  verifier,
+			Store: db,
+			Log:   stderr,
+			Summary: func(q url.Values, asJSON bool) ([]byte, error) {
+				return cli.ServerSummary(db, opts, q, asJSON, stderr)
+			},
+		},
+		TLS:    tlsCfg,
+		Limits: lim,
+		Log:    stderr,
 	}
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -134,6 +157,8 @@ func serve(opts cli.ServeOpts, stdout, stderr io.Writer) int {
 			ReadHeaderTimeout: lim.ReadHeaderTimeout,
 			ReadTimeout:       lim.ReadTimeout,
 			IdleTimeout:       lim.IdleTimeout,
+			Auth:              verifier,
+			TLS:               tlsCfg,
 		})
 		if err != nil {
 			fmt.Fprintln(stderr, cli.ServerListenError(err, port, grpcPort, uiAddr))
@@ -154,7 +179,11 @@ func serve(opts cli.ServeOpts, stdout, stderr io.Writer) int {
 		return 0
 	default:
 	}
-	fmt.Fprintf(stdout, "OTLP/HTTP listening on http://%s db=%s\n", srv.HTTPAddress(), store.AbsPath(dbPath))
+	scheme := "http"
+	if tlsCfg != nil {
+		scheme = "https"
+	}
+	fmt.Fprintf(stdout, "OTLP/HTTP listening on %s://%s db=%s\n", scheme, srv.HTTPAddress(), store.AbsPath(dbPath))
 	fmt.Fprintf(stdout, "OTLP/gRPC listening on %s\n", side.Address())
 	if uiSrv != nil {
 		fmt.Fprintf(stdout, "UI listening on %s\n", uiSrv.URL())
@@ -162,4 +191,24 @@ func serve(opts cli.ServeOpts, stdout, stderr io.Writer) int {
 	<-sig
 	fmt.Fprintln(stderr, "\nstopped")
 	return 0
+}
+
+func serverTLS(opts cli.ServeOpts) (*tls.Config, error) {
+	if (opts.TLSCert == "") != (opts.TLSKey == "") {
+		return nil, errors.New("--tls-cert and --tls-key must be given together")
+	}
+	if opts.TLSCert == "" {
+		if !httphost.Loopback(opts.Host) {
+			return nil, fmt.Errorf("binding --host %s beyond loopback requires --tls-cert and --tls-key", opts.Host)
+		}
+		if uiHost, _, err := net.SplitHostPort(opts.UIAddr); opts.UIOn && err == nil && !httphost.Loopback(uiHost) {
+			return nil, fmt.Errorf("binding --ui-addr %s beyond loopback requires --tls-cert and --tls-key", opts.UIAddr)
+		}
+		return nil, nil
+	}
+	cert, err := tls.LoadX509KeyPair(opts.TLSCert, opts.TLSKey)
+	if err != nil {
+		return nil, fmt.Errorf("load TLS certificate: %w", err)
+	}
+	return &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}, nil
 }

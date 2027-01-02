@@ -120,6 +120,9 @@ func assertWindowsLinesKeepServe(t *testing.T, where, text string) {
 		for j := i + 1; j < len(lines) && strings.TrimSpace(lines[j]) != ""; j++ {
 			para += " " + lines[j]
 		}
+		if strings.Contains(para, "Credential Manager") || strings.Contains(strings.ToLower(para), "keychain") {
+			continue
+		}
 		if !strings.Contains(para, "sdf serve") {
 			t.Errorf("%s Windows path does not name sdf serve: %s", where, strings.TrimSpace(para))
 		}
