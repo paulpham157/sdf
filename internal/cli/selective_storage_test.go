@@ -114,7 +114,8 @@ func TestRemovedStoreContentFlagAndEnvExit2(t *testing.T) {
 	assertSelectiveAlwaysOn(t, "SDF_STORE_CONTENT=all", env)
 	t.Setenv("SDF_STORE_CONTENT", "")
 
-	server := runServerUntilExit(t, 3*time.Second, "--store-content", "--db", db, "--port", "0", "--grpc-port", "0", "--no-ui")
+	_, serverDB := serverAuth(t)
+	server := runServerUntilExit(t, 3*time.Second, "--store-content", "--db", serverDB, "--port", "0", "--grpc-port", "0", "--no-ui")
 	assertSelectiveAlwaysOn(t, "sdf-server --store-content", server)
 }
 

@@ -25,10 +25,12 @@ import (
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/paulpham157/sdf/internal/samplepath"
+	"github.com/paulpham157/sdf/tests/authkit"
 )
 
 func TestCheckRunsFromADirectoryThatIsNotTheSourceTree(t *testing.T) {
@@ -191,18 +193,27 @@ func startServeArgs(t *testing.T, extra ...string) *serveProc {
 // own receiver may already hold.
 func startServer(t *testing.T, extra ...string) *serveProc {
 	t.Helper()
-	db := filepath.Join(t.TempDir(), "telemetry.sqlite")
+	home := t.TempDir()
+	db := authkit.DefaultDB(home)
+	if err := os.MkdirAll(filepath.Dir(db), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	env := authkit.Env(home)
+	tok := createServerToken(t, env)
 	args := []string{"--host", "127.0.0.1", "--port", "0", "--grpc-port", "0", "--db", db}
 	if !serveWantsUI(extra) {
 		args = append(args, "--no-ui")
 	}
 	args = append(args, extra...)
-	return startProc(t, serverBinPath(t), args, db, true)
+	srv := startProc(t, serverBinPath(t), args, db, true, env...)
+	rememberServer(t, srv, tok)
+	return srv
 }
 
-func startProc(t *testing.T, bin string, args []string, db string, wantGRPC bool) *serveProc {
+func startProc(t *testing.T, bin string, args []string, db string, wantGRPC bool, env ...string) *serveProc {
 	t.Helper()
 	cmd := exec.Command(bin, args...)
+	cmd.Env = env
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -342,7 +353,7 @@ func errStatus(code int, body []byte) error {
 
 func postSamples(t *testing.T, base string, files []string) {
 	t.Helper()
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := ingestClient(base, 10*time.Second)
 	for _, name := range files {
 		signal, path := signalOf(t, name)
 		body := readSample(t, path)
@@ -375,6 +386,9 @@ func exportSamples(t *testing.T, addr string, files []string) {
 		signal, path := signalOf(t, name)
 		body := readSample(t, path)
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if tok := serverToken(addr); tok != "" {
+			ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+tok)
+		}
 		err := exportOne(ctx, conn, unmarshal, signal, body)
 		cancel()
 		if err != nil {
