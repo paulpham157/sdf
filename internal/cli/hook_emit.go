@@ -78,6 +78,14 @@ func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	target, ok := hookEmitURL(rawURL)
+	remoteTarget, remote, err := hookServerTarget(kind)
+	if err != nil {
+		fmt.Fprintf(stderr, "sdf hook emit: %s\n", displayErr(err))
+		return 0
+	}
+	if remote {
+		target, ok = remoteTarget, true
+	}
 	if !ok {
 		return 0
 	}
@@ -90,7 +98,15 @@ func cmdHookEmit(args []string, stdout, stderr io.Writer) int {
 		// A redactor error sends no raw bytes.
 		return 0
 	}
-	token := hookEmitToken(os.Getenv, stderr)
+	var token string
+	if remote {
+		if token, err = clientCredential(); err != nil {
+			fmt.Fprintf(stderr, "sdf hook emit: %s\n", displayErr(err))
+			return 0
+		}
+	} else {
+		token = hookEmitToken(os.Getenv, stderr)
+	}
 	// A failed post never fails the hook. Retryable failures keep the
 	// already-redacted bytes. Client errors and a successful post do not.
 	hookEmitSend(kind, target, redacted, token)
@@ -170,6 +186,7 @@ func writeHookEmitHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "git-commit  POST the OTLP body on stdin to --url (the git hook's /v1/logs)")
 	fmt.Fprintln(stdout, "session     POST the session JSON on stdin to --url (the session hook's /v1/sessions)")
 	fmt.Fprintln(stdout, "The payload is redacted, then sent over plain HTTP only to the literal hosts 127.0.0.1 and [::1]. Any other URL, including localhost and any https URL, sends nothing and exits 0. Only a 2xx counts as sent. A down receiver, a refused connection, a request cut off before it was fully written, or a 408, 429, or 5xx keeps the already-redacted bytes in ~/.sdf/spool (one queue per kind and URL) and exits 0; any other status is dropped. A later emit with the same kind and URL sends up to 16 of those files oldest first, then the new payload, all within one 1 second budget. A relative HOME keeps nothing. A redactor failure sends nothing and exits 0. A usage error exits 2. The receiver token is read from SDF_OTLP_TOKEN, else the file named by SDF_OTLP_TOKEN_FILE. It is not an argument.")
+	fmt.Fprintln(stdout, "When SDF_SERVER_URL or ~/.sdf/config/client.json names an sdf-server, the payload goes to that server instead, with the stored credential (SDF_TOKEN_FILE, the OS keychain, or ~/.config/sdf/credentials).")
 }
 
 // hookEmitURL accepts plain HTTP to the literal hosts 127.0.0.1 and

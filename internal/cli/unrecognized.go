@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -26,6 +27,7 @@ func unrecognizedArgs(stderr io.Writer, arg string) {
 // unsafe runes, then truncate. File-path error sites call displayPath or
 // displayErr instead, which only quote.
 func displayArg(arg string) string {
+	arg = sdfTokenArg.ReplaceAllString(arg, redactedValue)
 	return truncateDisplay(quoteArg(redactSecretFlag(arg)), maxArgDisplay)
 }
 
@@ -189,3 +191,5 @@ func allHex(s string) bool {
 	}
 	return true
 }
+
+var sdfTokenArg = regexp.MustCompile(`sdf_[a-z]_[A-Za-z0-9]+_[A-Za-z0-9]+`)

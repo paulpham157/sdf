@@ -37,7 +37,7 @@ type sessionEvent struct {
 // JSON, not an OTLP export, so it never reaches the OTLP decoder. A body the
 // collector cannot use is a 400 and stores nothing. A hook that posts nothing
 // useful still gets a response, so the agent is never blocked on it.
-func (s *Server) handleSession(conn net.Conn, reader *bufio.Reader, writer *bufio.Writer, headers []header, method, path string, closeAfter bool, plan *bodyPlan, hold *netlimit.Hold) (bool, error) {
+func (s *Server) handleSession(conn net.Conn, reader *bufio.Reader, writer *bufio.Writer, headers []header, method, path string, closeAfter bool, plan *bodyPlan, hold *netlimit.Hold, actor string) (bool, error) {
 	body, err := s.readBody(reader, plan, hold)
 	if err != nil {
 		return s.writeBodyError(conn, writer, method, path, err, closeAfter)
@@ -63,7 +63,7 @@ func (s *Server) handleSession(conn net.Conn, reader *bufio.Reader, writer *bufi
 	if err != nil {
 		return s.writeInsertResult(conn, writer, method, path, err)
 	}
-	if err := s.submit(prepared); err != nil {
+	if err := s.submit(prepared.WithActor(actor)); err != nil {
 		return s.writeInsertResult(conn, writer, method, path, err)
 	}
 	s.reply(conn, writer, 200, "application/json", []byte("{}"), closeAfter)

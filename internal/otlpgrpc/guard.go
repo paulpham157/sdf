@@ -77,7 +77,7 @@ func (g *Side) admitRPC(ctx context.Context, _ *tap.Info) (context.Context, erro
 	// on the handler goroutine, and the release callback has not run.
 	g.reapFinishedReads()
 	var releaseToken func()
-	if g.srv.Token != "" {
+	if g.srv.Token != "" || g.srv.Team != nil {
 		rel, ok := g.srv.Tokens().Acquire()
 		if !ok {
 			return nil, retryExhausted(server.MsgTooManyToken)

@@ -51,6 +51,8 @@ type ServeOpts struct {
 	ReadSessionsSet bool       `json:"-"`
 	WriteConfig     bool       `json:"-"`
 	Limits          limitFlags `json:"-"`
+	TLSCert         string     `json:"-"`
+	TLSKey          string     `json:"-"`
 }
 
 func defaultServeOpts(home string) (ServeOpts, error) {
@@ -325,6 +327,21 @@ func parseServeArgsMode(args []string, cmd string, stdout, stderr io.Writer, loa
 			opts.Limits.set(name, val)
 			continue
 		}
+		if name, val, inline := strings.Cut(arg, "="); !httpOnly && (name == "--tls-cert" || name == "--tls-key") {
+			if !inline {
+				val, _ = take(&i, args)
+			}
+			if val == "" {
+				fmt.Fprintf(stderr, "sdf-server: %s requires a path\n", name)
+				return ServeOpts{}, 2
+			}
+			if name == "--tls-cert" {
+				opts.TLSCert = val
+			} else {
+				opts.TLSKey = val
+			}
+			continue
+		}
 		switch {
 		case arg == "--help" || arg == "-h":
 			if !httpOnly {
@@ -471,10 +488,11 @@ func parseServeArgsMode(args []string, cmd string, stdout, stderr io.Writer, loa
 }
 
 func writeServerHelp(stdout io.Writer) {
-	fmt.Fprintln(stdout, "usage: sdf-server [--host HOST] [--port PORT] [--grpc-port PORT] [--db PATH] [--ui-addr HOST:PORT] [--no-ui] [--otlp-token TOKEN | --otlp-token-file PATH]")
+	fmt.Fprintln(stdout, "usage: sdf-server [--host HOST] [--port PORT] [--grpc-port PORT] [--db PATH] [--ui-addr HOST:PORT] [--no-ui] [--tls-cert PATH --tls-key PATH]")
 	fmt.Fprintln(stdout, "       sdf-server [--prices bundled|PATH] [--repo PATH] [--github] [--budget PATH]")
 	fmt.Fprintln(stdout, "       sdf-server [--max-conns N] [--max-conns-per-ip N] [--max-conns-per-token N] [--max-body-bytes N] [--max-inflight-bytes N] [--read-header-timeout DUR] [--read-timeout DUR] [--idle-timeout DUR]")
 	fmt.Fprintln(stdout, "Runs the OTLP/HTTP receiver, the OTLP/gRPC receiver, and, unless --no-ui, the read-only UI. Leave it running; stop it with Ctrl-C.")
+	fmt.Fprintln(stdout, "Every request except GET /health needs a per-user token. Create one first with sdf token create --kind a --user NAME.")
 	fmt.Fprintln(stdout, "It does not daemonize. sdf start, sdf stop, sdf status, and sdf restart stay on the sdf binary and listen for OTLP/HTTP only.")
 	fmt.Fprintln(stdout, "")
 	fmt.Fprintln(stdout, serverHelp)

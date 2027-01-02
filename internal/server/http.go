@@ -136,7 +136,7 @@ func (s *Server) handleRequest(conn net.Conn, reader *bufio.Reader, writer *bufi
 	if requests >= maxRequestsPerConn || time.Since(started) >= maxConnAge {
 		closeAfter = true
 	}
-	path = strings.SplitN(path, "?", 2)[0]
+	path, query, _ := strings.Cut(path, "?")
 	needsAuth := s.requiresAuth(method, path)
 	authed := needsAuth && s.authorizedBearer(headerGet(headers, "Authorization"))
 	// With a token set, an unauthenticated response does not stay open.
@@ -151,7 +151,19 @@ func (s *Server) handleRequest(conn net.Conn, reader *bufio.Reader, writer *bufi
 	if status, msg, refuse := s.refusal(headers); refuse {
 		return s.refuse(conn, reader, writer, method, path, status, msg)
 	}
-	if needsAuth && !authed {
+	actor := ""
+	if s.Team != nil {
+		if method == "GET" && path == "/health" {
+			closeAfter = true
+		} else {
+			var status int
+			actor, status = s.teamAuthorize(headers, method, path)
+			if status != 0 {
+				return s.refuse(conn, reader, writer, method, path, status, teamMessage(status))
+			}
+			needsAuth = true
+		}
+	} else if needsAuth && !authed {
 		s.reply(conn, writer, 401, "text/plain", []byte("unauthorized"), true)
 		s.logRequest(method, path, 401)
 		return true, nil
@@ -171,6 +183,9 @@ func (s *Server) handleRequest(conn net.Conn, reader *bufio.Reader, writer *bufi
 	}
 	hold := s.budget.Hold()
 	defer hold.Release()
+	if s.Team != nil && s.Team.Handles(method, path) {
+		return s.serveTeam(conn, reader, writer, headers, hold, actor, method, path, query, closeAfter)
+	}
 	switch method {
 	case "GET":
 		if path != "/health" {
@@ -199,7 +214,7 @@ func (s *Server) handleRequest(conn net.Conn, reader *bufio.Reader, writer *bufi
 			}
 		}
 		if path == "/v1/sessions" {
-			return s.handleSession(conn, reader, writer, headers, method, path, closeAfter, &plan, hold)
+			return s.handleSession(conn, reader, writer, headers, method, path, closeAfter, &plan, hold, actor)
 		}
 		signal := signals[path]
 		body, err := s.readBody(reader, &plan, hold)
@@ -236,7 +251,7 @@ func (s *Server) handleRequest(conn net.Conn, reader *bufio.Reader, writer *bufi
 			s.logRequest(method, path, 503)
 			return true, nil
 		}
-		if err := s.insertRecords(records); err != nil {
+		if err := s.insertRecordsAs(records, actor); err != nil {
 			return s.writeInsertResult(conn, writer, method, path, err)
 		}
 		if s.blockAfterInsert != nil {
@@ -429,6 +444,10 @@ func (s *Server) gunzipLimited(body []byte, hold *netlimit.Hold) ([]byte, error)
 func (s *Server) logRequest(method, path string, status int) {
 	if s.Quiet {
 		return
+	}
+	if s.Team != nil {
+		method = tokenInPath.ReplaceAllString(method, "[redacted]")
+		path = tokenInPath.ReplaceAllString(path, "[redacted]")
 	}
 	fmt.Fprintf(s.log, "%q %q %d\n", method, path, status)
 }

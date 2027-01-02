@@ -254,6 +254,11 @@ type RecordInput struct {
 	Category        string
 	// Paths are path globs recorded with the decision. Empty records none.
 	Paths []string
+	// ActorID, DedupKey, and RecordedAt are set by sdf-server. An empty
+	// RecordedAt is now.
+	ActorID    string
+	DedupKey   string
+	RecordedAt string
 }
 
 // EdgeInput is what a caller supplies for one edge.
@@ -281,6 +286,13 @@ type EdgeInput struct {
 	// ExistsSource is ExistsSourceManual or ExistsSourceAuto. Empty
 	// leaves the column NULL.
 	ExistsSource string
+	// ActorID, DedupKey, and RecordedAt are set by sdf-server.
+	ActorID    string
+	DedupKey   string
+	RecordedAt string
+	// KnownLocal accepts session and commit endpoints the store has no telemetry
+	// for. Sync uses it for edges already valid in the client's store.
+	KnownLocal bool
 }
 
 // ValidateRecord checks in the way Add does, without opening the store.
@@ -295,7 +307,11 @@ func ValidateRecord(in RecordInput) error {
 
 // Add stores one decision. The id must be new. The statement is one line.
 func Add(s *store.Store, in RecordInput) (Record, error) {
-	rec, err := newRecord(in, now())
+	at := now()
+	if in.RecordedAt != "" {
+		at = in.RecordedAt
+	}
+	rec, err := newRecord(in, at)
 	if err != nil {
 		return Record{}, err
 	}
@@ -313,6 +329,8 @@ func Add(s *store.Store, in RecordInput) (Record, error) {
 		Alternatives:    rec.Alternatives,
 		Reason:          rec.Reason,
 		Category:        rec.Category,
+		ActorID:         in.ActorID,
+		DedupKey:        in.DedupKey,
 	}, in.Paths, pathQuota(rec.ID, in.Paths)); err != nil {
 		return Record{}, err
 	}
@@ -444,7 +462,11 @@ func LinkWithWarnings(s *store.Store, in EdgeInput) (Edge, []string, error) {
 }
 
 func linkOn(s graphStore, in EdgeInput) (Edge, []string, error) {
-	edge, err := newEdge(in, now())
+	at := now()
+	if in.RecordedAt != "" {
+		at = in.RecordedAt
+	}
+	edge, err := newEdge(in, at)
 	if err != nil {
 		return Edge{}, nil, err
 	}
@@ -455,11 +477,13 @@ func linkOn(s graphStore, in EdgeInput) (Edge, []string, error) {
 		return Edge{}, nil, err
 	}
 	edge = canonical(edge)
-	if err := known(s, edge.From, in.Exists); err != nil {
-		return Edge{}, nil, err
-	}
-	if err := known(s, edge.To, in.Exists); err != nil {
-		return Edge{}, nil, err
+	for _, end := range []Endpoint{edge.From, edge.To} {
+		if in.KnownLocal && end.Kind != KindDecision {
+			continue
+		}
+		if err := known(s, end, in.Exists); err != nil {
+			return Edge{}, nil, err
+		}
 	}
 	if beforeAppendEdge != nil {
 		beforeAppendEdge()
@@ -475,6 +499,8 @@ func linkOn(s graphStore, in EdgeInput) (Edge, []string, error) {
 		Exists:          in.CommitExists,
 		ExistsUnchecked: in.ExistsUnchecked,
 		ExistsSource:    in.ExistsSource,
+		ActorID:         in.ActorID,
+		DedupKey:        in.DedupKey,
 	}, func(g store.DecisionGraph) error {
 		for _, r := range g.Retractions {
 			for _, end := range []Endpoint{edge.From, edge.To} {

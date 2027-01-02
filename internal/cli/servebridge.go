@@ -1,16 +1,21 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/paulpham157/sdf/internal/netlimit"
+	"github.com/paulpham157/sdf/internal/pricing"
 	"github.com/paulpham157/sdf/internal/store"
+	"github.com/paulpham157/sdf/internal/summary"
 )
 
 // ResolveLimits turns the parsed limit flags and SDF_* variables into the
@@ -103,4 +108,38 @@ func DisplayPath(path string) string { return displayPath(path) }
 // holds rows written before selective storage kept only these fields.
 func WarnUnscrubbed(db *store.Store, path string, stderr io.Writer) {
 	warnUnscrubbed(db, path, stderr)
+}
+
+// ServerSummary renders sdf summary for GET /v1/summary with the server's
+// own --prices, --repo, --github, and --budget.
+func ServerSummary(db *store.Store, opts ServeOpts, q url.Values, asJSON bool, stderr io.Writer) ([]byte, error) {
+	budget, err := summary.LoadBudget(opts.Budget)
+	if err != nil {
+		return nil, err
+	}
+	prices, err := pricing.ResolveCatalog(opts.Prices)
+	if err != nil {
+		return nil, err
+	}
+	records, err := db.Load()
+	if err != nil {
+		return nil, err
+	}
+	warns, err := db.PathWriteWarnings(time.Hour)
+	if err != nil {
+		return nil, err
+	}
+	var session *string
+	if q.Has("session") {
+		v := q.Get("session")
+		session = &v
+	}
+	report := buildSummary(records, warns, q.Get("all_spans") == "1", prices, opts.Repo, opts.GitHub, session, stderr)
+	summary.ApplyBudget(&report, budget)
+	if !asJSON {
+		return []byte(summary.Format(report)), nil
+	}
+	var buf bytes.Buffer
+	err = summary.WriteJSON(&buf, report)
+	return buf.Bytes(), err
 }
