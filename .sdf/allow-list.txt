@@ -1,0 +1,2 @@
+# proxy.golang.org redirects Go toolchain and module downloads here.
+storage.googleapis.com
