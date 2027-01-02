@@ -886,18 +886,16 @@ Each setting is read from these sources, highest priority first:
 
 1. The machine-wide managed file `/etc/sdf/client.json`
    (`C:\ProgramData\sdf\client.json` on Windows, where the local receiver
-   runs with `sdf serve`).
+   runs with `sdf serve`). There, the folder and the file must be owned by
+   SYSTEM, Administrators, or TrustedInstaller and must not be links. Any
+   other owner is an error, because ordinary users can create folders in
+   `C:\ProgramData`.
 2. The environment.
 3. `~/.sdf/config/client.json`.
 
 When a higher source sets a different server URL, `ca_file` and
 `spki_pin` from lower sources are dropped. Put the trust for that server
 in the same source or a higher one. Repeating the same URL keeps it.
-
-For Windows machines, `C:\ProgramData\sdf` and its `client.json` must be owned by
-SYSTEM, Administrators, or TrustedInstaller and must not be links. Any
-other owner is an error, because ordinary users can create folders in
-`C:\ProgramData`.
 
 ```json
 {"server_url": "https://sdf.example.com", "ca_file": "/etc/sdf/ca.pem"}
