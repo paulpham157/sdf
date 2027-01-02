@@ -430,6 +430,16 @@ and reasoning attributes stay out of that total. `execute_tool` carries
 `gen_ai.tool.name`, `gen_ai.tool.call.id`, and `pi.tool.is_error` (false means
 the call succeeded).
 
+## Sending to sdf-server
+
+To send agent telemetry to a team `sdf-server`, run the forwarder on your
+machine with `sdf start --forward --write-config` and point agents at
+`http://127.0.0.1:4318`, as `sdf init` shows. The forwarder redacts each
+batch and delivers it with your stored credential. Agents need no token,
+so keep per-user `sdf-server` tokens out of exporter headers. The
+forwarder accepts OTLP/HTTP only. Setup is in
+[Forwarder](receiver.md#forwarder).
+
 ## Optional receiver token
 
 When `sdf serve` is started with `--otlp-token` or `SDF_OTLP_TOKEN`, exporters

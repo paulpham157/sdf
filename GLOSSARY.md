@@ -12,6 +12,10 @@ _Avoid_: XDG config alone, `/var/log` as the default process log location
 `sdf start` / `stop` / `status` / `restart` self-daemonize on macOS, Linux, and Windows (setsid on macOS and Linux; a detached process on Windows; no launchd, systemd, or Windows Service requirement). Process logs go to `~/.sdf/log/sdf.log` and `~/.sdf/log/sdf-error.log`. Foreground collection stays `sdf serve`.
 _Avoid_: systemd service (as the required supervisor), `serve --daemon` as the primary API
 
+**Forwarder**:
+The mode `sdf serve --forward` and `sdf start --forward` run in. It accepts OTLP/HTTP from agents on loopback, redacts each batch, queues it in `~/.sdf/spool`, and delivers it to the configured `sdf-server` with the user's stored credential. It writes nothing to the local store.
+_Avoid_: proxy, relay
+
 **Backup journal**:
 The directory `~/.sdf/backups` inside **SDF home** that holds every **Backup set**. sdf copies a user file there before it changes that file, and refuses to change the file when the copy cannot be made.
 _Avoid_: `.sdf-bak` sibling, backup folder, undo log

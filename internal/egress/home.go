@@ -128,3 +128,20 @@ func endsName(after string) bool {
 func nameRune(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' || r == '.'
 }
+
+// HomeRewriter returns a function that replaces the user's home directory
+// with ~ in one string, including the escaped form inside JSON text.
+func HomeRewriter() func(string) string {
+	homes := homeDirs()
+	for _, h := range homes {
+		if e := strings.ReplaceAll(h, `\`, `\\`); e != h {
+			homes = append([]string{e}, homes...)
+		}
+	}
+	return func(s string) string {
+		for _, h := range homes {
+			s = replaceHome(s, h)
+		}
+		return s
+	}
+}

@@ -53,6 +53,9 @@ func startAs(recordAs string, args []string, stdout, stderr io.Writer) int {
 	if code != 0 {
 		return code
 	}
+	if code := checkForward("start", opts, stderr); code != 0 {
+		return code
+	}
 	home, err := sdfhome.UserHome()
 	if err != nil {
 		fmt.Fprintf(stderr, "sdf start: home directory: %s\n", err)
@@ -114,6 +117,11 @@ func startDaemonLocked(recordAs string, home string, opts ServeOpts, stdout, std
 		fmt.Fprintf(stderr, "sdf %s: claim pid: %s\n", recordAs, displayErr(err))
 		return 1
 	}
+	if err := writeForwardState(home, opts); err != nil {
+		_ = removePIDFile(home)
+		fmt.Fprintf(stderr, "sdf %s: %s\n", recordAs, displayErr(err))
+		return 1
+	}
 	pid, err := startDaemon(home, opts)
 	if err != nil {
 		_ = removePIDFile(home)
@@ -122,6 +130,10 @@ func startDaemonLocked(recordAs string, home string, opts ServeOpts, stdout, std
 	}
 	db := opts.DBPath
 	logPath, _ := sdfhome.FullLogPath(home)
+	if opts.Forward {
+		fmt.Fprintf(stdout, "started sdf daemon pid=%d mode=forward log=%s\n", pid, logPath)
+		return 0
+	}
 	fmt.Fprintf(stdout, "started sdf daemon pid=%d db=%s log=%s\n", pid, db, logPath)
 	return 0
 }
@@ -227,6 +239,7 @@ func cmdStatus(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "log=%s\n", logPath)
 	fmt.Fprintf(stdout, "error_log=%s\n", errLog)
 	if st.running {
+		writeForwardStatus(stdout, home)
 		fmt.Fprintf(stdout, "status=running pid=%d\n", st.pid)
 		return 0
 	}
@@ -262,6 +275,9 @@ func cmdRestart(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if code != 0 {
+		return code
+	}
+	if code := checkForward("restart", opts, stderr); code != 0 {
 		return code
 	}
 	home, err := sdfhome.UserHome()

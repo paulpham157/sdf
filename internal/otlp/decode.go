@@ -106,6 +106,15 @@ func DecodeLimited(signal string, body []byte, contentType string, limit int) ([
 }
 
 func decodeLimited(signal string, body []byte, contentType string, limit int) ([]record.Record, error) {
+	msg, err := ParseLimited(signal, body, contentType, limit)
+	if err != nil {
+		return nil, err
+	}
+	return recordsFrom(signal, msg)
+}
+
+// ParseLimited is DecodeLimited that returns the parsed OTLP message.
+func ParseLimited(signal string, body []byte, contentType string, limit int) (proto.Message, error) {
 	if signal != "traces" && signal != "metrics" && signal != "logs" {
 		return nil, errf("unknown signal " + signal)
 	}
@@ -129,7 +138,7 @@ func decodeLimited(signal string, body []byte, contentType string, limit int) ([
 	if err != nil {
 		return nil, errf("could not parse OTLP payload")
 	}
-	return recordsFrom(signal, msg)
+	return msg, nil
 }
 
 // DecodeRequest reads an OTLP export that is already a protobuf message,

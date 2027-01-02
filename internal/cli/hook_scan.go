@@ -50,6 +50,8 @@ var hookScanRuleset = []hookScanRule{
 	// sdf_ then 20 or more letters and digits. snake_case names such as
 	// sdf_session_hook_test_1 have underscores after the prefix and stay.
 	{"sdf-token", `\bsdf_[A-Za-z0-9]{20,}\b`, true},
+	// A per-user sdf-server token: sdf_<kind>_<id>_<secret>.
+	{"sdf-token", `sdf_[a-z]_[a-z2-7]{16}_[A-Za-z0-9]{43,}`, false},
 	{"jwt", `\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*`, false},
 	{"pem", `-----BEGIN [A-Z][A-Z ]{0,40}-----[\s\S]*?-----END [A-Z][A-Z ]{0,40}-----`, false},
 	// A token-shaped value (16 or more token characters, at least one

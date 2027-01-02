@@ -217,6 +217,11 @@ func hookSpoolAppend(root, queue string, body []byte, now time.Time) error {
 	if len(body) == 0 || len(body) > hookSpoolReadLimit {
 		return errors.New("payload does not fit the spool")
 	}
+	return spoolWrite(root, queue, body, now)
+}
+
+// spoolWrite stores body in queue for hook payloads and forwarder batches.
+func spoolWrite(root, queue string, body []byte, now time.Time) error {
 	for i, dir := range []string{root, queue} {
 		var err error
 		if i == 0 {
@@ -340,8 +345,12 @@ func hookSpoolDrain(ctx context.Context, root, queue string, send *hookSender) {
 // not a symlink, the same file after open as before, non-empty, and at
 // most hookSpoolReadLimit bytes.
 func hookSpoolReadClaim(path string) ([]byte, bool) {
+	return spoolRead(path, hookSpoolReadLimit)
+}
+
+func spoolRead(path string, limit int64) ([]byte, bool) {
 	before, err := os.Lstat(path)
-	if err != nil || !before.Mode().IsRegular() || before.Size() > hookSpoolReadLimit {
+	if err != nil || !before.Mode().IsRegular() || before.Size() > limit {
 		return nil, false
 	}
 	f, err := os.Open(path)
@@ -353,9 +362,11 @@ func hookSpoolReadClaim(path string) ([]byte, bool) {
 	if err != nil || !os.SameFile(before, after) {
 		return nil, false
 	}
-	body, err := io.ReadAll(io.LimitReader(f, hookSpoolReadLimit+1))
-	if err != nil || len(body) == 0 || len(body) > hookSpoolReadLimit {
+	body, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || len(body) == 0 || int64(len(body)) > limit {
 		return nil, false
 	}
 	return body, true
 }
+
+func forwardSpoolRemove(path string) error { return os.Remove(path) }
