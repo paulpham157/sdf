@@ -116,6 +116,8 @@ func startsPath(before, home string) bool {
 }
 
 func endsName(after string) bool {
+	// Dots that no name character follows end a sentence.
+	after = strings.TrimLeft(after, ".")
 	if after == "" {
 		return true
 	}

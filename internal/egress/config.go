@@ -33,7 +33,8 @@ func ManagedPath() string {
 }
 
 // Load reads ~/.sdf/config/client.json, then the environment, then the
-// machine-wide file. A later source wins for each field it sets. Nothing
+// machine-wide file. A later source wins for each field it sets. A later
+// source that names another server drops the trust set before it. Nothing
 // is read relative to the working directory, so a repository cannot
 // choose the server. A file that exists but cannot be read is an error.
 func Load(getenv func(string) string) (Config, error) {
@@ -50,7 +51,7 @@ func Load(getenv func(string) string) (Config, error) {
 		CAFile:    getenv("SDF_CA_FILE"),
 		SPKIPin:   getenv("SDF_SPKI_PIN"),
 	})
-	managed, err := readConfig(ManagedPath())
+	managed, err := readManaged(ManagedPath())
 	if err != nil {
 		return Config{}, err
 	}
@@ -59,6 +60,9 @@ func Load(getenv func(string) string) (Config, error) {
 }
 
 func (c *Config) merge(next Config) {
+	if v := strings.TrimSpace(next.ServerURL); v != "" && v != c.ServerURL {
+		c.CAFile, c.SPKIPin = "", ""
+	}
 	for _, f := range []struct {
 		dst *string
 		src string

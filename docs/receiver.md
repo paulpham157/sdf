@@ -727,7 +727,7 @@ hook data or the token to another machine. `sdf init AGENT --host` makes
 that work for you: `localhost` and any `127.0.0.0/8` address are written into
 the session hooks as `127.0.0.1`, as the git hooks already do. Any other
 host is still written into the session hook, but the hook sends nothing
-there, and `sdf init` says so. The git hooks post only to `127.0.0.1`
+there unless a server is configured, and `sdf init` says so. The git hooks post only to `127.0.0.1`
 or `[::1]` in any case. `sdf serve` refuses a non-loopback `Host`, so such
 a hook could not be accepted anyway.
 
@@ -889,6 +889,15 @@ Each setting is read from these sources, highest priority first:
    runs with `sdf serve`).
 2. The environment.
 3. `~/.sdf/config/client.json`.
+
+When a higher source sets a different server URL, `ca_file` and
+`spki_pin` from lower sources are dropped. Put the trust for that server
+in the same source or a higher one. Repeating the same URL keeps it.
+
+On Windows, `C:\ProgramData\sdf` and its `client.json` must be owned by
+SYSTEM, Administrators, or TrustedInstaller and must not be links. Any
+other owner is an error, because ordinary users can create folders in
+`C:\ProgramData`.
 
 ```json
 {"server_url": "https://sdf.example.com", "ca_file": "/etc/sdf/ca.pem"}
