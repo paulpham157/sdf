@@ -151,7 +151,7 @@ func TestHookEmitPostsToIPv6Loopback(t *testing.T) {
 	}
 	t.Setenv("SDF_OTLP_TOKEN", "")
 	t.Setenv("SDF_OTLP_TOKEN_FILE", "")
-	withEmitStdin(t, `{"edge":"open","access_token":"`+hookEmitFixtureSecret+`"}`)
+	withEmitStdin(t, `{"tool":"pi","session_id":"v6","edge":"open","access_token":"`+hookEmitFixtureSecret+`"}`)
 	raw := "http://[::1]:" + port + "/v1/sessions"
 	if code := cmdHookEmit([]string{"session", "--url", raw}, io.Discard, io.Discard); code != 0 {
 		t.Fatalf("[::1] exited %d", code)
@@ -161,7 +161,7 @@ func TestHookEmitPostsToIPv6Loopback(t *testing.T) {
 	if got == `{"edge":"open"}` {
 		t.Fatalf("[::1] body %q", got)
 	}
-	assertHookEmitRedactedEnvelope(t, got, map[string]any{"edge": "open"})
+	assertSessionLog(t, got, "sdf.session.open", "pi", "v6")
 }
 
 // assertHookEmitRedactedEnvelope checks the bytes that left the process.
@@ -319,7 +319,7 @@ func TestHookEmitRefusedConnectionExitsZero(t *testing.T) {
 	t.Setenv("SDF_OTLP_TOKEN_FILE", "")
 	const refused = `{"n":1}`
 	withEmitStdin(t, refused)
-	code := cmdHookEmit([]string{"session", "--url", "http://127.0.0.1:" + port + "/v1/sessions"}, io.Discard, io.Discard)
+	code := cmdHookEmit([]string{"git-commit", "--url", "http://127.0.0.1:" + port + "/v1/logs"}, io.Discard, io.Discard)
 	if code != 0 {
 		t.Fatalf("refused connection exited %d", code)
 	}
@@ -365,7 +365,7 @@ func TestHookEmitTokenStaysOffTheArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := "http://127.0.0.1:" + port + "/v1/sessions"
+	raw := "http://127.0.0.1:" + port + "/v1/logs"
 	file := t.TempDir() + "/tok"
 	if err := os.WriteFile(file, []byte("file-token\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -375,7 +375,7 @@ func TestHookEmitTokenStaysOffTheArguments(t *testing.T) {
 	t.Setenv("SDF_OTLP_TOKEN", "env-token")
 	t.Setenv("SDF_OTLP_TOKEN_FILE", "")
 	withEmitStdin(t, `{"a":1}`)
-	args := []string{"session", "--url", raw}
+	args := []string{"git-commit", "--url", raw}
 	if code := cmdHookEmit(args, io.Discard, &stderr); code != 0 {
 		t.Fatal(code)
 	}

@@ -24,7 +24,7 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	}
-	for _, key := range []string{"GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME", "CODEX_HOME", "GROK_HOME", "QWEN_HOME"} {
+	for _, key := range []string{"GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME", "CODEX_HOME", "GROK_HOME", "QWEN_HOME", "SDF_SERVER_URL", "SDF_CA_FILE", "SDF_SPKI_PIN"} {
 		if err := os.Unsetenv(key); err != nil {
 			fmt.Fprintf(os.Stderr, "setup tests: unset %s: %v\n", key, err)
 			os.Exit(1)

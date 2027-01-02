@@ -32,6 +32,9 @@ func TestMain(m *testing.M) {
 	// would override the implicit store, so the baseline is unset; a test
 	// that needs it uses t.Setenv.
 	os.Unsetenv("SDF_DB")
+	for _, key := range []string{"SDF_SERVER_URL", "SDF_CA_FILE", "SDF_SPKI_PIN"} {
+		os.Unsetenv(key)
+	}
 	isolateCLILedger()
 	code := m.Run()
 	if err := cleanupCLILedger(); err != nil {
