@@ -1,0 +1,252 @@
+package cli
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/paulpham157/sdf/internal/auth"
+	"github.com/paulpham157/sdf/internal/store"
+)
+
+type seamLog struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *seamLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *seamLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+func seamWait(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); !cond(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
+func seamPost(t *testing.T, base, marker string) int {
+	t.Helper()
+	body := fmt.Sprintf(`{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"claude-code"}}]},"scopeLogs":[{"logRecords":[{"timeUnixNano":"%d","body":{"stringValue":"claude_code.user_prompt"},"attributes":[{"key":"session.id","value":{"stringValue":%q}}]}]}]}]}`, time.Now().UnixNano(), marker)
+	c := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	resp, err := c.Post(base+"/v1/logs", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+func seamSpool(home string) int {
+	n := 0
+	_ = filepath.WalkDir(filepath.Join(home, ".sdf", "spool"), func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() && !strings.Contains(d.Name(), "lock") {
+			if info, err := d.Info(); err == nil && info.Size() > 0 {
+				n++
+			}
+		}
+		return nil
+	})
+	return n
+}
+
+func TestForwardSeamInner(t *testing.T) {
+	backoff := forwardBackoff
+	t.Run("backoff", func(t *testing.T) {
+		first := backoff(1, 0)
+		if first <= 0 {
+			t.Errorf("first backoff = %s", first)
+		}
+		var most time.Duration
+		for n := 1; n <= 200; n++ {
+			d := backoff(n, 0)
+			if d < 0 || d > 60*time.Second {
+				t.Fatalf("backoff(%d) = %s, want at most 60s", n, d)
+			}
+			most = max(most, d)
+		}
+		if most <= first {
+			t.Errorf("backoff does not grow past %s", first)
+		}
+		if d := backoff(1, 30*time.Second); d < 30*time.Second || d > 60*time.Second {
+			t.Errorf("backoff with Retry-After 30s = %s", d)
+		}
+		if d := backoff(1, time.Hour); d > 60*time.Second || d <= 0 {
+			t.Errorf("backoff with Retry-After 1h = %s, want at most 60s", d)
+		}
+	})
+
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinHookEmitHome(t, home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+	db, err := store.Open(filepath.Join(t.TempDir(), "auth.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, _, _, err := auth.Create(db, "a", "alice")
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred := filepath.Join(t.TempDir(), "cred")
+	if err := os.WriteFile(cred, []byte(tok), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SDF_TOKEN_FILE", cred)
+
+	var mu sync.Mutex
+	var bodies []string
+	var stall atomic.Bool
+	var attempts atomic.Int32
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if r.Method != "POST" {
+			return
+		}
+		attempts.Add(1)
+		if stall.Load() {
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+			return
+		}
+		mu.Lock()
+		bodies = append(bodies, string(b))
+		mu.Unlock()
+		if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, "{}")
+			return
+		}
+		w.Header().Set("Content-Type", "application/x-protobuf")
+	}))
+	defer srv.Close()
+	defer close(release)
+	received := func() int { mu.Lock(); defer mu.Unlock(); return len(bodies) }
+	t.Setenv("SDF_SERVER_URL", srv.URL)
+
+	var mode atomic.Value
+	mode.Store("")
+	unblock := make(chan struct{})
+	defer close(unblock)
+	forwardRedactFault = func() error {
+		switch mode.Load().(string) {
+		case "error":
+			return errors.New("redactor down")
+		case "panic":
+			panic("redactor panic")
+		case "timeout":
+			<-unblock
+		}
+		return nil
+	}
+	forwardRedactTimeout = 2 * time.Second
+	forwardSendTimeout = time.Second
+	forwardBackoff = func(int, time.Duration) time.Duration { return 50 * time.Millisecond }
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	port := strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
+	ln.Close()
+	logs := &seamLog{}
+	done := make(chan int, 1)
+	guard := make(chan os.Signal, 1)
+	signal.Notify(guard, syscall.SIGTERM)
+	defer signal.Stop(guard)
+	go func() { done <- mainWith([]string{"serve", "--forward", "--port", port}, logs, logs) }()
+	seamWait(t, "the forwarder", func() bool {
+		select {
+		case code := <-done:
+			t.Fatalf("serve --forward exited %d: %s", code, logs)
+		default:
+		}
+		c, err := net.Dial("tcp", addr)
+		if err == nil {
+			c.Close()
+		}
+		return err == nil
+	})
+	defer func() {
+		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		select {
+		case <-done:
+		case <-time.After(15 * time.Second):
+			t.Errorf("serve --forward did not stop: %s", logs)
+		}
+	}()
+	base := "http://" + addr
+
+	healthy := func(marker string) {
+		t.Helper()
+		want := received() + 1
+		if code := seamPost(t, base, marker); code != 200 {
+			t.Fatalf("healthy batch = %d: %s", code, logs)
+		}
+		seamWait(t, "delivery", func() bool { return received() >= want })
+	}
+	healthy("healthy-start")
+	time.Sleep(300 * time.Millisecond)
+	idle := seamSpool(home)
+
+	for _, m := range []string{"error", "panic", "timeout"} {
+		before := attempts.Load()
+		mode.Store(m)
+		if code := seamPost(t, base, "faulty-"+m); code < 500 || code > 599 {
+			t.Errorf("redactor %s = %d, want 5xx", m, code)
+		}
+		mode.Store("")
+		time.Sleep(300 * time.Millisecond)
+		if attempts.Load() != before {
+			t.Errorf("redactor %s sent a batch", m)
+		}
+		if n := seamSpool(home); n > idle {
+			t.Errorf("redactor %s spooled a batch", m)
+		}
+		healthy("healthy-after-" + m)
+		time.Sleep(300 * time.Millisecond)
+	}
+
+	stall.Store(true)
+	before := attempts.Load()
+	if code := seamPost(t, base, "slow"); code != 200 {
+		t.Fatalf("batch = %d", code)
+	}
+	seamWait(t, "a retry after a delivery timeout", func() bool { return attempts.Load() >= before+2 })
+	want := received() + 1
+	stall.Store(false)
+	seamWait(t, "delivery after timeouts", func() bool { return received() >= want })
+}
