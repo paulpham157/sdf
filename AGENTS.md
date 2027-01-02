@@ -4,8 +4,8 @@ SDF is a Go collector. It receives OpenTelemetry from coding agents and
 summarizes a session. It does not launch or sandbox agents.
 
 Per-user layout after `sdf install`: `~/.sdf/{bin,config,log,data}`. Daemon
-commands are `sdf start|stop|status|restart` (macOS/Linux self-daemonize;
-Windows refuses them). Foreground remains `sdf serve`. The default DB for serve, start, and the
+commands are `sdf start|stop|status|restart` (macOS, Linux, and Windows
+self-daemonize). Foreground remains `sdf serve`. The default DB for serve, start, and the
 other commands is `~/.sdf/data/sdf-telemetry.sqlite` (`SDF_DB` or `--db`
 overrides; a `sdf-telemetry.sqlite` in the working directory is not opened).
 Daemon logs:

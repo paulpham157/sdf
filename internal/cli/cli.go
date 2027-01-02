@@ -41,7 +41,7 @@ func Main(args []string) int {
 func mainWith(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usageLine)
-		fmt.Fprintln(stderr, "Run sdf --help for what each command does. New here? On macOS and Linux run sdf install, then sdf start, sdf status, and sdf stop. Then sdf init <agent> --write. On Windows, daemon mode is not supported; use sdf serve.")
+		fmt.Fprintln(stderr, "Run sdf --help for what each command does. New here? Run sdf install, then sdf start, sdf status, and sdf stop. Then sdf init <agent> --write. sdf serve stays the foreground command.")
 		return 2
 	}
 	if hasServerFlag(args[:1]) {

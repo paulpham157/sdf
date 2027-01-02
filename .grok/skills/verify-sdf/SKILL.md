@@ -1,6 +1,6 @@
 ---
 name: verify-sdf
-description: "Drive the sdf CLI the way a user does and keep the proof. Use for sdf init grok internal spans, session-reader cursors (start-up bookmark, restart skip) and sdf import-sessions, sdf verify on the working tree, an owner confirm that makes that hypothesis active for sdf verify, the backup journal and sdf rollback, selective storage and sdf redact on a raw store, session labels with sdf compare and sdf reverts, Grok session.sqlite reasoning (the 16 KB cut on a UTF-8 boundary, whitespace-only blocks, retry after a failed insert), Claude Code thinking blocks stored as sdf.session.reasoning, sdf ingest-session and the deprecated --read-sessions, the Quickstart and missing-command greeting that lead with sdf start and sdf stop, or any time a change must be shown on the built binary rather than a unit test."
+description: "Drive the sdf CLI the way a user does and keep the proof. Use for sdf init grok internal spans, session-reader cursors (start-up bookmark, restart skip) and sdf import-sessions, sdf verify on the working tree, an owner confirm that makes that hypothesis active for sdf verify, the backup journal and sdf rollback, selective storage and sdf redact on a raw store, session labels with sdf compare and sdf reverts, Grok session.sqlite reasoning (the 16 KB cut on a UTF-8 boundary, whitespace-only blocks, retry after a failed insert), Claude Code thinking blocks stored as sdf.session.reasoning, sdf ingest-session and the deprecated --read-sessions, the Quickstart and missing-command greeting that lead with sdf start and sdf stop, the Windows user path that names sdf start, Windows sdf start stop status and the health check, or any time a change must be shown on the built binary rather than a unit test."
 ---
 
 # Verify sdf
@@ -83,6 +83,15 @@ Before a user-start drive, this also has to succeed:
 "$VERIFY_SDF_BIN" --help | grep -F foreground
 ```
 
+Before a Windows daemon drive, this also has to succeed on Windows:
+
+```bash
+"$VERIFY_SDF_BIN" start --help | grep -F Windows
+command -v curl tasklist
+```
+
+On a host that is not Windows, skip that drive after it records `unrun`. Do not start a Mac daemon to stand in for it.
+
 ## Drive
 
 The drive is `.grok/skills/verify-sdf/scripts/drive-init-grok.sh`. It is one shot per feature. Each shot uses its own temp directory for `HOME` and `GROK_HOME`, unsets `GROK_INTERNAL_OTLP_TRACES_ENDPOINT` and `GROK_INTERNAL_OTLP_HEADERS`, and writes stdout, stderr, the sdf exit code, and `result.txt` under `$VERIFY_SDF_EVIDENCE/<feature>/`.
@@ -159,13 +168,21 @@ Claude Code thinking uses its own helper. It plants hand-written `.jsonl` transc
 
 `<feature>` is one of `three-blocks`, `cap-utf8`, `signature`, `live-bookmark`, `import-sessions`, `docs`. It needs `python3`, `curl` and `sqlite3`, and prints its transcript on stdout.
 
-The Quickstart, the missing-command greeting, the foreground `sdf serve` docs, and the Windows user path use their own helper. It reads `README.md`, `docs/index.md`, and `docs/receiver.md` from `$VERIFY_SDF_REPO` (default: this checkout) and runs `sdf` with no arguments, `sdf --help`, and `sdf serve --help` under `env -i` with a temp `HOME`. It does not start the daemon.
+The Quickstart, the missing-command greeting, the foreground `sdf serve` docs, the Windows user path, and `sdf start --help` use their own helper. It reads `README.md`, `docs/index.md`, and `docs/receiver.md` from `$VERIFY_SDF_REPO` (default: this checkout) and runs `sdf` with no arguments, `sdf --help`, `sdf serve --help`, and `sdf start --help` under `env -i` with a temp `HOME`. It does not start the daemon.
 
 ```bash
 .grok/skills/verify-sdf/scripts/drive-user-start.sh <feature>
 ```
 
-`<feature>` is one of `missing-command`, `quickstart-readme`, `quickstart-index`, `serve-foreground`, `windows-path`.
+`<feature>` is one of `missing-command`, `quickstart-readme`, `quickstart-index`, `serve-foreground`, `windows-path`, `start-help`.
+
+The Windows daemon commands use their own helper. On Windows it starts `sdf` under a throwaway `HOME` and `USERPROFILE`, default port 4318, and checks status, health, a closed starting console, stop, and a foreign pid. On a host that is not Windows it records `unrun` and exits 2. A Mac `sdf start` is not a substitute.
+
+```bash
+.grok/skills/verify-sdf/scripts/drive-windows-daemon.sh <feature>
+```
+
+`<feature>` is one of `start-status-health`, `console-close`, `stop-health`, `foreign-pid`.
 
 Idle CPU after the initial session scan uses its own helper. It clones a sessions tree into a temp `HOME` and runs one `sdf-server`. Run it once for a base build and once for head.
 
@@ -202,4 +219,4 @@ Leave `stdout.txt`, `stderr.txt`, `exit-code.txt`, `command.txt`, and `result.tx
 
 ## Helpers
 
-`.grok/skills/verify-sdf/scripts/drive-init-grok.sh` drives `sdf init grok`. `.grok/skills/verify-sdf/scripts/drive-verify-trust.sh` drives `sdf verify`. `.grok/skills/verify-sdf/scripts/drive-rollback.sh` drives the backup journal and `sdf rollback`. `.grok/skills/verify-sdf/scripts/drive-confirm.sh` drives an owner confirm. `.grok/skills/verify-sdf/scripts/drive-selective-storage.sh` drives selective storage and `sdf redact`, with payloads from `drive-selective-otlp.py`. `.grok/skills/verify-sdf/scripts/drive-labels-compare.sh` drives `sdf label`, `sdf compare` and `sdf reverts`. `.grok/skills/verify-sdf/scripts/drive-session-reasoning.sh` drives session reading and `sdf ingest-session`, with session folders from `drive-session-fixture.py`. `.grok/skills/verify-sdf/scripts/drive-session-cursors.sh` drives session-reader cursors and `sdf import-sessions`. `.grok/skills/verify-sdf/scripts/drive-claude-thinking.sh` drives Claude Code thinking capture, with transcripts from `drive-claude-thinking-fixture.py`. `.grok/skills/verify-sdf/scripts/drive-user-start.sh` drives the Quickstart, the missing-command greeting, the foreground `sdf serve` docs, and the Windows user path. `.grok/skills/verify-sdf/scripts/drive-idle-cpu.sh` samples `sdf-server` idle CPU on a cloned sessions tree. Invoke each with `VERIFY_SDF_BIN` and `VERIFY_SDF_EVIDENCE` set, as in Drive.
+`.grok/skills/verify-sdf/scripts/drive-init-grok.sh` drives `sdf init grok`. `.grok/skills/verify-sdf/scripts/drive-verify-trust.sh` drives `sdf verify`. `.grok/skills/verify-sdf/scripts/drive-rollback.sh` drives the backup journal and `sdf rollback`. `.grok/skills/verify-sdf/scripts/drive-confirm.sh` drives an owner confirm. `.grok/skills/verify-sdf/scripts/drive-selective-storage.sh` drives selective storage and `sdf redact`, with payloads from `drive-selective-otlp.py`. `.grok/skills/verify-sdf/scripts/drive-labels-compare.sh` drives `sdf label`, `sdf compare` and `sdf reverts`. `.grok/skills/verify-sdf/scripts/drive-session-reasoning.sh` drives session reading and `sdf ingest-session`, with session folders from `drive-session-fixture.py`. `.grok/skills/verify-sdf/scripts/drive-session-cursors.sh` drives session-reader cursors and `sdf import-sessions`. `.grok/skills/verify-sdf/scripts/drive-claude-thinking.sh` drives Claude Code thinking capture, with transcripts from `drive-claude-thinking-fixture.py`. `.grok/skills/verify-sdf/scripts/drive-user-start.sh` drives the Quickstart, the missing-command greeting, the foreground `sdf serve` docs, the Windows user path, and `sdf start --help`. `.grok/skills/verify-sdf/scripts/drive-windows-daemon.sh` drives Windows `sdf start`, `sdf status`, the health check, a closed starting console, `sdf stop`, and a foreign pid. `.grok/skills/verify-sdf/scripts/drive-idle-cpu.sh` samples `sdf-server` idle CPU on a cloned sessions tree. Invoke each with `VERIFY_SDF_BIN` and `VERIFY_SDF_EVIDENCE` set, as in Drive.

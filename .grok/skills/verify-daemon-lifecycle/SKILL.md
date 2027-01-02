@@ -82,7 +82,7 @@ All checks use `MaxTries = 8`, as in `claimPIDFile`. Each scope starts from ever
 - `QuickRead` scopes also merge a read of `sdf.pid` with the process-table look that follows it. They assume that no command stalls there for the 1.5 s a start command stays alive. Scopes without `QuickRead` drop that assumption.
 - A pid is never reused, and no foreign process appears in `sdf.pid`. `TestReadDaemonStateForeignPID` and `TestStopRefusesForeignPID` cover the foreign case.
 - `stopDaemon` always ends with the pid gone (SIGKILL after 8 s). Its "did not exit" error is not modelled.
-- Port binding, `serve.json`, the backup journal under `--write-config`, `sdf status` output (it reads without the lock and writes nothing) and Windows (`daemon_windows.go`, where daemon mode is unsupported) are outside the model. The journal has its own check, `verify-backup-journal`.
+- Port binding, `serve.json`, the backup journal under `--write-config`, `sdf status` output (it reads without the lock and writes nothing) and Windows (`daemon_windows.go`, including `LockFileEx` on `sdf.pid.lock`) are outside the model. The journal has its own check, `verify-backup-journal`. The Windows runtime path is `verify-sdf` `features/windows-daemon.md`.
 - A pass covers these scopes. It says nothing about three or more concurrent starts beyond `Concurrent`.
 
 ## Fixed findings (#518)

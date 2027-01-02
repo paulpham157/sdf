@@ -40,7 +40,8 @@ sdf status
 On macOS and Linux, `sdf start` runs the receiver in the background.
 `sdf status` shows whether it is running. Stop it with `sdf stop`.
 `sdf serve` is the foreground command, for people developing SDF.
-On Windows, `sdf start`, `sdf status`, and `sdf stop` fail. Use `sdf serve`.
+On Windows, `sdf start` runs the receiver in the background the same way.
+`sdf status` and `sdf stop` manage that daemon.
 
 `sdf start` listens for OTLP/HTTP on `127.0.0.1:4318` and writes
 `~/.sdf/data/sdf-telemetry.sqlite`. `sdf-server` listens for that HTTP

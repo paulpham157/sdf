@@ -52,7 +52,8 @@ sdf status
 On macOS and Linux, `sdf start` runs the receiver in the background.
 `sdf status` shows whether it is running. Stop it with `sdf stop`.
 `sdf serve` is the foreground command, for people developing SDF.
-On Windows, `sdf start`, `sdf status`, and `sdf stop` fail. Use `sdf serve`.
+On Windows, `sdf start` runs the receiver in the background the same way.
+`sdf status` and `sdf stop` manage that daemon.
 
 `sdf install` creates `~/.sdf/{bin,config,log,data}`, copies the binary to
 `~/.sdf/bin/sdf`, and migrates known files from `~/.config/sdf`. It prints

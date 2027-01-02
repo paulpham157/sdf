@@ -1,6 +1,6 @@
 # Receiver
 
-`./sdf serve` (foreground) and `sdf start` (daemon mode on macOS/Linux) listen
+`./sdf serve` (foreground) and `sdf start` (daemon mode on macOS, Linux, and Windows) listen
 for OTLP/HTTP on `http://127.0.0.1:4318` and write
 `~/.sdf/data/sdf-telemetry.sqlite` by default. They do not listen for gRPC
 and they do not serve the UI or `/api`. The foreground `sdf-server` binary
@@ -26,7 +26,8 @@ On `sdf`, `--otlp-token`, `--otlp-token-file`, `SDF_OTLP_TOKEN`, or
 `init.templateDir` when it still points at the legacy template path. It does
 not start the daemon and does not edit shell rc files.
 
-`sdf start` self-daemonizes (setsid), claims `~/.sdf/sdf.pid` with an exclusive
+`sdf start` self-daemonizes (setsid on macOS and Linux; a detached process on
+Windows), claims `~/.sdf/sdf.pid` with an exclusive
 create before spawning so a concurrent second start fails, and reads
 `~/.sdf/config/serve.json` when present. Flags override the file;
 `--write-config` writes the effective settings back at mode `0600` and omits a
@@ -42,9 +43,9 @@ goes to `sdf.log` through the same writer. A request line such as
 `sdf.log`. A line that does, including a store error, is copied to the error
 log as well. Both files rotate in-process at about
 50 MiB and keep 10 backups. `sdf stop`, `sdf status`, and `sdf restart` manage
-that daemon. On Windows those commands fail with a clear error; use `sdf serve`
-in the foreground.
-`sdf start`, `sdf stop`, and `sdf restart` each hold an exclusive `flock` on
+that daemon. On Windows, `sdf start`, `sdf status`, `sdf stop`, and
+`sdf restart` run that same daemon.
+`sdf start`, `sdf stop`, and `sdf restart` each hold an exclusive lock on
 `~/.sdf/sdf.pid.lock` (mode `0600`, never removed) from their first read of
 `sdf.pid` until they return, and `sdf restart` holds it across its stop and
 its start. Two of them run one after the other, so one never removes a pid

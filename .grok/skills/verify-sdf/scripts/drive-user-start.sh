@@ -21,7 +21,7 @@ if [[ ! -x "$bin" ]]; then
 fi
 
 case "$feature" in
-  missing-command|quickstart-readme|quickstart-index|serve-foreground|windows-path) ;;
+  missing-command|quickstart-readme|quickstart-index|serve-foreground|windows-path|start-help) ;;
   *)
     echo "unknown feature: $feature" >&2
     exit 2
@@ -121,13 +121,29 @@ windows_paras() {
   ' "$1"
 }
 
-windows_start_refused() {
+windows_daemon_still_refused() {
   local lower
   lower=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
   case "$lower" in
-    *fail*|*not\ supported*|*refuse*|*do\ not*|*don\'t*) return 0 ;;
+    *"windows: not supported"*|*"not supported on windows"*|*"daemon mode is not supported"*|*"unsupported on windows"*|*"windows refuses"*|*"on windows those commands fail"*|*'`sdf start`, `sdf status`, and `sdf stop` fail'*|*"sdf start\`, \`sdf status\`, and \`sdf stop\` fail"*)
+      return 0
+      ;;
   esac
   return 1
+}
+
+assert_windows_uses_start() {
+  local name="$1" text="$2"
+  local found=0 para
+  while IFS= read -r para; do
+    [[ -z "$para" ]] && continue
+    found=1
+    if windows_daemon_still_refused "$para"; then
+      fail "$name still refuses the Windows daemon: $para"
+    fi
+    printf '%s\n' "$para" | grep -F -- "sdf start" >/dev/null || fail "$name Windows path does not name sdf start: $para"
+  done < <(printf '%s\n' "$text" | windows_paras /dev/stdin)
+  [[ "$found" -eq 1 ]] || fail "$name has no Windows daemon sentence"
 }
 
 assert_quickstart() {
@@ -142,6 +158,7 @@ assert_quickstart() {
   [[ "$got" == "sdf start" ]] || fail "$name starts the receiver with ${got:-none}, want sdf start"
   printf '%s\n' "$section" | grep -F -- "foreground" >/dev/null || fail "$name does not keep sdf serve as the foreground command"
   printf '%s\n' "$section" | grep -F -- "sdf serve" >/dev/null || fail "$name does not mention sdf serve"
+  assert_windows_uses_start "$name" "$section"
 }
 
 case "$feature" in
@@ -154,9 +171,9 @@ case "$feature" in
     for want in "sdf install" "sdf start" "sdf status" "sdf stop"; do
       grep -F -- "$want" "$tmp/stderr" >/dev/null || fail "missing-command line lacks $want"
     done
-    grep -F -- "macOS and Linux" "$tmp/stderr" >/dev/null || fail "missing-command line does not name macOS and Linux"
-    grep -F -- "On Windows" "$tmp/stderr" >/dev/null || fail "missing-command line does not name the Windows path"
-    grep -F -- "use sdf serve" "$tmp/stderr" >/dev/null || fail "missing-command line does not tell a Windows user to use sdf serve"
+    if windows_daemon_still_refused "$(cat "$tmp/stderr")"; then
+      fail "missing-command line still refuses the Windows daemon"
+    fi
     ;;
   quickstart-readme)
     doc="$repo/README.md"
@@ -207,15 +224,27 @@ case "$feature" in
       [[ -s "$tmp/stdout" ]] || fail "$path has no Windows line"
       printf '## %s\n' "$path" >>"$out/windows.txt"
       cat "$tmp/stdout" >>"$out/windows.txt"
-      while IFS= read -r para; do
-        [[ -z "$para" ]] && continue
-        printf '%s\n' "$para" | grep -F -- "sdf serve" >/dev/null || fail "$path Windows path does not name sdf serve: $para"
-        if printf '%s\n' "$para" | grep -F -- "sdf start" >/dev/null; then
-          windows_start_refused "$para" || fail "$path tells a Windows user to run sdf start: $para"
-        fi
-      done <"$tmp/stdout"
+      assert_windows_uses_start "$path" "$(cat "$repo/$path")"
     done
-    cp "$out/windows.txt" "$tmp/stdout"
+    ;;
+  start-help)
+    run_sdf start --help
+    [[ "$status" -eq 0 ]] || fail "sdf start --help exited $status"
+    grep -F -- "Windows" "$tmp/stdout" >/dev/null || fail "sdf start --help does not name Windows"
+    if windows_daemon_still_refused "$(cat "$tmp/stdout")"; then
+      fail "sdf start --help still refuses Windows"
+    fi
+    start_help="$tmp/start.help"
+    cp "$tmp/stdout" "$start_help"
+    run_sdf --help
+    [[ "$status" -eq 0 ]] || fail "sdf --help exited $status"
+    start_line=$(grep -E '^[[:space:]]*start[[:space:]]' "$tmp/stdout" || true)
+    [[ -n "$start_line" ]] || fail "sdf --help has no start line"
+    printf '%s\n' "$start_line" | grep -F -- "Windows" >/dev/null || fail "sdf --help start line does not name Windows: $start_line"
+    if windows_daemon_still_refused "$start_line"; then
+      fail "sdf --help start line still refuses Windows: $start_line"
+    fi
+    grep -F -- "Windows" "$start_help" >/dev/null || fail "saved sdf start --help lost the Windows line"
     ;;
 esac
 

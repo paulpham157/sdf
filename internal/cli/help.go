@@ -18,7 +18,7 @@ type command struct {
 var commands = []command{
 	{"serve", "Run the loopback OTLP/HTTP receiver (foreground). gRPC and the UI are sdf-server."},
 	{"install", "Create ~/.sdf, copy this binary to ~/.sdf/bin/sdf, migrate ~/.config/sdf"},
-	{"start", "Self-daemonize the OTLP receiver (macOS/Linux); logs under ~/.sdf/log/"},
+	{"start", "Self-daemonize the OTLP receiver (macOS/Linux/Windows); logs under ~/.sdf/log/"},
 	{"stop", "Stop the sdf daemon recorded in ~/.sdf/sdf.pid"},
 	{"status", "Show whether the daemon is running and where PID, DB, and logs live"},
 	{"restart", "Stop then start the daemon with the saved or flag config"},
