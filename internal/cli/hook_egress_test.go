@@ -130,6 +130,7 @@ func TestHookEgress(t *testing.T) {
 	}{
 		{"Delivers", egressDelivers},
 		{"Priority", egressPriority},
+		{"ManagedTrust", egressManagedTrust},
 		{"Refuses", egressRefuses},
 		{"TrustAndPin", egressTrustAndPin},
 		{"Redirect", egressRedirect},
@@ -151,7 +152,16 @@ func egressRunInNamespace(t *testing.T) bool {
 		return false
 	}
 	stage := t.TempDir()
-	argv := egressNSCommand("sh", "-c", egressNSScript, "sh", stage, self, "-test.run=^TestHookEgress$", "-test.v", "-test.count=1")
+	var argv []string
+	t.Cleanup(func() {
+		if len(argv) == 0 || argv[0] != "sudo" {
+			return
+		}
+		if out, err := exec.Command("sudo", "-n", "rm", "-rf", "--", stage).CombinedOutput(); err != nil {
+			t.Errorf("remove root-owned stage %s: %v %s", stage, err, out)
+		}
+	})
+	argv = egressNSCommand("sh", "-c", egressNSScript, "sh", stage, self, "-test.run=^TestHookEgress$", "-test.v", "-test.count=1")
 	if argv == nil {
 		return false
 	}
@@ -468,7 +478,7 @@ func egressPriority(t *testing.T, e *egressEnv) {
 	if !e.ns {
 		t.Skip("the machine-wide file needs a private mount namespace")
 	}
-	egressManaged(t, managed.url())
+	egressManaged(t, managed.url(), e.pki.caFile)
 	egressSend(t, local)
 	managed.one(t)
 	env.one(t)
@@ -476,10 +486,22 @@ func egressPriority(t *testing.T, e *egressEnv) {
 	local.none(t, "a server was configured")
 }
 
+func egressManagedTrust(t *testing.T, e *egressEnv) {
+	if !e.ns {
+		t.Skip("the machine-wide file needs a private mount namespace")
+	}
+	_, local := e.setup(t)
+	managed := e.stub(t)
+	egressManaged(t, managed.url(), "")
+	egressSend(t, local)
+	managed.none(t, "SDF_CA_FILE from the environment was trusted for the managed server")
+}
+
 // egressManaged writes the machine-wide file. The ticket fixes no path,
 // so every machine-wide sdf path the source names is written, along with
-// the conventional /etc/sdf/client.json.
-func egressManaged(t *testing.T, server string) {
+// the conventional /etc/sdf/client.json. An empty caFile leaves the file
+// with only the server.
+func egressManaged(t *testing.T, server, caFile string) {
 	t.Helper()
 	files := map[string]bool{"/etc/sdf/client.json": true}
 	add := func(p string) {
@@ -541,14 +563,27 @@ func egressManaged(t *testing.T, server string) {
 		}
 	}
 	for file := range files {
-		body := egressJSON(map[string]string{"server_url": server})
+		cfg := map[string]string{"server_url": server}
+		if caFile != "" {
+			cfg["ca_file"] = caFile
+		}
+		body := egressJSON(cfg)
 		switch path.Ext(file) {
 		case ".toml", ".conf", ".ini":
 			body = `server_url = "` + server + `"` + "\n"
+			if caFile != "" {
+				body += `ca_file = "` + caFile + `"` + "\n"
+			}
 		case ".yaml", ".yml":
 			body = `server_url: "` + server + `"` + "\n"
+			if caFile != "" {
+				body += `ca_file: "` + caFile + `"` + "\n"
+			}
 		case ".env":
 			body = "SDF_SERVER_URL=" + server + "\n"
+			if caFile != "" {
+				body += "SDF_CA_FILE=" + caFile + "\n"
+			}
 		}
 		if os.MkdirAll(filepath.Dir(file), 0o755) != nil || os.WriteFile(file, []byte(body), 0o644) != nil {
 			continue
