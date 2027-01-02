@@ -60,6 +60,8 @@ var writeAllowlist = []allowed{
 	{"internal/cli/daemon.go:removePIDFile", exclPIDFile},
 	{"internal/cli/daemon_unix.go:claimPIDFile", exclPIDFile},
 	{"internal/cli/daemon_unix.go:lockDaemonSlot", exclPIDFile},
+	{"internal/cli/daemon_windows.go:claimPIDFile", exclPIDFile},
+	{"internal/cli/daemon_windows.go:lockDaemonSlot", exclPIDFile},
 	{"internal/cli/hook_spool.go", "the spool under ~/.sdf/spool holds a redacted payload when the receiver is down and is not a file sdf rollback restores"},
 	{"internal/cli/install.go:copyBinary", exclBinary},
 	{"internal/cli/stopmark.go:markStopReminded", exclStopMarker},
