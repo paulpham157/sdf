@@ -702,8 +702,8 @@ token is never written into a hook file, a settings file, or a repository's
 does not read the variables. The command does.
 
 Before the command posts a payload, it runs a value scanner. When the
-scanner matches nothing, the original bytes are posted unchanged, with no
-envelope. When a rule matches, the command also runs the record redactor
+scanner matches nothing, a git payload for a loopback receiver is posted
+unchanged, with no envelope. When a rule matches, the command also runs the record redactor
 and posts one JSON object. It keeps the original keys, replaces the
 matched secret with `[redacted]`, and adds `sdf.redactor` (`version`,
 `ruleset_sha256`, `policy`, `counts`). The scanner removes provider keys,
@@ -711,18 +711,19 @@ matched secret with `[redacted]`, and adds `sdf.redactor` (`version`,
 `Bearer`, and URL userinfo or secret query parameters. A key or token
 must start on a word boundary, be long enough, and contain a digit, so a
 branch such as `feature/task-queue-bugfix` or the words "bearer
-authentication" stay as written. Paths are not rewritten, and the
-receiver's link attributes (`sdf.git.repo`, `cwd`, `sdf.session.cwd`) are
-never changed, so commits stay linked to their checkout. The scanner reads
+authentication" stay as written. The scanner does not rewrite paths, and
+it never changes the receiver's link attributes (`sdf.git.repo`, `cwd`,
+`sdf.session.cwd`), so commits stay linked to their checkout. The scanner reads
 values, not key names: a value under `password` or `DB_PASSWORD` that has
 no token shape, a `Basic` credential without a digit, and an email address
-are posted as they are. The receiver is loopback-only.
+are posted as they are.
 
-The command posts only over plain HTTP and only to the literal hosts
+With no [configured server](#remote-server-for-hooks), the command posts
+only over plain HTTP and only to the literal hosts
 `127.0.0.1` and `[::1]`. Any other URL (`localhost`, `127.0.0.2`, a name,
 and any `https` URL, loopback included) sends nothing, event or token, and
-the command exits 0. A redirect is not followed. Sending hook data or the
-token to another machine is not part of this command. `sdf init AGENT --host` makes
+the command exits 0. A redirect is not followed. `--url` alone cannot send
+hook data or the token to another machine. `sdf init AGENT --host` makes
 that work for you: `localhost` and any `127.0.0.0/8` address are written into
 the session hooks as `127.0.0.1`, as the git hooks already do. Any other
 host is still written into the session hook, but the hook sends nothing
@@ -736,9 +737,9 @@ already-redacted bytes in `~/.sdf/spool` and exits 0. Every other status (any
 3xx, since a redirect is not followed, and every other 4xx) is dropped
 and does not create the spool directory. The spool has one queue
 directory per hook kind and URL, so a file is only sent by a later emit
-with the same kind and URL: a session event goes to `/v1/sessions`, a git
-payload to `/v1/logs`, each to its own port, with that emit's token.
-A request that was fully written but got no answer within the budget may
+with the same kind and URL. Session and git payloads both go to `/v1/logs`
+but keep separate queues, each for its own port, with that emit's token.
+A loopback request that was fully written but got no answer within the budget may
 already be stored, so it counts as sent and is not kept: a payload is
 never delivered twice, and a receiver that dropped it loses that one
 payload. A queue whose URL changes (a new port or query string) is not
@@ -767,7 +768,7 @@ delete fails, the drain stops, so no file is posted again. A claim left by
 an emit that died goes back into the queue after a minute and is sent by
 that same emit. Each payload
 is tried once per run. A successful post of a new payload leaves no new
-file. An `https` URL or any non-loopback URL still sends nothing and
+file. With no configured server, an `https` or non-loopback `--url` sends nothing and
 does not spool. A redactor failure sends nothing, creates nothing under
 the home directory, and exits 0. `sdf rollback` does not restore
 `~/.sdf/spool`.
@@ -852,6 +853,71 @@ A token only detects callers that do not have it. `--otlp-token-file`
 keeps the token out of the process listing, but a world-readable file, a
 settings file, or an agent log can still expose it. Keep the bind address
 on localhost unless you trust the network.
+
+### Session events as OTLP logs
+
+`sdf hook emit session` reads the hook's JSON (`tool`, `session_id`,
+`edge`, `reason`, and optional `cwd`) and posts it to `/v1/logs` as one
+OTLP/JSON log named `sdf.session`. A `--url` ending in `/v1/sessions`, as
+installed hooks pass, is mapped to `/v1/logs` on the same receiver. The
+log carries `service.name` (the tool), `session.id`, `sdf.session.edge`,
+`sdf.session.reason`, `sdf.session.cwd`, `event_time_unix_nano` (the emit
+time), and `sdf.event_id`. The id is a hash of the event and its time. It
+is fixed when the event is emitted, so a spooled log keeps it and the
+receiver stores a replay once. An event that `POST /v1/sessions` would
+reject is not sent. The receiver stores the log as `sdf.session.open` or
+`sdf.session.close`, the same as `POST /v1/sessions`, which still accepts
+the flat JSON.
+
+### Remote server for hooks
+
+`sdf hook emit` can send to a server on another machine. A configured
+server replaces `--url`, including a loopback one, and every payload goes
+to its `/v1/logs` path (appended unless the URL already ends with it).
+The client is in `internal/egress`.
+
+| Setting | File key | Environment |
+| --- | --- | --- |
+| Server URL | `server_url` | `SDF_SERVER_URL` |
+| Custom CA (absolute path to a PEM file) | `ca_file` | `SDF_CA_FILE` |
+| SPKI pin (base64 SHA-256 of the leaf certificate's public key) | `spki_pin` | `SDF_SPKI_PIN` |
+
+Each setting is read from these sources, highest priority first:
+
+1. The machine-wide managed file `/etc/sdf/client.json`
+   (`C:\ProgramData\sdf\client.json` on Windows, where the local receiver
+   runs with `sdf serve`).
+2. The environment.
+3. `~/.sdf/config/client.json`.
+
+```json
+{"server_url": "https://sdf.example.com", "ca_file": "/etc/sdf/ca.pem"}
+```
+
+A server URL in a repository file is ignored. `sdf check` warns when a
+project `.pi/settings.json` tries to set one. A config file that cannot be
+read or parsed, or a refused URL, sends nothing, prints one line to
+stderr, and exits 0.
+
+- A server off this machine needs `https` and TLS 1.2 or newer. The
+  certificate is always verified. A custom CA replaces the system roots,
+  and a pin must match as well. CI fails when non-test Go code uses
+  `InsecureSkipVerify`. Plain `http` is accepted only for `127.0.0.1` and
+  `[::1]`.
+- Redirects are not followed and proxy variables are ignored. A host that
+  resolves to a loopback, link-local (including `169.254.169.254`),
+  unspecified, or multicast address is refused when the connection is
+  dialed.
+- The same token variables and redactor apply. A redactor error sends and
+  spools nothing.
+- Before a payload is sent or spooled for a remote server, the home
+  directory in every string, `sdf.git.repo` and `cwd` included, is
+  rewritten to `~`. A payload that is not JSON is not sent. Loopback sends
+  keep full paths.
+- The 1 second budget and the spool apply. A stalled server, a failed
+  connection or handshake, 408, 429, and 5xx spool the payload. Any other
+  non-2xx status, such as 400, 401, 403, or 415, prints one line to stderr
+  and drops the payload.
 
 ## The UI
 
@@ -1339,8 +1405,8 @@ from grok-build `user-guide/24-monitoring-usage.md` ("Config file"),
 `xai-dirs/src/lib.rs` (`GROK_HOME`) at grok-build `2bdd1d6`, read
 2026-11-23.
 
-`--write` also installs a session hook for that agent. The hook posts to
-`POST /v1/sessions` when a session opens and, where the agent has such an
+`--write` also installs a session hook for that agent. The hook posts an
+[`sdf.session` log](#session-events-as-otlp-logs) to `POST /v1/logs` when a session opens and, where the agent has such an
 event, when it closes. The collector stores each as a log named
 `sdf.session.open` or `sdf.session.close` and uses those as the session's
 window instead of inferring one from the records. A session with no close

@@ -20,7 +20,7 @@ The sections below cover settings, signal catalogs, and how to point each tool a
 ## Decisions at session start
 
 `sdf init --write` still installs the session-edge hooks that post open and
-close to `POST /v1/sessions` (see [One-step setup](receiver.md#one-step-setup)).
+close as `sdf.session` logs to `POST /v1/logs` (see [One-step setup](receiver.md#one-step-setup)).
 For Claude Code and Codex it also adds a second SessionStart hook that runs
 `sdf decision brief` with no flags. Claude Code and Codex print the brief on
 stdout (their SessionStart path takes that text). The Claude/Codex command is
@@ -527,7 +527,7 @@ is removed.
 A `config.toml` that is not valid TOML is refused. A project
 `.grok/config.toml` cannot set `otel_*`. Environment variables win over the
 file. It also installs `hooks/sdf-session.json` beside it, a session hook
-that posts the session's open and close to `POST /v1/sessions`. Grok sets
+that posts the session's open and close as `sdf.session` logs to `POST /v1/logs`. Grok sets
 `GROK_SESSION_ID` on that process; the event JSON field is `sessionId`.
 User hooks under `~/.grok/hooks/` are trusted. A project `.grok/hooks/`
 file is not, until that folder is trusted. The reasons for the hook
@@ -928,7 +928,7 @@ and was used for the live capture.
 **Working directory.** Grok Build's telemetry carries none. The session hook
 that `sdf init grok --write` installs supplies it instead: Grok's hook input
 has `workspaceRoot` (the git toplevel of the session directory) and `cwd`,
-and the hook posts that path to `/v1/sessions`, where it is stored as
+and the hook posts that path in its `sdf.session` log, where it is stored as
 `sdf.session.cwd` and used like any exported working directory (details and
 sources in [docs/receiver.md](receiver.md#one-step-setup)). Without the hook
 there is no checkout for a Grok session. Why the telemetry cannot carry one,
